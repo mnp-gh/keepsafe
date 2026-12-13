@@ -17,12 +17,12 @@ import (
 	"os"
 	"os/signal"
 
+	"github.com/mnp-gh/keepsafe/internal/access"
 	"github.com/mnp-gh/keepsafe/internal/config"
 	"github.com/mnp-gh/keepsafe/internal/gateway"
 	"github.com/mnp-gh/keepsafe/internal/guard"
 	"github.com/mnp-gh/keepsafe/internal/keys"
 	"github.com/mnp-gh/keepsafe/internal/storage"
-	"github.com/mnp-gh/keepsafe/internal/tailnet"
 	"github.com/mnp-gh/keepsafe/internal/telegram"
 	"golang.org/x/term"
 )
@@ -131,8 +131,15 @@ func serve(cfg config.Config, insecureDirect bool) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	log.Printf("Gateway Locked, joining the tailnet as %s", cfg.Hostname)
-	return tailnet.Serve(ctx, cfg.DataDir, cfg.Hostname, cfg.OwnerLogin, drive.Handler())
+	listener, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		return err
+	}
+	verifier := access.NewVerifier(cfg.AccessTeamDomain, cfg.AccessAudience,
+		access.FetchKeys("https://"+cfg.AccessTeamDomain+"/cdn-cgi/access/certs"))
+	handler := access.RequireOwner(cfg.OwnerLogin, verifier.Email, access.ProtectCSRF(drive.Handler()))
+	log.Printf("Gateway Locked, listening on %s for cloudflared", listener.Addr())
+	return access.Serve(ctx, listener, handler)
 }
 
 // failedBackend reports why a Storage Backend could not be set up.

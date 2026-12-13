@@ -34,7 +34,8 @@ Rotating the Master Key (a Rekey) is not in v1. The header's Master Key epoch is
 | Secret | Purpose | Where it lives | Notes | Status |
 |---|---|---|---|---|
 | Cloudflare Tunnel token | Lets `cloudflared` connect the Gateway to Cloudflare | Environment variable for the `cloudflared` container | Replaces the Tailscale auth key and tsnet node key (ADR-0006) | Planned |
-| Cloudflare Access team domain and audience | The Gateway uses them to verify Access tokens | Config file | Not secrets | Planned |
+| Cloudflare Access team domain and audience | The Gateway uses them to verify Access tokens | Config file | Not secrets. The signing keys are public and fetched from the team domain. | M2b |
+| CSRF token | Protects state-changing requests that Access authenticates with a cookie | Computed per request: HMAC of the Access token under a random per-process secret | Not an encryption key. Lost on restart; the browser fetches a new one. | M2b |
 | Telegram `api_id` / `api_hash` | Identifies the app to Telegram | Environment variables | Per-app, not per-user. Not secret from Telegram. | M2 |
 | Telegram session | Keeps the Storage Account logged in | Data directory, sealed under the session key | Created by `keepsafe login`. Unreadable while Locked. | M2 |
 | Storage Account phone, login code, 2FA password | One-time login | Typed at the prompt, never stored | | M2 |

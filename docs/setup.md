@@ -4,7 +4,7 @@ How to bring up a Keepsafe Gateway, in order:
 
 1. [Build the image](#container-image)
 2. Write the [configuration](#configuration)
-3. Set up the [tailnet](#tailnet)
+3. Set up [Cloudflare](#cloudflare)
 4. [Create the drive](#first-run-create-the-drive) and write down the Recovery Phrase
 5. Log in the [Storage Account](#storage-account-login)
 6. [Run](#running) the Gateway, then [Unlock](#unlock-and-lock) it
@@ -37,7 +37,9 @@ The Gateway reads one JSON file:
 {
   "data_dir": "/data",
   "owner_login": "you@example.com",
-  "hostname": "keepsafe",
+  "access_team_domain": "yourteam.cloudflareaccess.com",
+  "access_audience": "<the Access application's AUD tag>",
+  "listen": "0.0.0.0:8080",
   "proxy": "127.0.0.1:1080"
 }
 ```
@@ -45,23 +47,25 @@ The Gateway reads one JSON file:
 | Field | Meaning |
 |---|---|
 | `data_dir` | The Gateway's only volume. Created with mode 700; the Gateway refuses to start if other users can access it. |
-| `owner_login` | The one tailnet login allowed to call the Gateway. |
-| `hostname` | The Gateway's name on the tailnet. |
+| `owner_login` | The one Cloudflare Access email allowed to call the Gateway. |
+| `access_team_domain` | Your Access team domain, which signs the tokens the Gateway verifies. |
+| `access_audience` | The Access application's audience (AUD) tag. Tokens for any other application are refused. |
+| `listen` | Where the Gateway serves plain HTTP for `cloudflared`. Defaults to `127.0.0.1:8080`. In a container use `0.0.0.0:8080` and publish the port to no one: put only `cloudflared` on the same Docker network. |
 | `proxy` | SOCKS5 address all Telegram traffic goes through. Required: the Gateway won't start without it. |
 
-## Tailnet
+## Cloudflare
 
-The Gateway joins your tailnet itself (no Tailscale install on the host) and listens only there, on HTTPS port 443. Nothing is exposed publicly.
+Devices reach the Gateway through a Cloudflare Tunnel, behind Cloudflare Access (ADR-0006). The tunnel's token belongs to the `cloudflared` container, not the Gateway.
 
-One-time, in the Tailscale admin console:
+One-time, in the Cloudflare Zero Trust dashboard:
 
-1. Enable **HTTPS certificates** (DNS settings). The certificate's hostname becomes public in certificate-transparency logs; its content never does.
-2. Define `tag:keepsafe` in the access controls.
-3. Create an auth key: **tagged `tag:keepsafe`, one-use, expiring**.
+1. Create a **Tunnel** and a public hostname that points at `http://<gateway>:8080`. Run `cloudflared` on the same private Docker network as the Gateway, with the tunnel token in its environment.
+2. Create a **self-hosted Access application** for that hostname, with one policy that allows only your email.
+3. Copy the application's **AUD tag** into `access_audience`, and your team domain (Settings, Custom Pages) into `access_team_domain`.
 
-First start: pass it as `TS_AUTHKEY`. The node's identity is then kept in `data_dir/tsnet` and the key isn't needed again, so unset it. That directory holds the node's private key, so keep it private.
+Access is not the only check. The Gateway verifies the `Cf-Access-Jwt-Assertion` token on every request: its signature against your team's keys (fetched from `https://<team domain>/cdn-cgi/access/certs` and cached), its audience, its expiry, and that its email equals `owner_login`. Anything else gets `403` before any other handler runs, including a request that reaches the Gateway's port without going through Cloudflare, or one that only sets an identity header.
 
-Every request is checked against the tailnet: only `owner_login` gets through, and anyone else gets `403` before any other handler runs. A tagged device never matches a login.
+Access authenticates with a cookie, so every request other than `GET`, `HEAD` and `OPTIONS` must also send a CSRF token. `GET /csrf-token` returns it; send it back in the `X-CSRF-Token` header. The token is tied to your Access token and is not an encryption key.
 
 ## Secrets
 
@@ -79,14 +83,12 @@ Prints the 24-word **Recovery Phrase** once. Write it on paper and keep it in mo
 
 ```sh
 docker run -d --name keepsafe --restart unless-stopped -v keepsafe-data:/data \
-  -e TS_AUTHKEY -e TELEGRAM_API_ID -e TELEGRAM_API_HASH keepsafe
+  -e TELEGRAM_API_ID -e TELEGRAM_API_HASH keepsafe
 ```
 
 (or `keepsafe serve /path/to/config.json` without Docker).
 
-The Gateway starts **Locked**. From a Device on your tailnet, `GET https://<hostname>.<tailnet>.ts.net/status` reports `{"state":"locked"}`, and every other path returns `423`.
-
-Build with `CGO_ENABLED=0` (as the container image does); the Tailscale libraries don't link with cgo on macOS.
+The Gateway starts **Locked**. From a Device signed in through Access, `GET https://<your hostname>/status` reports `{"state":"locked"}`, and every other path returns `423`.
 
 For local development only, `--insecure-direct` allows starting without a `proxy`.
 
@@ -107,11 +109,13 @@ After Unlock the Gateway connects to Telegram, and `GET /status` shows `"storage
 
 ## Unlock and Lock
 
-After every start the Gateway is Locked. From a Device on your tailnet:
+After every start the Gateway is Locked. From a Device signed in through Access, fetch a CSRF token (`GET /csrf-token`) and send it back:
 
 ```sh
-curl -X POST https://<hostname>.<tailnet>.ts.net/unlock -d '{"phrase":"word1 word2 ... word24"}'
+curl -X POST https://<your hostname>/unlock -H "X-CSRF-Token: $TOKEN" -d '{"phrase":"word1 word2 ... word24"}'
 ```
+
+(`curl` also needs your Access cookie or token; the web app does all of this for you.)
 
 `204` means Unlocked. `401` is a wrong phrase, `400` a malformed one (a mistyped word is caught by the checksum). After a wrong attempt that Device must wait 1s, then 2s, 4s and so on up to 15 minutes (`429` with `Retry-After`).
 
@@ -133,15 +137,16 @@ A Locked drive is safe against all of these. An Unlocked drive is as safe as the
 
 ## Manual checklist
 
-CI uses fakes for the tailnet and Telegram, so run this once against the real services after any change to the Gateway's startup, tailnet or Telegram code:
+CI uses fakes for Cloudflare and Telegram, so run this once against the real services after any change to the Gateway's startup, Access or Telegram code:
 
 - [ ] `init` prints a 24-word phrase; a second `init` refuses.
 - [ ] `serve` without `proxy` refuses to start.
-- [ ] The Gateway appears on your tailnet as `<hostname>`, and `https://<hostname>.<tailnet>.ts.net/status` returns `{"state":"locked",...}` from your own Device.
-- [ ] The same URL from a Device signed in as a different tailnet user returns `403`.
+- [ ] `https://<your hostname>/status` returns `{"state":"locked",...}` after you sign in through Access as the Owner.
+- [ ] Signing in as a different email is refused by Access; a request straight to the Gateway's port with no token (or only an identity header) returns `403`.
+- [ ] A `POST` without the CSRF token returns `403`.
 - [ ] Any other path returns `423` while Locked.
 - [ ] `login` succeeds with the Storage Account, and `data_dir` then holds a `telegram-session` file with no readable text in it.
 - [ ] Unlock with a wrong phrase gives `401` and then `429`; with the right phrase `204`, and `/status` shows `"storage":"connected as <username>"`.
 - [ ] Traffic reaches Telegram only through the proxy (check the proxy's connection log).
 - [ ] Lock returns `/status` to `"locked"` and `"storage":"disconnected"`.
-- [ ] Restart the container: the Gateway is Locked and the tailnet join does not need `TS_AUTHKEY` again.
+- [ ] Restart the container: the Gateway is Locked and the tunnel reconnects by itself.
