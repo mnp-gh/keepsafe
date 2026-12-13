@@ -1,6 +1,6 @@
 // Package config loads the Gateway's settings from one JSON file.
 //
-// Secrets (the Tailscale auth key, Telegram api_id and api_hash) come from
+// Secrets (the Telegram api_id and api_hash) come from
 // environment variables, never from this file; each is read by the part of
 // the Gateway that uses it.
 package config
@@ -18,10 +18,16 @@ type Config struct {
 	// DataDir is the Gateway's only volume. It holds everything the Gateway
 	// keeps on disk and must be private to the Gateway's user.
 	DataDir string `json:"data_dir"`
-	// OwnerLogin is the one tailnet login allowed to call the Gateway.
+	// OwnerLogin is the one Cloudflare Access email allowed to call the Gateway.
 	OwnerLogin string `json:"owner_login"`
-	// Hostname is the Gateway's name on the tailnet.
-	Hostname string `json:"hostname"`
+	// AccessTeamDomain is the Cloudflare Access team domain that signs the
+	// tokens, such as "myteam.cloudflareaccess.com".
+	AccessTeamDomain string `json:"access_team_domain"`
+	// AccessAudience is the Access application's audience (AUD) tag.
+	AccessAudience string `json:"access_audience"`
+	// Listen is where the Gateway serves plain HTTP for cloudflared. It
+	// defaults to 127.0.0.1:8080.
+	Listen string `json:"listen"`
 	// Proxy is the SOCKS5 address all Telegram traffic must go through.
 	Proxy string `json:"proxy"`
 }
@@ -36,6 +42,9 @@ func Load(path string) (Config, error) {
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return Config{}, fmt.Errorf("parse %s: %w", path, err)
 	}
+	if cfg.Listen == "" {
+		cfg.Listen = "127.0.0.1:8080"
+	}
 	return cfg, cfg.validate()
 }
 
@@ -45,8 +54,10 @@ func (cfg Config) validate() error {
 		return errors.New("config: data_dir is required")
 	case cfg.OwnerLogin == "":
 		return errors.New("config: owner_login is required")
-	case cfg.Hostname == "":
-		return errors.New("config: hostname is required")
+	case cfg.AccessTeamDomain == "":
+		return errors.New("config: access_team_domain is required")
+	case cfg.AccessAudience == "":
+		return errors.New("config: access_audience is required")
 	}
 	return nil
 }

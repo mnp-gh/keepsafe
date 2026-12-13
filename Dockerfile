@@ -9,7 +9,7 @@ RUN mkdir /data && chmod 700 /data
 FROM --platform=linux/arm64 gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /keepsafe /keepsafe
 COPY --from=build --chown=65532:65532 /data /data
-# The only volume: config.json, tsnet state, key-check, sealed Telegram session.
+# The only volume: config.json, key-check, sealed Telegram session.
 VOLUME /data
 ENTRYPOINT ["/keepsafe"]
 CMD ["serve", "/data/config.json"]

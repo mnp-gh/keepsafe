@@ -1,0 +1,196 @@
+package access
+
+import (
+	"context"
+	"crypto"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	keyTTL      = time.Hour
+	minRefetch  = time.Minute
+	clockLeeway = 30 * time.Second
+)
+
+// KeyFetcher returns the team's token-signing keys by key id. It is injected so
+// tests need no real Cloudflare.
+type KeyFetcher func(ctx context.Context) (map[string]*rsa.PublicKey, error)
+
+// Verifier checks Cloudflare Access tokens: RS256 signature against the team's
+// keys, issuer, audience, expiry and a non-empty email.
+type Verifier struct {
+	issuer, audience string
+	fetch            KeyFetcher
+	now              func() time.Time
+
+	mu      sync.Mutex
+	keys    map[string]*rsa.PublicKey
+	fetched time.Time
+}
+
+// NewVerifier accepts tokens issued by teamDomain (such as
+// "myteam.cloudflareaccess.com") for the Access application audience.
+func NewVerifier(teamDomain, audience string, fetch KeyFetcher) *Verifier {
+	return &Verifier{issuer: "https://" + teamDomain, audience: audience, fetch: fetch, now: time.Now}
+}
+
+// Email is an Identity: the verified email in the request's Access token.
+func (v *Verifier) Email(r *http.Request) (string, error) {
+	parts := strings.Split(r.Header.Get(TokenHeader), ".")
+	if len(parts) != 3 {
+		return "", errors.New("access: missing or malformed token")
+	}
+	var header struct{ Alg, Kid string }
+	if err := decodePart(parts[0], &header); err != nil {
+		return "", err
+	}
+	if header.Alg != "RS256" {
+		return "", fmt.Errorf("access: unexpected algorithm %q", header.Alg)
+	}
+	key, err := v.key(r.Context(), header.Kid)
+	if err != nil {
+		return "", err
+	}
+	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		return "", errors.New("access: malformed signature")
+	}
+	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+	if err := rsa.VerifyPKCS1v15(key, crypto.SHA256, digest[:], signature); err != nil {
+		return "", errors.New("access: bad signature")
+	}
+
+	var claims struct {
+		Iss   string   `json:"iss"`
+		Aud   audience `json:"aud"`
+		Exp   int64    `json:"exp"`
+		Nbf   int64    `json:"nbf"`
+		Email string   `json:"email"`
+	}
+	if err := decodePart(parts[1], &claims); err != nil {
+		return "", err
+	}
+	now := v.now()
+	switch {
+	case claims.Iss != v.issuer:
+		return "", errors.New("access: wrong issuer")
+	case !claims.Aud.has(v.audience):
+		return "", errors.New("access: wrong audience")
+	case claims.Exp == 0 || now.After(time.Unix(claims.Exp, 0).Add(clockLeeway)):
+		return "", errors.New("access: token expired")
+	case claims.Nbf != 0 && now.Add(clockLeeway).Before(time.Unix(claims.Nbf, 0)):
+		return "", errors.New("access: token not yet valid")
+	case claims.Email == "":
+		return "", errors.New("access: token has no email")
+	}
+	return claims.Email, nil
+}
+
+// key returns the signing key for kid, refetching when the cache is stale or
+// the key is unknown (a rotation), but at most once a minute.
+func (v *Verifier) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	age := v.now().Sub(v.fetched)
+	if key, ok := v.keys[kid]; ok && age < keyTTL {
+		return key, nil
+	}
+	if age >= minRefetch {
+		keys, err := v.fetch(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("access: fetch keys: %w", err)
+		}
+		v.keys, v.fetched = keys, v.now()
+	}
+	key, ok := v.keys[kid]
+	if !ok {
+		return nil, errors.New("access: unknown signing key")
+	}
+	return key, nil
+}
+
+func decodePart(part string, into any) error {
+	raw, err := base64.RawURLEncoding.DecodeString(part)
+	if err != nil {
+		return errors.New("access: malformed token")
+	}
+	if err := json.Unmarshal(raw, into); err != nil {
+		return errors.New("access: malformed token")
+	}
+	return nil
+}
+
+// audience is the "aud" claim, which is a string or a list of strings.
+type audience []string
+
+func (a *audience) UnmarshalJSON(raw []byte) error {
+	var many []string
+	if json.Unmarshal(raw, &many) == nil {
+		*a = many
+		return nil
+	}
+	var one string
+	if err := json.Unmarshal(raw, &one); err != nil {
+		return err
+	}
+	*a = audience{one}
+	return nil
+}
+
+func (a audience) has(want string) bool {
+	for _, got := range a {
+		if got == want {
+			return true
+		}
+	}
+	return false
+}
+
+// FetchKeys reads the team's signing keys from its certs URL,
+// https://<team domain>/cdn-cgi/access/certs.
+func FetchKeys(certsURL string) KeyFetcher {
+	client := &http.Client{Timeout: 10 * time.Second}
+	return func(ctx context.Context) (map[string]*rsa.PublicKey, error) {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, certsURL, nil)
+		if err != nil {
+			return nil, err
+		}
+		response, err := client.Do(request)
+		if err != nil {
+			return nil, err
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("%s", response.Status)
+		}
+		var body struct {
+			Keys []struct{ Kid, Kty, N, E string } `json:"keys"`
+		}
+		if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+			return nil, err
+		}
+		keys := map[string]*rsa.PublicKey{}
+		for _, jwk := range body.Keys {
+			n, errN := base64.RawURLEncoding.DecodeString(jwk.N)
+			e, errE := base64.RawURLEncoding.DecodeString(jwk.E)
+			if jwk.Kty != "RSA" || errN != nil || errE != nil {
+				continue
+			}
+			keys[jwk.Kid] = &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(new(big.Int).SetBytes(e).Int64())}
+		}
+		if len(keys) == 0 {
+			return nil, errors.New("no usable keys")
+		}
+		return keys, nil
+	}
+}

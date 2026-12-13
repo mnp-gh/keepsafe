@@ -16,7 +16,7 @@ func writeConfig(t *testing.T, body string) string {
 	return path
 }
 
-const valid = `{"data_dir":"/data","owner_login":"me@example.com","hostname":"keepsafe","proxy":"127.0.0.1:1080"}`
+const valid = `{"data_dir":"/data","owner_login":"me@example.com","access_team_domain":"team.cloudflareaccess.com","access_audience":"aud","proxy":"127.0.0.1:1080"}`
 
 func TestLoadValid(t *testing.T) {
 	if _, err := Load(writeConfig(t, valid)); err != nil {
@@ -25,7 +25,7 @@ func TestLoadValid(t *testing.T) {
 }
 
 func TestLoadRequiredFields(t *testing.T) {
-	for _, field := range []string{"data_dir", "owner_login", "hostname"} {
+	for _, field := range []string{"data_dir", "owner_login", "access_team_domain", "access_audience"} {
 		body := strings.Replace(valid, `"`+field+`"`, `"x_`+field+`"`, 1)
 		if _, err := Load(writeConfig(t, body)); err == nil || !strings.Contains(err.Error(), field) {
 			t.Errorf("missing %s: err = %v", field, err)
@@ -33,8 +33,18 @@ func TestLoadRequiredFields(t *testing.T) {
 	}
 }
 
+func TestListenDefaultsToLoopback(t *testing.T) {
+	cfg, err := Load(writeConfig(t, valid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Listen != "127.0.0.1:8080" {
+		t.Errorf("Listen = %q", cfg.Listen)
+	}
+}
+
 func TestProxyOptionalOnlyWithInsecureDirect(t *testing.T) {
-	body := `{"data_dir":"/data","owner_login":"me@example.com","hostname":"keepsafe"}`
+	body := `{"data_dir":"/data","owner_login":"me@example.com","access_team_domain":"team.cloudflareaccess.com","access_audience":"aud"}`
 	cfg, err := Load(writeConfig(t, body))
 	if err != nil {
 		t.Fatal(err)
