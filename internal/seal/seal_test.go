@@ -143,7 +143,7 @@ func TestStructuralAttacks(t *testing.T) {
 
 func TestHeader(t *testing.T) {
 	sealed := mustSeal(t, testKey, testContext, []byte("x"))
-	h, err := ParseHeader(sealed)
+	h, err := parseHeader(sealed)
 	if err != nil {
 		t.Fatal(err)
 	}
