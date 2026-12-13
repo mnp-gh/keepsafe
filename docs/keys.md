@@ -23,6 +23,8 @@ Each sealed object also gets two fresh layer keys (AES-256-GCM and XChaCha20-Pol
 | Data Key | 256 random bits per Version | Wrapped, inside that Version's Journal record | One Version's Chunks | Re-derivable by unwrapping | One Version readable | M1 done |
 | Session key | HKDF(Master Key, `keepsafe/v1/telegram-session`) | Memory only | The Telegram session file on the Gateway's disk | Re-derivable | The Storage Account session can be stolen from the disk file | M2 |
 | Key-check key | HKDF(Master Key, `keepsafe/v1/key-check`) | Memory only | A tiny known-constant file used to verify the phrase at Unlock | Re-derivable | Nothing of value (the constant is public) | M2 |
+| Transport key pair | HPKE `DeriveKeyPair` from Master Key material (`keepsafe/v1/transport-kem`), KEM `MLKEM768X25519` | Private half: memory only. Public half: shown at `init`, served to the browser, pinned by it. | Wrapped Upload Keys in transit (ADR-0006) | Re-derivable | Uploads recorded in transit can be unwrapped | Planned |
+| Upload Key | 256 random bits per upload, made in the browser | Browser memory, and the Gateway's memory while it unwraps | One upload's chunks in transit | Upload fails and is retried | That upload's recorded ciphertext is readable | Planned |
 | Staging / cache key | to be decided in M3 | Memory only | Staged files and the read cache on disk (ADR-0002) | Staged-but-unStored data lost | Cached plaintext readable | M3, undecided |
 
 Rotating the Master Key (a Rekey) is not in v1. The header's Master Key epoch is the hook for it.
@@ -31,8 +33,8 @@ Rotating the Master Key (a Rekey) is not in v1. The header's Master Key epoch is
 
 | Secret | Purpose | Where it lives | Notes | Status |
 |---|---|---|---|---|
-| Tailscale auth key (`tag:keepsafe`) | One-time admission of the Gateway to the tailnet | Environment variable at first start | Make it one-use and expiring; discard after first start | M2 |
-| tsnet node key | The Gateway's identity on the tailnet | tsnet state in the data directory | Strict file permissions. Treat as a secret. It is not the Master Key. Not sealed, since it's needed before Unlock. | M2 |
+| Cloudflare Tunnel token | Lets `cloudflared` connect the Gateway to Cloudflare | Environment variable for the `cloudflared` container | Replaces the Tailscale auth key and tsnet node key (ADR-0006) | Planned |
+| Cloudflare Access team domain and audience | The Gateway uses them to verify Access tokens | Config file | Not secrets | Planned |
 | Telegram `api_id` / `api_hash` | Identifies the app to Telegram | Environment variables | Per-app, not per-user. Not secret from Telegram. | M2 |
 | Telegram session | Keeps the Storage Account logged in | Data directory, sealed under the session key | Created by `keepsafe login`. Unreadable while Locked. | M2 |
 | Storage Account phone, login code, 2FA password | One-time login | Typed at the prompt, never stored | | M2 |

@@ -1,6 +1,6 @@
 # The Gateway encrypts, not the Devices
 
-All content and metadata are encrypted by the Gateway before anything reaches Telegram. Devices send plaintext to the Gateway over a private network. We chose this over true end-to-end encryption on each Device because Device-side crypto would have to be built three times (browser, iOS File Provider, Mac) and would push thumbnails, previews and search onto every Device.
+All content and metadata are encrypted by the Gateway before anything reaches Telegram. Devices send plaintext to the Gateway over a private network. (Amended by [ADR-0006](./0006-cloudflare-tunnel-with-browser-wrapped-upload-keys.md): uploads now arrive encrypted under a browser-made key that the Gateway unwraps; the Gateway still holds the Master Key.) We chose this over true end-to-end encryption on each Device because Device-side crypto would have to be built three times (browser, iOS File Provider, Mac) and would push thumbnails, previews and search onto every Device.
 
 The Master Key is 256 random bits whose only lasting form is the Owner's 24-word Recovery Phrase. It is never stored in Telegram, the Mirror or on the Gateway's disk, not even wrapped by a passphrase, because a wrapped copy kept anywhere permanent can be attacked by guessing passphrases offline forever. Without a stored copy, an attacker holding everything in Telegram faces a 256-bit random key (128-bit even against a quantum computer).
 

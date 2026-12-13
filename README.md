@@ -1,6 +1,6 @@
 # Keepsafe
 
-A personal, iCloud-Drive-like file drive whose bytes live, encrypted, in a Storage Backend (a dedicated Telegram account in v1, swappable later) and fronted by a single Go service (the **Gateway**, built on [gotd](https://github.com/gotd/td)) reached over Tailscale.
+A personal, iCloud-Drive-like file drive whose bytes live, encrypted, in a Storage Backend (a dedicated Telegram account in v1, swappable later) and fronted by a single Go service (the **Gateway**, built on [gotd](https://github.com/gotd/td)) reached through a Cloudflare Tunnel.
 
 Status: M2 (Gateway skeleton) in progress. See the [milestones](https://github.com/mnp-gh/keepsafe/milestones) for the v1 plan.
 
@@ -10,12 +10,13 @@ Status: M2 (Gateway skeleton) in progress. See the [milestones](https://github.c
 - [`docs/adr/`](./docs/adr/): why the big decisions went the way they did.
   - [0001](./docs/adr/0001-telegram-is-the-source-of-truth.md) Telegram is the source of truth; the Index is disposable
   - [0002](./docs/adr/0002-gateway-encrypts-not-devices.md) The Gateway encrypts, not the Devices
-  - [0003](./docs/adr/0003-tailscale-not-cloudflare-for-device-access.md) Devices reach the Gateway over Tailscale, not Cloudflare Tunnel
+  - [0003](./docs/adr/0003-tailscale-not-cloudflare-for-device-access.md) Devices reach the Gateway over Tailscale, not Cloudflare Tunnel (superseded by 0006)
   - [0004](./docs/adr/0004-symmetric-only-double-layer-format.md) Stored data uses symmetric, two-layer encryption only
   - [0005](./docs/adr/0005-telegram-session-sealed-under-master-key.md) The Telegram session is sealed under the Master Key, so a Locked Gateway is offline
+  - [0006](./docs/adr/0006-cloudflare-tunnel-with-browser-wrapped-upload-keys.md) Devices reach the Gateway over Cloudflare Tunnel, with browser-wrapped upload keys
 - [`docs/keys.md`](./docs/keys.md): every key and secret, where it lives and what a leak or loss means.
 - `docs/setup.md`: how to deploy and bring up the Gateway (written in M2).
 
 ## v1 in one paragraph
 
-One Owner. A web app (works on Android, Mac and iPhone browsers) talks to the Gateway over Tailscale. Saves are Staged on the Gateway and Stored to Telegram in the background as 128 MB-max encrypted Chunks, with every change recorded in an encrypted Journal so the whole drive can be rebuilt from Telegram plus the Owner's 24-word Recovery Phrase. Versions and Trash are kept for 30 days, concurrent edits produce Conflict Copies, and Mirrored Folders are also copied to a Backblaze B2 bucket. Native Mac and iOS File Provider apps are phase 2.
+One Owner. A web app (works on Android, Mac and iPhone browsers) talks to the Gateway through a Cloudflare Tunnel, encrypting uploads in the browser. Saves are Staged on the Gateway and Stored to Telegram in the background as 128 MB-max encrypted Chunks, with every change recorded in an encrypted Journal so the whole drive can be rebuilt from Telegram plus the Owner's 24-word Recovery Phrase. Versions and Trash are kept for 30 days, concurrent edits produce Conflict Copies, and Mirrored Folders are also copied to a Backblaze B2 bucket. Native Mac and iOS File Provider apps are phase 2.
