@@ -1,15 +1,20 @@
-# Devices reach the Gateway over Cloudflare Tunnel, with browser-wrapped upload keys
+# Devices reach the Gateway over Cloudflare Tunnel, with a browser-wrapped Session Secret
 
 Devices reach the Gateway through Cloudflare Tunnel, authenticated by Cloudflare Access, instead of over Tailscale. This supersedes [ADR-0003](./0003-tailscale-not-cloudflare-for-device-access.md). We chose it because the rest of the home lab already runs behind Cloudflare, and because it lets a browser on any machine reach the drive with no app to install.
 
-Cloudflare's proxy ends TLS at its edge, so it can read anything sent in plaintext. To keep file contents out of its reach, the browser encrypts each upload itself:
+Cloudflare's proxy ends TLS at its edge, so it can read anything sent in plaintext, in either direction. To keep file contents out of its reach, the browser and the Gateway share a **Session Secret** that Cloudflare never sees, and every file travels encrypted under keys derived from it:
 
-- The browser makes a fresh random 256-bit **Upload Key**, encrypts the file's chunks with it using the `seal` format (compiled to WebAssembly), and wraps the Upload Key with HPKE (`crypto/hpke`) to the Gateway's transport public key.
+- At the start of a session the browser makes a random 256-bit Session Secret and wraps it with HPKE (`crypto/hpke`) to the Gateway's transport public key, binding the Owner's Access identity in the HPKE `info`. The Gateway unwraps it and holds it in pinned memory (`guard`) for the session.
 - The HPKE suite is fixed: KEM `MLKEM768X25519`, KDF `HKDFSHA256`, AEAD `AES256GCM`. ML-KEM hybridised with X25519 resists a quantum computer decrypting recorded traffic later, and a flaw in either algorithm alone exposes nothing, matching [ADR-0004](./0004-symmetric-only-double-layer-format.md).
-- The Gateway unwraps the Upload Key, decrypts, and re-seals under its own Data Key as before. The Gateway still holds the Master Key and still Unlocks ([ADR-0002](./0002-gateway-encrypts-not-devices.md), [ADR-0005](./0005-telegram-session-sealed-under-master-key.md)), so thumbnails, previews and search keep working on the Gateway. Only what is stored stays symmetric-only; HPKE is used for transport and never appears in the stored format.
-- The Gateway's transport key pair is derived from the Master Key (HPKE `DeriveKeyPair`), so there is no new secret to store and a Locked Gateway cannot receive uploads. `keepsafe init` shows the public key's fingerprint, and the browser pins it the first time it connects.
+- **Uploads:** the browser encrypts each file's chunks with the `seal` format (compiled to WebAssembly) under a key derived from the Session Secret with HKDF, using a label for the direction and the object. The Gateway decrypts and re-seals under its own Data Key as before.
+- **Downloads:** the Gateway encrypts the stream with `seal` under a key derived the same way (a different direction label), and the browser decrypts it in WebAssembly. Ranges work because `seal` reads by segment.
+- Because only the Gateway can unwrap the Session Secret, data that opens under a derived key is also authenticated: a Cloudflare that tampers with or forges content in either direction makes it fail to open. The request path and object or Version identifier go in as associated data, so a valid response cannot be swapped for another or replayed against a different object.
+- A session ends on logout, after an expiry, or when the Gateway Locks or restarts. Lock wipes every Session Secret. Compromise of one Session Secret exposes that session only; compromise of the Gateway's transport private key (derived from the Master Key) exposes wrapped Session Secrets, but that already means the Master Key is lost.
+- The Gateway still holds the Master Key and still Unlocks ([ADR-0002](./0002-gateway-encrypts-not-devices.md), [ADR-0005](./0005-telegram-session-sealed-under-master-key.md)), so thumbnails, previews and search keep working on the Gateway for ordinary files. Only what is stored stays symmetric-only; HPKE is used for transport and never appears in the stored format.
+- The Gateway's transport key pair is derived from the Master Key (HPKE `DeriveKeyPair`), so there is no new secret to store and a Locked Gateway cannot receive sessions. `keepsafe init` shows the public key's fingerprint, and the browser pins it the first time it connects.
 - Uploads go in chunks well under Cloudflare's 100 MB request limit.
 - The Gateway verifies the Cloudflare Access token on every request (signature, audience, expiry, and an email equal to the Owner's login). It does not trust the header alone.
+- An optional per-file word, at least 10 characters, is derived in the browser with Argon2id and never sent. It is an inner layer, so the Gateway cannot read a word-locked file; the browser decrypts it, and remembers the word in memory for the session.
 
 ## What this does not protect against
 
@@ -21,6 +26,7 @@ Cloudflare's proxy ends TLS at its edge, so it can read anything sent in plainte
 
 - **Keep Tailscale ([ADR-0003](./0003-tailscale-not-cloudflare-for-device-access.md))**: nothing is exposed to a third party, but every Device needs the app and a browser on a machine the Owner does not control cannot reach the drive.
 - **Cloudflare Tunnel with plaintext in transit**: simplest, but Cloudflare could read every file.
+- **HPKE to a browser public key for each download**: protects confidentiality, but plain HPKE does not authenticate the sender, so a tampering Cloudflare could feed the browser forged files. The shared Session Secret gives authenticity as well.
 - **A key sent by the server, or derived from a CSRF token**: rejected, because the key travels through Cloudflare and so does not hide anything from it.
 - **The Signal protocol**: fits the shape, but its ratcheting state, its library situation and its design for long message streams are far heavier than a one-shot upload needs. HPKE does the one job we need.
 - **Cloudflare WARP private network or Tailscale Funnel**: still a client app, or a public exposure with its own trade-offs; not pursued.
@@ -34,5 +40,5 @@ Cloudflare's proxy ends TLS at its edge, so it can read anything sent in plainte
 
 ## Open questions
 
-- A per-file word, derived in the browser and never sent, as an extra lock (minimum strength, and whether its thumbnail is sealed under the word or the Master Key).
-- Whether filenames are chosen at upload and encrypted in the same payload.
+- Session lifetime and rotation.
+- Whether the Session Secret survives a page reload, which means holding it in browser storage, or is made again each time.
