@@ -55,3 +55,17 @@ func TestCleanupReportsDamagedVersionsAndDeletesNothing(t *testing.T) {
 		t.Error("deleted the damaged Version's remaining Chunk")
 	}
 }
+
+func TestCleanupKeepsChunksOnlyARestoredVersionUses(t *testing.T) {
+	now := time.Now()
+	channel, key := &storagetest.Channel{Now: func() time.Time { return now }}, keys.NewMasterKey()
+	original := store(t, channel, key, pattern(100))
+
+	// The original has Expired; only its restored copy is left in the Index.
+	if _, err := Cleanup(ctx, channel, []Version{original.Restored()}, now.Add(2*OrphanAge)); err != nil {
+		t.Fatal(err)
+	}
+	if channel.Data(original.Chunks[0].MessageID) == nil {
+		t.Error("deleted a Chunk a restored Version shares")
+	}
+}

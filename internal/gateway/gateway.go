@@ -24,6 +24,7 @@ import (
 const (
 	firstBackoff = time.Second
 	maxBackoff   = 15 * time.Minute
+	tidyInterval = 24 * time.Hour
 )
 
 // Gateway holds the Locked/Unlocked state and, while Unlocked, the Master Key.
@@ -210,6 +211,22 @@ func (gateway *Gateway) openDrive(ctx context.Context, backend storage.Backend, 
 		state = fmt.Sprintf("ready, %d damaged Versions", len(opened.Damaged))
 	}
 	gateway.setDrive(ctx, state, opened)
+	go gateway.tidyDaily(ctx, opened)
+}
+
+// tidyDaily Expires and Purges what is due: at once, to catch up on the time
+// spent Locked, and then once a day until this Unlocked period ends.
+func (gateway *Gateway) tidyDaily(ctx context.Context, opened *drive.Drive) {
+	for {
+		if err := opened.Tidy(ctx, gateway.now()); err != nil && ctx.Err() == nil {
+			log.Printf("Tidy: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(tidyInterval):
+		}
+	}
 }
 
 func (gateway *Gateway) setDrive(ctx context.Context, state string, opened *drive.Drive) {

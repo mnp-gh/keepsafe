@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -16,12 +17,20 @@ import (
 
 // Entry is a file or folder. Its JSON form is part of the Snapshot format.
 type Entry struct {
-	ID       journal.EntryID   `json:"id"`
-	Parent   journal.EntryID   `json:"parent,omitempty"`
-	Name     string            `json:"name"`
-	Folder   bool              `json:"folder,omitempty"`
-	Versions []content.Version `json:"versions,omitempty"` // oldest first
-	Trashed  time.Time         `json:"trashed,omitzero"`   // when it went to the Trash; zero if it isn't there
+	ID       journal.EntryID `json:"id"`
+	Parent   journal.EntryID `json:"parent,omitempty"`
+	Name     string          `json:"name"`
+	Folder   bool            `json:"folder,omitempty"`
+	Versions []Version       `json:"versions,omitempty"` // oldest first
+	Trashed  time.Time       `json:"trashed,omitzero"`   // when it went to the Trash; zero if it isn't there
+	Mirrored bool            `json:"mirrored,omitempty"` // marked as a Mirrored Folder, which covers its whole subtree
+}
+
+// Version is a stored Version and when the Index first applied it. An earlier
+// Version is superseded at the time the next one was added.
+type Version struct {
+	content.Version
+	Added time.Time `json:"added"`
 }
 
 // Index implements journal.State.
@@ -47,6 +56,23 @@ func (index *Index) Snapshot() ([]byte, error) {
 	index.mu.RLock()
 	defer index.mu.RUnlock()
 	return json.Marshal(index.entries) // map keys are sorted, so equal Indexes give equal bytes
+}
+
+// Fits reports whether changes would all apply, in order, without applying
+// them.
+//
+// shortcut: it copies every Entry; keep a log of undoable Changes instead if
+// the Index grows past a few hundred thousand Entries.
+func (index *Index) Fits(changes ...journal.Change) error {
+	index.mu.RLock()
+	trial := &Index{entries: make(map[journal.EntryID]*Entry, len(index.entries))}
+	for id, entry := range index.entries {
+		copied := *entry
+		copied.Versions = slices.Clip(copied.Versions) // appends in the trial must not reach the real Index
+		trial.entries[id] = &copied
+	}
+	index.mu.RUnlock()
+	return trial.Apply(journal.Record{Time: time.Now(), Changes: changes}) // a zero time would make Delete a no-op
 }
 
 // Apply skips any Change that doesn't fit the Index, and reports it.
@@ -80,19 +106,157 @@ func (index *Index) apply(change journal.Change, at time.Time) error {
 		if entry.Folder || change.Version == nil {
 			return errors.New("only a file gets Versions")
 		}
-		entry.Versions = append(entry.Versions, *change.Version)
+		entry.Versions = append(entry.Versions, Version{*change.Version, at})
 	case journal.Rename:
 		entry.Name = change.Name
 	case journal.Move:
+		if err := index.checkMove(entry, change.Parent); err != nil {
+			return err
+		}
 		entry.Parent = change.Parent
 	case journal.Delete:
 		entry.Trashed = at
+	case journal.Restore:
+		if entry.Trashed.IsZero() {
+			return errors.New("not in the Trash")
+		}
+		entry.Trashed = time.Time{}
+		if change.Name != "" {
+			entry.Name = change.Name
+		}
+	case journal.Expire:
+		position := slices.IndexFunc(entry.Versions, func(version Version) bool { return version.ID == change.VersionID })
+		if position < 0 {
+			return errors.New("no such Version")
+		}
+		if position == len(entry.Versions)-1 {
+			return errors.New("the newest Version never Expires")
+		}
+		entry.Versions = slices.Delete(slices.Clone(entry.Versions), position, position+1)
 	case journal.Purge:
+		if !index.inTrash(entry) {
+			return errors.New("only an Entry in the Trash can be Purged")
+		}
 		delete(index.entries, change.Entry)
+	case journal.Mirror:
+		if !entry.Folder {
+			return errors.New("only a folder can be a Mirrored Folder")
+		}
+		if index.mirrored(entry) {
+			return errors.New("already in a Mirrored Folder")
+		}
+		for _, other := range index.entries {
+			if other.Mirrored && index.within(other, entry.ID) {
+				return errors.New("a folder inside it is still a Mirrored Folder")
+			}
+		}
+		entry.Mirrored = true
+	case journal.Unmirror:
+		if !entry.Mirrored {
+			return errors.New("not a Mirrored Folder; a folder inside one can't be unmarked on its own")
+		}
+		entry.Mirrored = false
 	default:
 		return errors.New("unknown kind of Change")
 	}
 	return nil
+}
+
+// checkMove refuses a move into a missing folder, a file, the Trash, or the
+// Entry itself or one of its descendants. Callers hold mu.
+func (index *Index) checkMove(entry *Entry, parentID journal.EntryID) error {
+	if parentID == "" {
+		return nil
+	}
+	parent := index.entries[parentID]
+	switch {
+	case parent == nil || !parent.Folder:
+		return errors.New("can only move into a folder")
+	case parent.ID == entry.ID || index.within(parent, entry.ID):
+		return errors.New("can't move a folder into itself")
+	case index.inTrash(parent):
+		return errors.New("can't move into a folder in the Trash")
+	}
+	return nil
+}
+
+// ancestors calls yield with each folder above entry, nearest first. Callers
+// hold mu.
+func (index *Index) ancestors(entry *Entry, yield func(*Entry) bool) {
+	for range len(index.entries) { // bounded, so a damaged Index with a cycle can't hang
+		entry = index.entries[entry.Parent]
+		if entry == nil || !yield(entry) {
+			return
+		}
+	}
+}
+
+// within reports whether entry is below the folder ancestorID. Callers hold mu.
+func (index *Index) within(entry *Entry, ancestorID journal.EntryID) bool {
+	found := false
+	index.ancestors(entry, func(ancestor *Entry) bool {
+		found = ancestor.ID == ancestorID
+		return !found
+	})
+	return found
+}
+
+// inTrash reports whether entry, or a folder above it, is in the Trash.
+// Callers hold mu.
+func (index *Index) inTrash(entry *Entry) bool {
+	trashed := !entry.Trashed.IsZero()
+	index.ancestors(entry, func(ancestor *Entry) bool {
+		trashed = trashed || !ancestor.Trashed.IsZero()
+		return !trashed
+	})
+	return trashed
+}
+
+// mirrored reports whether entry is a Mirrored Folder or inside one. Callers
+// hold mu.
+func (index *Index) mirrored(entry *Entry) bool {
+	marked := entry.Mirrored
+	index.ancestors(entry, func(ancestor *Entry) bool {
+		marked = marked || ancestor.Mirrored
+		return !marked
+	})
+	return marked
+}
+
+// Entry returns a copy of one Entry.
+func (index *Index) Entry(id journal.EntryID) (Entry, bool) {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	entry := index.entries[id]
+	if entry == nil {
+		return Entry{}, false
+	}
+	return *entry, true
+}
+
+// Ancestors returns copies of the folders above an Entry, nearest first.
+func (index *Index) Ancestors(id journal.EntryID) []Entry {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	var ancestors []Entry
+	if entry := index.entries[id]; entry != nil {
+		index.ancestors(entry, func(ancestor *Entry) bool {
+			ancestors = append(ancestors, *ancestor)
+			return true
+		})
+	}
+	return ancestors
+}
+
+// Entries returns a copy of every Entry, including those in the Trash.
+func (index *Index) Entries() []Entry {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	entries := make([]Entry, 0, len(index.entries))
+	for _, entry := range index.entries {
+		entries = append(entries, *entry)
+	}
+	return entries
 }
 
 // Versions returns every Version the Index refers to, including old ones
@@ -102,7 +266,9 @@ func (index *Index) Versions() []content.Version {
 	defer index.mu.RUnlock()
 	var versions []content.Version
 	for _, entry := range index.entries {
-		versions = append(versions, entry.Versions...)
+		for _, version := range entry.Versions {
+			versions = append(versions, version.Version)
+		}
 	}
 	return versions
 }

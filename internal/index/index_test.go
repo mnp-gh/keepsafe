@@ -71,3 +71,99 @@ func TestSnapshotRestores(t *testing.T) {
 		t.Errorf("restored Index differs:\n%s\n%s", again, snapshot)
 	}
 }
+
+func TestApplyNewKinds(t *testing.T) {
+	index := New()
+	added := time.Unix(1_000, 0)
+	err := index.Apply(journal.Record{Time: added, Changes: []journal.Change{
+		{Kind: journal.Create, Entry: "docs", Name: "Docs", Folder: true},
+		{Kind: journal.Create, Entry: "f", Parent: "docs", Name: "a.txt"},
+		{Kind: journal.NewVersion, Entry: "f", Version: &content.Version{ID: "v1"}},
+		{Kind: journal.NewVersion, Entry: "f", Version: &content.Version{ID: "v2"}},
+		{Kind: journal.Expire, Entry: "f", VersionID: "v1"},
+		{Kind: journal.Delete, Entry: "f"},
+		{Kind: journal.Restore, Entry: "f", Name: "a (2).txt"},
+		{Kind: journal.Mirror, Entry: "docs"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := index.entries["f"]
+	if len(file.Versions) != 1 || file.Versions[0].ID != "v2" || !file.Versions[0].Added.Equal(added) {
+		t.Errorf("versions = %+v", file.Versions)
+	}
+	if !file.Trashed.IsZero() || file.Name != "a (2).txt" || !index.entries["docs"].Mirrored {
+		t.Errorf("file = %+v, docs = %+v", file, index.entries["docs"])
+	}
+	if err := index.Apply(journal.Record{Changes: []journal.Change{{Kind: journal.Unmirror, Entry: "docs"}}}); err != nil || index.entries["docs"].Mirrored {
+		t.Errorf("unmirror: %v", err)
+	}
+}
+
+func TestApplyRefuses(t *testing.T) {
+	setup := []journal.Change{
+		{Kind: journal.Create, Entry: "a", Name: "A", Folder: true},
+		{Kind: journal.Create, Entry: "b", Parent: "a", Name: "B", Folder: true},
+		{Kind: journal.Create, Entry: "bin", Name: "Bin", Folder: true},
+		{Kind: journal.Delete, Entry: "bin"},
+		{Kind: journal.Create, Entry: "f", Name: "f.txt"},
+		{Kind: journal.NewVersion, Entry: "f", Version: &content.Version{ID: "v1"}},
+		{Kind: journal.Mirror, Entry: "a"},
+	}
+	for name, change := range map[string]journal.Change{
+		"move into itself":           {Kind: journal.Move, Entry: "a", Parent: "a"},
+		"move into a descendant":     {Kind: journal.Move, Entry: "a", Parent: "b"},
+		"move into the Trash":        {Kind: journal.Move, Entry: "f", Parent: "bin"},
+		"move into a file":           {Kind: journal.Move, Entry: "b", Parent: "f"},
+		"restore what isn't trashed": {Kind: journal.Restore, Entry: "f"},
+		"purge what isn't trashed":   {Kind: journal.Purge, Entry: "f"},
+		"expire the newest Version":  {Kind: journal.Expire, Entry: "f", VersionID: "v1"},
+		"mirror a file":              {Kind: journal.Mirror, Entry: "f"},
+		"mirror inside a mark":       {Kind: journal.Mirror, Entry: "b"},
+		"unmirror inside a mark":     {Kind: journal.Unmirror, Entry: "b"},
+	} {
+		index := New()
+		if err := index.Apply(journal.Record{Time: time.Now(), Changes: setup}); err != nil {
+			t.Fatal(err)
+		}
+		if err := index.Fits(change); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestApplyRefusesMirroringAboveAMark(t *testing.T) {
+	index := New()
+	index.Apply(journal.Record{Changes: []journal.Change{
+		{Kind: journal.Create, Entry: "a", Folder: true},
+		{Kind: journal.Create, Entry: "b", Parent: "a", Folder: true},
+		{Kind: journal.Mirror, Entry: "b"},
+	}})
+	if err := index.Fits(journal.Change{Kind: journal.Mirror, Entry: "a"}); err == nil {
+		t.Error("nested mark accepted")
+	}
+	if err := index.Fits(journal.Change{Kind: journal.Unmirror, Entry: "b"}, journal.Change{Kind: journal.Mirror, Entry: "a"}); err != nil {
+		t.Errorf("unmark then mark: %v", err)
+	}
+}
+
+func TestFitsLeavesTheIndexAlone(t *testing.T) {
+	index := New()
+	index.Apply(journal.Record{Changes: []journal.Change{
+		{Kind: journal.Create, Entry: "f"},
+		{Kind: journal.NewVersion, Entry: "f", Version: &content.Version{ID: "v1"}},
+		{Kind: journal.NewVersion, Entry: "f", Version: &content.Version{ID: "v2"}},
+	}})
+	before, _ := index.Snapshot()
+	if err := index.Fits(
+		journal.Change{Kind: journal.NewVersion, Entry: "f", Version: &content.Version{ID: "v3"}},
+		journal.Change{Kind: journal.Expire, Entry: "f", VersionID: "v1"},
+		journal.Change{Kind: journal.Delete, Entry: "f"},
+		journal.Change{Kind: journal.Purge, Entry: "f"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := index.Snapshot(); string(after) != string(before) {
+		t.Errorf("Fits changed the Index:\n%s\n%s", before, after)
+	}
+}

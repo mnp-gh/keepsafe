@@ -5,6 +5,7 @@ package drive
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/mnp-gh/keepsafe/internal/content"
@@ -14,9 +15,12 @@ import (
 	"github.com/mnp-gh/keepsafe/internal/storage"
 )
 
-// Drive is an opened drive. Record every Change through Journal; it keeps
-// Index in step.
+// Drive is an opened drive. Make every Change through Record or the methods
+// beside it, which check it against the Index first; Journal keeps Index in
+// step.
 type Drive struct {
+	mu sync.Mutex // one alteration at a time, so a check still holds when its Changes are recorded
+
 	Index   *index.Index
 	Journal *journal.Journal
 	Content storage.Channel

@@ -1,0 +1,235 @@
+package drive
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mnp-gh/keepsafe/internal/content"
+	"github.com/mnp-gh/keepsafe/internal/journal"
+	"github.com/mnp-gh/keepsafe/internal/keys"
+	"github.com/mnp-gh/keepsafe/internal/storage/storagetest"
+)
+
+func change(t *testing.T, drive *Drive, changes ...journal.Change) {
+	t.Helper()
+	if err := drive.Record(ctx, changes...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func entry(t *testing.T, drive *Drive, id journal.EntryID) (name string, trashed bool) {
+	t.Helper()
+	found, ok := drive.Index.Entry(id)
+	if !ok {
+		t.Fatalf("%s is not in the Index", id)
+	}
+	return found.Name, !found.Trashed.IsZero()
+}
+
+func folder(id journal.EntryID, parent journal.EntryID, name string) journal.Change {
+	return journal.Change{Kind: journal.Create, Entry: id, Parent: parent, Name: name, Folder: true}
+}
+
+func trash(id journal.EntryID) journal.Change { return journal.Change{Kind: journal.Delete, Entry: id} }
+
+// TestNewKindsSurviveARebuild is #35's own test: restore, expire, mirror and
+// unmirror apply, survive a Snapshot, and rebuild to the same Index.
+func TestNewKindsSurviveARebuild(t *testing.T) {
+	backend, key := &storagetest.Backend{}, keys.NewMasterKey()
+	drive := mustOpen(t, backend, key)
+	change(t, drive, folder("folder", "", "Pictures"), folder("inner", "folder", "Inner"))
+	storeFile(t, drive, key, "a", "a.txt", "first")
+	addVersion(t, drive, key, "a", "second")
+
+	change(t, drive, trash("a"))
+	if err := drive.Restore(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := drive.Mirror(ctx, "folder"); err != nil {
+		t.Fatal(err)
+	}
+	forceSnapshot(t, drive)
+	if err := drive.Tidy(ctx, time.Now().Add(Retention)); err != nil {
+		t.Fatal(err)
+	}
+	change(t, drive, journal.Change{Kind: journal.Unmirror, Entry: "folder"})
+
+	if found, _ := drive.Index.Entry("a"); len(found.Versions) != 1 {
+		t.Errorf("a has %d Versions after Tidy, want the newest only", len(found.Versions))
+	}
+	if rebuilt := mustOpen(t, backend, key); snapshotOf(t, rebuilt) != snapshotOf(t, drive) {
+		t.Errorf("Index changed across a rebuild:\n%s\n%s", snapshotOf(t, rebuilt), snapshotOf(t, drive))
+	}
+}
+
+func addVersion(t *testing.T, drive *Drive, key keys.MasterKey, id journal.EntryID, text string) content.Version {
+	t.Helper()
+	version, err := content.Store(ctx, drive.Content, key, strings.NewReader(text), int64(len(text)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	change(t, drive, journal.Change{Kind: journal.NewVersion, Entry: id, Version: &version})
+	return version
+}
+
+func TestRecordRefusesBeforeTheJournal(t *testing.T) {
+	backend, key := &storagetest.Backend{}, keys.NewMasterKey()
+	drive := mustOpen(t, backend, key)
+	change(t, drive, folder("a", "", "A"), folder("b", "a", "B"))
+	journalChannel := backend.Named(key.JournalChannelTitle())
+	before, _ := journalChannel.List(ctx, 0)
+
+	if err := drive.Record(ctx, journal.Change{Kind: journal.Move, Entry: "a", Parent: "b"}); err == nil {
+		t.Error("moved a folder into its own descendant")
+	}
+	if after, _ := journalChannel.List(ctx, 0); len(after) != len(before) {
+		t.Error("a refused Change reached the Journal")
+	}
+}
+
+func TestRestoreBringsBackTheFolderAndKeepsBothNames(t *testing.T) {
+	drive := mustOpen(t, &storagetest.Backend{}, keys.NewMasterKey())
+	change(t, drive,
+		folder("docs", "", "Docs"),
+		journal.Change{Kind: journal.Create, Entry: "f", Parent: "docs", Name: "report.tar.gz"},
+		trash("f"), trash("docs"),
+		folder("new-docs", "", "docs"), // the name is taken while the old folder is in the Trash
+	)
+
+	if err := drive.Restore(ctx, "f"); err != nil {
+		t.Fatal(err)
+	}
+	if name, trashed := entry(t, drive, "docs"); trashed || name != "Docs (2)" {
+		t.Errorf("folder = %q, trashed %v; want it restored as Docs (2)", name, trashed)
+	}
+	if name, trashed := entry(t, drive, "f"); trashed || name != "report.tar.gz" {
+		t.Errorf("file = %q, trashed %v", name, trashed)
+	}
+}
+
+func TestRestoreVersionSharesChunksUntilNoVersionNeedsThem(t *testing.T) {
+	backend, key := &storagetest.Backend{}, keys.NewMasterKey()
+	drive := mustOpen(t, backend, key)
+	storeFile(t, drive, key, "f", "f.txt", "original")
+	original, _ := drive.Index.Entry("f")
+	firstChunk := original.Versions[0].Chunks[0].MessageID
+	addVersion(t, drive, key, "f", "edited")
+
+	if err := drive.RestoreVersion(ctx, "f", original.Versions[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	contentChannel := backend.Named(key.ContentChannelTitle())
+	sent, _ := contentChannel.List(ctx, 0)
+	if len(sent) != 2 {
+		t.Errorf("%d Chunks in Telegram, want 2: restoring must not upload", len(sent))
+	}
+
+	// Both earlier Versions Expire, including the original the restore shares Chunks with.
+	if err := drive.Tidy(ctx, time.Now().Add(Retention)); err != nil {
+		t.Fatal(err)
+	}
+	if contentChannel.Data(firstChunk) == nil {
+		t.Fatal("deleted a Chunk the restored Version still uses")
+	}
+	restored, _ := drive.Index.Entry("f")
+	if got, err := content.Read(ctx, drive.Content, key, restored.Versions[0].Version, 0, 8); err != nil || string(got) != "original" {
+		t.Errorf("restored Version reads %q, %v", got, err)
+	}
+
+	change(t, drive, trash("f"))
+	if err := drive.Purge(ctx, "f"); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := contentChannel.List(ctx, 0); len(left) != 0 {
+		t.Errorf("%d Chunks left after the Purge", len(left))
+	}
+}
+
+func TestPurgeTakesWhatCameFromInsideAndOnlyFromTheTrash(t *testing.T) {
+	drive := mustOpen(t, &storagetest.Backend{}, keys.NewMasterKey())
+	change(t, drive,
+		folder("docs", "", "Docs"),
+		folder("sub", "docs", "Sub"),
+		journal.Change{Kind: journal.Create, Entry: "early", Parent: "sub", Name: "early.txt"},
+		journal.Change{Kind: journal.Create, Entry: "kept", Name: "kept.txt"},
+	)
+	change(t, drive, trash("early")) // sent to the Trash before its folder
+	change(t, drive, trash("docs"))
+
+	if err := drive.Purge(ctx, "kept"); err == nil {
+		t.Error("Purged an Entry that isn't in the Trash")
+	}
+	if err := drive.Purge(ctx, "docs"); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []journal.EntryID{"docs", "sub", "early"} {
+		if _, ok := drive.Index.Entry(id); ok {
+			t.Errorf("%s survived its folder's Purge", id)
+		}
+	}
+}
+
+func TestTidyPurgesTheTrashAfterRetention(t *testing.T) {
+	drive := mustOpen(t, &storagetest.Backend{}, keys.NewMasterKey())
+	change(t, drive, journal.Change{Kind: journal.Create, Entry: "f", Name: "f.txt"}, trash("f"))
+
+	if err := drive.Tidy(ctx, time.Now().Add(Retention-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := drive.Index.Entry("f"); !ok {
+		t.Fatal("Purged before Retention")
+	}
+	if err := drive.Tidy(ctx, time.Now().Add(Retention)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := drive.Index.Entry("f"); ok {
+		t.Error("still in the Trash after Retention")
+	}
+}
+
+func TestMirrorReplacesMarksInside(t *testing.T) {
+	drive := mustOpen(t, &storagetest.Backend{}, keys.NewMasterKey())
+	change(t, drive, folder("a", "", "A"), folder("b", "a", "B"), folder("c", "b", "C"))
+	if err := drive.Mirror(ctx, "c"); err != nil {
+		t.Fatal(err)
+	}
+	if err := drive.Mirror(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := drive.Index.Entry("c"); c.Mirrored {
+		t.Error("inner mark kept under a new outer mark")
+	}
+	if err := drive.Record(ctx, journal.Change{Kind: journal.Unmirror, Entry: "b"}); err == nil {
+		t.Error("unmarked a folder inside a Mirrored Folder")
+	}
+}
+
+func TestKeepBoth(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		folder bool
+		taken  []string
+		want   string
+	}{
+		{"report.pdf", false, nil, "report.pdf"},
+		{"report.pdf", false, []string{"REPORT.pdf"}, "report (2).pdf"},
+		{"report.pdf", false, []string{"report.pdf", "report (2).pdf"}, "report (3).pdf"},
+		{"a.tar.gz", false, []string{"a.tar.gz"}, "a (2).tar.gz"},
+		{".bashrc", false, []string{".bashrc"}, ".bashrc (2)"},
+		{".config.json", false, []string{".config.json"}, ".config (2).json"},
+		{"v1.2", true, []string{"v1.2"}, "v1.2 (2)"},
+	} {
+		got := keepBoth(test.name, test.folder, func(name string) bool {
+			for _, taken := range test.taken {
+				if strings.EqualFold(taken, name) {
+					return true
+				}
+			}
+			return false
+		})
+		if got != test.want {
+			t.Errorf("keepBoth(%q) = %q, want %q", test.name, got, test.want)
+		}
+	}
+}
