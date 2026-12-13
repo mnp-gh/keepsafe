@@ -1,6 +1,33 @@
 # Setup
 
-Work in progress: each M2 issue adds its steps here, and the container image issue completes the guide.
+How to bring up a Keepsafe Gateway, in order:
+
+1. [Build the image](#container-image)
+2. Write the [configuration](#configuration)
+3. Set up the [tailnet](#tailnet)
+4. [Create the drive](#first-run-create-the-drive) and write down the Recovery Phrase
+5. Log in the [Storage Account](#storage-account-login)
+6. [Run](#running) the Gateway, then [Unlock](#unlock-and-lock) it
+
+Every key and secret involved is listed in [`keys.md`](./keys.md).
+
+## Container image
+
+The Gateway ships as a static Linux ARM64 binary on a distroless base, running as a non-root user. Its only volume is `/data`.
+
+```sh
+docker buildx build --platform linux/arm64 -t keepsafe .
+docker volume create keepsafe-data
+```
+
+Put `config.json` in the volume with `"data_dir": "/data"`. The one-time commands run in the same image:
+
+```sh
+docker run -it --rm -v keepsafe-data:/data keepsafe init /data/config.json
+docker run -it --rm -v keepsafe-data:/data -e TELEGRAM_API_ID -e TELEGRAM_API_HASH keepsafe login /data/config.json
+```
+
+Make sure the container's `RLIMIT_MEMLOCK` allows at least one memory page (see [Memory hardening limits](#memory-hardening-limits)), and that `proxy` is an address the container can reach (inside the container `127.0.0.1` is the container itself).
 
 ## Configuration
 
@@ -51,8 +78,11 @@ Prints the 24-word **Recovery Phrase** once. Write it on paper and keep it in mo
 ## Running
 
 ```sh
-TS_AUTHKEY=tskey-... keepsafe serve /path/to/config.json
+docker run -d --name keepsafe --restart unless-stopped -v keepsafe-data:/data \
+  -e TS_AUTHKEY -e TELEGRAM_API_ID -e TELEGRAM_API_HASH keepsafe
 ```
+
+(or `keepsafe serve /path/to/config.json` without Docker).
 
 The Gateway starts **Locked**. From a Device on your tailnet, `GET https://<hostname>.<tailnet>.ts.net/status` reports `{"state":"locked"}`, and every other path returns `423`.
 
@@ -85,7 +115,7 @@ curl -X POST https://<hostname>.<tailnet>.ts.net/unlock -d '{"phrase":"word1 wor
 
 `204` means Unlocked. `401` is a wrong phrase, `400` a malformed one (a mistyped word is caught by the checksum). After a wrong attempt that Device must wait 1s, then 2s, 4s and so on up to 15 minutes (`429` with `Retry-After`).
 
-To Lock again, `POST /lock` from a Device, or run `keepsafe lock /path/to/config.json` on the host (it talks to a local socket, `data_dir/control.sock`, which only the Gateway's user can open). Locking zeroes the key in memory; there is no idle timer, so the drive stays Unlocked until you Lock it or the Gateway restarts.
+To Lock again, `POST /lock` from a Device, or run `docker exec keepsafe /keepsafe lock /data/config.json` on the host (it talks to a local socket, `data_dir/control.sock`, which only the Gateway's user can open). Locking zeroes the key in memory; there is no idle timer, so the drive stays Unlocked until you Lock it or the Gateway restarts.
 
 ## Memory hardening limits
 
@@ -100,3 +130,18 @@ What it does not stop:
 - **Root on the VM** while the drive is Unlocked can read the key.
 
 A Locked drive is safe against all of these. An Unlocked drive is as safe as the VM it runs on, so Lock it when you aren't using it.
+
+## Manual checklist
+
+CI uses fakes for the tailnet and Telegram, so run this once against the real services after any change to the Gateway's startup, tailnet or Telegram code:
+
+- [ ] `init` prints a 24-word phrase; a second `init` refuses.
+- [ ] `serve` without `proxy` refuses to start.
+- [ ] The Gateway appears on your tailnet as `<hostname>`, and `https://<hostname>.<tailnet>.ts.net/status` returns `{"state":"locked",...}` from your own Device.
+- [ ] The same URL from a Device signed in as a different tailnet user returns `403`.
+- [ ] Any other path returns `423` while Locked.
+- [ ] `login` succeeds with the Storage Account, and `data_dir` then holds a `telegram-session` file with no readable text in it.
+- [ ] Unlock with a wrong phrase gives `401` and then `429`; with the right phrase `204`, and `/status` shows `"storage":"connected as <username>"`.
+- [ ] Traffic reaches Telegram only through the proxy (check the proxy's connection log).
+- [ ] Lock returns `/status` to `"locked"` and `"storage":"disconnected"`.
+- [ ] Restart the container: the Gateway is Locked and the tailnet join does not need `TS_AUTHKEY` again.
