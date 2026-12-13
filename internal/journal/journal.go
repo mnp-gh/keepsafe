@@ -1,9 +1,14 @@
 // Package journal keeps the drive's Journal in the Journal Channel
 // (ADR-0001, ADR-0007).
 //
-// The channel holds Journal Records, each holding the Changes made within a
-// short window. Record n is sealed with n and the previous record's hash in
-// its Context, so it only opens in its place in the chain.
+// The channel holds two kinds of sealed message:
+//
+//   - Journal Records, each holding the Changes made within a short window.
+//     Record n is sealed with n and the previous record's hash in its
+//     Context, so it only opens in its place in the chain.
+//   - Snapshots of the whole State, each naming the record it covers. The
+//     newest is pinned, and everything older than the Snapshot before it is
+//     trimmed, so the drive eventually forgets purged files.
 //
 // Telegram message IDs are only used to find messages, never to order the
 // chain, and only one Gateway may write.
@@ -47,10 +52,13 @@ func recordContext(sequence uint64, previousHash [32]byte) []byte {
 
 // State is what replaying the Journal rebuilds: in Keepsafe, the Index.
 type State interface {
+	// Restore replaces the State with one saved by Snapshot.
+	Restore(snapshot []byte) error
 	// Apply applies a record's Changes. It must be deterministic, and apply
 	// every valid Change even when it rejects others, because replay applies
 	// the same record again and must end in the same State.
 	Apply(Record) error
+	Snapshot() ([]byte, error)
 }
 
 // Journal appends to the Journal Channel and keeps State in step with it.
@@ -64,10 +72,13 @@ type Journal struct {
 	mu      sync.Mutex // guards pending
 	pending *batch     // Changes waiting for the current window to close
 
-	writeMu       sync.Mutex // one write at a time; guards everything below
-	sequence      uint64     // of the newest record
-	lastHash      [32]byte   // of the newest record's sealed bytes
-	lastMessageID int        // the channel's newest message, which this Gateway wrote
+	writeMu        sync.Mutex // one write at a time; guards everything below
+	sequence       uint64     // of the newest record
+	lastHash       [32]byte   // of the newest record's sealed bytes
+	lastMessageID  int        // the channel's newest message, which this Gateway wrote
+	snapshotID     int        // message ID of the newest Snapshot, 0 if none
+	uncovered      int        // Changes since that Snapshot
+	firstUncovered time.Time
 }
 
 type batch struct {
@@ -76,7 +87,7 @@ type batch struct {
 	err     error
 }
 
-// Open rebuilds state by replaying every record.
+// Open rebuilds state from the newest Snapshot and the records after it.
 func Open(ctx context.Context, channel storage.Channel, key []byte, state State) (*Journal, error) {
 	journal := &Journal{channel: channel, key: key, state: state, window: Window, now: time.Now}
 
@@ -84,21 +95,35 @@ func Open(ctx context.Context, channel storage.Channel, key []byte, state State)
 	if err != nil {
 		return nil, err
 	}
-	for _, message := range messages {
-		sealed, err := channel.Read(ctx, message.ID, 0, message.Size)
-		if err != nil {
+	// The Journal Channel is small (it is trimmed), so read it all once.
+	sealed := make([][]byte, len(messages))
+	for i, message := range messages {
+		if sealed[i], err = channel.Read(ctx, message.ID, 0, message.Size); err != nil {
 			return nil, err
 		}
-		if err := journal.replay(sealed); err != nil {
-			return nil, err
-		}
-		journal.lastMessageID = message.ID
 	}
+
+	start, err := journal.restoreNewestSnapshot(ctx, messages, sealed)
+	if err != nil {
+		return nil, err
+	}
+	for i := start + 1; i < len(messages); i++ {
+		if err := journal.replay(messages[i].ID, sealed[i]); err != nil {
+			return nil, err
+		}
+	}
+	if len(messages) > 0 {
+		journal.lastMessageID = messages[len(messages)-1].ID
+	}
+
+	journal.writeMu.Lock()
+	defer journal.writeMu.Unlock()
+	journal.snapshotIfDue(ctx)
 	return journal, nil
 }
 
-// replay applies one message: the next record in the chain.
-func (journal *Journal) replay(sealed []byte) error {
+// replay applies one message that comes after the starting Snapshot.
+func (journal *Journal) replay(messageID int, sealed []byte) error {
 	if plaintext, err := seal.OpenBytes(journal.key, recordContext(journal.sequence+1, journal.lastHash), sealed); err == nil {
 		var record Record
 		if err := json.Unmarshal(plaintext, &record); err != nil {
@@ -112,6 +137,10 @@ func (journal *Journal) replay(sealed []byte) error {
 	if sha256.Sum256(sealed) == journal.lastHash {
 		return nil // the same record sent twice by a retried send
 	}
+	if sequence, hash, _, ok := journal.openSnapshot(sealed); ok && sequence == journal.sequence && hash == journal.lastHash {
+		journal.snapshotID, journal.uncovered = messageID, 0 // a newer Snapshot than the pinned one
+		return nil
+	}
 	return ErrBroken
 }
 
@@ -119,6 +148,10 @@ func (journal *Journal) replay(sealed []byte) error {
 func (journal *Journal) advance(sealed []byte, record Record) error {
 	journal.sequence++
 	journal.lastHash = sha256.Sum256(sealed)
+	if journal.uncovered == 0 {
+		journal.firstUncovered = record.Time
+	}
+	journal.uncovered += len(record.Changes)
 	return journal.state.Apply(record)
 }
 
@@ -180,7 +213,9 @@ func (journal *Journal) write(ctx context.Context, changes []Change) error {
 	if _, err := journal.send(ctx, sealed); err != nil {
 		return err
 	}
-	return journal.advance(sealed, record)
+	err = journal.advance(sealed, record)
+	journal.snapshotIfDue(ctx)
+	return err
 }
 
 // send appends a sealed message, unless another writer got there first.

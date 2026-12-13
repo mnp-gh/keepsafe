@@ -109,6 +109,8 @@ All Telegram traffic goes through the SOCKS5 `proxy`. Without one the Gateway re
 
 After Unlock the Gateway connects to Telegram, and `GET /status` shows `"storage":"connected as <username>"`. If login hasn't been done it shows an error telling you to run `keepsafe login`. Lock disconnects, so a Locked Gateway has no Telegram connection at all.
 
+Once connected, the Gateway rebuilds the Index from Telegram (ADR-0001, ADR-0007). On the first Unlock it creates two private channels in the Storage Account, the Content Channel and the Journal Channel; their titles look random and are derived from the Recovery Phrase, so don't rename them. `/status` shows `"index":"rebuilding"`, then `"ready"`. An `"error: ..."` about a missing, reordered or altered Journal Record means the Journal Channel was tampered with, and the Gateway refuses to trust any of it.
+
 ## Unlock and Lock
 
 After every start the Gateway is Locked. From a Device signed in through Access, fetch a CSRF token (`GET /csrf-token`) and send it back:
@@ -152,5 +154,8 @@ CI uses fakes for Cloudflare and Telegram, so run this once against the real ser
 - [ ] Unlock with a wrong phrase gives `401` and then `429`; with the right phrase `204`, and `/status` shows `"storage":"connected as <username>"`.
 - [ ] Traffic reaches Telegram only through the proxy (check the proxy's connection log).
 - [ ] While Unlocked, `GET /transport-key` returns the public key and `keepsafe fingerprint` prints the same fingerprint `init` printed; while Locked both report Locked (`423`).
+- [ ] On a fresh Storage Account, the first Unlock creates two channels with random-looking titles, and `/status` reaches `"index":"ready"`. A second Unlock finds the same two channels instead of creating more.
+- [ ] A 128 MB Chunk uploads and reads back (whole and a range in its middle), and a burst of uploads that hits FLOOD_WAIT slows down instead of failing (Gateway log).
+- [ ] After recording some Changes, stop the Gateway, delete `data_dir` except the config, key check and Telegram session, start and Unlock: the Index rebuilds to the same state.
 - [ ] Lock returns `/status` to `"locked"` and `"storage":"disconnected"`.
 - [ ] Restart the container: the Gateway is Locked and the tunnel reconnects by itself.

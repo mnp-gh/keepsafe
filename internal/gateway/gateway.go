@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mnp-gh/keepsafe/internal/drive"
 	"github.com/mnp-gh/keepsafe/internal/guard"
 	"github.com/mnp-gh/keepsafe/internal/keys"
 	"github.com/mnp-gh/keepsafe/internal/storage"
@@ -35,8 +36,10 @@ type Gateway struct {
 	transport []byte        // the transport public key, nil while Locked
 	failures  map[string]*failure
 
-	disconnect func() // ends the Storage Backend connection, nil while Locked
-	connection string // "disconnected", "connecting", "connected as ..." or an error
+	disconnect func()       // ends the Storage Backend connection, nil while Locked
+	connection string       // "disconnected", "connecting", "connected as ..." or an error
+	drive      *drive.Drive // the opened drive, nil until the Index is rebuilt
+	index      string       // "not loaded", "rebuilding", "ready" or an error
 }
 
 // failure tracks one caller's wrong guesses.
@@ -55,6 +58,7 @@ func New(keyCheck []byte, newBackend func(keys.MasterKey) storage.Backend) *Gate
 		now:        time.Now,
 		failures:   map[string]*failure{},
 		connection: "disconnected",
+		index:      "not loaded",
 	}
 }
 
@@ -86,7 +90,7 @@ func (gateway *Gateway) isLocked() bool {
 
 func (gateway *Gateway) status(w http.ResponseWriter, r *http.Request) {
 	gateway.mu.Lock()
-	state := map[string]string{"state": "unlocked", "storage": gateway.connection}
+	state := map[string]string{"state": "unlocked", "storage": gateway.connection, "index": gateway.index}
 	if gateway.key == nil {
 		state["state"] = "locked"
 	}
@@ -154,8 +158,8 @@ func (gateway *Gateway) unlock(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// connect opens the Storage Backend connection for this Unlocked period.
-// Callers hold mu.
+// connect opens the Storage Backend connection for this Unlocked period,
+// then the drive. Callers hold mu.
 func (gateway *Gateway) connect(key keys.MasterKey) {
 	if gateway.newBackend == nil {
 		return
@@ -165,8 +169,11 @@ func (gateway *Gateway) connect(key keys.MasterKey) {
 	gateway.disconnect = cancel
 	gateway.connection = "connecting"
 	go func() {
+		defer func() { key = keys.MasterKey{} }() // this copy only lives until the drive is open
 		err := backend.Run(ctx, func(identity storage.Identity) {
 			gateway.setConnection(ctx, "connected as "+identity.Username)
+			gateway.openDrive(ctx, backend, key)
+			key = keys.MasterKey{}
 		})
 		if err != nil && ctx.Err() == nil {
 			log.Printf("Storage Backend: %v", err)
@@ -182,6 +189,26 @@ func (gateway *Gateway) setConnection(ctx context.Context, state string) {
 	defer gateway.mu.Unlock()
 	if ctx.Err() == nil {
 		gateway.connection = state
+	}
+}
+
+// openDrive rebuilds the Index from Telegram.
+func (gateway *Gateway) openDrive(ctx context.Context, backend storage.Backend, key keys.MasterKey) {
+	gateway.setDrive(ctx, "rebuilding", nil)
+	opened, err := drive.Open(ctx, backend, key)
+	if err != nil {
+		log.Printf("Index: %v", err)
+		gateway.setDrive(ctx, "error: "+err.Error(), nil)
+		return
+	}
+	gateway.setDrive(ctx, "ready", opened)
+}
+
+func (gateway *Gateway) setDrive(ctx context.Context, state string, opened *drive.Drive) {
+	gateway.mu.Lock()
+	defer gateway.mu.Unlock()
+	if ctx.Err() == nil {
+		gateway.index, gateway.drive = state, opened
 	}
 }
 
@@ -227,6 +254,8 @@ func (gateway *Gateway) Lock() {
 		gateway.disconnect = nil
 	}
 	gateway.connection = "disconnected"
+	gateway.drive = nil
+	gateway.index = "not loaded"
 }
 
 // transportKey serves the raw transport public key that browsers wrap their
