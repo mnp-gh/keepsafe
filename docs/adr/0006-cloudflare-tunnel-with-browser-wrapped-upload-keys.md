@@ -14,7 +14,7 @@ Cloudflare's proxy ends TLS at its edge, so it can read anything sent in plainte
 - The Gateway's transport key pair is derived from the Master Key (HPKE `DeriveKeyPair`), so there is no new secret to store and a Locked Gateway cannot receive sessions. `keepsafe init` shows the public key's fingerprint, and the browser pins it the first time it connects.
 - Uploads go in Upload Parts well under Cloudflare's 100 MB request limit. The Gateway cuts its own Chunks for Telegram afterwards, so the two sizes are independent.
 - The Gateway verifies the Cloudflare Access token on every request (signature, audience, expiry, and an email equal to the Owner's login). It does not trust the header alone.
-- An optional per-file word, at least 10 characters, is derived in the browser with Argon2id and never sent. It is an inner layer, so the Gateway cannot read a word-locked file; the browser decrypts it, and remembers the word in memory for the session.
+- An optional File Password, at least 10 characters, is derived in the browser with Argon2id and never sent. It is an inner layer, so the Gateway cannot read a password-protected file; the browser decrypts it, and remembers the password in memory for the session. A forgotten File Password cannot be recovered, even with the Recovery Phrase. Adding, changing or removing one saves a new Version; earlier Versions keep their old protection until they Expire.
 
 ## What this does not protect against
 
@@ -38,7 +38,9 @@ Cloudflare's proxy ends TLS at its edge, so it can read anything sent in plainte
 - The browser needs the `seal` and HPKE code compiled to WebAssembly, and a pinned Gateway key. The first pairing of a Device is the moment the trust gap above matters most.
 - The ML-KEM codepoints for HPKE are newer than RFC 9180. We pin the suite here and use only the standard library; known-answer tests guard against a wrong implementation.
 
-## Open questions
+## Settled in M4
 
-- Session lifetime and rotation.
-- Whether the Session Secret survives a page reload, which means holding it in browser storage, or is made again each time.
+- **Session lifetime and rotation.** A session ends when the Cloudflare Access session ends, on logout, or when the Gateway Locks or restarts. It is not rotated while it lasts.
+- **Page reloads.** The Session Secret lives only in the tab's memory, never in browser storage, so a reload starts a new session. Resumable uploads still resume across it, because the Gateway opens and re-seals each Upload Part as it arrives, so one upload can be made of Upload Parts from different sessions.
+- **Every body is sealed, not only file contents.** Folder listings, names, renames and Trash views are as revealing as file bytes, so every request and response body is sealed under the session, except `/status`, `/transport-key` and the Unlock request ([ADR-0008](./0008-unlock-through-cloudflare-with-an-unlock-key.md)). URLs carry only Entry and Version IDs.
+- **Pinning.** The browser pins the transport key's and the Unlock Key's fingerprints on first use, and a changed fingerprint is a hard error.

@@ -15,6 +15,7 @@ Status: M3 (Storage) in progress. See the [milestones](https://github.com/mnp-gh
   - [0005](./docs/adr/0005-telegram-session-sealed-under-master-key.md) The Telegram session is sealed under the Master Key, so a Locked Gateway is offline
   - [0006](./docs/adr/0006-cloudflare-tunnel-with-browser-wrapped-upload-keys.md) Devices reach the Gateway over Cloudflare Tunnel, with browser-wrapped upload keys
   - [0007](./docs/adr/0007-journal-layout-in-telegram.md) The Journal is a trimmed hash chain in a channel found by a derived title
+  - [0008](./docs/adr/0008-unlock-through-cloudflare-with-an-unlock-key.md) The Owner Unlocks through Cloudflare, wrapping the Recovery Phrase to an on-disk Unlock Key
 - [`docs/keys.md`](./docs/keys.md): every key and secret, where it lives and what a leak or loss means.
 - `docs/setup.md`: how to deploy and bring up the Gateway (written in M2).
 

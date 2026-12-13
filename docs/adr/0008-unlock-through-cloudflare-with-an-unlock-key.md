@@ -1,0 +1,22 @@
+# The Owner Unlocks through Cloudflare, wrapping the Recovery Phrase to an on-disk Unlock Key
+
+A Locked Gateway has no Master Key, so it has no transport key pair ([ADR-0006](./0006-cloudflare-tunnel-with-browser-wrapped-upload-keys.md)) and a browser cannot wrap anything to it. Sending the Recovery Phrase through Cloudflare as it is would hand Cloudflare the Master Key. Instead, `keepsafe init` makes a second, random HPKE key pair, the **Unlock Key**, that is not derived from the Master Key and whose private half is kept on the Gateway's disk unsealed. The browser pins its fingerprint on first use, as it does the transport key's, and wraps the Recovery Phrase to it with HPKE (the ADR-0006 suite, the Owner's Access identity in `info`). The Unlock Key does nothing else.
+
+We chose this so the Owner can Unlock from any browser after a restart, not only from home.
+
+## What this does not protect against
+
+- **The Gateway's disk plus recorded traffic.** Whoever holds the Unlock Key's private half and a recording of an Unlock request gets the Master Key. The Gateway runs on a rented VM, so this is the VM provider and Cloudflare together, or anyone who has compromised both. Either one alone learns nothing. The Unlock Key is ML-KEM hybridised, so a future quantum computer does not open recorded Unlocks without the disk.
+- **A Cloudflare that actively tampers**, exactly as in ADR-0006: it could serve a page that sends the phrase elsewhere.
+
+## Considered Options
+
+- **Unlock only from the home network or the control socket**: nothing about the phrase ever reaches Cloudflare, but after a power cut or reboot the drive stays offline until the Owner is at home.
+- **The Recovery Phrase in plaintext through Cloudflare**: Cloudflare would hold the Master Key.
+- **An Unlock Key sealed under something the Owner types**: any such secret is either the Recovery Phrase itself (which is what we are trying to send) or a second password the Owner must remember, for little gain over the disk-plus-recording risk above.
+
+## Consequences
+
+- `keepsafe init` prints two fingerprints, and the browser pins both. A changed fingerprint is a hard error, not a warning.
+- `POST /unlock` accepts only a wrapped phrase.
+- Replacing the Unlock Key (for example after a suspected disk leak) needs every browser to re-pin it; doing so is an Owner action, never automatic.

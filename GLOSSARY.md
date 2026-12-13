@@ -44,6 +44,10 @@ _Avoid_: File key, content key
 The random key a Device makes at the start of a session and wraps to the Gateway's public key. Both sides derive the keys that encrypt uploads and downloads from it, so Cloudflare sees only ciphertext. It is held in memory only and ends with the session or when the Gateway Locks.
 _Avoid_: Session key, transfer key, Upload Key
 
+**Unlock Key**:
+A key pair the Gateway keeps on its disk, not derived from the Master Key, so that a Locked Gateway can receive the Recovery Phrase from a browser without Cloudflare reading it. It protects only the Unlock.
+_Avoid_: Transport key, boot key
+
 **Storage Account**:
 The dedicated Telegram account the drive is stored in. It is never the Owner's personal Telegram account.
 _Avoid_: Telegram user, bot
@@ -69,7 +73,7 @@ One sealed entry in the Journal, holding one or more Changes. Each Journal Recor
 _Avoid_: Journal entry, event, message
 
 **Change**:
-One alteration to the drive (create, new Version, rename, move, delete, purge). Changes reach Telegram grouped into Journal Records.
+One alteration to the drive (create, new Version, rename, move, delete, restore, expire, purge, mark or unmark a Mirrored Folder). Changes reach Telegram grouped into Journal Records.
 _Avoid_: Event, operation, mutation
 
 **Content Channel**:
@@ -99,7 +103,7 @@ A file or a folder in the drive. It keeps the same identity through renames and 
 _Avoid_: Item, node, object, alias
 
 **Staged**:
-A Version the Gateway has accepted and saved locally but not yet written to Telegram. Saving reports success to the Device at this point.
+A Version the Gateway has accepted and saved locally but not yet written to Telegram. Saving reports success to the Device at this point. A Staged Version survives a Gateway restart. Deleting a file before its Version is Stored discards that Version; it never reaches the Trash.
 _Avoid_: Pending, uploading, queued
 
 **Stored**:
@@ -107,13 +111,25 @@ A Version whose Chunks and Journal Record are in Telegram. Only Stored content c
 _Avoid_: Synced, uploaded, committed
 
 **Version**:
-One saved state of a file Entry's content. Overwriting a file creates a new Version; earlier Versions are kept for 30 days.
+One saved state of a file Entry's content. Overwriting a file creates a new Version; earlier Versions are kept for 30 days. Restoring an earlier Version creates a new Version with the same content, sharing its Chunks.
 _Avoid_: Revision, snapshot
 
 **Trash**:
-Where deleted files and folders wait for 30 days before they are permanently purged.
+Where deleted files and folders wait for 30 days before they are permanently purged. Until then they can be restored.
 _Avoid_: Recycle bin, deleted items
 
+**Purge**:
+Permanently removing an Entry, and with it every Version and every Chunk no other Version uses.
+_Avoid_: Delete, erase, wipe
+
+**Expire**:
+Permanently dropping one earlier Version once it has been superseded for 30 days. The Entry and its newer Versions stay.
+_Avoid_: Purge, prune, trim
+
+**File Password**:
+An optional password on one file, applied and checked only in the browser, so not even the Gateway can read that file. A forgotten File Password cannot be recovered, not even with the Recovery Phrase. A file with one is "password-protected".
+_Avoid_: Word, lock, locked file, PIN
+
 **Conflict Copy**:
-A sibling file created when two Devices save the same file from the same starting Version. Neither edit is lost.
+A sibling file created when a save started from a Version that is no longer the file's newest, typically because two Devices edited the same file. Neither edit is lost.
 _Avoid_: Duplicate, fork, merge
