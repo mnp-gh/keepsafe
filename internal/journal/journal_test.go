@@ -170,3 +170,57 @@ func TestChangesInOneWindowShareARecord(t *testing.T) {
 		t.Errorf("%d messages for %d Changes, want 1 for 50", len(messages), len(journal.state.IDs))
 	}
 }
+
+func TestSnapshotsArePinnedAndTrim(t *testing.T) {
+	journal := newJournal(t)
+	many := make([]EntryID, SnapshotChanges)
+	for i := range many {
+		many[i] = EntryID(rune('a' + i%26))
+	}
+
+	journal.create(t, "before")
+	journal.create(t, many...) // record 2, then Snapshot 1
+	firstSnapshot := journal.snapshotID
+	journal.create(t, "after")
+	journal.create(t, many...) // record 4, then Snapshot 2, which trims everything before Snapshot 1
+
+	if pinned, _ := journal.channel.Pinned(ctx); pinned == 0 || pinned != journal.snapshotID || pinned == firstSnapshot {
+		t.Fatalf("pinned %d; want the second Snapshot %d", pinned, journal.snapshotID)
+	}
+	if ids := journal.messageIDs(); len(ids) != 4 || ids[0] != firstSnapshot {
+		t.Errorf("messages %v; want Snapshot 1, record 3, record 4, Snapshot 2", ids)
+	}
+
+	replayed, err := journal.reopen(t)
+	if err != nil || len(replayed.state.IDs) != len(journal.state.IDs) {
+		t.Errorf("replayed %d Entries, want %d: %v", len(replayed.state.IDs), len(journal.state.IDs), err)
+	}
+}
+
+func TestSnapshotIsFoundWithoutThePin(t *testing.T) {
+	journal := newJournal(t)
+	journal.create(t, make([]EntryID, SnapshotChanges)...)
+	journal.create(t, "after the Snapshot")
+	journal.channel.Pin(ctx, 0)
+
+	replayed, err := journal.reopen(t)
+	if err != nil || len(replayed.state.IDs) != SnapshotChanges+1 || replayed.snapshotID != journal.snapshotID {
+		t.Errorf("without the pin: %d Entries from Snapshot %d, %v", len(replayed.state.IDs), replayed.snapshotID, err)
+	}
+}
+
+func TestSnapshotAfterADay(t *testing.T) {
+	journal := newJournal(t)
+	now := time.Now()
+	journal.now = func() time.Time { return now }
+	journal.create(t, "a")
+	if journal.snapshotID != 0 {
+		t.Fatal("Snapshot taken too soon")
+	}
+
+	now = now.Add(SnapshotAge)
+	journal.create(t, "b")
+	if journal.snapshotID == 0 {
+		t.Error("no Snapshot a day after the first uncovered Change")
+	}
+}

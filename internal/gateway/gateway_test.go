@@ -196,13 +196,20 @@ func TestConnectsOnUnlockAndDisconnectsOnLock(t *testing.T) {
 	if madeWith != drive.key {
 		t.Error("backend not made with the Master Key")
 	}
-	if rec := drive.do("GET", "/status", ""); !strings.Contains(rec.Body.String(), `"storage":"connected as storage_account"`) {
+	if rec := drive.do("GET", "/status", ""); !strings.Contains(rec.Body.String(), `"storage":"connected as storage_account"`) ||
+		!strings.Contains(rec.Body.String(), `"index":"ready"`) {
 		t.Errorf("Unlocked /status = %s", rec.Body)
+	}
+	if titles := fake.Titles(); len(titles) != 2 {
+		t.Errorf("channels %v; want the Content and Journal Channels made on the first Unlock", titles)
 	}
 
 	drive.do("POST", "/lock", "")
 	<-fake.stopped
 	if rec := drive.do("GET", "/status", ""); !strings.Contains(rec.Body.String(), `"storage":"disconnected"`) {
 		t.Errorf("after Lock /status = %s", rec.Body)
+	}
+	if drive.gateway.drive != nil {
+		t.Error("Index kept after Lock")
 	}
 }
