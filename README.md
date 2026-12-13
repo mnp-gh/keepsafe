@@ -2,7 +2,7 @@
 
 A personal, iCloud-Drive-like file drive whose bytes live, encrypted, in a Storage Backend (a dedicated Telegram account in v1, swappable later) and fronted by a single Go service (the **Gateway**, built on [gotd](https://github.com/gotd/td)) reached over Tailscale.
 
-Status: M1 (encryption format) in progress. See the [milestones](https://github.com/mnp-gh/keepsafe/milestones) for the v1 plan.
+Status: M2 (Gateway skeleton) in progress. See the [milestones](https://github.com/mnp-gh/keepsafe/milestones) for the v1 plan.
 
 ## Read first
 
@@ -12,6 +12,9 @@ Status: M1 (encryption format) in progress. See the [milestones](https://github.
   - [0002](./docs/adr/0002-gateway-encrypts-not-devices.md) The Gateway encrypts, not the Devices
   - [0003](./docs/adr/0003-tailscale-not-cloudflare-for-device-access.md) Devices reach the Gateway over Tailscale, not Cloudflare Tunnel
   - [0004](./docs/adr/0004-symmetric-only-double-layer-format.md) Stored data uses symmetric, two-layer encryption only
+  - [0005](./docs/adr/0005-telegram-session-sealed-under-master-key.md) The Telegram session is sealed under the Master Key, so a Locked Gateway is offline
+- [`docs/keys.md`](./docs/keys.md): every key and secret, where it lives and what a leak or loss means.
+- `docs/setup.md`: how to deploy and bring up the Gateway (written in M2).
 
 ## v1 in one paragraph
 

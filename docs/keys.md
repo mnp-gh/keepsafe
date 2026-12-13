@@ -1,0 +1,51 @@
+# Keys and secrets
+
+Every key and secret Keepsafe creates or holds, where it lives, and what happens if it leaks or is lost. "Status" says whether the code exists yet.
+
+## The key hierarchy (stored data)
+
+```
+Recovery Phrase (24 words) ──► Master Key (256 bit)
+  ├─► Journal key      ──► seals Journal records and Snapshots
+  ├─► wrap key         ──► seals each Version's Data Key
+  ├─► session key      ──► seals the Telegram session on disk
+  └─► key-check key    ──► seals a known constant so Unlock can reject a wrong phrase
+Data Key (random, one per Version) ──► seals that Version's Chunks
+```
+
+Each sealed object also gets two fresh layer keys (AES-256-GCM and XChaCha20-Poly1305), derived from its parent key plus a random 16-byte salt in the object header (ADR-0004). Those are never stored.
+
+| Key | Made from | Lives | Protects | If lost | If leaked | Status |
+|---|---|---|---|---|---|---|
+| Recovery Phrase / Master Key | 256 random bits, encoded as 24 BIP-39 words with a checksum | **Only on paper / in the Owner's head.** In Gateway memory while Unlocked. Never on disk, in Telegram or in the Mirror. | Everything | The drive is gone for good | Whoever holds it plus the Telegram data can read the whole drive | M1 done |
+| Journal key | HKDF(Master Key, `keepsafe/v1/journal`) | Memory only | Journal, Snapshots | Re-derivable from the phrase | Journal and Snapshots readable | M1 done |
+| Wrap key | HKDF(Master Key, `keepsafe/v1/data-key-wrap`) | Memory only | Wrapped Data Keys | Re-derivable | Every Data Key can be unwrapped, so all content is readable | M1 done |
+| Data Key | 256 random bits per Version | Wrapped, inside that Version's Journal record | One Version's Chunks | Re-derivable by unwrapping | One Version readable | M1 done |
+| Session key | HKDF(Master Key, `keepsafe/v1/telegram-session`) | Memory only | The Telegram session file on the Gateway's disk | Re-derivable | The Storage Account session can be stolen from the disk file | M2 |
+| Key-check key | HKDF(Master Key, `keepsafe/v1/key-check`) | Memory only | A tiny known-constant file used to verify the phrase at Unlock | Re-derivable | Nothing of value (the constant is public) | M2 |
+| Staging / cache key | to be decided in M3 | Memory only | Staged files and the read cache on disk (ADR-0002) | Staged-but-unStored data lost | Cached plaintext readable | M3, undecided |
+
+Rotating the Master Key (a Rekey) is not in v1. The header's Master Key epoch is the hook for it.
+
+## Other secrets (not part of the stored format)
+
+| Secret | Purpose | Where it lives | Notes | Status |
+|---|---|---|---|---|
+| Tailscale auth key (`tag:keepsafe`) | One-time admission of the Gateway to the tailnet | Environment variable at first start | Make it one-use and expiring; discard after first start | M2 |
+| tsnet node key | The Gateway's identity on the tailnet | tsnet state in the data directory | Strict file permissions. Treat as a secret. It is not the Master Key. Not sealed, since it's needed before Unlock. | M2 |
+| Telegram `api_id` / `api_hash` | Identifies the app to Telegram | Environment variables | Per-app, not per-user. Not secret from Telegram. | M2 |
+| Telegram session | Keeps the Storage Account logged in | Data directory, sealed under the session key | Created by `keepsafe login`. Unreadable while Locked. | M2 |
+| Storage Account phone, login code, 2FA password | One-time login | Typed at the prompt, never stored | | M2 |
+| Backblaze B2 application key | Writing to the Mirror | To be decided in M8 (must be sealed, not plaintext on disk) | Scope it to one bucket | M8 |
+| WARP / SOCKS5 proxy address | Telegram traffic path | Config file | Not a secret | M2 / M7 |
+
+## What to back up
+
+- **The 24 words.** Paper, in more than one physical place. There is no other way in and no reset.
+- Nothing else is needed to rebuild the drive. Everything else (Index, session, staged files) can be recreated or is disposable. The Storage Account is only needed to read the data, so keep its login details somewhere safe too.
+
+## Threat notes
+
+- A stolen Gateway disk reveals no content, no Master Key and no usable Telegram session.
+- A stolen Telegram or Mirror copy reveals only ciphertext, and not even file sizes at a useful grain (Chunks have random names).
+- The Gateway runs on a rented VM, so the cloud provider could read a running VM's memory. That trust is accepted in ADR-0002. See "Memory hardening limits" in `docs/setup.md` (to be written in M2).

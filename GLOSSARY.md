@@ -36,6 +36,10 @@ _Avoid_: Passphrase, password, seed, secret
 The single random key from which all of the drive's encryption ultimately derives. Its only lasting form is the Recovery Phrase.
 _Avoid_: Root key, main key, drive key
 
+**Data Key**:
+The random key that encrypts one Version's Chunks and nothing else. It is stored only in wrapped form, in that Version's Journal record.
+_Avoid_: File key, content key
+
 **Storage Account**:
 The dedicated Telegram account the drive is stored in. It is never the Owner's personal Telegram account.
 _Avoid_: Telegram user, bot
