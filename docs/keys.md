@@ -26,7 +26,7 @@ Each sealed object also gets two fresh layer keys (AES-256-GCM and XChaCha20-Pol
 | Key-check key | HKDF(Master Key, `keepsafe/v1/key-check`) | Memory only | A tiny known-constant file used to verify the phrase at Unlock | Re-derivable | Nothing of value (the constant is public) | M2 |
 | Transport key pair | HPKE `DeriveKeyPair` on HKDF(Master Key, `keepsafe/v1/transport-kem`), KEM `MLKEM768X25519` | Private half: derived when needed, never kept. Public half: served at `GET /transport-key` while Unlocked; its fingerprint (first 128 bits of SHA-256) is printed by `init` and `keepsafe fingerprint`, and pinned by the browser. | Wrapped Session Secrets (ADR-0006) | Re-derivable | Session Secrets recorded in transit can be unwrapped | M2b |
 | Session Secret | 256 random bits per browser session, made in the browser | Browser memory; the Gateway holds it in pinned memory until the session ends or it Locks | All uploads and downloads of that session, in transit. Wrapped with HPKE (`HKDFSHA256`, `AES256GCM`, the Owner's Access identity in `info`); per-object keys are HKDF(Session Secret, `keepsafe/v1/transport/upload` or `/download` + object id) | The session restarts | That session's recorded traffic is readable | Wrap and key derivation M2b; sessions M4 |
-| Staging / cache key | to be decided in M3 | Memory only | Staged files and the read cache on disk (ADR-0002) | Staged-but-unStored data lost | Cached plaintext readable | M3, undecided |
+| Staging / cache key | to be decided in M4 | Memory only | Staged files and the read cache on disk (ADR-0002) | Staged-but-unStored data lost | Cached plaintext readable | M4, undecided |
 
 Rotating the Master Key (a Rekey) is not in v1. The header's Master Key epoch is the hook for it.
 
@@ -50,6 +50,6 @@ Rotating the Master Key (a Rekey) is not in v1. The header's Master Key epoch is
 
 ## Threat notes
 
-- A stolen Gateway disk reveals no content, no Master Key and no usable Telegram session.
+- A stolen Gateway disk reveals no content, no Master Key and no usable Telegram session. If swap is on, it may reveal filenames from the in-memory Index (see "Memory hardening limits" in `docs/setup.md`).
 - A stolen Telegram or Mirror copy reveals only ciphertext, and not even file sizes at a useful grain (Chunks have random names).
 - The Gateway runs on a rented VM, so the cloud provider could read a running VM's memory. That trust is accepted in ADR-0002. See "Memory hardening limits" in `docs/setup.md` (to be written in M2).

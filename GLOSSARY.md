@@ -57,8 +57,24 @@ An encrypted, fixed-maximum-size piece of a file's content, stored as one Telegr
 _Avoid_: Part, block, slice, shard
 
 **Journal**:
-The append-only, encrypted record of every change to the drive (create, new Version, rename, move, delete, purge), stored in Telegram. Replaying it rebuilds the Index.
+The encrypted, ordered sequence of Journal Records describing every Change to the drive, stored in Telegram. Replaying it from the latest Snapshot rebuilds the Index; records older than the Snapshot before that are trimmed, so the drive eventually forgets purged files.
 _Avoid_: Log, history, changelog, event stream
+
+**Journal Record**:
+One sealed entry in the Journal, holding one or more Changes. Each Journal Record is bound to the one before it, so a missing, reordered or altered record is detected.
+_Avoid_: Journal entry, event, message
+
+**Change**:
+One alteration to the drive (create, new Version, rename, move, delete, purge). Changes reach Telegram grouped into Journal Records.
+_Avoid_: Event, operation, mutation
+
+**Content Channel**:
+The private Telegram channel that holds Chunks.
+_Avoid_: Data channel, storage channel
+
+**Journal Channel**:
+The private Telegram channel that holds Journal Records and Snapshots. A rebuild reads only this channel.
+_Avoid_: Metadata channel, log channel
 
 **Snapshot**:
 An encrypted copy of the whole Index at one point in the Journal, stored in Telegram so a rebuild doesn't have to replay the Journal from the beginning.
@@ -74,6 +90,10 @@ _Avoid_: Important folder, protected folder, pinned folder
 
 ### File lifecycle
 
+**Entry**:
+A file or a folder in the drive. It keeps the same identity through renames and moves; a file Entry has Versions.
+_Avoid_: Item, node, object, alias
+
 **Staged**:
 A Version the Gateway has accepted and saved locally but not yet written to Telegram. Saving reports success to the Device at this point.
 _Avoid_: Pending, uploading, queued
@@ -83,7 +103,7 @@ A Version whose Chunks and Journal record are in Telegram. Only Stored content c
 _Avoid_: Synced, uploaded, committed
 
 **Version**:
-One saved state of a file's content. Overwriting a file creates a new Version; earlier Versions are kept for 30 days.
+One saved state of a file Entry's content. Overwriting a file creates a new Version; earlier Versions are kept for 30 days.
 _Avoid_: Revision, snapshot
 
 **Trash**:

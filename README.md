@@ -14,6 +14,7 @@ Status: M2 (Gateway skeleton) in progress. See the [milestones](https://github.c
   - [0004](./docs/adr/0004-symmetric-only-double-layer-format.md) Stored data uses symmetric, two-layer encryption only
   - [0005](./docs/adr/0005-telegram-session-sealed-under-master-key.md) The Telegram session is sealed under the Master Key, so a Locked Gateway is offline
   - [0006](./docs/adr/0006-cloudflare-tunnel-with-browser-wrapped-upload-keys.md) Devices reach the Gateway over Cloudflare Tunnel, with browser-wrapped upload keys
+  - [0007](./docs/adr/0007-journal-layout-in-telegram.md) The Journal is a trimmed hash chain in a channel found by a derived title
 - [`docs/keys.md`](./docs/keys.md): every key and secret, where it lives and what a leak or loss means.
 - `docs/setup.md`: how to deploy and bring up the Gateway (written in M2).
 
