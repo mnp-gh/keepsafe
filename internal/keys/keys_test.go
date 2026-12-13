@@ -136,3 +136,17 @@ func TestTransportKeyKnownAnswer(t *testing.T) {
 		t.Error("different Master Keys gave the same transport key")
 	}
 }
+
+func TestChannelTitles(t *testing.T) {
+	key := NewMasterKey()
+	content, journal := key.ContentChannelTitle(), key.JournalChannelTitle()
+	if content == journal || len(content) != 16 {
+		t.Errorf("titles %q and %q", content, journal)
+	}
+	if content != key.ContentChannelTitle() {
+		t.Error("title is not stable")
+	}
+	if NewMasterKey().ContentChannelTitle() == content {
+		t.Error("another drive has the same title")
+	}
+}

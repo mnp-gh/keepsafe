@@ -40,6 +40,7 @@ func New(dataDir, proxyAddr string, sessionKey []byte) (*Backend, error) {
 	}
 	options := telegram.Options{
 		SessionStorage: sealedSession{filepath.Join(dataDir, "telegram-session"), sessionKey},
+		Middlewares:    []telegram.Middleware{waitOutFloodWait(sleep)},
 	}
 	if proxyAddr != "" {
 		dialer, err := proxy.SOCKS5("tcp", proxyAddr, nil, proxy.Direct)
