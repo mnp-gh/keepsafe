@@ -1,6 +1,6 @@
-# Telegram Drive (working name)
+# Keepsafe
 
-A personal, iCloud-Drive-like file drive whose bytes live in Telegram, fronted by a single service in the owner's home lab.
+A personal, iCloud-Drive-like file drive whose encrypted bytes live in a Storage Backend (Telegram in v1), fronted by a single service in the owner's home lab.
 
 ## Language
 
@@ -15,10 +15,14 @@ Any machine the Owner uses to reach the drive: iPhone, Mac, or a browser on Andr
 _Avoid_: Client, frontend
 
 **Gateway**:
-The single home-lab service that holds the Telegram session and that every Device talks to. Devices never talk to Telegram directly.
+The single home-lab service that holds the Storage Backend's credentials and that every Device talks to. Devices never talk to the Storage Backend directly.
 _Avoid_: Server, backend, relay
 
 ### Storage
+
+**Storage Backend**:
+The service where Chunks, the Journal and Snapshots are kept. Telegram in v1; meant to be swappable later.
+_Avoid_: Engine, provider, cloud
 
 **Locked / Unlocked**:
 The Gateway's two states. After any restart it is Locked, holding no key and serving nothing, until the Owner Unlocks it with the Recovery Phrase.
