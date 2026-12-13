@@ -9,7 +9,8 @@ Recovery Phrase (24 words) ──► Master Key (256 bit)
   ├─► Journal key      ──► seals Journal records and Snapshots
   ├─► wrap key         ──► seals each Version's Data Key
   ├─► session key      ──► seals the Telegram session on disk
-  └─► key-check key    ──► seals a known constant so Unlock can reject a wrong phrase
+  ├─► key-check key    ──► seals a known constant so Unlock can reject a wrong phrase
+  └─► transport key pair ──► receives browsers' wrapped Session Secrets
 Data Key (random, one per Version) ──► seals that Version's Chunks
 ```
 
@@ -23,7 +24,7 @@ Each sealed object also gets two fresh layer keys (AES-256-GCM and XChaCha20-Pol
 | Data Key | 256 random bits per Version | Wrapped, inside that Version's Journal record | One Version's Chunks | Re-derivable by unwrapping | One Version readable | M1 done |
 | Session key | HKDF(Master Key, `keepsafe/v1/telegram-session`) | Memory only | The Telegram session file on the Gateway's disk | Re-derivable | The Storage Account session can be stolen from the disk file | M2 |
 | Key-check key | HKDF(Master Key, `keepsafe/v1/key-check`) | Memory only | A tiny known-constant file used to verify the phrase at Unlock | Re-derivable | Nothing of value (the constant is public) | M2 |
-| Transport key pair | HPKE `DeriveKeyPair` from Master Key material (`keepsafe/v1/transport-kem`), KEM `MLKEM768X25519` | Private half: memory only. Public half: shown at `init`, served to the browser, pinned by it. | Wrapped Session Secrets (ADR-0006) | Re-derivable | Session Secrets recorded in transit can be unwrapped | Planned |
+| Transport key pair | HPKE `DeriveKeyPair` on HKDF(Master Key, `keepsafe/v1/transport-kem`), KEM `MLKEM768X25519` | Private half: derived when needed, never kept. Public half: served at `GET /transport-key` while Unlocked; its fingerprint (first 128 bits of SHA-256) is printed by `init` and `keepsafe fingerprint`, and pinned by the browser. | Wrapped Session Secrets (ADR-0006) | Re-derivable | Session Secrets recorded in transit can be unwrapped | M2b |
 | Session Secret | 256 random bits per browser session, made in the browser | Browser memory; the Gateway holds it in pinned memory until the session ends or it Locks | All uploads and downloads of that session, in transit (keys derived with HKDF per direction and object) | The session restarts | That session's recorded traffic is readable | Planned |
 | Staging / cache key | to be decided in M3 | Memory only | Staged files and the read cache on disk (ADR-0002) | Staged-but-unStored data lost | Cached plaintext readable | M3, undecided |
 

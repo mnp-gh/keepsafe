@@ -4,6 +4,7 @@
 //	keepsafe serve [--insecure-direct] <config.json>
 //	keepsafe login [--insecure-direct] <config.json>
 //	keepsafe lock  <config.json>
+//	keepsafe fingerprint <config.json>
 package main
 
 import (
@@ -11,6 +12,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -31,7 +33,8 @@ const usage = `usage:
   keepsafe init  <config.json>
   keepsafe serve [--insecure-direct] <config.json>
   keepsafe login [--insecure-direct] <config.json>
-  keepsafe lock  <config.json>`
+  keepsafe lock  <config.json>
+  keepsafe fingerprint <config.json>`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -62,6 +65,8 @@ func main() {
 		err = login(cfg, *insecureDirect)
 	case "lock":
 		err = lock(cfg)
+	case "fingerprint":
+		err = fingerprint(cfg)
 	default:
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
@@ -97,6 +102,11 @@ func initDrive(cfg config.Config) error {
 		return err
 	}
 	fmt.Printf("Your Recovery Phrase. Write it down; it is shown only once and cannot be recovered:\n\n%s\n\n", key.RecoveryPhrase())
+	transport, err := key.TransportKey()
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Gateway fingerprint (check it when a browser first connects; `keepsafe fingerprint` shows it again):\n\n%s\n\n", keys.Fingerprint(transport.PublicKey().Bytes()))
 	return nil
 }
 
@@ -181,14 +191,18 @@ func login(cfg config.Config, insecureDirect bool) error {
 	return backend.Login(context.Background(), os.Stdin, os.Stdout, readSecret)
 }
 
-// lock asks the running Gateway to Lock, over its local control socket.
-func lock(cfg config.Config) error {
-	client := &http.Client{Transport: &http.Transport{
+// controlClient talks to the running Gateway over its local control socket.
+func controlClient(cfg config.Config) *http.Client {
+	return &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", cfg.ControlSocketPath())
 		},
 	}}
-	response, err := client.Post("http://gateway/lock", "", nil)
+}
+
+// lock asks the running Gateway to Lock.
+func lock(cfg config.Config) error {
+	response, err := controlClient(cfg).Post("http://gateway/lock", "", nil)
 	if err != nil {
 		return fmt.Errorf("is the Gateway running? %w", err)
 	}
@@ -197,5 +211,27 @@ func lock(cfg config.Config) error {
 		return fmt.Errorf("lock failed: %s", response.Status)
 	}
 	fmt.Println("Locked")
+	return nil
+}
+
+// fingerprint shows the running Gateway's transport key fingerprint. It works
+// only while Unlocked, because the key is derived from the Master Key.
+func fingerprint(cfg config.Config) error {
+	response, err := controlClient(cfg).Get("http://gateway/transport-key")
+	if err != nil {
+		return fmt.Errorf("is the Gateway running? %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusLocked {
+		return errors.New("the Gateway is Locked; Unlock it first")
+	}
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("fingerprint failed: %s", response.Status)
+	}
+	publicKey, err := io.ReadAll(response.Body)
+	if err != nil {
+		return err
+	}
+	fmt.Println(keys.Fingerprint(publicKey))
 	return nil
 }

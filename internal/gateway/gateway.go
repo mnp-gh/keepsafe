@@ -30,9 +30,10 @@ type Gateway struct {
 	newBackend func(keys.MasterKey) storage.Backend
 	now        func() time.Time
 
-	mu       sync.Mutex
-	key      *guard.Secret // the Master Key, nil while Locked
-	failures map[string]*failure
+	mu        sync.Mutex
+	key       *guard.Secret // the Master Key, nil while Locked
+	transport []byte        // the transport public key, nil while Locked
+	failures  map[string]*failure
 
 	disconnect func() // ends the Storage Backend connection, nil while Locked
 	connection string // "disconnected", "connecting", "connected as ..." or an error
@@ -63,15 +64,17 @@ func (gateway *Gateway) Handler() http.Handler {
 	mux.HandleFunc("GET /status", gateway.status)
 	mux.HandleFunc("POST /unlock", gateway.unlock)
 	mux.HandleFunc("POST /lock", gateway.lock)
+	mux.HandleFunc("GET /transport-key", gateway.transportKey)
 	mux.HandleFunc("/", gateway.notFound)
 	return mux
 }
 
 // ControlHandler serves the local control socket, reachable only by the user
-// the Gateway runs as. It can only Lock.
+// the Gateway runs as. It can Lock and show the transport public key.
 func (gateway *Gateway) ControlHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /lock", gateway.lock)
+	mux.HandleFunc("GET /transport-key", gateway.transportKey)
 	return mux
 }
 
@@ -132,17 +135,22 @@ func (gateway *Gateway) unlock(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), status)
 		return
 	}
-	secret, err := guard.NewSecret(key[:])
+	transport, err := key.TransportKey()
+	var secret *guard.Secret
+	if err == nil {
+		secret, err = guard.NewSecret(key[:])
+	}
 	if err == nil {
 		gateway.connect(key)
 	}
 	key = keys.MasterKey{}
 	if err != nil {
-		http.Error(w, "cannot pin the key in memory: "+err.Error(), http.StatusInternalServerError)
+		http.Error(w, "cannot Unlock: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 	delete(gateway.failures, caller)
 	gateway.key = secret
+	gateway.transport = transport.PublicKey().Bytes()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -213,11 +221,26 @@ func (gateway *Gateway) Lock() {
 		gateway.key.Destroy()
 		gateway.key = nil
 	}
+	gateway.transport = nil
 	if gateway.disconnect != nil {
 		gateway.disconnect()
 		gateway.disconnect = nil
 	}
 	gateway.connection = "disconnected"
+}
+
+// transportKey serves the raw transport public key that browsers wrap their
+// Session Secret to (ADR-0006).
+func (gateway *Gateway) transportKey(w http.ResponseWriter, r *http.Request) {
+	gateway.mu.Lock()
+	transport := gateway.transport
+	gateway.mu.Unlock()
+	if transport == nil {
+		http.Error(w, "locked", http.StatusLocked)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Write(transport)
 }
 
 func (gateway *Gateway) notFound(w http.ResponseWriter, r *http.Request) {

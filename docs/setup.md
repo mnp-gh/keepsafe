@@ -79,6 +79,8 @@ keepsafe init /path/to/config.json
 
 Prints the 24-word **Recovery Phrase** once. Write it on paper and keep it in more than one safe place: it is the only copy, and losing it loses the drive. Nothing but a small sealed key check is left on disk, so a wrong phrase can be rejected at Unlock. Running it again refuses.
 
+It also prints the Gateway's **fingerprint**, the short form of its transport public key (ADR-0006). Note it down too: when a browser connects for the first time, check that it shows the same value. It is derived from the Master Key, so it never changes, and `keepsafe fingerprint /path/to/config.json` (or `docker exec keepsafe /keepsafe fingerprint /data/config.json`) shows it again while the Gateway is Unlocked.
+
 ## Running
 
 ```sh
@@ -148,5 +150,6 @@ CI uses fakes for Cloudflare and Telegram, so run this once against the real ser
 - [ ] `login` succeeds with the Storage Account, and `data_dir` then holds a `telegram-session` file with no readable text in it.
 - [ ] Unlock with a wrong phrase gives `401` and then `429`; with the right phrase `204`, and `/status` shows `"storage":"connected as <username>"`.
 - [ ] Traffic reaches Telegram only through the proxy (check the proxy's connection log).
+- [ ] While Unlocked, `GET /transport-key` returns the public key and `keepsafe fingerprint` prints the same fingerprint `init` printed; while Locked both report Locked (`423`).
 - [ ] Lock returns `/status` to `"locked"` and `"storage":"disconnected"`.
 - [ ] Restart the container: the Gateway is Locked and the tunnel reconnects by itself.

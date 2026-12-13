@@ -2,7 +2,8 @@
 //
 //	Recovery Phrase ── 24 words ──► Master Key
 //	  ├─► Journal key ──► seals Journal records and Snapshots
-//	  └─► wrap key    ──► seals each Version's random Data Key
+//	  ├─► wrap key    ──► seals each Version's random Data Key
+//	  └─► transport key pair ──► receives browsers' Session Secrets (ADR-0006)
 //
 // The Master Key is never written anywhere; its only lasting form is the
 // Owner's Recovery Phrase.
@@ -11,9 +12,12 @@ package keys
 import (
 	"bytes"
 	"crypto/hkdf"
+	"crypto/hpke"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"strings"
 
 	"github.com/mnp-gh/keepsafe/internal/seal"
 )
@@ -27,6 +31,7 @@ const (
 	wrapKeyLabel    = "keepsafe/v1/data-key-wrap"
 	sessionKeyLabel = "keepsafe/v1/telegram-session"
 	checkKeyLabel   = "keepsafe/v1/key-check"
+	transportLabel  = "keepsafe/v1/transport-kem"
 
 	purposeDataKey  = "data-key"
 	purposeKeyCheck = "key-check"
@@ -56,6 +61,24 @@ func (key MasterKey) JournalKey() []byte { return key.derive(journalKeyLabel) }
 
 // SessionKey seals the Telegram session kept on the Gateway's disk (ADR-0005).
 func (key MasterKey) SessionKey() []byte { return key.derive(sessionKeyLabel) }
+
+// TransportKey is the Gateway's HPKE key pair (MLKEM768X25519). Browsers wrap
+// their Session Secret to its public half.
+func (key MasterKey) TransportKey() (hpke.PrivateKey, error) {
+	return hpke.MLKEM768X25519().DeriveKeyPair(key.derive(transportLabel))
+}
+
+// Fingerprint is the short form of a transport public key that the Owner
+// compares by eye: the first 128 bits of its SHA-256, in groups of four.
+func Fingerprint(publicKey []byte) string {
+	sum := sha256.Sum256(publicKey)
+	digits := hex.EncodeToString(sum[:16])
+	var groups []string
+	for i := 0; i < len(digits); i += 4 {
+		groups = append(groups, digits[i:i+4])
+	}
+	return strings.Join(groups, "-")
+}
 
 // keyCheckPlaintext is public on purpose: the check proves the key, not a secret.
 var keyCheckPlaintext = []byte("keepsafe key check")
