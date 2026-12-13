@@ -23,8 +23,6 @@ type Config struct {
 	Hostname string `json:"hostname"`
 	// Proxy is the SOCKS5 address all Telegram traffic must go through.
 	Proxy string `json:"proxy"`
-	// Listen is the address to serve on until the tailnet listener replaces it.
-	Listen string `json:"listen"`
 }
 
 // Load reads and validates the config file at path. Without insecureDirect, a
@@ -38,9 +36,6 @@ func Load(path string, insecureDirect bool) (Config, error) {
 	var cfg Config
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return Config{}, fmt.Errorf("parse %s: %w", path, err)
-	}
-	if cfg.Listen == "" {
-		cfg.Listen = "127.0.0.1:8080"
 	}
 	return cfg, cfg.validate(insecureDirect)
 }

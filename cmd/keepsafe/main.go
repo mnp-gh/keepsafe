@@ -4,14 +4,16 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"log"
-	"net/http"
 	"os"
+	"os/signal"
 
 	"github.com/mnp-gh/keepsafe/internal/config"
 	"github.com/mnp-gh/keepsafe/internal/gateway"
+	"github.com/mnp-gh/keepsafe/internal/tailnet"
 )
 
 func main() {
@@ -34,6 +36,11 @@ func main() {
 	if err := cfg.PrepareDataDir(); err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("Gateway Locked, listening on %s", cfg.Listen)
-	log.Fatal(http.ListenAndServe(cfg.Listen, gateway.New().Handler()))
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	log.Printf("Gateway Locked, joining the tailnet as %s", cfg.Hostname)
+	if err := tailnet.Serve(ctx, cfg.DataDir, cfg.Hostname, cfg.OwnerLogin, gateway.New().Handler()); err != nil {
+		log.Fatal(err)
+	}
 }
