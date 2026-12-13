@@ -1,10 +1,13 @@
 // Package drive opens the drive for one Unlocked period: it finds the two
-// channels and rebuilds the Index from the Journal (ADR-0001, ADR-0007).
+// channels, rebuilds the Index from the Journal and cleans up the Content
+// Channel (ADR-0001, ADR-0007).
 package drive
 
 import (
 	"context"
+	"time"
 
+	"github.com/mnp-gh/keepsafe/internal/content"
 	"github.com/mnp-gh/keepsafe/internal/index"
 	"github.com/mnp-gh/keepsafe/internal/journal"
 	"github.com/mnp-gh/keepsafe/internal/keys"
@@ -17,6 +20,8 @@ type Drive struct {
 	Index   *index.Index
 	Journal *journal.Journal
 	Content storage.Channel
+	// Damaged lists the Versions with a Chunk missing from Telegram.
+	Damaged []content.Version
 }
 
 // Open needs nothing but the Master Key and a connected Storage Backend, so
@@ -34,6 +39,9 @@ func Open(ctx context.Context, backend storage.Backend, key keys.MasterKey) (*Dr
 
 	drive := &Drive{Index: index.New(), Content: contentChannel}
 	if drive.Journal, err = journal.Open(ctx, journalChannel, key.JournalKey(), drive.Index); err != nil {
+		return nil, err
+	}
+	if drive.Damaged, err = content.Cleanup(ctx, contentChannel, drive.Index.Versions(), time.Now()); err != nil {
 		return nil, err
 	}
 	return drive, nil
