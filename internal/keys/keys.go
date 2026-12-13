@@ -9,9 +9,11 @@
 package keys
 
 import (
+	"bytes"
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
+	"errors"
 
 	"github.com/mnp-gh/keepsafe/internal/seal"
 )
@@ -23,8 +25,11 @@ const Epoch uint32 = 1
 const (
 	journalKeyLabel = "keepsafe/v1/journal"
 	wrapKeyLabel    = "keepsafe/v1/data-key-wrap"
+	sessionKeyLabel = "keepsafe/v1/telegram-session"
+	checkKeyLabel   = "keepsafe/v1/key-check"
 
-	purposeDataKey = "data-key"
+	purposeDataKey  = "data-key"
+	purposeKeyCheck = "key-check"
 )
 
 // MasterKey is the 256-bit key everything else derives from.
@@ -48,6 +53,30 @@ func (key MasterKey) derive(label string) []byte {
 
 // JournalKey seals Journal records and Snapshots.
 func (key MasterKey) JournalKey() []byte { return key.derive(journalKeyLabel) }
+
+// SessionKey seals the Telegram session kept on the Gateway's disk (ADR-0005).
+func (key MasterKey) SessionKey() []byte { return key.derive(sessionKeyLabel) }
+
+// keyCheckPlaintext is public on purpose: the check proves the key, not a secret.
+var keyCheckPlaintext = []byte("keepsafe key check")
+
+// SealKeyCheck makes the small file `keepsafe init` writes so that Unlock can
+// tell a wrong Recovery Phrase from a right one before doing anything else.
+func SealKeyCheck(key MasterKey) ([]byte, error) {
+	return seal.Seal(key.derive(checkKeyLabel), Epoch, seal.Context(purposeKeyCheck), keyCheckPlaintext)
+}
+
+// ErrWrongKey means the key does not open the key check.
+var ErrWrongKey = errors.New("keys: wrong recovery phrase")
+
+// VerifyKeyCheck reports whether key is the Master Key that sealed sealed.
+func VerifyKeyCheck(key MasterKey, sealed []byte) error {
+	plaintext, err := seal.OpenBytes(key.derive(checkKeyLabel), seal.Context(purposeKeyCheck), sealed)
+	if err != nil || !bytes.Equal(plaintext, keyCheckPlaintext) {
+		return ErrWrongKey
+	}
+	return nil
+}
 
 // DataKey is the random key that seals one Version's Chunks.
 type DataKey [32]byte
