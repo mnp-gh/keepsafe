@@ -1,0 +1,34 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go test -run='^$' -fuzz=FuzzOpenNeverPanics -fuzztime=30s ./internal/seal/
+
+  format-cross-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install cryptography pynacl
+      - name: Python implementation matches the frozen Go digest
+        run: |
+          want=$(grep -o '"[0-9a-f]\{64\}"' internal/seal/seal_test.go | tr -d '"')
+          got=$(python internal/seal/testdata/format_v1.py)
+          echo "want $want"; echo "got  $got"
+          test "$got" = "$want"

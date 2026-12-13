@@ -1,0 +1,103 @@
+package keys
+
+import (
+	"bytes"
+	"encoding/hex"
+	"errors"
+	"strings"
+	"testing"
+)
+
+// bip39Vectors are the 256-bit-entropy cases from the published BIP39 test
+// vectors (trezor/python-mnemonic vectors.json).
+var bip39Vectors = []struct{ entropy, phrase string }{
+	{
+		"0000000000000000000000000000000000000000000000000000000000000000",
+		"abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+	},
+	{
+		"7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f",
+		"legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth title",
+	},
+	{
+		"8080808080808080808080808080808080808080808080808080808080808080",
+		"letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless",
+	},
+	{
+		"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+		"zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo vote",
+	},
+}
+
+func TestRecoveryPhraseMatchesBIP39Vectors(t *testing.T) {
+	for _, v := range bip39Vectors {
+		var k MasterKey
+		hex.Decode(k[:], []byte(v.entropy))
+		if got := k.RecoveryPhrase(); got != v.phrase {
+			t.Errorf("entropy %s:\n got %s\nwant %s", v.entropy, got, v.phrase)
+		}
+		parsed, err := ParseRecoveryPhrase(v.phrase)
+		if err != nil || parsed != k {
+			t.Errorf("parsing phrase for %s: %v", v.entropy, err)
+		}
+	}
+}
+
+func TestRecoveryPhraseRoundTrip(t *testing.T) {
+	k := NewMasterKey()
+	messy := "  " + strings.ToUpper(strings.ReplaceAll(k.RecoveryPhrase(), " ", "\n  ")) + "\t"
+	got, err := ParseRecoveryPhrase(messy)
+	if err != nil || got != k {
+		t.Fatalf("round trip through messy input failed: %v", err)
+	}
+}
+
+func TestRecoveryPhraseRejectsMistakes(t *testing.T) {
+	words := strings.Fields(bip39Vectors[1].phrase)
+	swapped := append([]string(nil), words...)
+	swapped[0], swapped[1] = swapped[1], swapped[0]
+
+	if _, err := ParseRecoveryPhrase(strings.Join(swapped, " ")); !errors.Is(err, ErrPhraseChecksum) {
+		t.Errorf("swapped words: got %v, want ErrPhraseChecksum", err)
+	}
+	if _, err := ParseRecoveryPhrase(strings.Join(words[:23], " ")); err == nil {
+		t.Error("23 words accepted")
+	}
+	typo := append([]string(nil), words...)
+	typo[5] = "sausages"
+	if _, err := ParseRecoveryPhrase(strings.Join(typo, " ")); err == nil || !strings.Contains(err.Error(), "word 6") {
+		t.Errorf("unknown word: got %v, want an error naming word 6", err)
+	}
+}
+
+func TestDerivedKeysAreDistinct(t *testing.T) {
+	k := NewMasterKey()
+	if bytes.Equal(k.JournalKey(), k.derive(wrapKeyLabel)) || bytes.Equal(k.JournalKey(), k[:]) {
+		t.Fatal("derived keys must differ from each other and from the Master Key")
+	}
+	if !bytes.Equal(k.JournalKey(), k.JournalKey()) {
+		t.Fatal("derivation must be deterministic")
+	}
+}
+
+func TestWrapDataKey(t *testing.T) {
+	mk := NewMasterKey()
+	dk := NewDataKey()
+	wrapped, err := WrapDataKey(mk, []byte("version-1"), dk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(wrapped, dk[:]) {
+		t.Fatal("wrapped key contains the Data Key in the clear")
+	}
+	got, err := UnwrapDataKey(mk, []byte("version-1"), wrapped)
+	if err != nil || got != dk {
+		t.Fatalf("unwrap failed: %v", err)
+	}
+	if _, err := UnwrapDataKey(mk, []byte("version-2"), wrapped); err == nil {
+		t.Error("wrapped key opened for a different Version")
+	}
+	if _, err := UnwrapDataKey(NewMasterKey(), []byte("version-1"), wrapped); err == nil {
+		t.Error("wrapped key opened with a different Master Key")
+	}
+}
