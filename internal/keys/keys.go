@@ -69,7 +69,7 @@ func WrapDataKey(masterKey MasterKey, versionID []byte, dataKey DataKey) ([]byte
 
 // UnwrapDataKey reverses WrapDataKey.
 func UnwrapDataKey(masterKey MasterKey, versionID, wrapped []byte) (DataKey, error) {
-	plaintext, _, err := seal.OpenBytes(masterKey.derive(wrapKeyLabel), seal.Context(purposeDataKey, versionID), wrapped)
+	plaintext, err := seal.OpenBytes(masterKey.derive(wrapKeyLabel), seal.Context(purposeDataKey, versionID), wrapped)
 	if err != nil {
 		return DataKey{}, err
 	}

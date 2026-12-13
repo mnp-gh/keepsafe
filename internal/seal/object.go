@@ -12,7 +12,6 @@ import (
 type Object struct {
 	source        io.ReaderAt
 	ciphers       *segmentCiphers
-	header        Header
 	segmentCount  uint64
 	plaintextSize int64
 }
@@ -42,7 +41,6 @@ func Open(source io.ReaderAt, sealedSize int64, key []byte, context []byte) (*Ob
 	return &Object{
 		source:        source,
 		ciphers:       ciphers,
-		header:        header,
 		segmentCount:  segmentCount,
 		plaintextSize: plaintextSize,
 	}, nil
@@ -50,31 +48,27 @@ func Open(source io.ReaderAt, sealedSize int64, key []byte, context []byte) (*Ob
 
 // measureSegments works out how many segments follow the header and how much
 // plaintext they hold. Every segment is full except the last, which holds
-// 1 to SegmentSize bytes, or 0 bytes when the whole object is empty. Lengths
-// a Writer could never produce are rejected.
+// 1 to SegmentSize bytes (or 0 bytes, but only when the whole object is
+// empty). Lengths a Writer could never produce are rejected.
 func measureSegments(bodySize int64) (segmentCount uint64, plaintextSize int64, err error) {
-	if bodySize < SegmentOverhead {
-		return 0, 0, ErrMalformed
-	}
-
 	fullSegments := bodySize / sealedSegmentSize
 	leftover := bodySize % sealedSegmentSize
 
-	if leftover == 0 {
+	switch {
+	case bodySize < SegmentOverhead:
+		return 0, 0, ErrMalformed // too short for even one segment's tags
+	case leftover == 0:
 		// The last segment happens to be exactly full.
 		return uint64(fullSegments), fullSegments * SegmentSize, nil
+	case leftover < SegmentOverhead:
+		return 0, 0, ErrMalformed // a last segment too short to hold its tags
+	case leftover == SegmentOverhead && fullSegments > 0:
+		return 0, 0, ErrMalformed // an empty last segment only exists in an empty object
 	}
 
 	lastSegmentPlaintext := leftover - SegmentOverhead
-	isEmptyObject := fullSegments == 0 && lastSegmentPlaintext == 0
-	if lastSegmentPlaintext < 0 || (lastSegmentPlaintext == 0 && !isEmptyObject) {
-		return 0, 0, ErrMalformed
-	}
 	return uint64(fullSegments) + 1, fullSegments*SegmentSize + lastSegmentPlaintext, nil
 }
-
-// Header returns the object's readable header.
-func (object *Object) Header() Header { return object.header }
 
 // Size returns the length of the plaintext.
 func (object *Object) Size() int64 { return object.plaintextSize }
@@ -128,17 +122,17 @@ func (object *Object) ReadAt(buffer []byte, offset int64) (int, error) {
 }
 
 // OpenBytes opens a whole sealed object held in memory and returns its plaintext.
-func OpenBytes(key, context, sealed []byte) ([]byte, Header, error) {
+func OpenBytes(key, context, sealed []byte) ([]byte, error) {
 	object, err := Open(bytes.NewReader(sealed), int64(len(sealed)), key, context)
 	if err != nil {
-		return nil, Header{}, err
+		return nil, err
 	}
 
 	plaintext := make([]byte, object.Size())
 	if _, err := object.ReadAt(plaintext, 0); err != nil && !errors.Is(err, io.EOF) {
-		return nil, Header{}, err
+		return nil, err
 	}
-	return plaintext, object.Header(), nil
+	return plaintext, nil
 }
 
 // readExactly fills buffer from offset, treating a short read as a malformed
