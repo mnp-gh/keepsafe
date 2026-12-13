@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mnp-gh/keepsafe/internal/keys"
+	"github.com/mnp-gh/keepsafe/internal/storage"
 )
 
 type testDrive struct {
@@ -23,7 +25,7 @@ func newDrive(t *testing.T) *testDrive {
 	if err != nil {
 		t.Fatal(err)
 	}
-	drive := &testDrive{gateway: New(keyCheck), key: key, clock: time.Unix(1_000_000, 0)}
+	drive := &testDrive{gateway: New(keyCheck, nil), key: key, clock: time.Unix(1_000_000, 0)}
 	drive.gateway.now = func() time.Time { return drive.clock }
 	return drive
 }
@@ -129,11 +131,52 @@ func TestBackoffIsPerCaller(t *testing.T) {
 }
 
 func TestUnlockBeforeInit(t *testing.T) {
-	gateway := New(nil)
+	gateway := New(nil, nil)
 	request := httptest.NewRequest("POST", "/unlock", strings.NewReader(`{"phrase":"x"}`))
 	rec := httptest.NewRecorder()
 	gateway.Handler().ServeHTTP(rec, request)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("= %d, want 503", rec.Code)
+	}
+}
+
+type fakeBackend struct {
+	connected chan struct{}
+	stopped   chan struct{}
+}
+
+func (fake *fakeBackend) Run(ctx context.Context, connected func(storage.Identity)) error {
+	connected(storage.Identity{ID: 7, Username: "storage_account"})
+	close(fake.connected)
+	<-ctx.Done()
+	close(fake.stopped)
+	return nil
+}
+
+func TestConnectsOnUnlockAndDisconnectsOnLock(t *testing.T) {
+	drive := newDrive(t)
+	fake := &fakeBackend{make(chan struct{}), make(chan struct{})}
+	var madeWith keys.MasterKey
+	drive.gateway.newBackend = func(key keys.MasterKey) storage.Backend {
+		madeWith = key
+		return fake
+	}
+
+	if rec := drive.do("GET", "/status", ""); !strings.Contains(rec.Body.String(), `"storage":"disconnected"`) {
+		t.Errorf("Locked /status = %s", rec.Body)
+	}
+	drive.unlock(drive.key.RecoveryPhrase())
+	<-fake.connected
+	if madeWith != drive.key {
+		t.Error("backend not made with the Master Key")
+	}
+	if rec := drive.do("GET", "/status", ""); !strings.Contains(rec.Body.String(), `"storage":"connected as storage_account"`) {
+		t.Errorf("Unlocked /status = %s", rec.Body)
+	}
+
+	drive.do("POST", "/lock", "")
+	<-fake.stopped
+	if rec := drive.do("GET", "/status", ""); !strings.Contains(rec.Body.String(), `"storage":"disconnected"`) {
+		t.Errorf("after Lock /status = %s", rec.Body)
 	}
 }
