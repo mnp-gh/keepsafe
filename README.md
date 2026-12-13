@@ -1,6 +1,6 @@
 # Keepsafe
 
-A personal, iCloud-Drive-like file drive whose bytes live, encrypted, in a Storage Backend (a dedicated Telegram account in v1, swappable later), and fronted by a single Go service (the **Gateway**, built on [gotd](https://github.com/gotd/td)) reached over Tailscale.
+A personal, iCloud-Drive-like file drive whose bytes live, encrypted, in a Storage Backend (a dedicated Telegram account in v1, swappable later) and fronted by a single Go service (the **Gateway**, built on [gotd](https://github.com/gotd/td)) reached over Tailscale.
 
 Status: design settled, implementation not started. See the milestones for the v1 plan.
 
