@@ -69,12 +69,11 @@ func TestUnlockThenLock(t *testing.T) {
 		t.Errorf("second unlock = %d, want 409", rec.Code)
 	}
 
-	held := drive.gateway.key
 	if rec := drive.do("POST", "/lock", ""); rec.Code != http.StatusNoContent {
 		t.Fatalf("lock = %d", rec.Code)
 	}
-	if *held != (keys.MasterKey{}) {
-		t.Error("Master Key not zeroed on Lock")
+	if drive.gateway.key != nil {
+		t.Error("Master Key kept after Lock")
 	}
 	if rec := drive.do("GET", "/files", ""); rec.Code != http.StatusLocked {
 		t.Errorf("after Lock = %d, want 423", rec.Code)

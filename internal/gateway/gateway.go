@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mnp-gh/keepsafe/internal/guard"
 	"github.com/mnp-gh/keepsafe/internal/keys"
 )
 
@@ -26,7 +27,7 @@ type Gateway struct {
 	now      func() time.Time
 
 	mu       sync.Mutex
-	key      *keys.MasterKey // nil while Locked
+	key      *guard.Secret // the Master Key, nil while Locked
 	failures map[string]*failure
 }
 
@@ -115,8 +116,14 @@ func (gateway *Gateway) unlock(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), status)
 		return
 	}
+	secret, err := guard.NewSecret(key[:])
+	key = keys.MasterKey{}
+	if err != nil {
+		http.Error(w, "cannot pin the key in memory: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
 	delete(gateway.failures, caller)
-	gateway.key = &key
+	gateway.key = secret
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -153,7 +160,7 @@ func (gateway *Gateway) Lock() {
 	gateway.mu.Lock()
 	defer gateway.mu.Unlock()
 	if gateway.key != nil {
-		*gateway.key = keys.MasterKey{}
+		gateway.key.Destroy()
 		gateway.key = nil
 	}
 }

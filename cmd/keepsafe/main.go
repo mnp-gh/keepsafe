@@ -18,6 +18,7 @@ import (
 
 	"github.com/mnp-gh/keepsafe/internal/config"
 	"github.com/mnp-gh/keepsafe/internal/gateway"
+	"github.com/mnp-gh/keepsafe/internal/guard"
 	"github.com/mnp-gh/keepsafe/internal/keys"
 	"github.com/mnp-gh/keepsafe/internal/tailnet"
 )
@@ -38,6 +39,9 @@ func main() {
 	if flags.NArg() != 1 {
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
+	}
+	if err := guard.DisableDumps(); err != nil {
+		log.Fatal(err)
 	}
 	cfg, err := config.Load(flags.Arg(0))
 	if err != nil {

@@ -71,3 +71,17 @@ curl -X POST https://<hostname>.<tailnet>.ts.net/unlock -d '{"phrase":"word1 wor
 `204` means Unlocked. `401` is a wrong phrase, `400` a malformed one (a mistyped word is caught by the checksum). After a wrong attempt that Device must wait 1s, then 2s, 4s and so on up to 15 minutes (`429` with `Retry-After`).
 
 To Lock again, `POST /lock` from a Device, or run `keepsafe lock /path/to/config.json` on the host (it talks to a local socket, `data_dir/control.sock`, which only the Gateway's user can open). Locking zeroes the key in memory; there is no idle timer, so the drive stays Unlocked until you Lock it or the Gateway restarts.
+
+## Memory hardening limits
+
+While Unlocked, the Master Key has to be in memory. At startup the Gateway turns off core dumps (`RLIMIT_CORE=0`, and on Linux a non-dumpable process, which also blocks other non-root users from reading its memory). Each Unlock puts the key in its own memory page that is pinned out of swap, and Lock zeroes it and releases the page. If the page can't be pinned, Unlock fails rather than continuing unprotected. In a container, make sure `RLIMIT_MEMLOCK` allows at least one page.
+
+What this stops: the key reaching disk through swap or a crash dump, and ordinary users on the VM reading it.
+
+What it does not stop:
+
+- **Go may have copied the key.** The garbage collector moves data, and values passed around or held briefly on the stack can leave stale copies in ordinary memory. We keep the long-lived copy in one pinned page and wipe our temporary copies, but can't prove no other copy exists.
+- **The cloud provider.** The VM's host can snapshot a running VM's memory, and nothing inside the VM can prevent that. ADR-0002 accepts this.
+- **Root on the VM** while the drive is Unlocked can read the key.
+
+A Locked drive is safe against all of these. An Unlocked drive is as safe as the VM it runs on, so Lock it when you aren't using it.
