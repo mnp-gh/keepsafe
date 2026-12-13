@@ -70,6 +70,12 @@ func measureSegments(bodySize int64) (segmentCount uint64, plaintextSize int64, 
 	return uint64(fullSegments) + 1, fullSegments*SegmentSize + lastSegmentPlaintext, nil
 }
 
+// SealedSize is how long the sealed object for plaintextSize bytes will be.
+func SealedSize(plaintextSize int64) int64 {
+	segmentCount := max(1, (plaintextSize+SegmentSize-1)/SegmentSize)
+	return HeaderSize + plaintextSize + segmentCount*SegmentOverhead
+}
+
 // Size returns the length of the plaintext.
 func (object *Object) Size() int64 { return object.plaintextSize }
 

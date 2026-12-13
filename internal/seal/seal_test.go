@@ -38,6 +38,9 @@ func TestRoundTrip(t *testing.T) {
 	for _, size := range sizes {
 		want := pattern(size)
 		sealed := mustSeal(t, testKey, testContext, want)
+		if SealedSize(int64(size)) != int64(len(sealed)) {
+			t.Fatalf("size %d: SealedSize = %d, sealed %d", size, SealedSize(int64(size)), len(sealed))
+		}
 		got, err := OpenBytes(testKey, testContext, sealed)
 		if err != nil {
 			t.Fatalf("size %d: %v", size, err)
