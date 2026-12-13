@@ -40,9 +40,9 @@ _Avoid_: Root key, main key, drive key
 The random key that encrypts one Version's Chunks and nothing else. It is stored only in wrapped form, in that Version's Journal record.
 _Avoid_: File key, content key
 
-**Upload Key**:
-The random key a Device makes for one upload and wraps to the Gateway's public key. It encrypts that upload in transit and is never stored; the Gateway re-seals the content under a Data Key.
-_Avoid_: Session key, transfer key
+**Session Secret**:
+The random key a Device makes at the start of a session and wraps to the Gateway's public key. Both sides derive the keys that encrypt uploads and downloads from it, so Cloudflare sees only ciphertext. It is held in memory only and ends with the session or when the Gateway Locks.
+_Avoid_: Session key, transfer key, Upload Key
 
 **Storage Account**:
 The dedicated Telegram account the drive is stored in. It is never the Owner's personal Telegram account.
