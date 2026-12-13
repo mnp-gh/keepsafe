@@ -88,6 +88,9 @@ func TestIndexRebuildsOnAnEmptyDisk(t *testing.T) {
 			t.Errorf("Version %s unreadable after rebuild: %v", version.ID, err)
 		}
 	}
+	if len(rebuilt.Damaged) != 0 {
+		t.Errorf("damaged %v", rebuilt.Damaged)
+	}
 }
 
 func mustParse(t *testing.T, phrase string) keys.MasterKey {

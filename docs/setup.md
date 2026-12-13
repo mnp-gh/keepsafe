@@ -109,7 +109,7 @@ All Telegram traffic goes through the SOCKS5 `proxy`. Without one the Gateway re
 
 After Unlock the Gateway connects to Telegram, and `GET /status` shows `"storage":"connected as <username>"`. If login hasn't been done it shows an error telling you to run `keepsafe login`. Lock disconnects, so a Locked Gateway has no Telegram connection at all.
 
-Once connected, the Gateway rebuilds the Index from Telegram (ADR-0001, ADR-0007). On the first Unlock it creates two private channels in the Storage Account, the Content Channel and the Journal Channel; their titles look random and are derived from the Recovery Phrase, so don't rename them. `/status` shows `"index":"rebuilding"`, then `"ready"`. An `"error: ..."` about a missing, reordered or altered Journal Record means the Journal Channel was tampered with, and the Gateway refuses to trust any of it.
+Once connected, the Gateway rebuilds the Index from Telegram (ADR-0001, ADR-0007). On the first Unlock it creates two private channels in the Storage Account, the Content Channel and the Journal Channel; their titles look random and are derived from the Recovery Phrase, so don't rename them. `/status` shows `"index":"rebuilding"`, then `"ready"`. `"ready, N damaged Versions"` means Chunks are missing from Telegram (the Gateway log names the Versions; nothing is deleted for them). An `"error: ..."` about a missing, reordered or altered Journal Record means the Journal Channel was tampered with, and the Gateway refuses to trust any of it. After each rebuild, Chunks that no Journal Record refers to and that are more than a day old (left by an interrupted upload) are deleted.
 
 ## Unlock and Lock
 

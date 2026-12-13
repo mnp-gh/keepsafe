@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -39,7 +40,7 @@ type Gateway struct {
 	disconnect func()       // ends the Storage Backend connection, nil while Locked
 	connection string       // "disconnected", "connecting", "connected as ..." or an error
 	drive      *drive.Drive // the opened drive, nil until the Index is rebuilt
-	index      string       // "not loaded", "rebuilding", "ready" or an error
+	index      string       // "not loaded", "rebuilding", "ready ..." or an error
 }
 
 // failure tracks one caller's wrong guesses.
@@ -192,7 +193,7 @@ func (gateway *Gateway) setConnection(ctx context.Context, state string) {
 	}
 }
 
-// openDrive rebuilds the Index from Telegram.
+// openDrive rebuilds the Index from Telegram and cleans up after it.
 func (gateway *Gateway) openDrive(ctx context.Context, backend storage.Backend, key keys.MasterKey) {
 	gateway.setDrive(ctx, "rebuilding", nil)
 	opened, err := drive.Open(ctx, backend, key)
@@ -201,7 +202,14 @@ func (gateway *Gateway) openDrive(ctx context.Context, backend storage.Backend, 
 		gateway.setDrive(ctx, "error: "+err.Error(), nil)
 		return
 	}
-	gateway.setDrive(ctx, "ready", opened)
+	state := "ready"
+	for _, version := range opened.Damaged {
+		log.Printf("Index: Version %s is damaged: a Chunk is missing from Telegram", version.ID)
+	}
+	if len(opened.Damaged) > 0 {
+		state = fmt.Sprintf("ready, %d damaged Versions", len(opened.Damaged))
+	}
+	gateway.setDrive(ctx, state, opened)
 }
 
 func (gateway *Gateway) setDrive(ctx context.Context, state string, opened *drive.Drive) {
