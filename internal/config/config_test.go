@@ -19,15 +19,15 @@ func writeConfig(t *testing.T, body string) string {
 const valid = `{"data_dir":"/data","owner_login":"me@example.com","hostname":"keepsafe","proxy":"127.0.0.1:1080"}`
 
 func TestLoadValid(t *testing.T) {
-	if _, err := Load(writeConfig(t, valid), false); err != nil {
+	if _, err := Load(writeConfig(t, valid)); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestLoadRequiredFields(t *testing.T) {
-	for _, field := range []string{"data_dir", "owner_login", "hostname", "proxy"} {
+	for _, field := range []string{"data_dir", "owner_login", "hostname"} {
 		body := strings.Replace(valid, `"`+field+`"`, `"x_`+field+`"`, 1)
-		if _, err := Load(writeConfig(t, body), false); err == nil || !strings.Contains(err.Error(), field) {
+		if _, err := Load(writeConfig(t, body)); err == nil || !strings.Contains(err.Error(), field) {
 			t.Errorf("missing %s: err = %v", field, err)
 		}
 	}
@@ -35,10 +35,14 @@ func TestLoadRequiredFields(t *testing.T) {
 
 func TestProxyOptionalOnlyWithInsecureDirect(t *testing.T) {
 	body := `{"data_dir":"/data","owner_login":"me@example.com","hostname":"keepsafe"}`
-	if _, err := Load(writeConfig(t, body), false); err == nil {
+	cfg, err := Load(writeConfig(t, body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.CheckProxy(false) == nil {
 		t.Error("no proxy accepted without --insecure-direct")
 	}
-	if _, err := Load(writeConfig(t, body), true); err != nil {
+	if err := cfg.CheckProxy(true); err != nil {
 		t.Errorf("--insecure-direct: %v", err)
 	}
 }

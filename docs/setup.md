@@ -40,6 +40,14 @@ Every request is checked against the tailnet: only `owner_login` gets through, a
 
 Secrets never go in the config file. They are passed as environment variables, as each is introduced (see [`keys.md`](./keys.md)).
 
+## First run: create the drive
+
+```sh
+keepsafe init /path/to/config.json
+```
+
+Prints the 24-word **Recovery Phrase** once. Write it on paper and keep it in more than one safe place: it is the only copy, and losing it loses the drive. Nothing but a small sealed key check is left on disk, so a wrong phrase can be rejected at Unlock. Running it again refuses.
+
 ## Running
 
 ```sh
@@ -51,3 +59,15 @@ The Gateway starts **Locked**. From a Device on your tailnet, `GET https://<host
 Build with `CGO_ENABLED=0` (as the container image does); the Tailscale libraries don't link with cgo on macOS.
 
 For local development only, `--insecure-direct` allows starting without a `proxy`.
+
+## Unlock and Lock
+
+After every start the Gateway is Locked. From a Device on your tailnet:
+
+```sh
+curl -X POST https://<hostname>.<tailnet>.ts.net/unlock -d '{"phrase":"word1 word2 ... word24"}'
+```
+
+`204` means Unlocked. `401` is a wrong phrase, `400` a malformed one (a mistyped word is caught by the checksum). After a wrong attempt that Device must wait 1s, then 2s, 4s and so on up to 15 minutes (`429` with `Retry-After`).
+
+To Lock again, `POST /lock` from a Device, or run `keepsafe lock /path/to/config.json` on the host (it talks to a local socket, `data_dir/control.sock`, which only the Gateway's user can open). Locking zeroes the key in memory; there is no idle timer, so the drive stays Unlocked until you Lock it or the Gateway restarts.

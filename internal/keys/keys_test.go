@@ -101,3 +101,20 @@ func TestWrapDataKey(t *testing.T) {
 		t.Error("wrapped key opened with a different Master Key")
 	}
 }
+
+func TestKeyCheck(t *testing.T) {
+	key := NewMasterKey()
+	sealed, err := SealKeyCheck(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyKeyCheck(key, sealed); err != nil {
+		t.Errorf("right key: %v", err)
+	}
+	if err := VerifyKeyCheck(NewMasterKey(), sealed); !errors.Is(err, ErrWrongKey) {
+		t.Errorf("wrong key: %v", err)
+	}
+	if err := VerifyKeyCheck(key, sealed[:len(sealed)-1]); !errors.Is(err, ErrWrongKey) {
+		t.Errorf("truncated: %v", err)
+	}
+}

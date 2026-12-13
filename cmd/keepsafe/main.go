@@ -1,46 +1,138 @@
 // Command keepsafe runs the Keepsafe Gateway.
 //
+//	keepsafe init  <config.json>
 //	keepsafe serve [--insecure-direct] <config.json>
+//	keepsafe lock  <config.json>
 package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
+	"net"
+	"net/http"
 	"os"
 	"os/signal"
 
 	"github.com/mnp-gh/keepsafe/internal/config"
 	"github.com/mnp-gh/keepsafe/internal/gateway"
+	"github.com/mnp-gh/keepsafe/internal/keys"
 	"github.com/mnp-gh/keepsafe/internal/tailnet"
 )
 
+const usage = `usage:
+  keepsafe init  <config.json>
+  keepsafe serve [--insecure-direct] <config.json>
+  keepsafe lock  <config.json>`
+
 func main() {
-	if len(os.Args) < 2 || os.Args[1] != "serve" {
-		fmt.Fprintln(os.Stderr, "usage: keepsafe serve [--insecure-direct] <config.json>")
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
 	}
-	flags := flag.NewFlagSet("serve", flag.ExitOnError)
+	flags := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
 	insecureDirect := flags.Bool("insecure-direct", false, "development only: allow Telegram traffic without the SOCKS5 proxy")
 	flags.Parse(os.Args[2:])
 	if flags.NArg() != 1 {
-		fmt.Fprintln(os.Stderr, "usage: keepsafe serve [--insecure-direct] <config.json>")
+		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
 	}
-
-	cfg, err := config.Load(flags.Arg(0), *insecureDirect)
+	cfg, err := config.Load(flags.Arg(0))
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := cfg.PrepareDataDir(); err != nil {
+
+	switch os.Args[1] {
+	case "init":
+		err = initDrive(cfg)
+	case "serve":
+		err = serve(cfg, *insecureDirect)
+	case "lock":
+		err = lock(cfg)
+	default:
+		fmt.Fprintln(os.Stderr, usage)
+		os.Exit(2)
+	}
+	if err != nil {
 		log.Fatal(err)
 	}
+}
+
+// initDrive creates the drive's Master Key, shows its Recovery Phrase once and
+// leaves only the sealed key check on disk.
+func initDrive(cfg config.Config) error {
+	if err := cfg.PrepareDataDir(); err != nil {
+		return err
+	}
+	key := keys.NewMasterKey()
+	keyCheck, err := keys.SealKeyCheck(key)
+	if err != nil {
+		return err
+	}
+	file, err := os.OpenFile(cfg.KeyCheckPath(), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		return errors.New("this drive is already initialised")
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := file.Write(keyCheck); err != nil {
+		file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	fmt.Printf("Your Recovery Phrase. Write it down; it is shown only once and cannot be recovered:\n\n%s\n\n", key.RecoveryPhrase())
+	return nil
+}
+
+func serve(cfg config.Config, insecureDirect bool) error {
+	if err := cfg.CheckProxy(insecureDirect); err != nil {
+		return err
+	}
+	if err := cfg.PrepareDataDir(); err != nil {
+		return err
+	}
+	keyCheck, err := os.ReadFile(cfg.KeyCheckPath())
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	drive := gateway.New(keyCheck)
+
+	os.Remove(cfg.ControlSocketPath())
+	control, err := net.Listen("unix", cfg.ControlSocketPath())
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(cfg.ControlSocketPath(), 0o600); err != nil {
+		return err
+	}
+	go http.Serve(control, drive.ControlHandler())
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	log.Printf("Gateway Locked, joining the tailnet as %s", cfg.Hostname)
-	if err := tailnet.Serve(ctx, cfg.DataDir, cfg.Hostname, cfg.OwnerLogin, gateway.New().Handler()); err != nil {
-		log.Fatal(err)
+	return tailnet.Serve(ctx, cfg.DataDir, cfg.Hostname, cfg.OwnerLogin, drive.Handler())
+}
+
+// lock asks the running Gateway to Lock, over its local control socket.
+func lock(cfg config.Config) error {
+	client := &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", cfg.ControlSocketPath())
+		},
+	}}
+	response, err := client.Post("http://gateway/lock", "", nil)
+	if err != nil {
+		return fmt.Errorf("is the Gateway running? %w", err)
 	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("lock failed: %s", response.Status)
+	}
+	fmt.Println("Locked")
+	return nil
 }

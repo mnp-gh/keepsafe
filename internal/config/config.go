@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 )
 
 // Config is the Gateway's settings file.
@@ -25,10 +26,8 @@ type Config struct {
 	Proxy string `json:"proxy"`
 }
 
-// Load reads and validates the config file at path. Without insecureDirect, a
-// missing Proxy is an error: Telegram traffic fails closed rather than going
-// out directly.
-func Load(path string, insecureDirect bool) (Config, error) {
+// Load reads and validates the config file at path.
+func Load(path string) (Config, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return Config{}, err
@@ -37,10 +36,10 @@ func Load(path string, insecureDirect bool) (Config, error) {
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return Config{}, fmt.Errorf("parse %s: %w", path, err)
 	}
-	return cfg, cfg.validate(insecureDirect)
+	return cfg, cfg.validate()
 }
 
-func (cfg Config) validate(insecureDirect bool) error {
+func (cfg Config) validate() error {
 	switch {
 	case cfg.DataDir == "":
 		return errors.New("config: data_dir is required")
@@ -48,11 +47,24 @@ func (cfg Config) validate(insecureDirect bool) error {
 		return errors.New("config: owner_login is required")
 	case cfg.Hostname == "":
 		return errors.New("config: hostname is required")
-	case cfg.Proxy == "" && !insecureDirect:
+	}
+	return nil
+}
+
+// CheckProxy fails closed: without insecureDirect, a missing Proxy is an error
+// rather than letting Telegram traffic go out directly.
+func (cfg Config) CheckProxy(insecureDirect bool) error {
+	if cfg.Proxy == "" && !insecureDirect {
 		return errors.New("config: proxy is required (pass --insecure-direct for local development only)")
 	}
 	return nil
 }
+
+// KeyCheckPath is where `keepsafe init` leaves the sealed key check.
+func (cfg Config) KeyCheckPath() string { return filepath.Join(cfg.DataDir, "key-check") }
+
+// ControlSocketPath is the local socket `keepsafe lock` talks to.
+func (cfg Config) ControlSocketPath() string { return filepath.Join(cfg.DataDir, "control.sock") }
 
 // PrepareDataDir creates DataDir if it is missing and refuses to use one that
 // other users can access.
