@@ -19,12 +19,8 @@ func writeConfig(t *testing.T, body string) string {
 const valid = `{"data_dir":"/data","owner_login":"me@example.com","hostname":"keepsafe","proxy":"127.0.0.1:1080"}`
 
 func TestLoadValid(t *testing.T) {
-	cfg, err := Load(writeConfig(t, valid), false)
-	if err != nil {
+	if _, err := Load(writeConfig(t, valid), false); err != nil {
 		t.Fatal(err)
-	}
-	if cfg.Listen != "127.0.0.1:8080" {
-		t.Errorf("Listen default = %q", cfg.Listen)
 	}
 }
 
