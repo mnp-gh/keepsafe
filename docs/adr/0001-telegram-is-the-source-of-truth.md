@@ -11,5 +11,5 @@ Everything needed to rebuild the drive (folders, names, Versions, Trash, Chunk l
 
 - "Rebuildable from Telegram" means Telegram plus the Owner's Recovery Phrase ([ADR-0002](./0002-gateway-encrypts-not-devices.md)); everything in Telegram is ciphertext.
 
-- Every change costs at least one extra Telegram message (a Journal record), so it is subject to the same FloodWait limits as uploads.
+- Changes cost extra Telegram messages (Journal Records, each holding one or more Changes), so they are subject to the same FloodWait limits as uploads. Grouping Changes into one record keeps bulk moves and deletes from costing one message each.
 - Rebuild time grows with the Journal, so Snapshots are what keep recovery fast.

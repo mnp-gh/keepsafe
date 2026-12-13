@@ -134,6 +134,7 @@ What it does not stop:
 - **Go may have copied the key.** The garbage collector moves data, and values passed around or held briefly on the stack can leave stale copies in ordinary memory. We keep the long-lived copy in one pinned page and wipe our temporary copies, but can't prove no other copy exists.
 - **The cloud provider.** The VM's host can snapshot a running VM's memory, and nothing inside the VM can prevent that. ADR-0002 accepts this.
 - **Root on the VM** while the drive is Unlocked can read the key.
+- **Filenames can reach swap.** The Index (folder and file names, sizes, dates) is kept in ordinary memory, not pinned, so with swap on, parts of it can be written to disk. File content and keys never are. Turn swap off, or encrypt it, if names matter to you.
 
 A Locked drive is safe against all of these. An Unlocked drive is as safe as the VM it runs on, so Lock it when you aren't using it.
 
