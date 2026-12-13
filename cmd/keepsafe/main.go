@@ -156,6 +156,9 @@ func serve(cfg config.Config, insecureDirect bool) error {
 type failedBackend struct{ err error }
 
 func (backend failedBackend) Run(context.Context, func(storage.Identity)) error { return backend.err }
+func (backend failedBackend) Channel(context.Context, string) (storage.Channel, error) {
+	return nil, backend.err
+}
 
 // login does the one-time Storage Account login. It asks for the Recovery
 // Phrase itself, so the session can be sealed without the Gateway running.

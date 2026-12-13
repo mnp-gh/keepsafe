@@ -3,6 +3,7 @@
 //	Recovery Phrase ── 24 words ──► Master Key
 //	  ├─► Journal key ──► seals Journal records and Snapshots
 //	  ├─► wrap key    ──► seals each Version's random Data Key
+//	  ├─► channel titles ──► find the Content and Journal Channels (ADR-0007)
 //	  └─► transport key pair ──► receives browsers' Session Secrets (ADR-0006)
 //
 // The Master Key is never written anywhere; its only lasting form is the
@@ -32,6 +33,8 @@ const (
 	sessionKeyLabel = "keepsafe/v1/telegram-session"
 	checkKeyLabel   = "keepsafe/v1/key-check"
 	transportLabel  = "keepsafe/v1/transport-kem"
+	contentLabel    = "keepsafe/v1/channel-title/content"
+	journalLabel    = "keepsafe/v1/channel-title/journal"
 
 	purposeDataKey  = "data-key"
 	purposeKeyCheck = "key-check"
@@ -61,6 +64,16 @@ func (key MasterKey) JournalKey() []byte { return key.derive(journalKeyLabel) }
 
 // SessionKey seals the Telegram session kept on the Gateway's disk (ADR-0005).
 func (key MasterKey) SessionKey() []byte { return key.derive(sessionKeyLabel) }
+
+// ContentChannelTitle and JournalChannelTitle name the drive's two Telegram
+// channels (ADR-0007). They look random to Telegram, but a Gateway starting
+// from an empty disk can work them out again from the Recovery Phrase.
+func (key MasterKey) ContentChannelTitle() string { return key.channelTitle(contentLabel) }
+func (key MasterKey) JournalChannelTitle() string { return key.channelTitle(journalLabel) }
+
+func (key MasterKey) channelTitle(label string) string {
+	return hex.EncodeToString(key.derive(label)[:8])
+}
 
 // TransportKey is the Gateway's HPKE key pair (MLKEM768X25519). Browsers wrap
 // their Session Secret to its public half.

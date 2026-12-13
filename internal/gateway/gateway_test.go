@@ -11,6 +11,7 @@ import (
 
 	"github.com/mnp-gh/keepsafe/internal/keys"
 	"github.com/mnp-gh/keepsafe/internal/storage"
+	"github.com/mnp-gh/keepsafe/internal/storage/storagetest"
 )
 
 type testDrive struct {
@@ -162,7 +163,10 @@ func TestUnlockBeforeInit(t *testing.T) {
 	}
 }
 
+// fakeBackend is an in-memory Storage Account that says when it connects
+// and disconnects.
 type fakeBackend struct {
+	storagetest.Backend
 	connected chan struct{}
 	stopped   chan struct{}
 }
@@ -177,7 +181,7 @@ func (fake *fakeBackend) Run(ctx context.Context, connected func(storage.Identit
 
 func TestConnectsOnUnlockAndDisconnectsOnLock(t *testing.T) {
 	drive := newDrive(t)
-	fake := &fakeBackend{make(chan struct{}), make(chan struct{})}
+	fake := &fakeBackend{connected: make(chan struct{}), stopped: make(chan struct{})}
 	var madeWith keys.MasterKey
 	drive.gateway.newBackend = func(key keys.MasterKey) storage.Backend {
 		madeWith = key
