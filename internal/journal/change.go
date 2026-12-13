@@ -18,19 +18,28 @@ const (
 	NewVersion Kind = "version" // a file Entry gets a new Version
 	Rename     Kind = "rename"
 	Move       Kind = "move"
-	Delete     Kind = "delete" // moves an Entry to the Trash
-	Purge      Kind = "purge"  // removes an Entry for good
+	Delete     Kind = "delete"   // moves an Entry to the Trash
+	Restore    Kind = "restore"  // brings an Entry back from the Trash, renamed if Name is set
+	Expire     Kind = "expire"   // drops one earlier Version
+	Purge      Kind = "purge"    // removes an Entry for good
+	Mirror     Kind = "mirror"   // marks a Mirrored Folder
+	Unmirror   Kind = "unmirror" // unmarks a Mirrored Folder
 )
 
 // Change is one alteration to the drive. Its JSON form is part of the stored
 // format. Only the fields its Kind needs are set.
+//
+// A Change records an outcome, never an intent: restoring an Entry whose
+// folder is also in the Trash, or Purging a folder, is one Change per Entry,
+// and a Keep Both name is written out. Replay never has to work anything out.
 type Change struct {
-	Kind    Kind             `json:"kind"`
-	Entry   EntryID          `json:"entry"`
-	Parent  EntryID          `json:"parent,omitempty"`  // Create, Move; empty is the drive's root
-	Name    string           `json:"name,omitempty"`    // Create, Rename
-	Folder  bool             `json:"folder,omitempty"`  // Create
-	Version *content.Version `json:"version,omitempty"` // NewVersion
+	Kind      Kind             `json:"kind"`
+	Entry     EntryID          `json:"entry"`
+	Parent    EntryID          `json:"parent,omitempty"`     // Create, Move; empty is the drive's root
+	Name      string           `json:"name,omitempty"`       // Create, Rename, Restore
+	Folder    bool             `json:"folder,omitempty"`     // Create
+	Version   *content.Version `json:"version,omitempty"`    // NewVersion
+	VersionID string           `json:"version_id,omitempty"` // Expire
 }
 
 // Record is the plaintext of one Journal Record.

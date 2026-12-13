@@ -34,8 +34,9 @@ var ErrContentMissing = errors.New("content: a Chunk of this Version is missing"
 // it, so its JSON form is part of the stored format.
 type Version struct {
 	ID         string  `json:"id"`
-	WrappedKey []byte  `json:"wrapped_key"` // the Data Key, sealed under the Master Key
-	Size       int64   `json:"size"`        // plaintext bytes
+	SealedAs   string  `json:"sealed_as,omitempty"` // set on a restored Version: the ID its Data Key and Chunks are bound to
+	WrappedKey []byte  `json:"wrapped_key"`         // the Data Key, sealed under the Master Key
+	Size       int64   `json:"size"`                // plaintext bytes
 	Chunks     []Chunk `json:"chunks"`
 }
 
@@ -44,6 +45,22 @@ type Chunk struct {
 	ID        string `json:"id"` // random; also its upload name, and its key in the Mirror
 	MessageID int    `json:"message_id"`
 	Size      int64  `json:"size"` // sealed bytes
+}
+
+// Restored returns a new Version with the same content, sharing this one's
+// Chunks and wrapped Data Key, so nothing is uploaded again.
+func (version Version) Restored() Version {
+	version.SealedAs = version.sealedID()
+	version.ID = rand.Text()
+	return version
+}
+
+// sealedID is the Version ID the Data Key and Chunks were sealed with.
+func (version Version) sealedID() string {
+	if version.SealedAs != "" {
+		return version.SealedAs
+	}
+	return version.ID
 }
 
 // Store seals size bytes of plaintext under a fresh Data Key and uploads
@@ -106,7 +123,7 @@ func Read(ctx context.Context, channel storage.Channel, masterKey keys.MasterKey
 	if offset < 0 || length < 0 || offset+length > version.Size {
 		return nil, fmt.Errorf("content: range %d+%d outside a %d-byte Version", offset, length, version.Size)
 	}
-	dataKey, err := keys.UnwrapDataKey(masterKey, []byte(version.ID), version.WrappedKey)
+	dataKey, err := keys.UnwrapDataKey(masterKey, []byte(version.sealedID()), version.WrappedKey)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +138,7 @@ func Read(ctx context.Context, channel storage.Channel, masterKey keys.MasterKey
 		}
 		chunk := version.Chunks[number]
 
-		object, err := seal.Open(chunkReader{ctx, channel, chunk.MessageID}, chunk.Size, dataKey[:], chunkContext(version.ID, number))
+		object, err := seal.Open(chunkReader{ctx, channel, chunk.MessageID}, chunk.Size, dataKey[:], chunkContext(version.sealedID(), number))
 		if err != nil {
 			return nil, err
 		}

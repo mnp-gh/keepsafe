@@ -109,3 +109,19 @@ func TestShortInputFailsTheStore(t *testing.T) {
 		t.Error("stored 10 bytes as a 20-byte Version")
 	}
 }
+
+func TestRestoredVersionReadsTheSameChunks(t *testing.T) {
+	smallChunks(t)
+	channel, key := &storagetest.Channel{}, keys.NewMasterKey()
+	data := pattern(int(2*chunkPlaintext + 10))
+	original := store(t, channel, key, data)
+	restored := original.Restored().Restored() // a restore of a restore still opens
+
+	if restored.ID == original.ID || restored.SealedAs != original.ID || restored.Chunks[0] != original.Chunks[0] {
+		t.Fatalf("restored = %+v", restored)
+	}
+	got, err := Read(ctx, channel, key, restored, 0, restored.Size)
+	if err != nil || !bytes.Equal(got, data) {
+		t.Errorf("Read = %v, %v", len(got), err)
+	}
+}

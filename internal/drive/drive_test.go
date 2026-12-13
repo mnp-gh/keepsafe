@@ -107,7 +107,7 @@ func TestTrimmingForgetsAPurgedName(t *testing.T) {
 	drive := mustOpen(t, backend, key)
 	record(t, drive, journal.Change{Kind: journal.Create, Entry: "folder", Folder: true})
 	storeFile(t, drive, key, "secret", "tax-return-2026.pdf", "private")
-	record(t, drive, journal.Change{Kind: journal.Purge, Entry: "secret"})
+	record(t, drive, journal.Change{Kind: journal.Delete, Entry: "secret"}, journal.Change{Kind: journal.Purge, Entry: "secret"})
 	forceSnapshot(t, drive)
 	forceSnapshot(t, drive) // the second Snapshot trims everything before the first
 
