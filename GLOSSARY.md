@@ -37,7 +37,7 @@ The single random key from which all of the drive's encryption ultimately derive
 _Avoid_: Root key, main key, drive key
 
 **Data Key**:
-The random key that encrypts one Version's Chunks and nothing else. It is stored only in wrapped form, in that Version's Journal record.
+The random key that encrypts one Version's Chunks and nothing else. It is stored only in wrapped form, in that Version's Journal Record.
 _Avoid_: File key, content key
 
 **Session Secret**:
@@ -54,7 +54,11 @@ _Avoid_: Database, catalog, metadata store
 
 **Chunk**:
 An encrypted, fixed-maximum-size piece of a file's content, stored as one Telegram message. Telegram only ever holds Chunks, never plaintext.
-_Avoid_: Part, block, slice, shard
+_Avoid_: Block, slice, shard
+
+**Upload Part**:
+One request's worth of an upload from a Device, sealed under the Session Secret and kept under Cloudflare's request size limit. Upload Parts have nothing to do with Chunk boundaries.
+_Avoid_: Chunk, piece, fragment
 
 **Journal**:
 The encrypted, ordered sequence of Journal Records describing every Change to the drive, stored in Telegram. Replaying it from the latest Snapshot rebuilds the Index; records older than the Snapshot before that are trimmed, so the drive eventually forgets purged files.
@@ -99,7 +103,7 @@ A Version the Gateway has accepted and saved locally but not yet written to Tele
 _Avoid_: Pending, uploading, queued
 
 **Stored**:
-A Version whose Chunks and Journal record are in Telegram. Only Stored content can be dropped from the Gateway's local disk.
+A Version whose Chunks and Journal Record are in Telegram. Only Stored content can be dropped from the Gateway's local disk.
 _Avoid_: Synced, uploaded, committed
 
 **Version**:
