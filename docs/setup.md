@@ -60,6 +60,21 @@ Build with `CGO_ENABLED=0` (as the container image does); the Tailscale librarie
 
 For local development only, `--insecure-direct` allows starting without a `proxy`.
 
+## Storage Account login
+
+Create a dedicated Telegram account for the drive (never your personal one) and get an `api_id` and `api_hash` for it at <https://my.telegram.org>. Set them as environment variables for both `login` and `serve`:
+
+```sh
+export TELEGRAM_API_ID=... TELEGRAM_API_HASH=...
+keepsafe login /path/to/config.json
+```
+
+It asks for the Recovery Phrase (hidden), then the Storage Account's phone number, the code Telegram sends, and the 2FA password if set. Only Telegram's session is kept, sealed under a key derived from the Master Key (ADR-0005); the phone, code and password are not stored. Run it once, with `proxy` configured.
+
+All Telegram traffic goes through the SOCKS5 `proxy`. Without one the Gateway refuses to start; `--insecure-direct` skips the proxy for local development only.
+
+After Unlock the Gateway connects to Telegram, and `GET /status` shows `"storage":"connected as <username>"`. If login hasn't been done it shows an error telling you to run `keepsafe login`. Lock disconnects, so a Locked Gateway has no Telegram connection at all.
+
 ## Unlock and Lock
 
 After every start the Gateway is Locked. From a Device on your tailnet:

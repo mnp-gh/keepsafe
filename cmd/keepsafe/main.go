@@ -2,6 +2,7 @@
 //
 //	keepsafe init  <config.json>
 //	keepsafe serve [--insecure-direct] <config.json>
+//	keepsafe login [--insecure-direct] <config.json>
 //	keepsafe lock  <config.json>
 package main
 
@@ -20,12 +21,16 @@ import (
 	"github.com/mnp-gh/keepsafe/internal/gateway"
 	"github.com/mnp-gh/keepsafe/internal/guard"
 	"github.com/mnp-gh/keepsafe/internal/keys"
+	"github.com/mnp-gh/keepsafe/internal/storage"
 	"github.com/mnp-gh/keepsafe/internal/tailnet"
+	"github.com/mnp-gh/keepsafe/internal/telegram"
+	"golang.org/x/term"
 )
 
 const usage = `usage:
   keepsafe init  <config.json>
   keepsafe serve [--insecure-direct] <config.json>
+  keepsafe login [--insecure-direct] <config.json>
   keepsafe lock  <config.json>`
 
 func main() {
@@ -53,6 +58,8 @@ func main() {
 		err = initDrive(cfg)
 	case "serve":
 		err = serve(cfg, *insecureDirect)
+	case "login":
+		err = login(cfg, *insecureDirect)
 	case "lock":
 		err = lock(cfg)
 	default:
@@ -104,7 +111,13 @@ func serve(cfg config.Config, insecureDirect bool) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	drive := gateway.New(keyCheck)
+	drive := gateway.New(keyCheck, func(key keys.MasterKey) storage.Backend {
+		backend, err := telegram.New(cfg.DataDir, cfg.Proxy, key.SessionKey())
+		if err != nil {
+			return failedBackend{err}
+		}
+		return backend
+	})
 
 	os.Remove(cfg.ControlSocketPath())
 	control, err := net.Listen("unix", cfg.ControlSocketPath())
@@ -120,6 +133,45 @@ func serve(cfg config.Config, insecureDirect bool) error {
 	defer stop()
 	log.Printf("Gateway Locked, joining the tailnet as %s", cfg.Hostname)
 	return tailnet.Serve(ctx, cfg.DataDir, cfg.Hostname, cfg.OwnerLogin, drive.Handler())
+}
+
+// failedBackend reports why a Storage Backend could not be set up.
+type failedBackend struct{ err error }
+
+func (backend failedBackend) Run(context.Context, func(storage.Identity)) error { return backend.err }
+
+// login does the one-time Storage Account login. It asks for the Recovery
+// Phrase itself, so the session can be sealed without the Gateway running.
+func login(cfg config.Config, insecureDirect bool) error {
+	if err := cfg.CheckProxy(insecureDirect); err != nil {
+		return err
+	}
+	keyCheck, err := os.ReadFile(cfg.KeyCheckPath())
+	if err != nil {
+		return fmt.Errorf("run `keepsafe init` first: %w", err)
+	}
+	readSecret := func() (string, error) {
+		secret, err := term.ReadPassword(int(os.Stdin.Fd()))
+		return string(secret), err
+	}
+	fmt.Print("Recovery Phrase: ")
+	phrase, err := readSecret()
+	fmt.Println()
+	if err != nil {
+		return err
+	}
+	key, err := keys.ParseRecoveryPhrase(phrase)
+	if err == nil {
+		err = keys.VerifyKeyCheck(key, keyCheck)
+	}
+	if err != nil {
+		return err
+	}
+	backend, err := telegram.New(cfg.DataDir, cfg.Proxy, key.SessionKey())
+	if err != nil {
+		return err
+	}
+	return backend.Login(context.Background(), os.Stdin, os.Stdout, readSecret)
 }
 
 // lock asks the running Gateway to Lock, over its local control socket.

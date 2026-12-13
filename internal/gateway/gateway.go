@@ -4,8 +4,10 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net"
 	"net/http"
 	"strconv"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/mnp-gh/keepsafe/internal/guard"
 	"github.com/mnp-gh/keepsafe/internal/keys"
+	"github.com/mnp-gh/keepsafe/internal/storage"
 )
 
 const (
@@ -23,12 +26,16 @@ const (
 
 // Gateway holds the Locked/Unlocked state and, while Unlocked, the Master Key.
 type Gateway struct {
-	keyCheck []byte // nil until `keepsafe init` has run
-	now      func() time.Time
+	keyCheck   []byte // nil until `keepsafe init` has run
+	newBackend func(keys.MasterKey) storage.Backend
+	now        func() time.Time
 
 	mu       sync.Mutex
 	key      *guard.Secret // the Master Key, nil while Locked
 	failures map[string]*failure
+
+	disconnect func() // ends the Storage Backend connection, nil while Locked
+	connection string // "disconnected", "connecting", "connected as ..." or an error
 }
 
 // failure tracks one caller's wrong guesses.
@@ -38,9 +45,16 @@ type failure struct {
 }
 
 // New returns a Locked Gateway. keyCheck is the sealed key check written by
-// `keepsafe init`, or nil if the drive has not been initialised.
-func New(keyCheck []byte) *Gateway {
-	return &Gateway{keyCheck: keyCheck, now: time.Now, failures: map[string]*failure{}}
+// `keepsafe init`, or nil if the drive has not been initialised. newBackend
+// makes the Storage Backend connection that is opened on each Unlock.
+func New(keyCheck []byte, newBackend func(keys.MasterKey) storage.Backend) *Gateway {
+	return &Gateway{
+		keyCheck:   keyCheck,
+		newBackend: newBackend,
+		now:        time.Now,
+		failures:   map[string]*failure{},
+		connection: "disconnected",
+	}
 }
 
 // Handler serves the Gateway's HTTP API.
@@ -68,12 +82,14 @@ func (gateway *Gateway) isLocked() bool {
 }
 
 func (gateway *Gateway) status(w http.ResponseWriter, r *http.Request) {
-	state := "unlocked"
-	if gateway.isLocked() {
-		state = "locked"
+	gateway.mu.Lock()
+	state := map[string]string{"state": "unlocked", "storage": gateway.connection}
+	if gateway.key == nil {
+		state["state"] = "locked"
 	}
+	gateway.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"state": state})
+	json.NewEncoder(w).Encode(state)
 }
 
 func (gateway *Gateway) unlock(w http.ResponseWriter, r *http.Request) {
@@ -117,6 +133,9 @@ func (gateway *Gateway) unlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	secret, err := guard.NewSecret(key[:])
+	if err == nil {
+		gateway.connect(key)
+	}
 	key = keys.MasterKey{}
 	if err != nil {
 		http.Error(w, "cannot pin the key in memory: "+err.Error(), http.StatusInternalServerError)
@@ -125,6 +144,37 @@ func (gateway *Gateway) unlock(w http.ResponseWriter, r *http.Request) {
 	delete(gateway.failures, caller)
 	gateway.key = secret
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// connect opens the Storage Backend connection for this Unlocked period.
+// Callers hold mu.
+func (gateway *Gateway) connect(key keys.MasterKey) {
+	if gateway.newBackend == nil {
+		return
+	}
+	backend := gateway.newBackend(key)
+	ctx, cancel := context.WithCancel(context.Background())
+	gateway.disconnect = cancel
+	gateway.connection = "connecting"
+	go func() {
+		err := backend.Run(ctx, func(identity storage.Identity) {
+			gateway.setConnection(ctx, "connected as "+identity.Username)
+		})
+		if err != nil && ctx.Err() == nil {
+			log.Printf("Storage Backend: %v", err)
+			gateway.setConnection(ctx, "error: "+err.Error())
+		}
+	}()
+}
+
+// setConnection records the connection state unless this Unlocked period is
+// already over.
+func (gateway *Gateway) setConnection(ctx context.Context, state string) {
+	gateway.mu.Lock()
+	defer gateway.mu.Unlock()
+	if ctx.Err() == nil {
+		gateway.connection = state
+	}
 }
 
 // waitFor says how long caller must wait before guessing again. Callers hold mu.
@@ -163,6 +213,11 @@ func (gateway *Gateway) Lock() {
 		gateway.key.Destroy()
 		gateway.key = nil
 	}
+	if gateway.disconnect != nil {
+		gateway.disconnect()
+		gateway.disconnect = nil
+	}
+	gateway.connection = "disconnected"
 }
 
 func (gateway *Gateway) notFound(w http.ResponseWriter, r *http.Request) {
