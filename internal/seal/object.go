@@ -1,0 +1,152 @@
+package seal
+
+import (
+	"bytes"
+	"errors"
+	"io"
+)
+
+// Object is an opened sealed object. It reads plaintext from any offset and
+// fetches and authenticates only the segments that cover the requested range,
+// so seeking within a large video never downloads or decrypts the whole Chunk.
+type Object struct {
+	source        io.ReaderAt
+	ciphers       *segmentCiphers
+	header        Header
+	segmentCount  uint64
+	plaintextSize int64
+}
+
+// Open checks that the sealed object in source (sealedSize bytes long) is
+// well-formed and prepares it for reading. Each segment is authenticated when
+// it's read, not here.
+func Open(source io.ReaderAt, sealedSize int64, key []byte, context []byte) (*Object, error) {
+	headerBytes := make([]byte, HeaderSize)
+	if err := readExactly(source, headerBytes, 0); err != nil {
+		return nil, err
+	}
+	header, err := ParseHeader(headerBytes)
+	if err != nil {
+		return nil, err
+	}
+
+	segmentCount, plaintextSize, err := measureSegments(sealedSize - HeaderSize)
+	if err != nil {
+		return nil, err
+	}
+
+	ciphers, err := newSegmentCiphers(key, header, context)
+	if err != nil {
+		return nil, err
+	}
+	return &Object{
+		source:        source,
+		ciphers:       ciphers,
+		header:        header,
+		segmentCount:  segmentCount,
+		plaintextSize: plaintextSize,
+	}, nil
+}
+
+// measureSegments works out how many segments follow the header and how much
+// plaintext they hold. Every segment is full except the last, which holds
+// 1 to SegmentSize bytes, or 0 bytes when the whole object is empty. Lengths
+// a Writer could never produce are rejected.
+func measureSegments(bodySize int64) (segmentCount uint64, plaintextSize int64, err error) {
+	if bodySize < SegmentOverhead {
+		return 0, 0, ErrMalformed
+	}
+
+	fullSegments := bodySize / sealedSegmentSize
+	leftover := bodySize % sealedSegmentSize
+
+	if leftover == 0 {
+		// The last segment happens to be exactly full.
+		return uint64(fullSegments), fullSegments * SegmentSize, nil
+	}
+
+	lastSegmentPlaintext := leftover - SegmentOverhead
+	isEmptyObject := fullSegments == 0 && lastSegmentPlaintext == 0
+	if lastSegmentPlaintext < 0 || (lastSegmentPlaintext == 0 && !isEmptyObject) {
+		return 0, 0, ErrMalformed
+	}
+	return uint64(fullSegments) + 1, fullSegments*SegmentSize + lastSegmentPlaintext, nil
+}
+
+// Header returns the object's readable header.
+func (object *Object) Header() Header { return object.header }
+
+// Size returns the length of the plaintext.
+func (object *Object) Size() int64 { return object.plaintextSize }
+
+// Segment returns the authenticated plaintext of one segment.
+func (object *Object) Segment(segmentNumber uint64) ([]byte, error) {
+	if segmentNumber >= object.segmentCount {
+		return nil, ErrMalformed
+	}
+
+	isFinal := segmentNumber == object.segmentCount-1
+	sealedLength := int64(sealedSegmentSize)
+	if isFinal {
+		plaintextBefore := int64(segmentNumber) * SegmentSize
+		sealedLength = object.plaintextSize - plaintextBefore + SegmentOverhead
+	}
+
+	sealedSegment := make([]byte, sealedLength)
+	offset := HeaderSize + int64(segmentNumber)*sealedSegmentSize
+	if err := readExactly(object.source, sealedSegment, offset); err != nil {
+		return nil, err
+	}
+	return object.ciphers.decrypt(sealedSegment, segmentNumber, isFinal)
+}
+
+// ReadAt reads plaintext starting at offset. Like any io.ReaderAt, it returns
+// io.EOF when it reaches the end before filling buffer.
+func (object *Object) ReadAt(buffer []byte, offset int64) (int, error) {
+	if offset < 0 {
+		return 0, errors.New("seal: negative offset")
+	}
+
+	filled := 0
+	for filled < len(buffer) && offset < object.plaintextSize {
+		segmentNumber := uint64(offset / SegmentSize)
+		plaintext, err := object.Segment(segmentNumber)
+		if err != nil {
+			return filled, err
+		}
+
+		offsetInSegment := offset % SegmentSize
+		copied := copy(buffer[filled:], plaintext[offsetInSegment:])
+		filled += copied
+		offset += int64(copied)
+	}
+
+	if filled < len(buffer) {
+		return filled, io.EOF
+	}
+	return filled, nil
+}
+
+// OpenBytes opens a whole sealed object held in memory and returns its plaintext.
+func OpenBytes(key, context, sealed []byte) ([]byte, Header, error) {
+	object, err := Open(bytes.NewReader(sealed), int64(len(sealed)), key, context)
+	if err != nil {
+		return nil, Header{}, err
+	}
+
+	plaintext := make([]byte, object.Size())
+	if _, err := object.ReadAt(plaintext, 0); err != nil && !errors.Is(err, io.EOF) {
+		return nil, Header{}, err
+	}
+	return plaintext, object.Header(), nil
+}
+
+// readExactly fills buffer from offset, treating a short read as a malformed
+// object rather than a plain end of file.
+func readExactly(source io.ReaderAt, buffer []byte, offset int64) error {
+	_, err := source.ReadAt(buffer, offset)
+	if errors.Is(err, io.EOF) {
+		return ErrMalformed
+	}
+	return err
+}
