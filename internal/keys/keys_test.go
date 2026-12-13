@@ -118,3 +118,21 @@ func TestKeyCheck(t *testing.T) {
 		t.Errorf("truncated: %v", err)
 	}
 }
+
+// The transport key pair is derived, not stored, so its derivation must never
+// change: browsers have pinned its fingerprint.
+func TestTransportKeyKnownAnswer(t *testing.T) {
+	fingerprint := func(key MasterKey) string {
+		private, err := key.TransportKey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Fingerprint(private.PublicKey().Bytes())
+	}
+	if got, want := fingerprint(MasterKey{}), "a814-1ce1-7cd0-1afd-6e83-fd4a-01f9-fb09"; got != want {
+		t.Errorf("zero Master Key fingerprint = %s, want %s", got, want)
+	}
+	if fingerprint(MasterKey{1}) == fingerprint(MasterKey{}) {
+		t.Error("different Master Keys gave the same transport key")
+	}
+}

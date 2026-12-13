@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -79,6 +80,27 @@ func TestUnlockThenLock(t *testing.T) {
 	}
 	if rec := drive.do("GET", "/files", ""); rec.Code != http.StatusLocked {
 		t.Errorf("after Lock = %d, want 423", rec.Code)
+	}
+}
+
+func TestTransportKeyOnlyWhileUnlocked(t *testing.T) {
+	drive := newDrive(t)
+	if rec := drive.do("GET", "/transport-key", ""); rec.Code != http.StatusLocked {
+		t.Errorf("/transport-key while Locked = %d, want 423", rec.Code)
+	}
+
+	drive.unlock(drive.key.RecoveryPhrase())
+	want, err := drive.key.TransportKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := drive.do("GET", "/transport-key", ""); rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), want.PublicKey().Bytes()) {
+		t.Errorf("/transport-key while Unlocked = %d, not the derived public key", rec.Code)
+	}
+
+	drive.do("POST", "/lock", "")
+	if rec := drive.do("GET", "/transport-key", ""); rec.Code != http.StatusLocked {
+		t.Errorf("/transport-key after Lock = %d, want 423", rec.Code)
 	}
 }
 
