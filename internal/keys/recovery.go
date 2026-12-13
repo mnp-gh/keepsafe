@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"math/big"
 	"strings"
 )
 
@@ -15,21 +16,22 @@ import (
 var englishWordlist string
 
 const (
-	phraseLength = 24 // words
-	bitsPerWord  = 11 // 2^11 = 2048 words in the list
+	wordlistSize = 2048
 
-	// A phrase carries 264 bits: the 256-bit key followed by an 8-bit
-	// checksum (the first byte of the key's SHA-256), so typos are caught.
-	phraseBytes = 33
+	// 24 words × 11 bits = 264 bits: the 256-bit key plus an 8-bit checksum
+	// (the first byte of the key's SHA-256), so typos are caught.
+	phraseLength = 24
+	phraseBytes  = 33
 )
 
 var (
 	wordlist     = strings.Fields(englishWordlist)
 	wordPosition = indexWordlist(wordlist)
+	base         = big.NewInt(wordlistSize) // each word is one base-2048 digit
 )
 
 func indexWordlist(words []string) map[string]int {
-	if len(words) != 1<<bitsPerWord {
+	if len(words) != wordlistSize {
 		panic("keys: the BIP39 wordlist must have exactly 2048 words")
 	}
 	positions := make(map[string]int, len(words))
@@ -50,15 +52,14 @@ var ErrPhraseChecksum = errors.New("keys: recovery phrase checksum does not matc
 // never stretched or salted into a different seed.
 func (key MasterKey) RecoveryPhrase() string {
 	checksum := sha256.Sum256(key[:])
-	data := append(key[:], checksum[0])
+	number := new(big.Int).SetBytes(append(key[:], checksum[0]))
 
+	// Peel off base-2048 digits from the right, so the last word comes first.
 	words := make([]string, phraseLength)
-	for wordNumber := range words {
-		position := 0
-		for bitInWord := range bitsPerWord {
-			position = position<<1 | readBit(data, wordNumber*bitsPerWord+bitInWord)
-		}
-		words[wordNumber] = wordlist[position]
+	digit := new(big.Int)
+	for wordNumber := phraseLength - 1; wordNumber >= 0; wordNumber-- {
+		number.QuoRem(number, base, digit)
+		words[wordNumber] = wordlist[digit.Int64()]
 	}
 	return strings.Join(words, " ")
 }
@@ -71,17 +72,17 @@ func ParseRecoveryPhrase(phrase string) (MasterKey, error) {
 		return MasterKey{}, fmt.Errorf("keys: a recovery phrase has %d words, got %d", phraseLength, len(words))
 	}
 
-	var data [phraseBytes]byte
+	number := new(big.Int)
 	for wordNumber, word := range words {
 		position, known := wordPosition[word]
 		if !known {
 			return MasterKey{}, fmt.Errorf("keys: word %d (%q) is not in the recovery phrase wordlist", wordNumber+1, word)
 		}
-		for bitInWord := range bitsPerWord {
-			bit := position >> (bitsPerWord - 1 - bitInWord) & 1
-			writeBit(data[:], wordNumber*bitsPerWord+bitInWord, bit)
-		}
+		number.Mul(number, base).Add(number, big.NewInt(int64(position)))
 	}
+
+	var data [phraseBytes]byte
+	number.FillBytes(data[:])
 
 	var key MasterKey
 	copy(key[:], data[:32])
@@ -89,17 +90,4 @@ func ParseRecoveryPhrase(phrase string) (MasterKey, error) {
 		return MasterKey{}, ErrPhraseChecksum
 	}
 	return key, nil
-}
-
-// readBit returns bit number n of data, counting from the most significant
-// bit of the first byte.
-func readBit(data []byte, n int) int {
-	return int(data[n/8]>>(7-n%8)) & 1
-}
-
-// writeBit sets bit number n of data (same numbering as readBit) when bit is 1.
-func writeBit(data []byte, n int, bit int) {
-	if bit == 1 {
-		data[n/8] |= 1 << (7 - n%8)
-	}
 }
