@@ -49,9 +49,8 @@ func (header Header) bytes() []byte {
 	return append(out, header.Salt[:]...)
 }
 
-// ParseHeader reads the header at the start of a sealed object, so a caller
-// can check its Epoch and pick the matching key before opening it.
-func ParseHeader(data []byte) (Header, error) {
+// parseHeader reads and checks the header at the start of a sealed object.
+func parseHeader(data []byte) (Header, error) {
 	if len(data) < HeaderSize {
 		return Header{}, ErrMalformed
 	}

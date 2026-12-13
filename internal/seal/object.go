@@ -25,7 +25,7 @@ func Open(source io.ReaderAt, sealedSize int64, key []byte, context []byte) (*Ob
 	if err := readExactly(source, headerBytes, 0); err != nil {
 		return nil, err
 	}
-	header, err := ParseHeader(headerBytes)
+	header, err := parseHeader(headerBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -79,8 +79,8 @@ func (object *Object) Header() Header { return object.header }
 // Size returns the length of the plaintext.
 func (object *Object) Size() int64 { return object.plaintextSize }
 
-// Segment returns the authenticated plaintext of one segment.
-func (object *Object) Segment(segmentNumber uint64) ([]byte, error) {
+// segment returns the authenticated plaintext of one segment.
+func (object *Object) segment(segmentNumber uint64) ([]byte, error) {
 	if segmentNumber >= object.segmentCount {
 		return nil, ErrMalformed
 	}
@@ -110,7 +110,7 @@ func (object *Object) ReadAt(buffer []byte, offset int64) (int, error) {
 	filled := 0
 	for filled < len(buffer) && offset < object.plaintextSize {
 		segmentNumber := uint64(offset / SegmentSize)
-		plaintext, err := object.Segment(segmentNumber)
+		plaintext, err := object.segment(segmentNumber)
 		if err != nil {
 			return filled, err
 		}
