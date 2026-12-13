@@ -1,0 +1,57 @@
+// Package guard keeps the Master Key out of places memory can leak to: core
+// dumps and swap. It narrows the exposure; it cannot remove it (see
+// docs/setup.md, "Memory hardening limits").
+package guard
+
+import (
+	"os"
+
+	"golang.org/x/sys/unix"
+)
+
+// DisableDumps stops the process writing its memory to a core file and, where
+// the OS supports it, stops other non-root users from reading it.
+func DisableDumps() error {
+	if err := unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{}); err != nil {
+		return err
+	}
+	return makeUndumpable()
+}
+
+// Secret is bytes held in their own memory page that is pinned out of swap.
+type Secret struct {
+	page []byte
+	size int
+}
+
+// NewSecret copies value into pinned memory. The caller should zero its own copy.
+func NewSecret(value []byte) (*Secret, error) {
+	page, err := unix.Mmap(-1, 0, os.Getpagesize(), unix.PROT_READ|unix.PROT_WRITE, unix.MAP_ANON|unix.MAP_PRIVATE)
+	if err != nil {
+		return nil, err
+	}
+	if err := unix.Mlock(page); err != nil {
+		unix.Munmap(page)
+		return nil, err
+	}
+	copy(page, value)
+	return &Secret{page: page, size: len(value)}, nil
+}
+
+// Bytes is the secret, in place. Don't keep slices of it past Destroy.
+func (secret *Secret) Bytes() []byte {
+	if secret.page == nil {
+		return nil
+	}
+	return secret.page[:secret.size]
+}
+
+// Destroy zeroes the secret and releases its page.
+func (secret *Secret) Destroy() {
+	secret.wipe()
+	unix.Munlock(secret.page)
+	unix.Munmap(secret.page)
+	secret.page = nil
+}
+
+func (secret *Secret) wipe() { clear(secret.Bytes()) }
