@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/access"
+	"keepsafe/internal/auth"
 	"keepsafe/internal/keys"
 	"keepsafe/internal/storage"
 	"keepsafe/internal/storage/storagetest"
@@ -55,10 +55,10 @@ func (drive *testDrive) do(method, path, body string) *httptest.ResponseRecorder
 func (drive *testDrive) serve(request *http.Request) *httptest.ResponseRecorder {
 	request.RemoteAddr = drive.caller
 	rec := httptest.NewRecorder()
-	who := func(*http.Request) (access.Login, error) {
-		return access.Login{Email: owner, Expires: time.Now().Add(time.Hour)}, nil
+	who := func(*http.Request) (auth.Login, error) {
+		return auth.Login{Email: owner, Expires: time.Now().Add(time.Hour)}, nil
 	}
-	access.RequireOwner(owner, who, drive.gateway.Handler()).ServeHTTP(rec, request)
+	auth.RequireOwner(owner, who, drive.gateway.Handler()).ServeHTTP(rec, request)
 	return rec
 }
 

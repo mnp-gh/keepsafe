@@ -1,4 +1,4 @@
-package access
+package cloudflare
 
 import (
 	"context"
@@ -10,12 +10,13 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"keepsafe/internal/auth"
 )
 
 const (
@@ -183,37 +184,10 @@ func TestFetchKeys(t *testing.T) {
 	}
 }
 
-func TestRequireOwner(t *testing.T) {
-	reached, seen := false, Login{}
-	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached, seen = true, Owner(r) })
-
-	tests := []struct {
-		name string
-		who  Identity
-		want int
-	}{
-		{"owner", func(*http.Request) (Login, error) { return Login{Email: owner}, nil }, 200},
-		{"owner, different case", func(*http.Request) (Login, error) { return Login{Email: "Me@Example.com"}, nil }, 200},
-		{"someone else", func(*http.Request) (Login, error) { return Login{Email: "other@example.com"}, nil }, 403},
-		{"failed check", func(*http.Request) (Login, error) { return Login{}, errors.New("bad token") }, 403},
-	}
-	for _, test := range tests {
-		reached = false
-		rec := httptest.NewRecorder()
-		RequireOwner(owner, test.who, next).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
-		if rec.Code != test.want || reached != (test.want == 200) {
-			t.Errorf("%s: code %d reached %v, want code %d", test.name, rec.Code, reached, test.want)
-		}
-	}
-	if seen.Email != "Me@Example.com" {
-		t.Errorf("Owner = %q, want the token's email as given", seen)
-	}
-}
-
 func TestRequireOwnerWithRealVerifier(t *testing.T) {
 	key := newKey(t)
 	v := newVerifier(map[string]*rsa.PublicKey{testKid: &key.PublicKey}, nil)
-	handler := RequireOwner(owner, v.Login, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	handler := auth.RequireOwner(owner, v.Login, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 
 	for token, want := range map[string]int{
 		mint(t, key, "RS256", testKid, nil):                                          200,
@@ -237,63 +211,13 @@ func TestRequireOwnerWithRealVerifier(t *testing.T) {
 	}
 }
 
-func TestProtectCSRF(t *testing.T) {
-	reached := 0
-	handler := ProtectCSRF(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached++ }))
-	do := func(method, path, accessToken, csrf string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(method, path, nil)
-		r.Header.Set(TokenHeader, accessToken)
-		if csrf != "" {
-			r.Header.Set(CSRFHeader, csrf)
+func TestNewChecksItsConfig(t *testing.T) {
+	if _, err := New(json.RawMessage(`{"team_domain":"` + team + `","audience":"` + aud + `"}`)); err != nil {
+		t.Errorf("valid config: %v", err)
+	}
+	for _, section := range []string{`{"audience":"a"}`, `{"team_domain":"t"}`, `[]`} {
+		if _, err := New(json.RawMessage(section)); err == nil {
+			t.Errorf("accepted %s", section)
 		}
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, r)
-		return rec
-	}
-
-	token := do("GET", "/csrf-token", "session-a", "").Body.String()
-	if token == "" || reached != 0 {
-		t.Fatalf("token %q, handler reached %d times", token, reached)
-	}
-	if do("GET", "/status", "session-a", "").Code != 200 {
-		t.Error("GET needs no token")
-	}
-	if do("POST", "/unlock", "session-a", token).Code != 200 {
-		t.Error("POST with the right token was refused")
-	}
-	for name, rec := range map[string]*httptest.ResponseRecorder{
-		"no token":                do("POST", "/unlock", "session-a", ""),
-		"wrong token":             do("POST", "/unlock", "session-a", "nope"),
-		"another session's token": do("POST", "/unlock", "session-b", token),
-		"DELETE without a token":  do("DELETE", "/x", "session-a", ""),
-	} {
-		if rec.Code != 403 {
-			t.Errorf("%s: code %d, want 403", name, rec.Code)
-		}
-	}
-	if reached != 2 {
-		t.Errorf("handler reached %d times, want 2", reached)
-	}
-}
-
-func TestServe(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		done <- Serve(ctx, listener, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
-	}()
-
-	response, err := http.Get("http://" + listener.Addr().String())
-	if err != nil || response.StatusCode != 204 {
-		t.Fatalf("response %v, err %v", response, err)
-	}
-	response.Body.Close()
-	cancel()
-	if err := <-done; err != nil {
-		t.Errorf("Serve returned %v after cancel", err)
 	}
 }

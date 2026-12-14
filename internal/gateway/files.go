@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"keepsafe/internal/access"
+	"keepsafe/internal/auth"
 	"keepsafe/internal/content"
 	"keepsafe/internal/index"
 	"keepsafe/internal/journal"
@@ -52,7 +52,7 @@ func (gateway *Gateway) openSession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	login := access.Owner(r)
+	login := auth.Owner(r)
 	id, err := sessions.Open(transportKey, wrapped, login.Email, login.Expires)
 	if err != nil {
 		http.Error(w, "cannot open the session: "+err.Error(), http.StatusBadRequest)
@@ -85,7 +85,7 @@ func (gateway *Gateway) download(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "locked", http.StatusLocked)
 		return
 	}
-	sessionSecret, err := sessions.Secret(r.Header.Get(sessionHeader), access.Owner(r).Email)
+	sessionSecret, err := sessions.Secret(r.Header.Get(sessionHeader), auth.Owner(r).Email)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusUnauthorized)
 		return

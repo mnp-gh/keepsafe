@@ -1,4 +1,9 @@
-package access
+// Package cloudflare is an auth.Identity for a Gateway behind Cloudflare
+// Access (ADR-0006). It verifies the signed Access token Cloudflare adds to
+// every request, and never trusts Cloudflare's identity headers alone:
+// anything that reaches the Gateway without going through Cloudflare has no
+// valid token and gets 403.
+package cloudflare
 
 import (
 	"context"
@@ -14,7 +19,37 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"keepsafe/internal/auth"
 )
+
+// TokenHeader carries the signed Access token Cloudflare adds to each request.
+const TokenHeader = "Cf-Access-Jwt-Assertion"
+
+// Config is the "cloudflare" section of the Gateway's auth config.
+type Config struct {
+	// TeamDomain is the Access team domain that signs the tokens, such as
+	// "myteam.cloudflareaccess.com".
+	TeamDomain string `json:"team_domain"`
+	// Audience is the Access application's audience (AUD) tag.
+	Audience string `json:"audience"`
+}
+
+// New verifies tokens as cfg describes, fetching the team's signing keys
+// from Cloudflare.
+func New(section json.RawMessage) (*Verifier, error) {
+	var cfg Config
+	if err := json.Unmarshal(section, &cfg); err != nil {
+		return nil, fmt.Errorf("cloudflare: config: %w", err)
+	}
+	switch {
+	case cfg.TeamDomain == "":
+		return nil, errors.New("cloudflare: config: team_domain is required")
+	case cfg.Audience == "":
+		return nil, errors.New("cloudflare: config: audience is required")
+	}
+	return NewVerifier(cfg.TeamDomain, cfg.Audience, FetchKeys("https://"+cfg.TeamDomain+"/cdn-cgi/access/certs")), nil
+}
 
 const (
 	keyTTL      = time.Hour
@@ -44,31 +79,31 @@ func NewVerifier(teamDomain, audience string, fetch KeyFetcher) *Verifier {
 	return &Verifier{issuer: "https://" + teamDomain, audience: audience, fetch: fetch, now: time.Now}
 }
 
-// Login is an Identity: the verified email and expiry in the request's
+// Login is an auth.Identity: the verified email and expiry in the request's
 // Access token.
-func (v *Verifier) Login(r *http.Request) (Login, error) {
+func (v *Verifier) Login(r *http.Request) (auth.Login, error) {
 	parts := strings.Split(r.Header.Get(TokenHeader), ".")
 	if len(parts) != 3 {
-		return Login{}, errors.New("access: missing or malformed token")
+		return auth.Login{}, errors.New("cloudflare: missing or malformed token")
 	}
 	var header struct{ Alg, Kid string }
 	if err := decodePart(parts[0], &header); err != nil {
-		return Login{}, err
+		return auth.Login{}, err
 	}
 	if header.Alg != "RS256" {
-		return Login{}, fmt.Errorf("access: unexpected algorithm %q", header.Alg)
+		return auth.Login{}, fmt.Errorf("cloudflare: unexpected algorithm %q", header.Alg)
 	}
 	key, err := v.key(r.Context(), header.Kid)
 	if err != nil {
-		return Login{}, err
+		return auth.Login{}, err
 	}
 	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
 	if err != nil {
-		return Login{}, errors.New("access: malformed signature")
+		return auth.Login{}, errors.New("cloudflare: malformed signature")
 	}
 	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
 	if err := rsa.VerifyPKCS1v15(key, crypto.SHA256, digest[:], signature); err != nil {
-		return Login{}, errors.New("access: bad signature")
+		return auth.Login{}, errors.New("cloudflare: bad signature")
 	}
 
 	var claims struct {
@@ -79,22 +114,22 @@ func (v *Verifier) Login(r *http.Request) (Login, error) {
 		Email string   `json:"email"`
 	}
 	if err := decodePart(parts[1], &claims); err != nil {
-		return Login{}, err
+		return auth.Login{}, err
 	}
 	now := v.now()
 	switch {
 	case claims.Iss != v.issuer:
-		return Login{}, errors.New("access: wrong issuer")
+		return auth.Login{}, errors.New("cloudflare: wrong issuer")
 	case !claims.Aud.has(v.audience):
-		return Login{}, errors.New("access: wrong audience")
+		return auth.Login{}, errors.New("cloudflare: wrong audience")
 	case claims.Exp == 0 || now.After(time.Unix(claims.Exp, 0).Add(clockLeeway)):
-		return Login{}, errors.New("access: token expired")
+		return auth.Login{}, errors.New("cloudflare: token expired")
 	case claims.Nbf != 0 && now.Add(clockLeeway).Before(time.Unix(claims.Nbf, 0)):
-		return Login{}, errors.New("access: token not yet valid")
+		return auth.Login{}, errors.New("cloudflare: token not yet valid")
 	case claims.Email == "":
-		return Login{}, errors.New("access: token has no email")
+		return auth.Login{}, errors.New("cloudflare: token has no email")
 	}
-	return Login{Email: claims.Email, Expires: time.Unix(claims.Exp, 0)}, nil
+	return auth.Login{Email: claims.Email, Expires: time.Unix(claims.Exp, 0)}, nil
 }
 
 // key returns the signing key for kid, refetching when the cache is stale or
@@ -109,13 +144,13 @@ func (v *Verifier) key(ctx context.Context, kid string) (*rsa.PublicKey, error) 
 	if age >= minRefetch {
 		keys, err := v.fetch(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("access: fetch keys: %w", err)
+			return nil, fmt.Errorf("cloudflare: fetch keys: %w", err)
 		}
 		v.keys, v.fetched = keys, v.now()
 	}
 	key, ok := v.keys[kid]
 	if !ok {
-		return nil, errors.New("access: unknown signing key")
+		return nil, errors.New("cloudflare: unknown signing key")
 	}
 	return key, nil
 }
@@ -123,10 +158,10 @@ func (v *Verifier) key(ctx context.Context, kid string) (*rsa.PublicKey, error) 
 func decodePart(part string, into any) error {
 	raw, err := base64.RawURLEncoding.DecodeString(part)
 	if err != nil {
-		return errors.New("access: malformed token")
+		return errors.New("cloudflare: malformed token")
 	}
 	if err := json.Unmarshal(raw, into); err != nil {
-		return errors.New("access: malformed token")
+		return errors.New("cloudflare: malformed token")
 	}
 	return nil
 }

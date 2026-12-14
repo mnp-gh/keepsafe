@@ -18,18 +18,44 @@ type Config struct {
 	// DataDir is the Gateway's only volume. It holds everything the Gateway
 	// keeps on disk and must be private to the Gateway's user.
 	DataDir string `json:"data_dir"`
-	// OwnerLogin is the one Cloudflare Access email allowed to call the Gateway.
-	OwnerLogin string `json:"owner_login"`
-	// AccessTeamDomain is the Cloudflare Access team domain that signs the
-	// tokens, such as "myteam.cloudflareaccess.com".
-	AccessTeamDomain string `json:"access_team_domain"`
-	// AccessAudience is the Access application's audience (AUD) tag.
-	AccessAudience string `json:"access_audience"`
-	// Listen is where the Gateway serves plain HTTP for cloudflared. It
-	// defaults to 127.0.0.1:8080.
+	// Auth says who the Owner is and which identity provider vouches for
+	// each request.
+	Auth Auth `json:"auth"`
+	// Listen is where the Gateway serves plain HTTP for the reverse proxy in
+	// front of it. It defaults to 127.0.0.1:8080.
 	Listen string `json:"listen"`
 	// Proxy is the SOCKS5 address all Telegram traffic must go through.
 	Proxy string `json:"proxy"`
+}
+
+// Auth is the "auth" section: the Owner's email and exactly one identity
+// provider's section, named after the provider, which only that provider's
+// adapter reads. For example:
+//
+//	"auth": {"owner": "me@example.com", "cloudflare": {"team_domain": "...", "audience": "..."}}
+type Auth struct {
+	Owner     string
+	providers map[string]json.RawMessage
+}
+
+func (a *Auth) UnmarshalJSON(raw []byte) error {
+	if err := json.Unmarshal(raw, &a.providers); err != nil {
+		return err
+	}
+	if owner, ok := a.providers["owner"]; ok {
+		delete(a.providers, "owner")
+		return json.Unmarshal(owner, &a.Owner)
+	}
+	return nil
+}
+
+// Provider is the identity provider's name and its section, as written.
+// Load has checked there is exactly one.
+func (a Auth) Provider() (name string, section json.RawMessage) {
+	for name, section := range a.providers {
+		return name, section
+	}
+	return "", nil
 }
 
 // Load reads and validates the config file at path.
@@ -52,12 +78,10 @@ func (cfg Config) validate() error {
 	switch {
 	case cfg.DataDir == "":
 		return errors.New("config: data_dir is required")
-	case cfg.OwnerLogin == "":
-		return errors.New("config: owner_login is required")
-	case cfg.AccessTeamDomain == "":
-		return errors.New("config: access_team_domain is required")
-	case cfg.AccessAudience == "":
-		return errors.New("config: access_audience is required")
+	case cfg.Auth.Owner == "":
+		return errors.New("config: auth.owner is required")
+	case len(cfg.Auth.providers) != 1:
+		return fmt.Errorf("config: auth needs exactly one identity provider section, found %d", len(cfg.Auth.providers))
 	}
 	return nil
 }

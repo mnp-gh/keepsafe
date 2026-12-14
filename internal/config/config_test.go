@@ -16,7 +16,7 @@ func writeConfig(t *testing.T, body string) string {
 	return path
 }
 
-const valid = `{"data_dir":"/data","owner_login":"me@example.com","access_team_domain":"team.cloudflareaccess.com","access_audience":"aud","proxy":"127.0.0.1:1080"}`
+const valid = `{"data_dir":"/data","auth":{"owner":"me@example.com","cloudflare":{"team_domain":"team.cloudflareaccess.com"}},"proxy":"127.0.0.1:1080"}`
 
 func TestLoadValid(t *testing.T) {
 	if _, err := Load(writeConfig(t, valid)); err != nil {
@@ -25,10 +25,29 @@ func TestLoadValid(t *testing.T) {
 }
 
 func TestLoadRequiredFields(t *testing.T) {
-	for _, field := range []string{"data_dir", "owner_login", "access_team_domain", "access_audience"} {
+	for _, field := range []string{"data_dir", "owner"} {
 		body := strings.Replace(valid, `"`+field+`"`, `"x_`+field+`"`, 1)
 		if _, err := Load(writeConfig(t, body)); err == nil || !strings.Contains(err.Error(), field) {
 			t.Errorf("missing %s: err = %v", field, err)
+		}
+	}
+}
+
+func TestAuthHasExactlyOneProvider(t *testing.T) {
+	cfg, err := Load(writeConfig(t, valid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name, section := cfg.Auth.Provider(); name != "cloudflare" || !strings.Contains(string(section), "team_domain") {
+		t.Errorf("Provider = %q, %s", name, section)
+	}
+	for _, auth := range []string{
+		`{"owner":"me@example.com"}`,
+		`{"owner":"me@example.com","cloudflare":{},"oidc":{}}`,
+	} {
+		body := `{"data_dir":"/data","auth":` + auth + `}`
+		if _, err := Load(writeConfig(t, body)); err == nil {
+			t.Errorf("accepted auth %s", auth)
 		}
 	}
 }
@@ -44,7 +63,7 @@ func TestListenDefaultsToLoopback(t *testing.T) {
 }
 
 func TestProxyOptionalOnlyWithInsecureDirect(t *testing.T) {
-	body := `{"data_dir":"/data","owner_login":"me@example.com","access_team_domain":"team.cloudflareaccess.com","access_audience":"aud"}`
+	body := `{"data_dir":"/data","auth":{"owner":"me@example.com","cloudflare":{}}}`
 	cfg, err := Load(writeConfig(t, body))
 	if err != nil {
 		t.Fatal(err)
