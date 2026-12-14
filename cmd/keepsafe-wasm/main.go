@@ -1,0 +1,58 @@
+//go:build js && wasm
+
+// Command keepsafe-wasm is the browser's encryption, compiled to WebAssembly
+// so the browser seals and opens exactly as the Gateway does (ADR-0006). It
+// sets globalThis.keepsafeWasm to the functions below and then waits; the
+// typed API in web/src/crypto wraps them.
+//
+// Each function takes and returns Uint8Arrays and strings. A failure comes
+// back as an Error value, not a throw.
+package main
+
+import (
+	"syscall/js"
+
+	"github.com/mnp-gh/keepsafe/internal/keys"
+	"github.com/mnp-gh/keepsafe/internal/transport"
+)
+
+func main() {
+	js.Global().Set("keepsafeWasm", js.ValueOf(map[string]any{
+		"fingerprint": fn(func(args []js.Value) (any, error) {
+			return keys.Fingerprint(bytes(args[0])), nil
+		}),
+		"wrapSessionSecret": fn(func(args []js.Value) (any, error) {
+			return transport.Wrap(bytes(args[0]), bytes(args[1]), args[2].String())
+		}),
+		"sealUploadPart": fn(func(args []js.Value) (any, error) {
+			return transport.SealUploadPart(bytes(args[0]), args[1].String(), int64(args[2].Float()), bytes(args[3]))
+		}),
+		"openDownload": fn(func(args []js.Value) (any, error) {
+			return transport.OpenDownload(bytes(args[0]), args[1].String(), args[2].String(), int64(args[3].Float()), bytes(args[4]))
+		}),
+	}))
+	select {}
+}
+
+// fn exposes body to JavaScript, turning a []byte result into a Uint8Array
+// and an error into an Error value.
+func fn(body func(args []js.Value) (any, error)) js.Func {
+	return js.FuncOf(func(_ js.Value, args []js.Value) any {
+		result, err := body(args)
+		if err != nil {
+			return js.Global().Get("Error").New(err.Error())
+		}
+		if data, ok := result.([]byte); ok {
+			array := js.Global().Get("Uint8Array").New(len(data))
+			js.CopyBytesToJS(array, data)
+			return array
+		}
+		return result
+	})
+}
+
+func bytes(array js.Value) []byte {
+	data := make([]byte, array.Length())
+	js.CopyBytesToGo(data, array)
+	return data
+}

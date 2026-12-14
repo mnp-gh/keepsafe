@@ -1,0 +1,74 @@
+// Command peer plays the Gateway's side for web/src/crypto's tests, so the
+// browser's WebAssembly is checked against the real Gateway code. Binary data
+// goes through stdin and stdout; keys and secrets are hex arguments.
+//
+//	peer keypair                                          → private key hex, newline, public key hex
+//	peer unwrap-session-secret <private> <identity>       wrapped → secret
+//	peer open-upload-part <secret> <upload> <offset>      sealed → plaintext
+//	peer seal-download <secret> <path> <version> <start>  plaintext → sealed
+package main
+
+import (
+	"crypto/hpke"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"strconv"
+
+	"github.com/mnp-gh/keepsafe/internal/transport"
+)
+
+func main() {
+	args := os.Args[1:]
+	stdin, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		log.Fatal(err)
+	}
+	var out []byte
+	switch args[0] {
+	case "keypair":
+		key, err := hpke.MLKEM768X25519().GenerateKey()
+		check(err)
+		private, err := key.Bytes()
+		check(err)
+		fmt.Printf("%x\n%x\n", private, key.PublicKey().Bytes())
+		return
+	case "unwrap-session-secret":
+		key, err := hpke.MLKEM768X25519().NewPrivateKey(unhex(args[1]))
+		check(err)
+		out, err = transport.Unwrap(key, stdin, args[2])
+		check(err)
+	case "open-upload-part":
+		out, err = transport.OpenUploadPart(unhex(args[1]), args[2], number(args[3]), stdin)
+		check(err)
+	case "seal-download":
+		writer, err := transport.SealDownload(os.Stdout, unhex(args[1]), args[2], args[3], number(args[4]))
+		check(err)
+		writer.Write(stdin)
+		check(writer.Close())
+		return
+	default:
+		log.Fatalf("unknown command %q", args[0])
+	}
+	os.Stdout.Write(out)
+}
+
+func check(err error) {
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+func unhex(s string) []byte {
+	data, err := hex.DecodeString(s)
+	check(err)
+	return data
+}
+
+func number(s string) int64 {
+	n, err := strconv.ParseInt(s, 10, 64)
+	check(err)
+	return n
+}

@@ -1,0 +1,16 @@
+{
+  "name": "keepsafe-web",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.3",
+  "scripts": {
+    "build:wasm": "GOOS=js GOARCH=wasm go build -trimpath -ldflags='-s -w' -o public/keepsafe.wasm ../cmd/keepsafe-wasm && cp \"$(go env GOROOT)/lib/wasm/wasm_exec.js\" src/crypto/wasm_exec.js",
+    "pretest": "pnpm build:wasm",
+    "test": "tsc --noEmit && vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

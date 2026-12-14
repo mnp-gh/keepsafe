@@ -1,0 +1,53 @@
+package transport
+
+import (
+	"encoding/binary"
+	"io"
+
+	"github.com/mnp-gh/keepsafe/internal/seal"
+)
+
+// UploadPartSize is how much plaintext the browser puts in each Upload Part,
+// well under Cloudflare's 100 MB request limit once sealed.
+const UploadPartSize = 8 << 20
+
+// transportEpoch fills the header's Master Key epoch. Transport objects are
+// never stored, so they belong to no epoch.
+const transportEpoch = 0
+
+// SealUploadPart seals one Upload Part, as the browser does. It opens only
+// for its upload at its byte offset, so Parts can't be reordered, replayed
+// or moved to another upload.
+func SealUploadPart(sessionSecret []byte, uploadID string, offset int64, plaintext []byte) ([]byte, error) {
+	return seal.Seal(Key(sessionSecret, Upload, []byte(uploadID)), transportEpoch, partContext(uploadID, offset), plaintext)
+}
+
+// OpenUploadPart reverses SealUploadPart on the Gateway.
+func OpenUploadPart(sessionSecret []byte, uploadID string, offset int64, sealed []byte) ([]byte, error) {
+	return seal.OpenBytes(Key(sessionSecret, Upload, []byte(uploadID)), partContext(uploadID, offset), sealed)
+}
+
+func partContext(uploadID string, offset int64) []byte {
+	return seal.Context("upload-part", []byte(uploadID), binary.BigEndian.AppendUint64(nil, uint64(offset)))
+}
+
+// SealDownload starts sealing one download response on the Gateway: the
+// plaintext range of a Version that starts at rangeStart, requested at path.
+// Each response is its own sealed object, so any range works, and it opens
+// only for that path, Version and range (ADR-0006). Close the Writer to
+// finish it.
+func SealDownload(destination io.Writer, sessionSecret []byte, path, versionID string, rangeStart int64) (*seal.Writer, error) {
+	return seal.NewWriter(destination, Key(sessionSecret, Download, []byte(versionID)), transportEpoch, downloadContext(path, versionID, rangeStart))
+}
+
+// OpenDownload opens one download response in the browser.
+//
+// shortcut: it opens the whole response at once, so the browser holds it all
+// in memory; open it segment by segment when #21 plays large media.
+func OpenDownload(sessionSecret []byte, path, versionID string, rangeStart int64, sealed []byte) ([]byte, error) {
+	return seal.OpenBytes(Key(sessionSecret, Download, []byte(versionID)), downloadContext(path, versionID, rangeStart), sealed)
+}
+
+func downloadContext(path, versionID string, rangeStart int64) []byte {
+	return seal.Context("download", []byte(path), []byte(versionID), binary.BigEndian.AppendUint64(nil, uint64(rangeStart)))
+}
