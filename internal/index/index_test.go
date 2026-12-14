@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mnp-gh/keepsafe/internal/content"
-	"github.com/mnp-gh/keepsafe/internal/journal"
+	"keepsafe/internal/content"
+	"keepsafe/internal/journal"
 )
 
 func TestApply(t *testing.T) {

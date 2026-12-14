@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mnp-gh/keepsafe/internal/content"
-	"github.com/mnp-gh/keepsafe/internal/journal"
-	"github.com/mnp-gh/keepsafe/internal/keys"
-	"github.com/mnp-gh/keepsafe/internal/storage"
-	"github.com/mnp-gh/keepsafe/internal/transport"
+	"keepsafe/internal/content"
+	"keepsafe/internal/journal"
+	"keepsafe/internal/keys"
+	"keepsafe/internal/storage"
+	"keepsafe/internal/transport"
 )
 
 // unlockWithDrive Unlocks with an in-memory Storage Account and waits until

@@ -14,9 +14,9 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/mnp-gh/keepsafe/internal/keys"
-	"github.com/mnp-gh/keepsafe/internal/seal"
-	"github.com/mnp-gh/keepsafe/internal/storage"
+	"keepsafe/internal/keys"
+	"keepsafe/internal/seal"
+	"keepsafe/internal/storage"
 )
 
 // MaxChunkSize is the most sealed bytes one Chunk holds.

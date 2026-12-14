@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mnp-gh/keepsafe/internal/content"
-	"github.com/mnp-gh/keepsafe/internal/journal"
-	"github.com/mnp-gh/keepsafe/internal/keys"
-	"github.com/mnp-gh/keepsafe/internal/seal"
-	"github.com/mnp-gh/keepsafe/internal/storage/storagetest"
+	"keepsafe/internal/content"
+	"keepsafe/internal/journal"
+	"keepsafe/internal/keys"
+	"keepsafe/internal/seal"
+	"keepsafe/internal/storage/storagetest"
 )
 
 var ctx = context.Background()

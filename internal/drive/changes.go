@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mnp-gh/keepsafe/internal/index"
-	"github.com/mnp-gh/keepsafe/internal/journal"
+	"keepsafe/internal/index"
+	"keepsafe/internal/journal"
 )
 
 // Retention is how long the Trash and superseded Versions are kept.

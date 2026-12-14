@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mnp-gh/keepsafe/internal/access"
-	"github.com/mnp-gh/keepsafe/internal/keys"
-	"github.com/mnp-gh/keepsafe/internal/storage"
-	"github.com/mnp-gh/keepsafe/internal/storage/storagetest"
-	"github.com/mnp-gh/keepsafe/internal/transport"
+	"keepsafe/internal/access"
+	"keepsafe/internal/keys"
+	"keepsafe/internal/storage"
+	"keepsafe/internal/storage/storagetest"
+	"keepsafe/internal/transport"
 )
 
 // owner is the Access login every test request comes from.

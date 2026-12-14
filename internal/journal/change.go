@@ -3,7 +3,7 @@ package journal
 import (
 	"time"
 
-	"github.com/mnp-gh/keepsafe/internal/content"
+	"keepsafe/internal/content"
 )
 
 // EntryID names an Entry for its whole life, through renames and moves.

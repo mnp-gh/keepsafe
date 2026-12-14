@@ -12,8 +12,8 @@ package main
 import (
 	"syscall/js"
 
-	"github.com/mnp-gh/keepsafe/internal/keys"
-	"github.com/mnp-gh/keepsafe/internal/transport"
+	"keepsafe/internal/keys"
+	"keepsafe/internal/transport"
 )
 
 func main() {

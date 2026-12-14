@@ -9,12 +9,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/mnp-gh/keepsafe/internal/access"
-	"github.com/mnp-gh/keepsafe/internal/content"
-	"github.com/mnp-gh/keepsafe/internal/index"
-	"github.com/mnp-gh/keepsafe/internal/journal"
-	"github.com/mnp-gh/keepsafe/internal/keys"
-	"github.com/mnp-gh/keepsafe/internal/transport"
+	"keepsafe/internal/access"
+	"keepsafe/internal/content"
+	"keepsafe/internal/index"
+	"keepsafe/internal/journal"
+	"keepsafe/internal/keys"
+	"keepsafe/internal/transport"
 )
 
 const (

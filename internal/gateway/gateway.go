@@ -17,13 +17,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mnp-gh/keepsafe/internal/access"
-	"github.com/mnp-gh/keepsafe/internal/drive"
-	"github.com/mnp-gh/keepsafe/internal/guard"
-	"github.com/mnp-gh/keepsafe/internal/keys"
-	"github.com/mnp-gh/keepsafe/internal/session"
-	"github.com/mnp-gh/keepsafe/internal/storage"
-	"github.com/mnp-gh/keepsafe/internal/transport"
+	"keepsafe/internal/access"
+	"keepsafe/internal/drive"
+	"keepsafe/internal/guard"
+	"keepsafe/internal/keys"
+	"keepsafe/internal/session"
+	"keepsafe/internal/storage"
+	"keepsafe/internal/transport"
 )
 
 const (

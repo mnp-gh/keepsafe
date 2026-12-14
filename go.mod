@@ -1,4 +1,4 @@
-module github.com/mnp-gh/keepsafe
+module keepsafe
 
 go 1.27.4
 

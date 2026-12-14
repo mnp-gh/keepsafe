@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mnp-gh/keepsafe/internal/storage"
+	"keepsafe/internal/storage"
 )
 
 // Channel keeps messages in memory. Tests can reach in to tamper with them,

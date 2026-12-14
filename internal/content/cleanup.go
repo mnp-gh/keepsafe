@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/mnp-gh/keepsafe/internal/storage"
+	"keepsafe/internal/storage"
 )
 
 // OrphanAge is how old a Chunk no Version refers to must be before Cleanup

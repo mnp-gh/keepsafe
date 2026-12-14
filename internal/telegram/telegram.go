@@ -20,7 +20,7 @@ import (
 	"github.com/gotd/td/tg"
 	"golang.org/x/net/proxy"
 
-	"github.com/mnp-gh/keepsafe/internal/storage"
+	"keepsafe/internal/storage"
 )
 
 // ErrNotLoggedIn means `keepsafe login` has not been run for this drive.
