@@ -19,5 +19,6 @@ We chose this so the Owner can Unlock from any browser after a restart, not only
 
 - `keepsafe init` prints two fingerprints, and the browser pins both. A changed fingerprint is a hard error, not a warning.
 - A Locked Gateway serves the Unlock Key's public half at `GET /unlock-key`.
-- `POST /unlock` accepts only a wrapped phrase.
+- `POST /unlock` accepts only a wrapped phrase, bound to the email in the verified Access token.
+- `keepsafe unlock` on the Gateway host still Unlocks with a plain phrase, over the local control socket, which never passes through Cloudflare.
 - Replacing the Unlock Key (for example after a suspected disk leak) needs every browser to re-pin it; doing so is an Owner action, `keepsafe unlock-key rotate` on the Gateway host, never automatic.

@@ -3,12 +3,16 @@
 //	keepsafe init  <config.json>
 //	keepsafe serve [--insecure-direct] <config.json>
 //	keepsafe login [--insecure-direct] <config.json>
+//	keepsafe unlock <config.json>
 //	keepsafe lock  <config.json>
 //	keepsafe fingerprint <config.json>
+//	keepsafe unlock-key rotate <config.json>
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/hpke"
 	"errors"
 	"flag"
 	"fmt"
@@ -18,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 
 	"github.com/mnp-gh/keepsafe/internal/access"
 	"github.com/mnp-gh/keepsafe/internal/config"
@@ -33,17 +38,23 @@ const usage = `usage:
   keepsafe init  <config.json>
   keepsafe serve [--insecure-direct] <config.json>
   keepsafe login [--insecure-direct] <config.json>
+  keepsafe unlock <config.json>
   keepsafe lock  <config.json>
-  keepsafe fingerprint <config.json>`
+  keepsafe fingerprint <config.json>
+  keepsafe unlock-key rotate <config.json>`
 
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
 	}
-	flags := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
+	command, args := os.Args[1], os.Args[2:]
+	if command == "unlock-key" && len(args) > 0 && args[0] == "rotate" {
+		command, args = "unlock-key rotate", args[1:]
+	}
+	flags := flag.NewFlagSet(command, flag.ExitOnError)
 	insecureDirect := flags.Bool("insecure-direct", false, "development only: allow Telegram traffic without the SOCKS5 proxy")
-	flags.Parse(os.Args[2:])
+	flags.Parse(args)
 	if flags.NArg() != 1 {
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
@@ -56,17 +67,21 @@ func main() {
 		log.Fatal(err)
 	}
 
-	switch os.Args[1] {
+	switch command {
 	case "init":
 		err = initDrive(cfg)
 	case "serve":
 		err = serve(cfg, *insecureDirect)
 	case "login":
 		err = login(cfg, *insecureDirect)
+	case "unlock":
+		err = unlock(cfg)
 	case "lock":
 		err = lock(cfg)
 	case "fingerprint":
 		err = fingerprint(cfg)
+	case "unlock-key rotate":
+		err = rotateUnlockKey(cfg)
 	default:
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
@@ -77,7 +92,7 @@ func main() {
 }
 
 // initDrive creates the drive's Master Key, shows its Recovery Phrase once and
-// leaves only the sealed key check on disk.
+// leaves only the sealed key check and the Unlock Key on disk.
 func initDrive(cfg config.Config) error {
 	if err := cfg.PrepareDataDir(); err != nil {
 		return err
@@ -101,12 +116,71 @@ func initDrive(cfg config.Config) error {
 	if err := file.Close(); err != nil {
 		return err
 	}
+	unlockFingerprint, err := writeUnlockKey(cfg)
+	if err != nil {
+		return err
+	}
 	fmt.Printf("Your Recovery Phrase. Write it down; it is shown only once and cannot be recovered:\n\n%s\n\n", key.RecoveryPhrase())
 	transport, err := key.TransportKey()
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Gateway fingerprint (check it when a browser first connects; `keepsafe fingerprint` shows it again):\n\n%s\n\n", keys.Fingerprint(transport.PublicKey().Bytes()))
+	fmt.Printf("Gateway fingerprints (check both when a browser first connects; `keepsafe fingerprint` shows them again):\n\n")
+	fmt.Printf("Unlock Key:    %s\nTransport key: %s\n\n", unlockFingerprint, keys.Fingerprint(transport.PublicKey().Bytes()))
+	return nil
+}
+
+// writeUnlockKey makes a new Unlock Key and puts it in place of any old one
+// in a single rename, so a running Gateway never reads half a key. It
+// returns the new key's fingerprint.
+func writeUnlockKey(cfg config.Config) (string, error) {
+	key, err := keys.NewUnlockKey()
+	if err != nil {
+		return "", err
+	}
+	stored, err := key.Bytes()
+	if err != nil {
+		return "", err
+	}
+	file, err := os.CreateTemp(cfg.DataDir, "unlock-key-*") // created 0600
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(file.Name()) // fails harmlessly once renamed
+	if _, err := file.Write(stored); err != nil {
+		file.Close()
+		return "", err
+	}
+	if err := file.Close(); err != nil {
+		return "", err
+	}
+	if err := os.Rename(file.Name(), cfg.UnlockKeyPath()); err != nil {
+		return "", err
+	}
+	return keys.Fingerprint(key.PublicKey().Bytes()), nil
+}
+
+// readUnlockKey reads the Unlock Key `keepsafe init` left in the data directory.
+func readUnlockKey(cfg config.Config) (hpke.PrivateKey, error) {
+	stored, err := os.ReadFile(cfg.UnlockKeyPath())
+	if err != nil {
+		return nil, err
+	}
+	return keys.ParseUnlockKey(stored)
+}
+
+// rotateUnlockKey replaces the Unlock Key, for example after a suspected
+// disk leak. The running Gateway uses the new one at once, and every browser
+// must re-pin it (ADR-0008).
+func rotateUnlockKey(cfg config.Config) error {
+	if _, err := os.Stat(cfg.KeyCheckPath()); err != nil {
+		return fmt.Errorf("run `keepsafe init` first: %w", err)
+	}
+	fingerprint, err := writeUnlockKey(cfg)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("New Unlock Key fingerprint:\n\n%s\n\nEvery browser must re-pin it; until then they refuse to Unlock.\n", fingerprint)
 	return nil
 }
 
@@ -121,7 +195,8 @@ func serve(cfg config.Config, insecureDirect bool) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	drive := gateway.New(keyCheck, func(key keys.MasterKey) storage.Backend {
+	unlockKey := func() (hpke.PrivateKey, error) { return readUnlockKey(cfg) }
+	drive := gateway.New(keyCheck, unlockKey, func(key keys.MasterKey) storage.Backend {
 		backend, err := telegram.New(cfg.DataDir, cfg.Proxy, key.SessionKey())
 		if err != nil {
 			return failedBackend{err}
@@ -203,6 +278,30 @@ func controlClient(cfg config.Config) *http.Client {
 	}}
 }
 
+// unlock Unlocks the running Gateway over its control socket, with the
+// Recovery Phrase typed at this terminal, so it never passes through
+// Cloudflare.
+func unlock(cfg config.Config) error {
+	fmt.Print("Recovery Phrase: ")
+	phrase, err := term.ReadPassword(int(os.Stdin.Fd()))
+	fmt.Println()
+	if err != nil {
+		return err
+	}
+	response, err := controlClient(cfg).Post("http://gateway/unlock", "text/plain", bytes.NewReader(phrase))
+	clear(phrase)
+	if err != nil {
+		return fmt.Errorf("is the Gateway running? %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		reason, _ := io.ReadAll(response.Body)
+		return fmt.Errorf("unlock failed: %s: %s", response.Status, strings.TrimSpace(string(reason)))
+	}
+	fmt.Println("Unlocked")
+	return nil
+}
+
 // lock asks the running Gateway to Lock.
 func lock(cfg config.Config) error {
 	response, err := controlClient(cfg).Post("http://gateway/lock", "", nil)
@@ -217,24 +316,36 @@ func lock(cfg config.Config) error {
 	return nil
 }
 
-// fingerprint shows the running Gateway's transport key fingerprint. It works
-// only while Unlocked, because the key is derived from the Master Key.
+// fingerprint shows the Unlock Key's fingerprint, read from disk, and the
+// transport key's, which only an Unlocked Gateway has, because it is derived
+// from the Master Key.
 func fingerprint(cfg config.Config) error {
+	unlockKey, err := readUnlockKey(cfg)
+	if err != nil {
+		return fmt.Errorf("run `keepsafe init` first: %w", err)
+	}
+	fmt.Printf("Unlock Key:    %s\n", keys.Fingerprint(unlockKey.PublicKey().Bytes()))
+	transport, err := runningTransportKey(cfg)
+	if err != nil {
+		fmt.Printf("Transport key: unavailable: %v\n", err)
+		return nil
+	}
+	fmt.Printf("Transport key: %s\n", keys.Fingerprint(transport))
+	return nil
+}
+
+// runningTransportKey asks the running Gateway for its transport public key.
+func runningTransportKey(cfg config.Config) ([]byte, error) {
 	response, err := controlClient(cfg).Get("http://gateway/transport-key")
 	if err != nil {
-		return fmt.Errorf("is the Gateway running? %w", err)
+		return nil, fmt.Errorf("is the Gateway running? %w", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusLocked {
-		return errors.New("the Gateway is Locked; Unlock it first")
+		return nil, errors.New("the Gateway is Locked; Unlock it first")
 	}
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("fingerprint failed: %s", response.Status)
+		return nil, fmt.Errorf("fingerprint failed: %s", response.Status)
 	}
-	publicKey, err := io.ReadAll(response.Body)
-	if err != nil {
-		return err
-	}
-	fmt.Println(keys.Fingerprint(publicKey))
-	return nil
+	return io.ReadAll(response.Body)
 }

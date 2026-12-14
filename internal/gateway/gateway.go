@@ -1,13 +1,15 @@
 // Package gateway is the HTTP surface every Device talks to. A Gateway starts
-// Locked: it holds no key and answers 423 to everything except /status and
-// /unlock.
+// Locked: it holds no key and answers 423 to everything except /status,
+// /unlock and /unlock-key.
 package gateway
 
 import (
 	"context"
+	"crypto/hpke"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -15,10 +17,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mnp-gh/keepsafe/internal/access"
 	"github.com/mnp-gh/keepsafe/internal/drive"
 	"github.com/mnp-gh/keepsafe/internal/guard"
 	"github.com/mnp-gh/keepsafe/internal/keys"
 	"github.com/mnp-gh/keepsafe/internal/storage"
+	"github.com/mnp-gh/keepsafe/internal/transport"
 )
 
 const (
@@ -29,6 +33,7 @@ const (
 // Gateway holds the Locked/Unlocked state and, while Unlocked, the Master Key.
 type Gateway struct {
 	keyCheck   []byte // nil until `keepsafe init` has run
+	unlockKey  func() (hpke.PrivateKey, error)
 	newBackend func(keys.MasterKey) storage.Backend
 	now        func() time.Time
 
@@ -50,11 +55,13 @@ type failure struct {
 }
 
 // New returns a Locked Gateway. keyCheck is the sealed key check written by
-// `keepsafe init`, or nil if the drive has not been initialised. newBackend
-// makes the Storage Backend connection that is opened on each Unlock.
-func New(keyCheck []byte, newBackend func(keys.MasterKey) storage.Backend) *Gateway {
+// `keepsafe init`, or nil if the drive has not been initialised. unlockKey
+// reads the Unlock Key each time it is needed. newBackend makes the Storage
+// Backend connection that is opened on each Unlock.
+func New(keyCheck []byte, unlockKey func() (hpke.PrivateKey, error), newBackend func(keys.MasterKey) storage.Backend) *Gateway {
 	return &Gateway{
 		keyCheck:   keyCheck,
+		unlockKey:  unlockKey,
 		newBackend: newBackend,
 		now:        time.Now,
 		failures:   map[string]*failure{},
@@ -68,6 +75,7 @@ func (gateway *Gateway) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", gateway.status)
 	mux.HandleFunc("POST /unlock", gateway.unlock)
+	mux.HandleFunc("GET /unlock-key", gateway.unlockPublicKey)
 	mux.HandleFunc("POST /lock", gateway.lock)
 	mux.HandleFunc("GET /transport-key", gateway.transportKey)
 	mux.HandleFunc("/", gateway.notFound)
@@ -75,9 +83,11 @@ func (gateway *Gateway) Handler() http.Handler {
 }
 
 // ControlHandler serves the local control socket, reachable only by the user
-// the Gateway runs as. It can Lock and show the transport public key.
+// the Gateway runs as. It can Unlock with a plain Recovery Phrase, Lock, and
+// show the transport public key.
 func (gateway *Gateway) ControlHandler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /unlock", gateway.localUnlock)
 	mux.HandleFunc("POST /lock", gateway.lock)
 	mux.HandleFunc("GET /transport-key", gateway.transportKey)
 	return mux
@@ -100,19 +110,42 @@ func (gateway *Gateway) status(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(state)
 }
 
+// unlock takes the Recovery Phrase wrapped to the Unlock Key, the only form
+// it accepts through Cloudflare (ADR-0008).
 func (gateway *Gateway) unlock(w http.ResponseWriter, r *http.Request) {
+	wrapped, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	if err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	unlockKey, err := gateway.unlockKey()
+	if err != nil {
+		http.Error(w, "cannot read the Unlock Key: "+err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	gateway.unlockWith(w, r, func() (string, error) {
+		return transport.UnwrapRecoveryPhrase(unlockKey, wrapped, access.Owner(r))
+	})
+}
+
+// localUnlock takes the Recovery Phrase as plain text, from `keepsafe unlock`
+// over the control socket, which never passes through Cloudflare.
+func (gateway *Gateway) localUnlock(w http.ResponseWriter, r *http.Request) {
+	phrase, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	if err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	gateway.unlockWith(w, r, func() (string, error) { return string(phrase), nil })
+}
+
+// unlockWith Unlocks with the phrase phraseFrom gives. A phrase that can't be
+// recovered counts as a wrong guess, like a wrong phrase.
+func (gateway *Gateway) unlockWith(w http.ResponseWriter, r *http.Request, phraseFrom func() (string, error)) {
 	if gateway.keyCheck == nil {
 		http.Error(w, "not initialised: run `keepsafe init` first", http.StatusServiceUnavailable)
 		return
 	}
-	var body struct {
-		Phrase string `json:"phrase"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-
 	caller, _, _ := net.SplitHostPort(r.RemoteAddr)
 	gateway.mu.Lock()
 	defer gateway.mu.Unlock()
@@ -127,7 +160,11 @@ func (gateway *Gateway) unlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	key, err := keys.ParseRecoveryPhrase(body.Phrase)
+	var key keys.MasterKey
+	phrase, err := phraseFrom()
+	if err == nil {
+		key, err = keys.ParseRecoveryPhrase(phrase)
+	}
 	if err == nil {
 		err = keys.VerifyKeyCheck(key, gateway.keyCheck)
 	}
@@ -140,7 +177,7 @@ func (gateway *Gateway) unlock(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), status)
 		return
 	}
-	transport, err := key.TransportKey()
+	transportPair, err := key.TransportKey()
 	var secret *guard.Secret
 	if err == nil {
 		secret, err = guard.NewSecret(key[:])
@@ -155,7 +192,7 @@ func (gateway *Gateway) unlock(w http.ResponseWriter, r *http.Request) {
 	}
 	delete(gateway.failures, caller)
 	gateway.key = secret
-	gateway.transport = transport.PublicKey().Bytes()
+	gateway.transport = transportPair.PublicKey().Bytes()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -264,6 +301,19 @@ func (gateway *Gateway) Lock() {
 	gateway.connection = "disconnected"
 	gateway.drive = nil
 	gateway.index = "not loaded"
+}
+
+// unlockPublicKey serves the Unlock Key's public half, which browsers wrap
+// the Recovery Phrase to. It is read from disk on every request, so
+// `keepsafe unlock-key rotate` takes effect at once.
+func (gateway *Gateway) unlockPublicKey(w http.ResponseWriter, r *http.Request) {
+	unlockKey, err := gateway.unlockKey()
+	if err != nil {
+		http.Error(w, "cannot read the Unlock Key: "+err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Write(unlockKey.PublicKey().Bytes())
 }
 
 // transportKey serves the raw transport public key that browsers wrap their

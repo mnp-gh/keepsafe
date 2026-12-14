@@ -5,6 +5,7 @@
 package access
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -22,6 +23,8 @@ const CSRFHeader = "X-CSRF-Token"
 // Identity names the Access login behind a request, or says why it has none.
 type Identity func(r *http.Request) (email string, err error)
 
+type ownerKey struct{}
+
 // RequireOwner passes a request to next only if who says it came from
 // ownerLogin. Anyone else, or a failed check, gets 403 and never reaches next.
 func RequireOwner(ownerLogin string, who Identity, next http.Handler) http.Handler {
@@ -31,8 +34,16 @@ func RequireOwner(ownerLogin string, who Identity, next http.Handler) http.Handl
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ownerKey{}, email)))
 	})
+}
+
+// Owner is the verified Access email RequireOwner let r through with,
+// exactly as the token gave it. It is empty for a request that didn't pass
+// through RequireOwner.
+func Owner(r *http.Request) string {
+	email, _ := r.Context().Value(ownerKey{}).(string)
+	return email
 }
 
 // ProtectCSRF guards state-changing requests, which Access authenticates with a

@@ -184,8 +184,8 @@ func TestFetchKeys(t *testing.T) {
 }
 
 func TestRequireOwner(t *testing.T) {
-	reached := false
-	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached = true })
+	reached, seen := false, ""
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached, seen = true, Owner(r) })
 
 	tests := []struct {
 		name string
@@ -204,6 +204,9 @@ func TestRequireOwner(t *testing.T) {
 		if rec.Code != test.want || reached != (test.want == 200) {
 			t.Errorf("%s: code %d reached %v, want code %d", test.name, rec.Code, reached, test.want)
 		}
+	}
+	if seen != "Me@Example.com" {
+		t.Errorf("Owner = %q, want the token's email as given", seen)
 	}
 }
 

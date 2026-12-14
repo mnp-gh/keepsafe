@@ -74,6 +74,10 @@ func (cfg Config) CheckProxy(insecureDirect bool) error {
 // KeyCheckPath is where `keepsafe init` leaves the sealed key check.
 func (cfg Config) KeyCheckPath() string { return filepath.Join(cfg.DataDir, "key-check") }
 
+// UnlockKeyPath is where `keepsafe init` leaves the Unlock Key, unsealed
+// (ADR-0008).
+func (cfg Config) UnlockKeyPath() string { return filepath.Join(cfg.DataDir, "unlock-key") }
+
 // ControlSocketPath is the local socket `keepsafe lock` talks to.
 func (cfg Config) ControlSocketPath() string { return filepath.Join(cfg.DataDir, "control.sock") }
 
