@@ -77,9 +77,11 @@ Secrets never go in the config file. They are passed as environment variables, a
 keepsafe init /path/to/config.json
 ```
 
-Prints the 24-word **Recovery Phrase** once. Write it on paper and keep it in more than one safe place: it is the only copy, and losing it loses the drive. Nothing but a small sealed key check is left on disk, so a wrong phrase can be rejected at Unlock. Running it again refuses.
+Prints the 24-word **Recovery Phrase** once. Write it on paper and keep it in more than one safe place: it is the only copy, and losing it loses the drive. On disk it leaves a small sealed key check, so a wrong phrase can be rejected at Unlock, and the **Unlock Key** (`data_dir/unlock-key`, ADR-0008), which lets a browser send the phrase to a Locked Gateway without Cloudflare reading it. Running it again refuses.
 
-It also prints the Gateway's **fingerprint**, the short form of its transport public key (ADR-0006). Note it down too: when a browser connects for the first time, check that it shows the same value. It is derived from the Master Key, so it never changes, and `keepsafe fingerprint /path/to/config.json` (or `docker exec keepsafe /keepsafe fingerprint /data/config.json`) shows it again while the Gateway is Unlocked.
+It also prints two **fingerprints**: the Unlock Key's, and the transport key's (ADR-0006). Note both down: when a browser connects for the first time, check that it shows the same values; it then pins them, and a changed fingerprint is a hard error. `keepsafe fingerprint /path/to/config.json` (or `docker exec keepsafe /keepsafe fingerprint /data/config.json`) shows them again: the Unlock Key's always, the transport key's only while the Gateway is Unlocked, since it is derived from the Master Key and never changes.
+
+If you suspect someone has copied `data_dir`, replace the Unlock Key with `keepsafe unlock-key rotate /path/to/config.json`. It prints the new fingerprint; the running Gateway uses the new key at once, and every browser must re-pin it before it can Unlock again.
 
 ## Running
 
@@ -113,15 +115,18 @@ Once connected, the Gateway rebuilds the Index from Telegram (ADR-0001, ADR-0007
 
 ## Unlock and Lock
 
-After every start the Gateway is Locked. From a Device signed in through Access, fetch a CSRF token (`GET /csrf-token`) and send it back:
+After every start the Gateway is Locked. There are two ways to Unlock:
 
-```sh
-curl -X POST https://<your hostname>/unlock -H "X-CSRF-Token: $TOKEN" -d '{"phrase":"word1 word2 ... word24"}'
-```
+- **From a browser**, through Cloudflare: the web app's Unlock screen wraps the phrase to the Unlock Key before it leaves the browser, so Cloudflare never sees it (ADR-0008). `POST /unlock` accepts nothing else; a plain phrase is refused. (The web app arrives later in M4.)
+- **On the Gateway host**, never through Cloudflare:
 
-(`curl` also needs your Access cookie or token; the web app does all of this for you.)
+  ```sh
+  docker exec -it keepsafe /keepsafe unlock /data/config.json
+  ```
 
-`204` means Unlocked. `401` is a wrong phrase, `400` a malformed one (a mistyped word is caught by the checksum). After a wrong attempt that Device must wait 1s, then 2s, 4s and so on up to 15 minutes (`429` with `Retry-After`).
+  It asks for the phrase (hidden) and sends it over the local control socket.
+
+`204` (or `Unlocked`) means Unlocked. `401` is a wrong phrase, `400` a malformed one (a mistyped word is caught by the checksum) or one that wasn't wrapped to the current Unlock Key. After a failed attempt that Device must wait 1s, then 2s, 4s and so on up to 15 minutes (`429` with `Retry-After`).
 
 To Lock again, `POST /lock` from a Device, or run `docker exec keepsafe /keepsafe lock /data/config.json` on the host (it talks to a local socket, `data_dir/control.sock`, which only the Gateway's user can open). Locking zeroes the key in memory; there is no idle timer, so the drive stays Unlocked until you Lock it or the Gateway restarts.
 
@@ -144,16 +149,17 @@ A Locked drive is safe against all of these. An Unlocked drive is as safe as the
 
 CI uses fakes for Cloudflare and Telegram, so run this once against the real services after any change to the Gateway's startup, Access or Telegram code:
 
-- [ ] `init` prints a 24-word phrase; a second `init` refuses.
+- [ ] `init` prints a 24-word phrase and two fingerprints, and leaves `key-check` and `unlock-key` (mode 600) in `data_dir`; a second `init` refuses.
 - [ ] `serve` without `proxy` refuses to start.
 - [ ] `https://<your hostname>/status` returns `{"state":"locked",...}` after you sign in through Access as the Owner.
 - [ ] Signing in as a different email is refused by Access; a request straight to the Gateway's port with no token (or only an identity header) returns `403`.
 - [ ] A `POST` without the CSRF token returns `403`.
 - [ ] Any other path returns `423` while Locked.
 - [ ] `login` succeeds with the Storage Account, and `data_dir` then holds a `telegram-session` file with no readable text in it.
-- [ ] Unlock with a wrong phrase gives `401` and then `429`; with the right phrase `204`, and `/status` shows `"storage":"connected as <username>"`.
+- [ ] `keepsafe unlock` with a wrong phrase gives `401` and then `429`; with the right phrase `Unlocked`, and `/status` shows `"storage":"connected as <username>"`.
+- [ ] While Locked, `GET /unlock-key` through Access returns the Unlock Key, whose fingerprint matches `keepsafe fingerprint`; `POST /unlock` with a plain phrase returns `400`. After `keepsafe unlock-key rotate`, `GET /unlock-key` returns the new key with no restart.
 - [ ] Traffic reaches Telegram only through the proxy (check the proxy's connection log).
-- [ ] While Unlocked, `GET /transport-key` returns the public key and `keepsafe fingerprint` prints the same fingerprint `init` printed; while Locked both report Locked (`423`).
+- [ ] While Unlocked, `GET /transport-key` returns the public key and `keepsafe fingerprint` prints the same transport fingerprint `init` printed; while Locked `/transport-key` returns `423` and `keepsafe fingerprint` says the Gateway is Locked.
 - [ ] On a fresh Storage Account, the first Unlock creates two channels with random-looking titles, and `/status` reaches `"index":"ready"`. A second Unlock finds the same two channels instead of creating more.
 - [ ] A 128 MB Chunk uploads and reads back (whole and a range in its middle), and a burst of uploads that hits FLOOD_WAIT slows down instead of failing (Gateway log).
 - [ ] After recording some Changes, stop the Gateway, delete `data_dir` except the config, key check and Telegram session, start and Unlock: the Index rebuilds to the same state.

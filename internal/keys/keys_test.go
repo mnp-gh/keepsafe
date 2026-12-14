@@ -150,3 +150,21 @@ func TestChannelTitles(t *testing.T) {
 		t.Error("another drive has the same title")
 	}
 }
+
+func TestUnlockKeyRoundTrips(t *testing.T) {
+	key, err := NewUnlockKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := key.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := ParseUnlockKey(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(parsed.PublicKey().Bytes(), key.PublicKey().Bytes()) {
+		t.Error("parsed Unlock Key has a different public key")
+	}
+}

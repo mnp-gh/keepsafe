@@ -81,8 +81,21 @@ func (key MasterKey) TransportKey() (hpke.PrivateKey, error) {
 	return hpke.MLKEM768X25519().DeriveKeyPair(key.derive(transportLabel))
 }
 
-// Fingerprint is the short form of a transport public key that the Owner
-// compares by eye: the first 128 bits of its SHA-256, in groups of four.
+// NewUnlockKey makes a random Unlock Key (ADR-0008). Unlike every other key
+// it is not derived from the Master Key, so a Locked Gateway can use it.
+func NewUnlockKey() (hpke.PrivateKey, error) {
+	return hpke.MLKEM768X25519().GenerateKey()
+}
+
+// ParseUnlockKey reads an Unlock Key back from its Bytes, as stored in the
+// data directory.
+func ParseUnlockKey(stored []byte) (hpke.PrivateKey, error) {
+	return hpke.MLKEM768X25519().NewPrivateKey(stored)
+}
+
+// Fingerprint is the short form of a public key (the transport key's or the
+// Unlock Key's) that the Owner compares by eye: the first 128 bits of its
+// SHA-256, in groups of four.
 func Fingerprint(publicKey []byte) string {
 	sum := sha256.Sum256(publicKey)
 	digits := hex.EncodeToString(sum[:16])

@@ -78,3 +78,27 @@ func TestKeyKnownAnswer(t *testing.T) {
 		t.Errorf("upload key = %s, want %s", got, want)
 	}
 }
+
+func TestRecoveryPhraseRoundTripAndLabels(t *testing.T) {
+	key := newKey(t)
+	phrase := "abandon ability able about above absent absorb abstract absurd abuse access accident"
+	wrapped, err := WrapRecoveryPhrase(key.PublicKey().Bytes(), phrase, "owner@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := UnwrapRecoveryPhrase(key, wrapped, "owner@example.com"); err != nil || got != phrase {
+		t.Fatalf("UnwrapRecoveryPhrase = %q, %v", got, err)
+	}
+	if _, err := UnwrapRecoveryPhrase(key, wrapped, "someone@example.com"); err == nil {
+		t.Error("unwrapped the phrase for the wrong identity")
+	}
+
+	secret, _ := Wrap(key.PublicKey().Bytes(), make([]byte, SecretSize), "owner@example.com")
+	if _, err := UnwrapRecoveryPhrase(key, secret, "owner@example.com"); err == nil {
+		t.Error("a wrapped Session Secret opened as a Recovery Phrase")
+	}
+	phraseSized, _ := WrapRecoveryPhrase(key.PublicKey().Bytes(), string(make([]byte, SecretSize)), "owner@example.com")
+	if _, err := Unwrap(key, phraseSized, "owner@example.com"); err == nil {
+		t.Error("a wrapped Recovery Phrase opened as a Session Secret")
+	}
+}
