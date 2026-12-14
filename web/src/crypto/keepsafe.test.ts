@@ -95,3 +95,19 @@ describe("downloads", () => {
     expect(() => keepsafe.openDownload(secret, "/versions/v1", "v1", 4096, response)).toThrow();
   });
 });
+
+describe("request and response bodies", () => {
+  it("open on the other side only for their request", () => {
+    const secret = keepsafe.newSessionSecret();
+    const requestID = keepsafe.newRequestID();
+    const body = new TextEncoder().encode('{"name":"report.pdf"}');
+
+    const sealed = keepsafe.sealRequest(secret, requestID, "POST", "/uploads", body);
+    expect(hex(peer(["open-request", hex(secret), requestID, "POST", "/uploads"], sealed))).toBe(hex(body));
+    expect(() => peer(["open-request", hex(secret), requestID, "POST", "/trash"], sealed)).toThrow();
+
+    const response = peer(["seal-response", hex(secret), requestID, "POST", "/uploads"], body);
+    expect(hex(keepsafe.openResponse(secret, requestID, "POST", "/uploads", response))).toBe(hex(body));
+    expect(() => keepsafe.openResponse(secret, keepsafe.newRequestID(), "POST", "/uploads", response)).toThrow();
+  });
+});

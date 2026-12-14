@@ -22,6 +22,7 @@ import (
 	"keepsafe/internal/session"
 	"keepsafe/internal/staging"
 	"keepsafe/internal/storage"
+	"keepsafe/internal/upload"
 )
 
 const tidyInterval = 24 * time.Hour
@@ -43,11 +44,12 @@ type Vault struct {
 	sessions  *session.Store // browser sessions, nil while Locked
 	failures  map[string]*failure
 
-	disconnect func()       // ends the Storage Backend connection, nil while Locked
-	connection string       // "disconnected", "connecting", "connected as ..." or an error
-	drive      *drive.Drive // the opened drive, nil until the Index is rebuilt
-	files      *files.Files // the drive with its Staged Versions, nil with drive
-	index      string       // "not loaded", "rebuilding", "ready ..." or an error
+	disconnect func()        // ends the Storage Backend connection, nil while Locked
+	connection string        // "disconnected", "connecting", "connected as ..." or an error
+	drive      *drive.Drive  // the opened drive, nil until the Index is rebuilt
+	files      *files.Files  // the drive with its Staged Versions, nil with drive
+	uploads    *upload.Table // the uploads in progress, nil with drive
+	index      string        // "not loaded", "rebuilding", "ready ..." or an error
 }
 
 // New returns a Locked Vault. keyCheck is the sealed key check written by
@@ -111,7 +113,7 @@ func (vault *Vault) Lock() {
 		vault.disconnect = nil
 	}
 	vault.connection = "disconnected"
-	vault.drive, vault.files = nil, nil
+	vault.drive, vault.files, vault.uploads = nil, nil, nil
 	vault.index = "not loaded"
 }
 
@@ -150,14 +152,15 @@ func (vault *Vault) setConnection(ctx context.Context, state string) {
 }
 
 // openDrive opens Staging, rebuilds the Index from the Storage Backend and
-// cleans up after it, then starts Storing and the daily Tidy. Staging closes
+// cleans up after it, then starts Storing, the daily Tidy and the deletion
+// of idle uploads. Staging closes, and every upload in progress is deleted,
 // when this Unlocked period ends.
 func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key keys.MasterKey) {
-	vault.setDrive(ctx, "rebuilding", nil, nil)
+	vault.setDrive(ctx, "rebuilding", nil, nil, nil)
 	staged, err := vault.newStaging(key)
 	if err != nil {
 		log.Printf("Staging: %v", err)
-		vault.setDrive(ctx, "error: Staging: "+err.Error(), nil, nil)
+		vault.setDrive(ctx, "error: Staging: "+err.Error(), nil, nil, nil)
 		return
 	}
 	context.AfterFunc(ctx, staged.Close)
@@ -168,7 +171,7 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	opened, err := drive.Open(ctx, backend, key, stagedVersions)
 	if err != nil {
 		log.Printf("Index: %v", err)
-		vault.setDrive(ctx, "error: "+err.Error(), nil, nil)
+		vault.setDrive(ctx, "error: "+err.Error(), nil, nil, nil)
 		return
 	}
 	state := "ready"
@@ -178,10 +181,11 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	if len(opened.Damaged) > 0 {
 		state = fmt.Sprintf("ready, %d damaged Versions", len(opened.Damaged))
 	}
-	withStaging := files.New(opened, staged)
-	vault.setDrive(ctx, state, opened, withStaging)
+	withStaging, uploads := files.New(opened, staged), upload.New()
+	vault.setDrive(ctx, state, opened, withStaging, uploads)
 	go vault.tidyDaily(ctx, opened)
 	go withStaging.Run(ctx)
+	go uploads.Run(ctx)
 }
 
 // tidyDaily Expires and Purges what is due: at once, to catch up on the time
@@ -199,11 +203,11 @@ func (vault *Vault) tidyDaily(ctx context.Context, opened *drive.Drive) {
 	}
 }
 
-func (vault *Vault) setDrive(ctx context.Context, state string, opened *drive.Drive, withStaging *files.Files) {
+func (vault *Vault) setDrive(ctx context.Context, state string, opened *drive.Drive, withStaging *files.Files, uploads *upload.Table) {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
 	if ctx.Err() == nil {
-		vault.index, vault.drive, vault.files = state, opened, withStaging
+		vault.index, vault.drive, vault.files, vault.uploads = state, opened, withStaging, uploads
 	}
 }
 

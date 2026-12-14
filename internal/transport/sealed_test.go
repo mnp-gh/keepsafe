@@ -58,3 +58,35 @@ func TestDownloadOpensOnlyForItsRequest(t *testing.T) {
 		}
 	}
 }
+
+func TestBodiesOpenOnlyForTheirRequest(t *testing.T) {
+	secret := bytes.Repeat([]byte{3}, SecretSize)
+	body := []byte(`{"name":"report.pdf"}`)
+	request, err := SealRequest(secret, "r1", "POST", "/uploads", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := OpenRequest(secret, "r1", "POST", "/uploads", request); err != nil || !bytes.Equal(got, body) {
+		t.Fatalf("OpenRequest = %v", err)
+	}
+	response, _ := SealResponse(secret, "r1", "POST", "/uploads", body)
+	if got, err := OpenResponse(secret, "r1", "POST", "/uploads", response); err != nil || !bytes.Equal(got, body) {
+		t.Fatalf("OpenResponse = %v", err)
+	}
+
+	for name, open := range map[string]func() ([]byte, error){
+		"other request ID": func() ([]byte, error) { return OpenRequest(secret, "r2", "POST", "/uploads", request) },
+		"other method":     func() ([]byte, error) { return OpenRequest(secret, "r1", "PUT", "/uploads", request) },
+		"other path":       func() ([]byte, error) { return OpenRequest(secret, "r1", "POST", "/trash", request) },
+		"request as response": func() ([]byte, error) {
+			return OpenResponse(secret, "r1", "POST", "/uploads", request)
+		},
+		"response as request": func() ([]byte, error) {
+			return OpenRequest(secret, "r1", "POST", "/uploads", response)
+		},
+	} {
+		if _, err := open(); err == nil {
+			t.Errorf("%s: opened", name)
+		}
+	}
+}

@@ -45,11 +45,12 @@ type Vault interface {
 	Locking
 	Sessions
 	Files
+	Uploads
 }
 
 // Handler serves the Gateway's HTTP API. Put it behind auth.RequireOwner.
 func Handler(v Vault) http.Handler {
-	locking, sessions, files := lockingHandlers{v}, sessionHandlers{v}, fileHandlers{v}
+	locking, sessions, files, uploads := lockingHandlers{v}, sessionHandlers{v}, fileHandlers{v}, uploadHandlers{v}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", locking.status)
 	mux.HandleFunc("POST /unlock", locking.unlock)
@@ -59,6 +60,9 @@ func Handler(v Vault) http.Handler {
 	mux.HandleFunc("POST /session", sessions.open)
 	mux.HandleFunc("DELETE /session", sessions.end)
 	mux.HandleFunc("GET /entries/{entry}/versions/{version}", files.download)
+	mux.HandleFunc("POST /uploads", uploads.create)
+	mux.HandleFunc("HEAD /uploads/{upload}", uploads.offset)
+	mux.HandleFunc("PATCH /uploads/{upload}", uploads.part)
 	mux.HandleFunc("/", locking.notFound)
 	return mux
 }

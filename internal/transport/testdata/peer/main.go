@@ -6,6 +6,8 @@
 //	peer unwrap-session-secret <private> <identity>       wrapped → secret
 //	peer open-upload-part <secret> <upload> <offset>      sealed → plaintext
 //	peer seal-download <secret> <path> <version> <start>  plaintext → sealed
+//	peer open-request <secret> <request> <method> <path>  sealed → plaintext
+//	peer seal-response <secret> <request> <method> <path> plaintext → sealed
 package main
 
 import (
@@ -49,6 +51,12 @@ func main() {
 		writer.Write(stdin)
 		check(writer.Close())
 		return
+	case "open-request":
+		out, err = transport.OpenRequest(unhex(args[1]), args[2], args[3], args[4], stdin)
+		check(err)
+	case "seal-response":
+		out, err = transport.SealResponse(unhex(args[1]), args[2], args[3], args[4], stdin)
+		check(err)
 	default:
 		log.Fatalf("unknown command %q", args[0])
 	}

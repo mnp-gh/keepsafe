@@ -71,29 +71,8 @@ func (h fileHandlers) download(w http.ResponseWriter, r *http.Request) {
 		Path:    r.URL.Path,
 		Range:   want,
 	})
-	switch {
-	case err == nil:
-	case errors.Is(err, vault.ErrLocked):
-		http.Error(w, "locked", http.StatusLocked)
-		return
-	case errors.Is(err, vault.ErrNoSession):
-		http.Error(w, err.Error(), http.StatusUnauthorized)
-		return
-	case errors.Is(err, vault.ErrNotReady):
-		w.Header().Set("Retry-After", notReadyRetry)
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
-		return
-	case errors.Is(err, vault.ErrNotFound):
-		http.NotFound(w, r)
-		return
-	case errors.Is(err, vault.ErrRange):
-		http.Error(w, err.Error(), http.StatusRequestedRangeNotSatisfiable)
-		return
-	case errors.Is(err, vault.ErrContentMissing):
-		http.Error(w, err.Error(), http.StatusGone)
-		return
-	default:
-		http.Error(w, "reading from the Storage Backend: "+err.Error(), http.StatusBadGateway)
+	if err != nil {
+		fail(w, err)
 		return
 	}
 
@@ -102,6 +81,35 @@ func (h fileHandlers) download(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(rangeHeader, fmt.Sprintf("%d-%d/%d", download.Start, download.Start+download.Length-1, download.Size))
 	}
 	w.Write(download.Sealed)
+}
+
+// fail answers with the status for a Vault error.
+func fail(w http.ResponseWriter, err error) {
+	status := http.StatusBadGateway // reading from or writing to the Storage Backend
+	switch {
+	case errors.Is(err, vault.ErrLocked):
+		status = http.StatusLocked
+	case errors.Is(err, vault.ErrNoSession):
+		status = http.StatusUnauthorized
+	case errors.Is(err, vault.ErrNotReady):
+		w.Header().Set("Retry-After", notReadyRetry)
+		status = http.StatusServiceUnavailable
+	case errors.Is(err, vault.ErrNotFound), errors.Is(err, vault.ErrNoUpload):
+		status = http.StatusNotFound
+	case errors.Is(err, vault.ErrBadRequest):
+		status = http.StatusBadRequest
+	case errors.Is(err, vault.ErrConflict), errors.Is(err, vault.ErrOffset):
+		status = http.StatusConflict
+	case errors.Is(err, vault.ErrTooLong):
+		status = http.StatusRequestEntityTooLarge
+	case errors.Is(err, vault.ErrFull):
+		status = http.StatusInsufficientStorage
+	case errors.Is(err, vault.ErrRange):
+		status = http.StatusRequestedRangeNotSatisfiable
+	case errors.Is(err, vault.ErrContentMissing):
+		status = http.StatusGone
+	}
+	http.Error(w, err.Error(), status)
 }
 
 // parseRange reads a single "bytes=a-" or "bytes=a-b" range, or none (from

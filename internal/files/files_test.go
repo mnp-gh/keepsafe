@@ -255,3 +255,17 @@ func TestRunStoresOldestFirst(t *testing.T) {
 		t.Errorf("first %+v, second %+v", a.Versions, b.Versions)
 	}
 }
+
+func TestChildFindsStoredAndStagedNamesOutsideTheTrash(t *testing.T) {
+	f := newFiles(t)
+	f.drive.Record(t.Context(), journal.Change{Kind: journal.Create, Entry: "old", Name: "old.txt"})
+	f.Delete(t.Context(), "old")
+	staged := f.newFile(t, "", "new.txt", "x")
+
+	if entry, ok := f.Child("", "new.txt"); !ok || entry.ID != staged {
+		t.Errorf("Staged name: %+v, %v", entry, ok)
+	}
+	if _, ok := f.Child("", "old.txt"); ok {
+		t.Error("found a name in the Trash")
+	}
+}
