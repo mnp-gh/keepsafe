@@ -204,4 +204,3 @@ func TestMirrorReplacesMarksInside(t *testing.T) {
 		t.Error("unmarked a folder inside a Mirrored Folder")
 	}
 }
-
