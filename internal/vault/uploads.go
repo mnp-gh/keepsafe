@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 
-	"keepsafe/internal/drive"
 	"keepsafe/internal/files"
 	"keepsafe/internal/journal"
+	"keepsafe/internal/name"
 	"keepsafe/internal/staging"
 	"keepsafe/internal/transport"
 	"keepsafe/internal/upload"
@@ -22,6 +22,8 @@ var (
 	// ErrConflict means the name is taken and the Owner made no choice
 	// that resolves it.
 	ErrConflict = errors.New("vault: a file or folder already has that name")
+	// ErrInvalidName means a name breaks the naming rules.
+	ErrInvalidName = name.ErrInvalid
 	// ErrFull means Staging is full; the Gateway is catching up.
 	ErrFull = staging.ErrFull
 	// ErrNoUpload means the upload is unknown, finished or deleted.
@@ -105,16 +107,19 @@ type Created struct {
 }
 
 type createdBody struct {
-	Upload  string          `json:"upload,omitempty"`
-	Entry   journal.EntryID `json:"entry"`
-	Skipped bool            `json:"skipped,omitempty"`
+	Upload   string          `json:"upload,omitempty"`
+	Entry    journal.EntryID `json:"entry"`
+	Skipped  bool            `json:"skipped,omitempty"`
+	Conflict bool            `json:"conflict,omitempty"` // saved as a Conflict Copy
 }
 
 // CreateUpload starts an upload as its sealed body asks. A name clash is
 // resolved by the Owner's choice: Replace saves a new Version of the file
 // that has the name, Keep Both picks a free "name (2)", and Skip uploads
-// nothing. With no choice, or Replace over a folder, it is ErrConflict.
-// Staging's cap is checked here, before any bytes are sent.
+// nothing. With no choice, or Replace over a folder, it is ErrConflict. A
+// new Version based on one that is no longer the newest is saved as a
+// Conflict Copy beside the file instead. Staging's cap is checked here,
+// before any bytes are sent.
 func (vault *Vault) CreateUpload(request Request) (Created, error) {
 	session, err := vault.open(request.Session, request.Email)
 	if err != nil {
@@ -125,8 +130,13 @@ func (vault *Vault) CreateUpload(request Request) (Created, error) {
 	if err := openBody(session.secret, request, &body); err != nil {
 		return Created{}, err
 	}
-	if body.Size < 0 || body.Entry == "" && body.Name == "" || len(body.Thumbnail) > maxThumbnail {
+	if body.Size < 0 || len(body.Thumbnail) > maxThumbnail {
 		return Created{}, ErrBadRequest
+	}
+	if body.Entry == "" {
+		if body.Name, err = name.Clean(body.Name); err != nil {
+			return Created{}, err
+		}
 	}
 
 	vault.mu.Lock()
@@ -134,22 +144,32 @@ func (vault *Vault) CreateUpload(request Request) (Created, error) {
 	vault.mu.Unlock()
 	defer clear(masterKey[:])
 	var staged *staging.Upload
+	conflict := false
+	// save saves a new Version of entry, or a Conflict Copy beside it.
+	save := func(entry journal.EntryID) (*staging.Upload, error) {
+		existing, ok := session.files.Entry(entry)
+		if !ok || body.Base == "" || body.Base == session.files.Newest(entry) {
+			return session.files.NewVersion(masterKey, entry, body.Base, body.Size)
+		}
+		conflict = true
+		copyName := name.ConflictCopy(existing.Name, vault.now(), func(candidate string) bool {
+			_, taken := session.files.Child(existing.Parent, candidate)
+			return taken
+		})
+		return session.files.NewFile(masterKey, existing.Parent, copyName, body.Size)
+	}
 	switch clash, taken := session.files.Child(body.Parent, body.Name); {
 	case body.Entry != "":
-		staged, err = session.files.NewVersion(masterKey, body.Entry, body.Base, body.Size)
+		staged, err = save(body.Entry)
 	case !taken:
 		staged, err = session.files.NewFile(masterKey, body.Parent, body.Name, body.Size)
 	case body.OnClash == "skip":
 		sealed, err := sealBody(session.secret, request, createdBody{Entry: clash.ID, Skipped: true})
 		return Created{Sealed: sealed}, err
 	case body.OnClash == "replace" && !clash.Folder:
-		staged, err = session.files.NewVersion(masterKey, clash.ID, body.Base, body.Size)
+		staged, err = save(clash.ID)
 	case body.OnClash == "keep_both":
-		name := drive.KeepBoth(body.Name, false, func(name string) bool {
-			_, taken := session.files.Child(body.Parent, name)
-			return taken
-		})
-		staged, err = session.files.NewFile(masterKey, body.Parent, name, body.Size)
+		staged, err = session.files.NewFile(masterKey, body.Parent, freeName(session.files, body.Parent, body.Name, false), body.Size)
 	default:
 		return Created{}, ErrConflict
 	}
@@ -169,8 +189,16 @@ func (vault *Vault) CreateUpload(request Request) (Created, error) {
 	if err != nil {
 		return Created{}, err
 	}
-	sealed, err := sealBody(session.secret, request, createdBody{Upload: id, Entry: staged.Entry()})
+	sealed, err := sealBody(session.secret, request, createdBody{Upload: id, Entry: staged.Entry(), Conflict: conflict})
 	return Created{Upload: id, Sealed: sealed}, err
+}
+
+// freeName is childName, or the first free Keep Both name for it in parent.
+func freeName(f *files.Files, parent journal.EntryID, childName string, folder bool) string {
+	return name.KeepBoth(childName, folder, func(candidate string) bool {
+		_, taken := f.Child(parent, candidate)
+		return taken
+	})
 }
 
 // UploadOffset is how far an upload has got, for the browser to resume from.

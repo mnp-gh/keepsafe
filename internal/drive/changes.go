@@ -3,14 +3,13 @@ package drive
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"slices"
-	"strings"
 	"time"
 
 	"keepsafe/internal/index"
 	"keepsafe/internal/journal"
+	"keepsafe/internal/name"
 )
 
 // Retention is how long the Trash and superseded Versions are kept.
@@ -89,41 +88,19 @@ func (drive *Drive) Restore(ctx context.Context, id journal.EntryID) error {
 	entries := drive.Index.Entries()
 	var changes []journal.Change
 	for _, restored := range slices.Backward(path) { // outermost folder first
-		name := KeepBoth(restored.Name, restored.Folder, func(name string) bool {
+		newName := name.KeepBoth(restored.Name, restored.Folder, func(candidate string) bool {
 			return slices.ContainsFunc(entries, func(sibling index.Entry) bool {
 				return sibling.Parent == restored.Parent && sibling.ID != restored.ID &&
-					sibling.Trashed.IsZero() && strings.EqualFold(sibling.Name, name)
+					sibling.Trashed.IsZero() && name.Same(sibling.Name, candidate)
 			})
 		})
 		change := journal.Change{Kind: journal.Restore, Entry: restored.ID}
-		if name != restored.Name {
-			change.Name = name
+		if newName != restored.Name {
+			change.Name = newName
 		}
 		changes = append(changes, change)
 	}
 	return drive.record(ctx, changes)
-}
-
-// KeepBoth returns name, or if taken says it is in use, the first free
-// "name (2)", "name (3)"... A file's number goes before its first extension;
-// a folder's goes at the end.
-func KeepBoth(name string, folder bool, taken func(string) bool) string {
-	if !taken(name) {
-		return name
-	}
-	base, extension := name, ""
-	if !folder {
-		withoutLeadingDots := strings.TrimLeft(name, ".") // ".bashrc" has no extension
-		if dot := strings.IndexByte(withoutLeadingDots, '.'); dot >= 0 {
-			cut := len(name) - len(withoutLeadingDots) + dot
-			base, extension = name[:cut], name[cut:]
-		}
-	}
-	for number := 2; ; number++ {
-		if candidate := fmt.Sprintf("%s (%d)%s", base, number, extension); !taken(candidate) {
-			return candidate
-		}
-	}
 }
 
 // RestoreVersion makes an earlier Version the newest again, as a new Version

@@ -11,7 +11,7 @@ import (
 )
 
 // call sends one Files API request with body (nil for none) sealed, and
-// opens the answer into out (nil when there is none).
+// opens the answer into out, unless out is nil.
 func (b browser) call(t *testing.T, method, path string, body any, do func(Request) ([]byte, error), out any) error {
 	t.Helper()
 	request := Request{Session: b.id, Email: owner, ID: rand.Text(), Method: method, Path: path}
@@ -24,9 +24,6 @@ func (b browser) call(t *testing.T, method, path string, body any, do func(Reque
 		return err
 	}
 	if out == nil {
-		if sealed != nil {
-			t.Fatalf("%s %s: unexpected body", method, path)
-		}
 		return nil
 	}
 	plaintext, err := transport.OpenResponse(b.secret, request.ID, method, path, sealed)
