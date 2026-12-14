@@ -1,0 +1,371 @@
+// Package staging keeps saved Versions on the Gateway's disk until they are
+// Stored. Content is sealed under each Version's own Data Key as it arrives,
+// straight into the Chunks it will be uploaded as, so plaintext never reaches
+// the disk and Storing uploads the Chunks as they are. The Staging Manifest,
+// which says what each Staged Version is, is sealed under the staging key.
+//
+// On disk, under the staging directory:
+//
+//	manifest                 the sealed Staging Manifest
+//	<version ID>/<number>    each sealed Chunk
+package staging
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"sync"
+
+	"keepsafe/internal/content"
+	"keepsafe/internal/journal"
+	"keepsafe/internal/keys"
+	"keepsafe/internal/seal"
+)
+
+var (
+	// ErrFull means Staging would go over its cap; the Gateway is catching up.
+	ErrFull = errors.New("staging: full; the Gateway is catching up")
+	// ErrClosed means the Unlocked period that opened Staging is over.
+	ErrClosed = errors.New("staging: closed")
+	// ErrNotFound means no file is only Staged under that Entry ID.
+	ErrNotFound = errors.New("staging: no such Staged file")
+)
+
+const manifestName = "manifest"
+
+var manifestContext = seal.Context("staging-manifest")
+
+// Version is one Staged Version and what Storing records it as.
+type Version struct {
+	content.Version                 // its Chunks get a Ref as they are uploaded
+	Entry           journal.EntryID `json:"entry"`
+	New             bool            `json:"new,omitempty"`      // Storing it creates the Entry
+	Parent          journal.EntryID `json:"parent,omitempty"`   // New only
+	Name            string          `json:"name,omitempty"`     // New only
+	Starting        string          `json:"starting,omitempty"` // the Version the save started from
+}
+
+func (version Version) sealedSize() int64 {
+	var size int64
+	for _, chunk := range version.Chunks {
+		size += chunk.Size
+	}
+	return size
+}
+
+// Staging is the staging directory for one Unlocked period.
+type Staging struct {
+	dir   string
+	cap   int64
+	ready chan struct{}
+
+	mu       sync.Mutex
+	key      []byte    // the staging key; nil once closed
+	versions []Version // the Staging Manifest, oldest first
+	reserved int64     // sealed bytes of every Staged Version and every upload in progress
+}
+
+// Open reads the Staging Manifest in dir, creating dir if needed, and
+// deletes uploads that were never committed. Staging holds at most cap
+// sealed bytes.
+func Open(dir string, cap int64, key keys.MasterKey) (*Staging, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	staging := &Staging{dir: dir, cap: cap, ready: make(chan struct{}, 1), key: key.StagingKey()}
+	sealed, err := os.ReadFile(filepath.Join(dir, manifestName))
+	if err == nil {
+		var plaintext []byte
+		if plaintext, err = seal.OpenBytes(staging.key, manifestContext, sealed); err == nil {
+			err = json.Unmarshal(plaintext, &staging.versions)
+		}
+	} else if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	staged := map[string]bool{manifestName: true}
+	for _, version := range staging.versions {
+		staged[version.ID] = true
+		staging.reserved += version.sealedSize()
+	}
+	found, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, file := range found {
+		if !staged[file.Name()] { // an upload the last Unlocked period never committed
+			if err := os.RemoveAll(filepath.Join(dir, file.Name())); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if len(staging.versions) > 0 {
+		staging.ready <- struct{}{}
+	}
+	return staging, nil
+}
+
+// Close wipes the staging key. What is Staged stays on disk for the next
+// Unlock; uploads in progress can no longer be committed.
+func (staging *Staging) Close() {
+	staging.mu.Lock()
+	defer staging.mu.Unlock()
+	clear(staging.key)
+	staging.key = nil
+}
+
+// Ready receives when a Version has been Staged.
+func (staging *Staging) Ready() <-chan struct{} { return staging.ready }
+
+// Versions is the Staging Manifest, oldest first.
+func (staging *Staging) Versions() []Version {
+	staging.mu.Lock()
+	defer staging.mu.Unlock()
+	versions := slices.Clone(staging.versions)
+	for i := range versions {
+		versions[i].Chunks = slices.Clone(versions[i].Chunks)
+	}
+	return versions
+}
+
+// Chunk opens a Staged Chunk's sealed bytes.
+func (staging *Staging) Chunk(versionID string, number int) (*os.File, error) {
+	return os.Open(staging.chunkPath(versionID, number))
+}
+
+func (staging *Staging) chunkPath(versionID string, number int) string {
+	return filepath.Join(staging.dir, versionID, strconv.Itoa(number))
+}
+
+// Uploaded records where a Chunk was uploaded, so a restart does not upload
+// it again.
+func (staging *Staging) Uploaded(versionID string, number int, ref string) error {
+	return staging.edit(func(versions []Version) ([]Version, error) {
+		at := slices.IndexFunc(versions, func(version Version) bool { return version.ID == versionID })
+		if at < 0 {
+			return nil, ErrNotFound
+		}
+		versions[at].Chunks = slices.Clone(versions[at].Chunks)
+		versions[at].Chunks[number].Ref = ref
+		return versions, nil
+	})
+}
+
+// Rename renames a file that is only Staged.
+func (staging *Staging) Rename(entry journal.EntryID, name string) error {
+	return staging.editNew(entry, func(version *Version) { version.Name = name })
+}
+
+// Move moves a file that is only Staged.
+func (staging *Staging) Move(entry journal.EntryID, parent journal.EntryID) error {
+	return staging.editNew(entry, func(version *Version) { version.Parent = parent })
+}
+
+func (staging *Staging) editNew(entry journal.EntryID, change func(*Version)) error {
+	return staging.edit(func(versions []Version) ([]Version, error) {
+		at := slices.IndexFunc(versions, func(version Version) bool { return version.Entry == entry && version.New })
+		if at < 0 {
+			return nil, ErrNotFound
+		}
+		change(&versions[at])
+		return versions, nil
+	})
+}
+
+// Discard removes every Staged Version of entry, with its content, and
+// returns them.
+func (staging *Staging) Discard(entry journal.EntryID) ([]Version, error) {
+	var discarded []Version
+	err := staging.edit(func(versions []Version) ([]Version, error) {
+		return slices.DeleteFunc(versions, func(version Version) bool {
+			if version.Entry == entry {
+				discarded = append(discarded, version)
+			}
+			return version.Entry == entry
+		}), nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return discarded, staging.deleteContent(discarded...)
+}
+
+// Remove removes a Staged Version once it is Stored, with its content.
+func (staging *Staging) Remove(versionID string) error {
+	var removed []Version
+	err := staging.edit(func(versions []Version) ([]Version, error) {
+		return slices.DeleteFunc(versions, func(version Version) bool {
+			if version.ID == versionID {
+				removed = append(removed, version)
+			}
+			return version.ID == versionID
+		}), nil
+	})
+	if err != nil {
+		return err
+	}
+	return staging.deleteContent(removed...)
+}
+
+// deleteContent deletes the Versions' content and releases their space.
+func (staging *Staging) deleteContent(versions ...Version) error {
+	var failed []error
+	for _, version := range versions {
+		staging.release(version.sealedSize())
+		failed = append(failed, os.RemoveAll(filepath.Join(staging.dir, version.ID)))
+	}
+	return errors.Join(failed...)
+}
+
+func (staging *Staging) release(size int64) {
+	staging.mu.Lock()
+	defer staging.mu.Unlock()
+	staging.reserved -= size
+}
+
+// edit changes a copy of the Staging Manifest and saves it; only once it is
+// saved does it replace the one in memory.
+func (staging *Staging) edit(change func([]Version) ([]Version, error)) error {
+	staging.mu.Lock()
+	defer staging.mu.Unlock()
+	if staging.key == nil {
+		return ErrClosed
+	}
+	versions, err := change(slices.Clone(staging.versions))
+	if err != nil {
+		return err
+	}
+	plaintext, err := json.Marshal(versions)
+	if err != nil {
+		return err
+	}
+	sealed, err := seal.Seal(staging.key, keys.Epoch, manifestContext, plaintext)
+	if err != nil {
+		return err
+	}
+	if err := writeFile(filepath.Join(staging.dir, manifestName), sealed); err != nil {
+		return err
+	}
+	staging.versions = versions
+	return nil
+}
+
+// writeFile replaces path with data all at once, even across a crash.
+func writeFile(path string, data []byte) error {
+	file, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+"-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name()) // a no-op once renamed
+	_, err = file.Write(data)
+	if err == nil {
+		err = file.Sync()
+	}
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
+}
+
+// Begin starts Staging a Version of size bytes. Its content is sealed as it
+// is written; Commit adds it to the Staging Manifest. version says what it
+// is; its content fields are filled in here. Begin refuses with ErrFull if
+// the Version would take Staging over its cap, counting uploads in progress.
+func (staging *Staging) Begin(masterKey keys.MasterKey, version Version, size int64) (*Upload, error) {
+	upload := &Upload{staging: staging}
+	writer, err := content.NewWriter(masterKey, size, upload.create)
+	if err != nil {
+		return nil, err
+	}
+	version.Version = writer.Version()
+	upload.version, upload.writer = version, writer
+
+	staging.mu.Lock()
+	defer staging.mu.Unlock()
+	switch {
+	case staging.key == nil:
+		err = ErrClosed
+	case staging.reserved+version.sealedSize() > staging.cap:
+		err = ErrFull
+	default:
+		err = os.Mkdir(filepath.Join(staging.dir, version.ID), 0o700)
+	}
+	if err != nil {
+		writer.Close() // wipes the Data Key
+		return nil, err
+	}
+	staging.reserved += version.sealedSize()
+	return upload, nil
+}
+
+// Upload is a Version being Staged.
+type Upload struct {
+	staging *Staging
+	version Version
+	writer  *content.Writer
+}
+
+// Entry is the Entry the Version is of.
+func (upload *Upload) Entry() journal.EntryID { return upload.version.Entry }
+
+// Write seals plaintext into the Version's Chunks on disk.
+func (upload *Upload) Write(plaintext []byte) (int, error) { return upload.writer.Write(plaintext) }
+
+// Commit finishes the Version and adds it to the Staging Manifest. From then
+// on it survives a restart, and it is Stored in the background. If Commit
+// fails, the upload is discarded.
+func (upload *Upload) Commit() error {
+	err := upload.writer.Close()
+	if err == nil {
+		err = upload.staging.edit(func(versions []Version) ([]Version, error) {
+			return append(versions, upload.version), nil
+		})
+	}
+	if err != nil {
+		upload.staging.deleteContent(upload.version)
+		return err
+	}
+	select {
+	case upload.staging.ready <- struct{}{}:
+	default: // already signalled
+	}
+	return nil
+}
+
+// Abort discards the upload.
+func (upload *Upload) Abort() {
+	upload.writer.Close()
+	upload.staging.deleteContent(upload.version)
+}
+
+// create opens the file a Chunk is sealed into.
+func (upload *Upload) create(number int) (io.WriteCloser, error) {
+	file, err := os.OpenFile(upload.staging.chunkPath(upload.version.ID, number), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	return syncedFile{file}, nil
+}
+
+// syncedFile reaches the disk before it closes, so a committed Version
+// survives a crash.
+type syncedFile struct{ *os.File }
+
+func (file syncedFile) Close() error {
+	err := file.Sync()
+	if closeErr := file.File.Close(); err == nil {
+		err = closeErr
+	}
+	return err
+}

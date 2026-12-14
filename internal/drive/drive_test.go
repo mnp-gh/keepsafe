@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"strings"
 	"testing"
+	"time"
 
 	"keepsafe/internal/content"
 	"keepsafe/internal/journal"
@@ -19,7 +20,7 @@ var ctx = context.Background()
 
 func mustOpen(t *testing.T, backend *storagetest.Backend, key keys.MasterKey) *Drive {
 	t.Helper()
-	drive, err := Open(ctx, backend, key)
+	drive, err := Open(ctx, backend, key, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,4 +152,21 @@ func openAll(t *testing.T, key keys.MasterKey, store *storagetest.Store) [][]byt
 		opened = append(opened, record)
 	}
 	return opened
+}
+
+func TestOpenKeepsChunksAStagedVersionUploaded(t *testing.T) {
+	backend, key := &storagetest.Backend{}, keys.NewMasterKey()
+	contentStore := backend.Named(key.ContentStoreName())
+	contentStore.Now = func() time.Time { return time.Now().Add(-2 * content.OrphanAge) }
+	staged, _ := contentStore.Put(ctx, "staged", strings.NewReader("sealed"), 6)
+	orphan, _ := contentStore.Put(ctx, "orphan", strings.NewReader("sealed"), 6)
+
+	version := content.Version{ID: "v", Chunks: []content.Chunk{{ID: "staged", Ref: staged}, {ID: "not uploaded yet"}}}
+	drive, err := Open(ctx, backend, key, []content.Version{version})
+	if err != nil || len(drive.Damaged) != 0 {
+		t.Fatalf("Open: damaged %v, %v", drive.Damaged, err)
+	}
+	if contentStore.Data(staged) == nil || contentStore.Data(orphan) != nil {
+		t.Errorf("staged kept: %v, orphan deleted: %v", contentStore.Data(staged) != nil, contentStore.Data(orphan) == nil)
+	}
 }

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"slices"
 	"testing"
 
 	"keepsafe/internal/keys"
@@ -123,5 +125,65 @@ func TestRestoredVersionReadsTheSameChunks(t *testing.T) {
 	got, err := Read(ctx, contentStore, key, restored, 0, restored.Size)
 	if err != nil || !bytes.Equal(got, data) {
 		t.Errorf("Read = %v, %v", len(got), err)
+	}
+}
+
+// nopCloser collects one Chunk's sealed bytes.
+type nopCloser struct{ *bytes.Buffer }
+
+func (nopCloser) Close() error { return nil }
+
+func TestWriterSealsWhatReadOpensOnceUploaded(t *testing.T) {
+	smallChunks(t)
+	contentStore, key := &storagetest.Store{}, keys.NewMasterKey()
+	want := pattern(int(2*chunkPlaintext + 1000))
+	var sealed []*bytes.Buffer
+	writer, err := NewWriter(key, int64(len(want)), func(number int) (io.WriteCloser, error) {
+		if number != len(sealed) {
+			t.Fatalf("Chunk %d begun after %d", number, len(sealed))
+		}
+		sealed = append(sealed, &bytes.Buffer{})
+		return nopCloser{sealed[number]}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for part := range slices.Chunk(want, 777) { // parts that straddle Chunk boundaries
+		if _, err := writer.Write(part); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err = writer.Close()
+	version := writer.Version()
+	if err != nil || len(version.Chunks) != 3 || len(sealed) != 3 {
+		t.Fatalf("Close = %d Chunks, %d sealed, %v", len(version.Chunks), len(sealed), err)
+	}
+	for number, chunk := range version.Chunks {
+		if int64(sealed[number].Len()) != chunk.Size {
+			t.Errorf("Chunk %d: sealed %d bytes, Version says %d", number, sealed[number].Len(), chunk.Size)
+		}
+		version.Chunks[number].Ref, _ = contentStore.Put(ctx, chunk.ID, sealed[number], chunk.Size)
+	}
+
+	got, err := Read(ctx, contentStore, key, version, chunkPlaintext-10, 20)
+	if err != nil || !bytes.Equal(got, want[chunkPlaintext-10:chunkPlaintext+10]) {
+		t.Errorf("range across Chunks: %v", err)
+	}
+}
+
+func TestWriterRefusesTheWrongSize(t *testing.T) {
+	discard := func(int) (io.WriteCloser, error) { return nopCloser{&bytes.Buffer{}}, nil }
+	writer, _ := NewWriter(keys.NewMasterKey(), 10, discard)
+	if _, err := writer.Write(pattern(11)); err == nil {
+		t.Error("wrote 11 bytes into a 10-byte Version")
+	}
+	writer.Write(pattern(5))
+	if err := writer.Close(); err == nil {
+		t.Error("closed a 10-byte Version after 5 bytes")
+	}
+
+	empty, _ := NewWriter(keys.NewMasterKey(), 0, discard)
+	if err := empty.Close(); err != nil || len(empty.Version().Chunks) != 0 {
+		t.Errorf("empty Version: %+v, %v", empty.Version(), err)
 	}
 }

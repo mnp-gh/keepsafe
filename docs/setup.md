@@ -62,6 +62,7 @@ The Gateway reads one JSON file:
 | `listen` | Where the Gateway serves plain HTTP for `cloudflared`. Defaults to `127.0.0.1:8080`. In a container use `0.0.0.0:8080` and publish the port to no one: put only `cloudflared` on the same Docker network. |
 | `storage.<backend>` | Exactly one Storage Backend's section, named after it. Today that is `telegram`; another backend is a new adapter in `internal/storage/` plus a line in `main.go` (ADR-0009). |
 | `storage.telegram.proxy` | SOCKS5 address all Telegram traffic goes through. Required: the Gateway won't start without it. |
+| `staging_cap_gb` | Optional. The most disk Staging may use, in GB, for saved files not yet Stored. Past it, new saves are refused (507) until the Gateway catches up. Defaults to `30`. Staged files live in `data_dir/staging`, sealed. |
 | `storage.telegram.insecure_direct` | `true` allows starting without a `proxy`, for local development only. |
 
 ## Cloudflare

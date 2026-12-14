@@ -5,6 +5,7 @@ package drive
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -30,8 +31,10 @@ type Drive struct {
 
 // Open needs nothing but the Master Key and a connected Storage Backend, so
 // it works the same on an empty disk. On a new Storage Account it creates the
-// Stores.
-func Open(ctx context.Context, backend storage.Backend, key keys.MasterKey) (*Drive, error) {
+// Stores. staged are the Versions waiting in Staging: Cleanup keeps the
+// Chunks they have already uploaded, though no Journal Record refers to them
+// yet.
+func Open(ctx context.Context, backend storage.Backend, key keys.MasterKey, staged []content.Version) (*Drive, error) {
 	contentStore, err := backend.Store(ctx, key.ContentStoreName())
 	if err != nil {
 		return nil, err
@@ -45,8 +48,18 @@ func Open(ctx context.Context, backend storage.Backend, key keys.MasterKey) (*Dr
 	if drive.Journal, err = journal.Open(ctx, journalStore, key.JournalKey(), drive.Index); err != nil {
 		return nil, err
 	}
-	if drive.Damaged, err = content.Cleanup(ctx, contentStore, drive.Index.Versions(), time.Now()); err != nil {
+	if drive.Damaged, err = content.Cleanup(ctx, contentStore, append(drive.Index.Versions(), uploaded(staged)...), time.Now()); err != nil {
 		return nil, err
 	}
 	return drive, nil
+}
+
+// uploaded is the part of each Staged Version already in the Content Store.
+func uploaded(staged []content.Version) []content.Version {
+	var versions []content.Version
+	for _, version := range staged {
+		version.Chunks = slices.DeleteFunc(slices.Clone(version.Chunks), func(chunk content.Chunk) bool { return chunk.Ref == "" })
+		versions = append(versions, version)
+	}
+	return versions
 }

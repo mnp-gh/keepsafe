@@ -36,6 +36,7 @@ const (
 	transportLabel  = "keepsafe/v1/transport-kem"
 	contentLabel    = "keepsafe/v1/store-name/content"
 	journalLabel    = "keepsafe/v1/store-name/journal"
+	stagingLabel    = "keepsafe/v1/staging"
 
 	purposeDataKey  = "data-key"
 	purposeKeyCheck = "key-check"
@@ -67,6 +68,9 @@ func (key MasterKey) JournalKey() []byte { return key.derive(journalKeyLabel) }
 // disk, such as Telegram's session (ADR-0005). Each backend, by its config
 // name, gets a key of its own.
 func (key MasterKey) BackendKey(backend string) []byte { return key.derive(backendKeyLabel + backend) }
+
+// StagingKey seals the Staging Manifest on the Gateway's disk.
+func (key MasterKey) StagingKey() []byte { return key.derive(stagingLabel) }
 
 // ContentStoreName and JournalStoreName name the drive's two Stores
 // (ADR-0007). They look random to the Storage Backend, but a Gateway
