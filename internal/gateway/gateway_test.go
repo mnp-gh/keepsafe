@@ -244,8 +244,8 @@ type fakeBackend struct {
 	stopped   chan struct{}
 }
 
-func (fake *fakeBackend) Run(ctx context.Context, connected func(storage.Identity)) error {
-	connected(storage.Identity{ID: 7, Username: "storage_account"})
+func (fake *fakeBackend) Run(ctx context.Context, connected func(account string)) error {
+	connected("storage_account")
 	close(fake.connected)
 	<-ctx.Done()
 	close(fake.stopped)
@@ -273,8 +273,8 @@ func TestConnectsOnUnlockAndDisconnectsOnLock(t *testing.T) {
 		!strings.Contains(rec.Body.String(), `"index":"ready"`) {
 		t.Errorf("Unlocked /status = %s", rec.Body)
 	}
-	if titles := fake.Titles(); len(titles) != 2 {
-		t.Errorf("channels %v; want the Content and Journal Channels made on the first Unlock", titles)
+	if names := fake.Names(); len(names) != 2 {
+		t.Errorf("Stores %v; want the Content and Journal Stores made on the first Unlock", names)
 	}
 
 	drive.do("POST", "/lock", "")

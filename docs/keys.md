@@ -8,7 +8,7 @@ Every key and secret Keepsafe creates or holds, where it lives, and what happens
 Recovery Phrase (24 words) ──► Master Key (256 bit)
   ├─► Journal key      ──► seals Journal records and Snapshots
   ├─► wrap key         ──► seals each Version's Data Key
-  ├─► session key      ──► seals the Telegram session on disk
+  ├─► backend keys     ──► seal each Storage Backend's credentials on disk
   ├─► key-check key    ──► seals a known constant so Unlock can reject a wrong phrase
   ├─► transport key pair ──► receives browsers' wrapped Session Secrets
   └─► staging key      ──► seals the Staging Manifest on the Gateway's disk
@@ -24,8 +24,8 @@ Each sealed object also gets two fresh layer keys (AES-256-GCM and XChaCha20-Pol
 | Journal key | HKDF(Master Key, `keepsafe/v1/journal`) | Memory only | Journal, Snapshots | Re-derivable from the phrase | Journal and Snapshots readable | M1 done |
 | Wrap key | HKDF(Master Key, `keepsafe/v1/data-key-wrap`) | Memory only | Wrapped Data Keys | Re-derivable | Every Data Key can be unwrapped, so all content is readable | M1 done |
 | Data Key | 256 random bits per Version | Wrapped, inside that Version's Journal record | One Version's Chunks | Re-derivable by unwrapping | One Version readable | M1 done |
-| Channel titles | First 64 bits of HKDF(Master Key, `keepsafe/v1/channel-title/content` or `/journal`), in hex | Telegram, as the two channels' titles | Lets a Gateway on an empty disk find the channels (ADR-0007) | Re-derivable | Only that two channels belong together; nothing about their content | M3 |
-| Session key | HKDF(Master Key, `keepsafe/v1/telegram-session`) | Memory only | The Telegram session file on the Gateway's disk | Re-derivable | The Storage Account session can be stolen from the disk file | M2 |
+| Store names | First 64 bits of HKDF(Master Key, `keepsafe/v1/store-name/content` or `/journal`), in hex | The Storage Backend, as the two Stores' names (in Telegram, channel titles) | Lets a Gateway on an empty disk find the Stores (ADR-0007, ADR-0009) | Re-derivable | Only that two Stores belong together; nothing about their content | M4 done |
+| Backend key | HKDF(Master Key, `keepsafe/v1/backend/<name>`), one per Storage Backend by its config name | Memory only | That backend's credentials on the Gateway's disk (Telegram: its session file) (ADR-0005, ADR-0009) | Re-derivable | That backend's credentials can be stolen from the disk file | M4 done |
 | Key-check key | HKDF(Master Key, `keepsafe/v1/key-check`) | Memory only | A tiny known-constant file used to verify the phrase at Unlock | Re-derivable | Nothing of value (the constant is public) | M2 |
 | Transport key pair | HPKE `DeriveKeyPair` on HKDF(Master Key, `keepsafe/v1/transport-kem`), KEM `MLKEM768X25519` | Private half: derived when needed, never kept. Public half: served at `GET /transport-key` while Unlocked; its fingerprint (first 128 bits of SHA-256) is printed by `init` and `keepsafe fingerprint`, and pinned by the browser. | Wrapped Session Secrets (ADR-0006) | Re-derivable | Session Secrets recorded in transit can be unwrapped | M2b |
 | Session Secret | 256 random bits per browser session, made in the browser | Browser memory; the Gateway holds it in a slot of one shared pinned page until the session ends or it Locks | All uploads and downloads of that session, in transit. Wrapped with HPKE (`HKDFSHA256`, `AES256GCM`, the Owner's Access identity in `info`); per-object keys are HKDF(Session Secret, `keepsafe/v1/transport/upload` or `/download` + object id) | The session restarts | That session's recorded traffic is readable | Wrap and key derivation M2b; sessions M4 done |
@@ -40,9 +40,9 @@ Rotating the Master Key (a Rekey) is not in v1. The header's Master Key epoch is
 |---|---|---|---|---|
 | Cloudflare Tunnel token | Lets `cloudflared` connect the Gateway to Cloudflare | Environment variable for the `cloudflared` container | Replaces the Tailscale auth key and tsnet node key (ADR-0006) | Planned |
 | Cloudflare Access team domain and audience | The Gateway uses them to verify Access tokens | Config file | Not secrets. The signing keys are public and fetched from the team domain. | M2b |
-| CSRF token | Protects state-changing requests that Access authenticates with a cookie | Computed per request: HMAC of the Access token under a random per-process secret | Not an encryption key. Lost on restart; the browser fetches a new one. | M2b |
+| CSRF token | Protects state-changing requests that the identity provider authenticates with a cookie | Computed per request: HMAC of the Login's email and expiry under a random per-process secret | Not an encryption key. Lost on restart; the browser fetches a new one. | M2b |
 | Telegram `api_id` / `api_hash` | Identifies the app to Telegram | Environment variables | Per-app, not per-user. Not secret from Telegram. | M2 |
-| Telegram session | Keeps the Storage Account logged in | Data directory, sealed under the session key | Created by `keepsafe login`. Unreadable while Locked. | M2 |
+| Telegram session | Keeps the Storage Account logged in | Data directory, sealed under the `telegram` backend key | Created by `keepsafe login`. Unreadable while Locked. | M2 |
 | Storage Account phone, login code, 2FA password | One-time login | Typed at the prompt, never stored | | M2 |
 | Backblaze B2 application key | Writing to the Mirror | To be decided in M8 (must be sealed, not plaintext on disk) | Scope it to one bucket | M8 |
 | WARP / SOCKS5 proxy address | Telegram traffic path | Config file | Not a secret | M2 / M7 |

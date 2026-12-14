@@ -221,8 +221,8 @@ func (gateway *Gateway) connect(key keys.MasterKey) {
 	gateway.connection = "connecting"
 	go func() {
 		defer func() { key = keys.MasterKey{} }() // this copy only lives until the drive is open
-		err := backend.Run(ctx, func(identity storage.Identity) {
-			gateway.setConnection(ctx, "connected as "+identity.Username)
+		err := backend.Run(ctx, func(account string) {
+			gateway.setConnection(ctx, "connected as "+account)
 			gateway.openDrive(ctx, backend, key)
 			key = keys.MasterKey{}
 		})
@@ -243,7 +243,7 @@ func (gateway *Gateway) setConnection(ctx context.Context, state string) {
 	}
 }
 
-// openDrive rebuilds the Index from Telegram and cleans up after it.
+// openDrive rebuilds the Index from the Storage Backend and cleans up after it.
 func (gateway *Gateway) openDrive(ctx context.Context, backend storage.Backend, key keys.MasterKey) {
 	gateway.setDrive(ctx, "rebuilding", nil)
 	opened, err := drive.Open(ctx, backend, key)
@@ -254,7 +254,7 @@ func (gateway *Gateway) openDrive(ctx context.Context, backend storage.Backend, 
 	}
 	state := "ready"
 	for _, version := range opened.Damaged {
-		log.Printf("Index: Version %s is damaged: a Chunk is missing from Telegram", version.ID)
+		log.Printf("Index: Version %s is damaged: a Chunk is missing from the Storage Backend", version.ID)
 	}
 	if len(opened.Damaged) > 0 {
 		state = fmt.Sprintf("ready, %d damaged Versions", len(opened.Damaged))

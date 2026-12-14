@@ -1,6 +1,6 @@
 // Package drive opens the drive for one Unlocked period: it finds the two
-// channels, rebuilds the Index from the Journal and cleans up the Content
-// Channel (ADR-0001, ADR-0007).
+// Stores, rebuilds the Index from the Journal and cleans up the Content
+// Store (ADR-0001, ADR-0007).
 package drive
 
 import (
@@ -23,29 +23,29 @@ type Drive struct {
 
 	Index   *index.Index
 	Journal *journal.Journal
-	Content storage.Channel
-	// Damaged lists the Versions with a Chunk missing from Telegram.
+	Content storage.Store
+	// Damaged lists the Versions with a Chunk missing from the Storage Backend.
 	Damaged []content.Version
 }
 
 // Open needs nothing but the Master Key and a connected Storage Backend, so
 // it works the same on an empty disk. On a new Storage Account it creates the
-// channels.
+// Stores.
 func Open(ctx context.Context, backend storage.Backend, key keys.MasterKey) (*Drive, error) {
-	contentChannel, err := backend.Channel(ctx, key.ContentChannelTitle())
+	contentStore, err := backend.Store(ctx, key.ContentStoreName())
 	if err != nil {
 		return nil, err
 	}
-	journalChannel, err := backend.Channel(ctx, key.JournalChannelTitle())
+	journalStore, err := backend.Store(ctx, key.JournalStoreName())
 	if err != nil {
 		return nil, err
 	}
 
-	drive := &Drive{Index: index.New(), Content: contentChannel}
-	if drive.Journal, err = journal.Open(ctx, journalChannel, key.JournalKey(), drive.Index); err != nil {
+	drive := &Drive{Index: index.New(), Content: contentStore}
+	if drive.Journal, err = journal.Open(ctx, journalStore, key.JournalKey(), drive.Index); err != nil {
 		return nil, err
 	}
-	if drive.Damaged, err = content.Cleanup(ctx, contentChannel, drive.Index.Versions(), time.Now()); err != nil {
+	if drive.Damaged, err = content.Cleanup(ctx, contentStore, drive.Index.Versions(), time.Now()); err != nil {
 		return nil, err
 	}
 	return drive, nil

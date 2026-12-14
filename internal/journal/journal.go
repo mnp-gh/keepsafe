@@ -1,28 +1,33 @@
-// Package journal keeps the drive's Journal in the Journal Channel
+// Package journal keeps the drive's Journal in the Journal Store
 // (ADR-0001, ADR-0007).
 //
-// The channel holds two kinds of sealed message:
+// The Store holds two kinds of sealed object, named so that listing the
+// Store gives their order:
 //
-//   - Journal Records, each holding the Changes made within a short window.
-//     Record n is sealed with n and the previous record's hash in its
-//     Context, so it only opens in its place in the chain.
-//   - Snapshots of the whole State, each naming the record it covers. The
-//     newest is pinned, and everything older than the Snapshot before it is
-//     trimmed, so the drive eventually forgets purged files.
+//   - Journal Records, "r-<n>", each holding the Changes made within a short
+//     window. Record n is sealed with n and the previous record's hash in its
+//     Context, so it only opens in its place in the chain; the name only
+//     finds it.
+//   - Snapshots of the whole State, "s-<n>" for the record n they cover. A
+//     rebuild starts from the newest, and everything older than the Snapshot
+//     before it is trimmed, so the drive eventually forgets purged files.
 //
-// Telegram message IDs are only used to find messages, never to order the
-// chain, and only one Gateway may write.
+// Only one Gateway may write.
 package journal
 
 import (
 	"bytes"
+	"cmp"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
+	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,10 +45,50 @@ var (
 	// ErrBroken means a record is missing, out of order or altered. The
 	// Journal can't be trusted, so it isn't replayed at all.
 	ErrBroken = errors.New("journal: a Journal Record is missing, reordered or altered")
-	// ErrSecondWriter means something else wrote to the Journal Channel since
+	// ErrSecondWriter means something else wrote to the Journal Store since
 	// this Gateway last did, so it refuses to write rather than fork the chain.
 	ErrSecondWriter = errors.New("journal: another writer has appended to the Journal; Lock and Unlock again")
 )
+
+// recordName and snapshotName name objects in the Journal Store. The
+// sequence number is padded so that names sort in order.
+func recordName(sequence uint64) string   { return fmt.Sprintf("r-%020d", sequence) }
+func snapshotName(sequence uint64) string { return fmt.Sprintf("s-%020d", sequence) }
+
+// named is an object in the Journal Store, with what its name says it is.
+type named struct {
+	storage.Object
+	snapshot bool
+	sequence uint64
+}
+
+// parseNames sorts out the objects named like records or Snapshots, in
+// order: by sequence number, each Snapshot after the record it covers.
+// Anything else in the Store is ignored.
+func parseNames(objects []storage.Object) []named {
+	var parsed []named
+	for _, object := range objects {
+		kind, number, found := strings.Cut(object.Name, "-")
+		sequence, err := strconv.ParseUint(number, 10, 64)
+		if found && err == nil && (kind == "r" || kind == "s") {
+			parsed = append(parsed, named{object, kind == "s", sequence})
+		}
+	}
+	slices.SortStableFunc(parsed, func(a, b named) int {
+		if a.sequence != b.sequence {
+			return cmp.Compare(a.sequence, b.sequence)
+		}
+		return cmp.Compare(boolInt(a.snapshot), boolInt(b.snapshot))
+	})
+	return parsed
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
 
 // recordContext binds a record to its place in the chain.
 func recordContext(sequence uint64, previousHash [32]byte) []byte {
@@ -61,13 +106,13 @@ type State interface {
 	Snapshot() ([]byte, error)
 }
 
-// Journal appends to the Journal Channel and keeps State in step with it.
+// Journal appends to the Journal Store and keeps State in step with it.
 type Journal struct {
-	channel storage.Channel
-	key     []byte
-	state   State
-	window  time.Duration
-	now     func() time.Time
+	store  storage.Store
+	key    []byte
+	state  State
+	window time.Duration
+	now    func() time.Time
 
 	mu      sync.Mutex // guards pending
 	pending *batch     // Changes waiting for the current window to close
@@ -75,8 +120,7 @@ type Journal struct {
 	writeMu        sync.Mutex // one write at a time; guards everything below
 	sequence       uint64     // of the newest record
 	lastHash       [32]byte   // of the newest record's sealed bytes
-	lastMessageID  int        // the channel's newest message, which this Gateway wrote
-	snapshotID     int        // message ID of the newest Snapshot, 0 if none
+	snapshotAt     uint64     // the record the newest Snapshot covers, 0 if none
 	uncovered      int        // Changes since that Snapshot
 	firstUncovered time.Time
 }
@@ -88,32 +132,28 @@ type batch struct {
 }
 
 // Open rebuilds state from the newest Snapshot and the records after it.
-func Open(ctx context.Context, channel storage.Channel, key []byte, state State) (*Journal, error) {
-	journal := &Journal{channel: channel, key: key, state: state, window: Window, now: time.Now}
+func Open(ctx context.Context, store storage.Store, key []byte, state State) (*Journal, error) {
+	journal := &Journal{store: store, key: key, state: state, window: Window, now: time.Now}
 
-	messages, err := channel.List(ctx, 0)
+	objects, err := store.List(ctx)
 	if err != nil {
 		return nil, err
 	}
-	// The Journal Channel is small (it is trimmed), so read it all once.
-	sealed := make([][]byte, len(messages))
-	for i, message := range messages {
-		if sealed[i], err = channel.Read(ctx, message.ID, 0, message.Size); err != nil {
-			return nil, err
-		}
-	}
-
-	start, err := journal.restoreNewestSnapshot(ctx, messages, sealed)
-	if err != nil {
+	parsed := parseNames(objects)
+	if err := journal.restoreNewestSnapshot(ctx, parsed); err != nil {
 		return nil, err
 	}
-	for i := start + 1; i < len(messages); i++ {
-		if err := journal.replay(messages[i].ID, sealed[i]); err != nil {
+	for _, object := range parsed {
+		if object.snapshot || object.sequence <= journal.snapshotAt {
+			continue // a Snapshot, or a record the Snapshot covers that trimming left behind
+		}
+		sealed, err := store.Get(ctx, object.Ref, 0, object.Size)
+		if err != nil {
 			return nil, err
 		}
-	}
-	if len(messages) > 0 {
-		journal.lastMessageID = messages[len(messages)-1].ID
+		if err := journal.replay(sealed); err != nil {
+			return nil, err
+		}
 	}
 
 	journal.writeMu.Lock()
@@ -122,8 +162,8 @@ func Open(ctx context.Context, channel storage.Channel, key []byte, state State)
 	return journal, nil
 }
 
-// replay applies one message that comes after the starting Snapshot.
-func (journal *Journal) replay(messageID int, sealed []byte) error {
+// replay applies the next record after the starting Snapshot.
+func (journal *Journal) replay(sealed []byte) error {
 	if plaintext, err := seal.OpenBytes(journal.key, recordContext(journal.sequence+1, journal.lastHash), sealed); err == nil {
 		var record Record
 		if err := json.Unmarshal(plaintext, &record); err != nil {
@@ -135,11 +175,7 @@ func (journal *Journal) replay(messageID int, sealed []byte) error {
 		return nil
 	}
 	if sha256.Sum256(sealed) == journal.lastHash {
-		return nil // the same record sent twice by a retried send
-	}
-	if sequence, hash, _, ok := journal.openSnapshot(sealed); ok && sequence == journal.sequence && hash == journal.lastHash {
-		journal.snapshotID, journal.uncovered = messageID, 0 // a newer Snapshot than the pinned one
-		return nil
+		return nil // the same record put twice by a retried Put
 	}
 	return ErrBroken
 }
@@ -155,8 +191,9 @@ func (journal *Journal) advance(sealed []byte, record Record) error {
 	return journal.state.Apply(record)
 }
 
-// Append records Changes and returns once Telegram has confirmed the record
-// holding them, so a Device is only told a Change is saved once it is.
+// Append records Changes and returns once the Storage Backend has confirmed
+// the record holding them, so a Device is only told a Change is saved once
+// it is.
 // Changes appended by others within the same Window share one record.
 //
 // The error is State's if it rejected a Change: the record is still stored.
@@ -206,11 +243,12 @@ func (journal *Journal) write(ctx context.Context, changes []Change) error {
 	if err != nil {
 		return err
 	}
-	sealed, err := seal.Seal(journal.key, keys.Epoch, recordContext(journal.sequence+1, journal.lastHash), plaintext)
+	sequence := journal.sequence + 1
+	sealed, err := seal.Seal(journal.key, keys.Epoch, recordContext(sequence, journal.lastHash), plaintext)
 	if err != nil {
 		return err
 	}
-	if _, err := journal.send(ctx, sealed); err != nil {
+	if err := journal.put(ctx, recordName(sequence), sealed); err != nil {
 		return err
 	}
 	err = journal.advance(sealed, record)
@@ -218,20 +256,18 @@ func (journal *Journal) write(ctx context.Context, changes []Change) error {
 	return err
 }
 
-// send appends a sealed message, unless another writer got there first.
-// Callers hold writeMu.
-func (journal *Journal) send(ctx context.Context, sealed []byte) (int, error) {
-	newer, err := journal.channel.List(ctx, journal.lastMessageID)
+// put adds a sealed object, unless another writer has added a record this
+// Gateway hasn't seen. Callers hold writeMu.
+func (journal *Journal) put(ctx context.Context, name string, sealed []byte) error {
+	objects, err := journal.store.List(ctx)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	if len(newer) > 0 {
-		return 0, ErrSecondWriter
+	for _, object := range parseNames(objects) {
+		if !object.snapshot && object.sequence > journal.sequence {
+			return ErrSecondWriter
+		}
 	}
-	messageID, err := journal.channel.Send(ctx, rand.Text(), bytes.NewReader(sealed), int64(len(sealed)))
-	if err != nil {
-		return 0, err
-	}
-	journal.lastMessageID = messageID
-	return messageID, nil
+	_, err = journal.store.Put(ctx, name, bytes.NewReader(sealed), int64(len(sealed)))
+	return err
 }

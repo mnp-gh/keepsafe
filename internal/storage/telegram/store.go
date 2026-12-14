@@ -5,8 +5,10 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -30,8 +32,9 @@ const (
 	deleteBatch = 100
 )
 
-// Channel implements storage.Backend.
-func (backend *Backend) Channel(ctx context.Context, title string) (storage.Channel, error) {
+// Store implements storage.Backend: a Store is a private channel titled
+// with its name.
+func (backend *Backend) Store(ctx context.Context, title string) (storage.Store, error) {
 	api := backend.client.API()
 	found, err := findChannel(ctx, api, title)
 	if err != nil {
@@ -73,7 +76,8 @@ func findChannel(ctx context.Context, api *tg.Client, title string) (*tg.Channel
 	return found, err
 }
 
-// channel is one private Telegram channel. Each message is a document.
+// channel is one private Telegram channel, holding a Store. Each object is a
+// document message, and its ref is the message ID.
 type channel struct {
 	api      *tg.Client
 	uploader *uploader.Uploader // sends parts over several connections in parallel
@@ -87,7 +91,34 @@ func (channel *channel) peer() *tg.InputPeerChannel {
 	return &tg.InputPeerChannel{ChannelID: channel.input.ChannelID, AccessHash: channel.input.AccessHash}
 }
 
-func (channel *channel) Send(ctx context.Context, name string, data io.Reader, size int64) (int, error) {
+// Put implements storage.Store.
+func (channel *channel) Put(ctx context.Context, name string, data io.Reader, size int64) (string, error) {
+	messageID, err := channel.send(ctx, name, data, size)
+	return strconv.Itoa(messageID), err
+}
+
+// Get implements storage.Store.
+func (channel *channel) Get(ctx context.Context, ref string, offset, length int64) ([]byte, error) {
+	messageID, err := strconv.Atoi(ref)
+	if err != nil {
+		return nil, storage.ErrNotFound
+	}
+	return channel.read(ctx, messageID, offset, length)
+}
+
+// Delete implements storage.Store.
+func (channel *channel) Delete(ctx context.Context, refs ...string) error {
+	messageIDs := make([]int, len(refs))
+	for i, ref := range refs {
+		var err error
+		if messageIDs[i], err = strconv.Atoi(ref); err != nil {
+			return fmt.Errorf("telegram: %q is not a ref of this backend", ref)
+		}
+	}
+	return channel.deleteMessages(ctx, messageIDs...)
+}
+
+func (channel *channel) send(ctx context.Context, name string, data io.Reader, size int64) (int, error) {
 	file, err := channel.uploader.Upload(ctx, uploader.NewUpload(name, data, size))
 	if err != nil {
 		return 0, err
@@ -131,11 +162,11 @@ func sentMessageID(updates tg.UpdatesClass) (int, error) {
 	return 0, errors.New("telegram: no message ID in the reply to a send")
 }
 
-// Read fetches only the KiB-aligned windows that cover the range.
+// read fetches only the KiB-aligned windows that cover the range.
 //
 // shortcut: reads go to the home DC only, which is where this account's
 // uploads live; handle FILE_MIGRATE if a Chunk ever lives elsewhere.
-func (channel *channel) Read(ctx context.Context, messageID int, offset, length int64) ([]byte, error) {
+func (channel *channel) read(ctx context.Context, messageID int, offset, length int64) ([]byte, error) {
 	document, err := channel.document(ctx, messageID)
 	if err != nil {
 		return nil, err
@@ -227,7 +258,7 @@ func (channel *channel) forget(messageIDs ...int) {
 	}
 }
 
-func (channel *channel) Delete(ctx context.Context, messageIDs ...int) error {
+func (channel *channel) deleteMessages(ctx context.Context, messageIDs ...int) error {
 	for batch := range slices.Chunk(messageIDs, deleteBatch) {
 		if _, err := channel.api.ChannelsDeleteMessages(ctx, &tg.ChannelsDeleteMessagesRequest{Channel: channel.input, ID: batch}); err != nil {
 			return err
@@ -237,39 +268,35 @@ func (channel *channel) Delete(ctx context.Context, messageIDs ...int) error {
 	return nil
 }
 
-// List skips service messages, such as the notice Telegram posts for a pin.
-func (channel *channel) List(ctx context.Context, afterID int) ([]storage.Message, error) {
-	var list []storage.Message
-	err := query.Messages(channel.api).GetHistory(channel.peer()).MinID(afterID).ForEach(ctx, func(_ context.Context, elem messages.Elem) error {
+// List implements storage.Store. It skips service messages, such as the
+// notice Telegram posts when a channel is created.
+func (channel *channel) List(ctx context.Context) ([]storage.Object, error) {
+	var list []storage.Object
+	err := query.Messages(channel.api).GetHistory(channel.peer()).ForEach(ctx, func(_ context.Context, elem messages.Elem) error {
 		message, ok := elem.Msg.(*tg.Message)
 		if !ok {
 			return nil
 		}
 		if document := documentOf(message); document != nil {
 			channel.remember(message.ID, document)
-			list = append(list, storage.Message{ID: message.ID, Size: document.Size, Sent: time.Unix(int64(message.Date), 0)})
+			list = append(list, storage.Object{
+				Ref:     strconv.Itoa(message.ID),
+				Name:    fileName(document),
+				Size:    document.Size,
+				Created: time.Unix(int64(message.Date), 0),
+			})
 		}
 		return nil
 	})
-	slices.Reverse(list) // history comes newest first
 	return list, err
 }
 
-func (channel *channel) Pin(ctx context.Context, messageID int) error {
-	_, err := channel.api.MessagesUpdatePinnedMessage(ctx, &tg.MessagesUpdatePinnedMessageRequest{
-		Peer: channel.peer(), ID: messageID, Silent: true,
-	})
-	return err
-}
-
-func (channel *channel) Pinned(ctx context.Context) (int, error) {
-	full, err := channel.api.ChannelsGetFullChannel(ctx, channel.input)
-	if err != nil {
-		return 0, err
+// fileName is the name a document was sent with.
+func fileName(document *tg.Document) string {
+	for _, attribute := range document.Attributes {
+		if name, ok := attribute.(*tg.DocumentAttributeFilename); ok {
+			return name.FileName
+		}
 	}
-	if info, ok := full.FullChat.(*tg.ChannelFull); ok {
-		pinned, _ := info.GetPinnedMsgID()
-		return pinned, nil
-	}
-	return 0, nil
+	return ""
 }

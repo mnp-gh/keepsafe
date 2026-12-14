@@ -1,4 +1,4 @@
-// Package content stores a Version's content as Chunks in the Content Channel
+// Package content stores a Version's content as Chunks in the Content Store
 // and reads ranges of it back (ADR-0004, ADR-0007).
 //
 // Each Chunk is one sealed object under the Version's own Data Key. Every
@@ -27,7 +27,7 @@ const MaxChunkSize = 128 << 20
 var chunkPlaintext int64 = (MaxChunkSize - seal.HeaderSize) / (seal.SegmentSize + seal.SegmentOverhead) * seal.SegmentSize
 
 // ErrContentMissing means a Chunk of the Version is no longer in the Content
-// Channel, so its content cannot be read.
+// Store, so its content cannot be read.
 var ErrContentMissing = errors.New("content: a Chunk of this Version is missing")
 
 // Version is where one saved state of a file is stored. Journal Records carry
@@ -42,9 +42,9 @@ type Version struct {
 
 // Chunk is one stored piece of a Version.
 type Chunk struct {
-	ID        string `json:"id"` // random; also its upload name, and its key in the Mirror
-	MessageID int    `json:"message_id"`
-	Size      int64  `json:"size"` // sealed bytes
+	ID   string `json:"id"`   // random; also its object name, and its key in the Mirror
+	Ref  string `json:"ref"`  // where the Storage Backend keeps it
+	Size int64  `json:"size"` // sealed bytes
 }
 
 // Restored returns a new Version with the same content, sharing this one's
@@ -66,7 +66,7 @@ func (version Version) sealedID() string {
 // Store seals size bytes of plaintext under a fresh Data Key and uploads
 // them as Chunks, one at a time, streaming. If it fails, the Chunks already
 // uploaded are left for Cleanup.
-func Store(ctx context.Context, channel storage.Channel, masterKey keys.MasterKey, plaintext io.Reader, size int64) (Version, error) {
+func Store(ctx context.Context, store storage.Store, masterKey keys.MasterKey, plaintext io.Reader, size int64) (Version, error) {
 	version := Version{ID: rand.Text(), Size: size}
 	dataKey := keys.NewDataKey()
 	defer clear(dataKey[:])
@@ -84,7 +84,7 @@ func Store(ctx context.Context, channel storage.Channel, masterKey keys.MasterKe
 		go func() {
 			sealing.CloseWithError(sealChunk(sealing, dataKey, chunkContext(version.ID, number), io.LimitReader(plaintext, chunkSize), chunkSize))
 		}()
-		chunk.MessageID, err = channel.Send(ctx, chunk.ID, sealed, chunk.Size)
+		chunk.Ref, err = store.Put(ctx, chunk.ID, sealed, chunk.Size)
 		sealed.CloseWithError(err) // stops the sealing goroutine if Send gave up early
 		if err != nil {
 			return Version{}, fmt.Errorf("content: storing Chunk %d: %w", number, err)
@@ -119,7 +119,7 @@ func chunkContext(versionID string, number int) []byte {
 //
 // shortcut: the whole range is held in memory; stream it once M4 serves
 // large HTTP ranges.
-func Read(ctx context.Context, channel storage.Channel, masterKey keys.MasterKey, version Version, offset, length int64) ([]byte, error) {
+func Read(ctx context.Context, store storage.Store, masterKey keys.MasterKey, version Version, offset, length int64) ([]byte, error) {
 	if offset < 0 || length < 0 || offset+length > version.Size {
 		return nil, fmt.Errorf("content: range %d+%d outside a %d-byte Version", offset, length, version.Size)
 	}
@@ -138,7 +138,7 @@ func Read(ctx context.Context, channel storage.Channel, masterKey keys.MasterKey
 		}
 		chunk := version.Chunks[number]
 
-		object, err := seal.Open(chunkReader{ctx, channel, chunk.MessageID}, chunk.Size, dataKey[:], chunkContext(version.sealedID(), number))
+		object, err := seal.Open(chunkReader{ctx, store, chunk.Ref}, chunk.Size, dataKey[:], chunkContext(version.sealedID(), number))
 		if err != nil {
 			return nil, err
 		}
@@ -154,13 +154,13 @@ func Read(ctx context.Context, channel storage.Channel, masterKey keys.MasterKey
 
 // chunkReader reads a stored Chunk's sealed bytes on demand.
 type chunkReader struct {
-	ctx       context.Context
-	channel   storage.Channel
-	messageID int
+	ctx   context.Context
+	store storage.Store
+	ref   string
 }
 
 func (reader chunkReader) ReadAt(buffer []byte, offset int64) (int, error) {
-	data, err := reader.channel.Read(reader.ctx, reader.messageID, offset, int64(len(buffer)))
+	data, err := reader.store.Get(reader.ctx, reader.ref, offset, int64(len(buffer)))
 	if errors.Is(err, storage.ErrNotFound) {
 		return 0, ErrContentMissing
 	}

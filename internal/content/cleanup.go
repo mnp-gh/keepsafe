@@ -15,35 +15,35 @@ const OrphanAge = 24 * time.Hour
 
 // Cleanup runs after each rebuild. It deletes Chunks that none of versions
 // refers to and that are older than OrphanAge, and returns the Versions with
-// a Chunk missing as damaged, deleting nothing of theirs. It lists message
-// IDs only; no Chunk is downloaded.
-func Cleanup(ctx context.Context, channel storage.Channel, versions []Version, now time.Time) (damaged []Version, err error) {
-	messages, err := channel.List(ctx, 0)
+// a Chunk missing as damaged, deleting nothing of theirs. It only lists the
+// Store; no Chunk is downloaded.
+func Cleanup(ctx context.Context, store storage.Store, versions []Version, now time.Time) (damaged []Version, err error) {
+	objects, err := store.List(ctx)
 	if err != nil {
 		return nil, err
 	}
-	stored := map[int]bool{}
-	for _, message := range messages {
-		stored[message.ID] = true
+	stored := map[string]bool{}
+	for _, object := range objects {
+		stored[object.Ref] = true
 	}
 
-	referenced := map[int]bool{}
+	referenced := map[string]bool{}
 	for _, version := range versions {
 		isDamaged := false
 		for _, chunk := range version.Chunks {
-			referenced[chunk.MessageID] = true
-			isDamaged = isDamaged || !stored[chunk.MessageID]
+			referenced[chunk.Ref] = true
+			isDamaged = isDamaged || !stored[chunk.Ref]
 		}
 		if isDamaged {
 			damaged = append(damaged, version)
 		}
 	}
 
-	var orphans []int
-	for _, message := range messages {
-		if !referenced[message.ID] && now.Sub(message.Sent) > OrphanAge {
-			orphans = append(orphans, message.ID)
+	var orphans []string
+	for _, object := range objects {
+		if !referenced[object.Ref] && now.Sub(object.Created) > OrphanAge {
+			orphans = append(orphans, object.Ref)
 		}
 	}
-	return damaged, channel.Delete(ctx, orphans...)
+	return damaged, store.Delete(ctx, orphans...)
 }

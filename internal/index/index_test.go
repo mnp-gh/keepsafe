@@ -56,7 +56,7 @@ func TestSnapshotRestores(t *testing.T) {
 	original := New()
 	original.Apply(journal.Record{Changes: []journal.Change{
 		{Kind: journal.Create, Entry: "f", Name: "a.txt"},
-		{Kind: journal.NewVersion, Entry: "f", Version: &content.Version{ID: "v", Chunks: []content.Chunk{{ID: "c", MessageID: 9}}}},
+		{Kind: journal.NewVersion, Entry: "f", Version: &content.Version{ID: "v", Chunks: []content.Chunk{{ID: "c", Ref: "9"}}}},
 	}})
 	snapshot, err := original.Snapshot()
 	if err != nil {

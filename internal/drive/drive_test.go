@@ -69,8 +69,8 @@ func forceSnapshot(t *testing.T, drive *Drive) {
 func TestIndexRebuildsOnAnEmptyDisk(t *testing.T) {
 	backend, key := &storagetest.Backend{}, keys.NewMasterKey()
 	original := mustOpen(t, backend, key)
-	if titles := backend.Titles(); len(titles) != 2 {
-		t.Fatalf("channels %v, want the Content and Journal Channels", titles)
+	if titles := backend.Names(); len(titles) != 2 {
+		t.Fatalf("Stores %v, want the Content and Journal Stores", titles)
 	}
 
 	record(t, original, journal.Change{Kind: journal.Create, Entry: "folder", Name: "Pictures", Folder: true})
@@ -111,10 +111,10 @@ func TestTrimmingForgetsAPurgedName(t *testing.T) {
 	forceSnapshot(t, drive)
 	forceSnapshot(t, drive) // the second Snapshot trims everything before the first
 
-	journalChannel := backend.Named(key.JournalChannelTitle())
-	for i, plaintext := range openAll(t, key, journalChannel) {
+	journalStore := backend.Named(key.JournalStoreName())
+	for i, plaintext := range openAll(t, key, journalStore) {
 		if bytes.Contains(plaintext, []byte("tax-return-2026.pdf")) {
-			t.Errorf("message %d still holds the purged name", i)
+			t.Errorf("object %d still holds the purged name", i)
 		}
 	}
 	if rebuilt := mustOpen(t, backend, key); snapshotOf(t, rebuilt) != snapshotOf(t, drive) {
@@ -122,17 +122,17 @@ func TestTrimmingForgetsAPurgedName(t *testing.T) {
 	}
 }
 
-// openAll opens every message left in the Journal Channel, walking the
+// openAll opens every object left in the Journal Store, walking the
 // chain from the oldest, which trimming leaves as a Snapshot. The Contexts
 // mirror the stored format in package journal.
-func openAll(t *testing.T, key keys.MasterKey, channel *storagetest.Channel) [][]byte {
+func openAll(t *testing.T, key keys.MasterKey, store *storagetest.Store) [][]byte {
 	t.Helper()
-	messages, _ := channel.List(ctx, 0)
+	messages, _ := store.List(ctx)
 	var opened [][]byte
 	var sequence uint64
 	var hash [32]byte
 	for i, message := range messages {
-		sealed := channel.Data(message.ID)
+		sealed := store.Data(message.Ref)
 		if snapshot, err := seal.OpenBytes(key.JournalKey(), seal.Context("journal-snapshot"), sealed); err == nil {
 			sequence = binary.BigEndian.Uint64(snapshot[:8])
 			copy(hash[:], snapshot[8:40])
@@ -140,12 +140,12 @@ func openAll(t *testing.T, key keys.MasterKey, channel *storagetest.Channel) [][
 			continue
 		}
 		if i == 0 {
-			t.Fatal("the oldest message left is not a Snapshot")
+			t.Fatal("the oldest object left is not a Snapshot")
 		}
 		sequence++
 		record, err := seal.OpenBytes(key.JournalKey(), seal.Context("journal-record", binary.BigEndian.AppendUint64(nil, sequence), hash[:]), sealed)
 		if err != nil {
-			t.Fatalf("message %d: %v", message.ID, err)
+			t.Fatalf("object %s: %v", message.Ref, err)
 		}
 		hash = sha256.Sum256(sealed)
 		opened = append(opened, record)

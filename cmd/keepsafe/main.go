@@ -1,8 +1,8 @@
 // Command keepsafe runs the Keepsafe Gateway.
 //
 //	keepsafe init  <config.json>
-//	keepsafe serve [--insecure-direct] <config.json>
-//	keepsafe login [--insecure-direct] <config.json>
+//	keepsafe serve <config.json>
+//	keepsafe login <config.json>
 //	keepsafe unlock <config.json>
 //	keepsafe lock  <config.json>
 //	keepsafe fingerprint <config.json>
@@ -14,7 +14,6 @@ import (
 	"context"
 	"crypto/hpke"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -33,13 +32,13 @@ import (
 	"keepsafe/internal/guard"
 	"keepsafe/internal/keys"
 	"keepsafe/internal/storage"
-	"keepsafe/internal/telegram"
+	"keepsafe/internal/storage/telegram"
 )
 
 const usage = `usage:
   keepsafe init  <config.json>
-  keepsafe serve [--insecure-direct] <config.json>
-  keepsafe login [--insecure-direct] <config.json>
+  keepsafe serve <config.json>
+  keepsafe login <config.json>
   keepsafe unlock <config.json>
   keepsafe lock  <config.json>
   keepsafe fingerprint <config.json>
@@ -54,17 +53,14 @@ func main() {
 	if command == "unlock-key" && len(args) > 0 && args[0] == "rotate" {
 		command, args = "unlock-key rotate", args[1:]
 	}
-	flags := flag.NewFlagSet(command, flag.ExitOnError)
-	insecureDirect := flags.Bool("insecure-direct", false, "development only: allow Telegram traffic without the SOCKS5 proxy")
-	flags.Parse(args)
-	if flags.NArg() != 1 {
+	if len(args) != 1 {
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
 	}
 	if err := guard.DisableDumps(); err != nil {
 		log.Fatal(err)
 	}
-	cfg, err := config.Load(flags.Arg(0))
+	cfg, err := config.Load(args[0])
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -73,9 +69,9 @@ func main() {
 	case "init":
 		err = initDrive(cfg)
 	case "serve":
-		err = serve(cfg, *insecureDirect)
+		err = serve(cfg)
 	case "login":
-		err = login(cfg, *insecureDirect)
+		err = login(cfg)
 	case "unlock":
 		err = unlock(cfg)
 	case "lock":
@@ -186,8 +182,9 @@ func rotateUnlockKey(cfg config.Config) error {
 	return nil
 }
 
-func serve(cfg config.Config, insecureDirect bool) error {
-	if err := cfg.CheckProxy(insecureDirect); err != nil {
+func serve(cfg config.Config) error {
+	newBackend, err := newStorage(cfg)
+	if err != nil {
 		return err
 	}
 	if err := cfg.PrepareDataDir(); err != nil {
@@ -199,7 +196,7 @@ func serve(cfg config.Config, insecureDirect bool) error {
 	}
 	unlockKey := func() (hpke.PrivateKey, error) { return readUnlockKey(cfg) }
 	drive := gateway.New(keyCheck, unlockKey, func(key keys.MasterKey) storage.Backend {
-		backend, err := telegram.New(cfg.DataDir, cfg.Proxy, key.SessionKey())
+		backend, err := newBackend(key)
 		if err != nil {
 			return failedBackend{err}
 		}
@@ -231,10 +228,10 @@ func serve(cfg config.Config, insecureDirect bool) error {
 	return gateway.Serve(ctx, listener, handler)
 }
 
-// newIdentity sets up the identity provider config.json names. It is the
-// only place that knows which providers exist.
+// newIdentity sets up the identity provider config.json names. It and
+// newStorage are the only places that know which providers exist.
 func newIdentity(cfg config.Auth) (auth.Identity, error) {
-	name, section := cfg.Provider()
+	name, section := cfg.Only()
 	switch name {
 	case "cloudflare":
 		verifier, err := cloudflare.New(section)
@@ -246,18 +243,36 @@ func newIdentity(cfg config.Auth) (auth.Identity, error) {
 	return nil, fmt.Errorf("config: unknown identity provider %q", name)
 }
 
+// newStorage checks the Storage Backend's config section when the Gateway
+// starts, and returns what connects to it on each Unlock, with its
+// credentials sealed under a key of its own.
+func newStorage(cfg config.Config) (func(keys.MasterKey) (storage.Backend, error), error) {
+	name, section := cfg.Storage.Only()
+	switch name {
+	case "telegram":
+		settings, err := telegram.Configure(cfg.DataDir, section)
+		if err != nil {
+			return nil, err
+		}
+		return func(key keys.MasterKey) (storage.Backend, error) { return settings.New(key.BackendKey(name)) }, nil
+	}
+	return nil, fmt.Errorf("config: unknown Storage Backend %q", name)
+}
+
 // failedBackend reports why a Storage Backend could not be set up.
 type failedBackend struct{ err error }
 
-func (backend failedBackend) Run(context.Context, func(storage.Identity)) error { return backend.err }
-func (backend failedBackend) Channel(context.Context, string) (storage.Channel, error) {
+func (backend failedBackend) Run(context.Context, func(string)) error { return backend.err }
+func (backend failedBackend) Store(context.Context, string) (storage.Store, error) {
 	return nil, backend.err
 }
 
-// login does the one-time Storage Account login. It asks for the Recovery
-// Phrase itself, so the session can be sealed without the Gateway running.
-func login(cfg config.Config, insecureDirect bool) error {
-	if err := cfg.CheckProxy(insecureDirect); err != nil {
+// login does the one-time Storage Account login, for a Storage Backend that
+// needs one. It asks for the Recovery Phrase itself, so the credentials can
+// be sealed without the Gateway running.
+func login(cfg config.Config) error {
+	newBackend, err := newStorage(cfg)
+	if err != nil {
 		return err
 	}
 	keyCheck, err := os.ReadFile(cfg.KeyCheckPath())
@@ -281,11 +296,15 @@ func login(cfg config.Config, insecureDirect bool) error {
 	if err != nil {
 		return err
 	}
-	backend, err := telegram.New(cfg.DataDir, cfg.Proxy, key.SessionKey())
+	backend, err := newBackend(key)
 	if err != nil {
 		return err
 	}
-	return backend.Login(context.Background(), os.Stdin, os.Stdout, readSecret)
+	interactive, ok := backend.(storage.Interactive)
+	if !ok {
+		return errors.New("this Storage Backend needs no login")
+	}
+	return interactive.Login(context.Background(), os.Stdin, os.Stdout, readSecret)
 }
 
 // controlClient talks to the running Gateway over its local control socket.

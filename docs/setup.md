@@ -27,7 +27,7 @@ docker run -it --rm -v keepsafe-data:/data keepsafe init /data/config.json
 docker run -it --rm -v keepsafe-data:/data -e TELEGRAM_API_ID -e TELEGRAM_API_HASH keepsafe login /data/config.json
 ```
 
-Make sure the container's `RLIMIT_MEMLOCK` allows at least two memory pages (see [Memory hardening limits](#memory-hardening-limits)), and that `proxy` is an address the container can reach (inside the container `127.0.0.1` is the container itself).
+Make sure the container's `RLIMIT_MEMLOCK` allows at least two memory pages (see [Memory hardening limits](#memory-hardening-limits)), and that `storage.telegram.proxy` is an address the container can reach (inside the container `127.0.0.1` is the container itself).
 
 ## Configuration
 
@@ -43,8 +43,12 @@ The Gateway reads one JSON file:
       "audience": "<the Access application's AUD tag>"
     }
   },
-  "listen": "0.0.0.0:8080",
-  "proxy": "127.0.0.1:1080"
+  "storage": {
+    "telegram": {
+      "proxy": "127.0.0.1:1080"
+    }
+  },
+  "listen": "0.0.0.0:8080"
 }
 ```
 
@@ -56,7 +60,9 @@ The Gateway reads one JSON file:
 | `auth.cloudflare.team_domain` | Your Access team domain, which signs the tokens the Gateway verifies. |
 | `auth.cloudflare.audience` | The Access application's audience (AUD) tag. Tokens for any other application are refused. |
 | `listen` | Where the Gateway serves plain HTTP for `cloudflared`. Defaults to `127.0.0.1:8080`. In a container use `0.0.0.0:8080` and publish the port to no one: put only `cloudflared` on the same Docker network. |
-| `proxy` | SOCKS5 address all Telegram traffic goes through. Required: the Gateway won't start without it. |
+| `storage.<backend>` | Exactly one Storage Backend's section, named after it. Today that is `telegram`; another backend is a new adapter in `internal/storage/` plus a line in `main.go` (ADR-0009). |
+| `storage.telegram.proxy` | SOCKS5 address all Telegram traffic goes through. Required: the Gateway won't start without it. |
+| `storage.telegram.insecure_direct` | `true` allows starting without a `proxy`, for local development only. |
 
 ## Cloudflare
 
@@ -99,8 +105,6 @@ docker run -d --name keepsafe --restart unless-stopped -v keepsafe-data:/data \
 
 The Gateway starts **Locked**. From a Device signed in through Access, `GET https://<your hostname>/status` reports `{"state":"locked"}`, and every other path returns `423`.
 
-For local development only, `--insecure-direct` allows starting without a `proxy`.
-
 ## Storage Account login
 
 Create a dedicated Telegram account for the drive (never your personal one) and get an `api_id` and `api_hash` for it at <https://my.telegram.org>. Set them as environment variables for both `login` and `serve`:
@@ -110,13 +114,13 @@ export TELEGRAM_API_ID=... TELEGRAM_API_HASH=...
 keepsafe login /path/to/config.json
 ```
 
-It asks for the Recovery Phrase (hidden), then the Storage Account's phone number, the code Telegram sends, and the 2FA password if set. Only Telegram's session is kept, sealed under a key derived from the Master Key (ADR-0005); the phone, code and password are not stored. Run it once, with `proxy` configured.
+It asks for the Recovery Phrase (hidden), then the Storage Account's phone number, the code Telegram sends, and the 2FA password if set. Only Telegram's session is kept, sealed under a key derived from the Master Key (ADR-0005); the phone, code and password are not stored. Run it once, with `storage.telegram.proxy` configured.
 
-All Telegram traffic goes through the SOCKS5 `proxy`. Without one the Gateway refuses to start; `--insecure-direct` skips the proxy for local development only.
+All Telegram traffic goes through the SOCKS5 `proxy`. Without one the Gateway refuses to start, unless `insecure_direct` is set for local development.
 
 After Unlock the Gateway connects to Telegram, and `GET /status` shows `"storage":"connected as <username>"`. If login hasn't been done it shows an error telling you to run `keepsafe login`. Lock disconnects, so a Locked Gateway has no Telegram connection at all.
 
-Once connected, the Gateway rebuilds the Index from Telegram (ADR-0001, ADR-0007). On the first Unlock it creates two private channels in the Storage Account, the Content Channel and the Journal Channel; their titles look random and are derived from the Recovery Phrase, so don't rename them. `/status` shows `"index":"rebuilding"`, then `"ready"`. `"ready, N damaged Versions"` means Chunks are missing from Telegram (the Gateway log names the Versions; nothing is deleted for them). An `"error: ..."` about a missing, reordered or altered Journal Record means the Journal Channel was tampered with, and the Gateway refuses to trust any of it. After each rebuild, Chunks that no Journal Record refers to and that are more than a day old (left by an interrupted upload) are deleted.
+Once connected, the Gateway rebuilds the Index from the Storage Backend (ADR-0001, ADR-0007, ADR-0009). On the first Unlock it creates the drive's two Stores, the Content Store and the Journal Store (in Telegram, two private channels); their names look random and are derived from the Recovery Phrase, so don't rename them. `/status` shows `"index":"rebuilding"`, then `"ready"`. `"ready, N damaged Versions"` means Chunks are missing from the Storage Backend (the Gateway log names the Versions; nothing is deleted for them). An `"error: ..."` about a missing, reordered or altered Journal Record means the Journal Store was tampered with, and the Gateway refuses to trust any of it. After each rebuild, Chunks that no Journal Record refers to and that are more than a day old (left by an interrupted upload) are deleted.
 
 ## Unlock and Lock
 
@@ -165,7 +169,7 @@ CI uses fakes for Cloudflare and Telegram, so run this once against the real ser
 - [ ] While Locked, `GET /unlock-key` through Access returns the Unlock Key, whose fingerprint matches `keepsafe fingerprint`; `POST /unlock` with a plain phrase returns `400`. After `keepsafe unlock-key rotate`, `GET /unlock-key` returns the new key with no restart.
 - [ ] Traffic reaches Telegram only through the proxy (check the proxy's connection log).
 - [ ] While Unlocked, `GET /transport-key` returns the public key and `keepsafe fingerprint` prints the same transport fingerprint `init` printed; while Locked `/transport-key` returns `423` and `keepsafe fingerprint` says the Gateway is Locked.
-- [ ] On a fresh Storage Account, the first Unlock creates two channels with random-looking titles, and `/status` reaches `"index":"ready"`. A second Unlock finds the same two channels instead of creating more.
+- [ ] On a fresh Storage Account, the first Unlock creates two channels with random-looking titles, and `/status` reaches `"index":"ready"`. A second Unlock finds the same two channels instead of creating more. Journal messages are named `r-…` and `s-…`, and nothing is pinned.
 - [ ] A 128 MB Chunk uploads and reads back (whole and a range in its middle), and a burst of uploads that hits FLOOD_WAIT slows down instead of failing (Gateway log).
 - [ ] After recording some Changes, stop the Gateway, delete `data_dir` except the config, key check and Telegram session, start and Unlock: the Index rebuilds to the same state.
 - [ ] Through Access, `POST /session` with a wrapped Session Secret returns `201` and an ID; a download with that ID returns a sealed body that the browser opens, with `X-Keepsafe-Range` intact through Cloudflare; `DELETE /session` makes the next download `401`.

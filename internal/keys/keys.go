@@ -3,7 +3,8 @@
 //	Recovery Phrase ── 24 words ──► Master Key
 //	  ├─► Journal key ──► seals Journal records and Snapshots
 //	  ├─► wrap key    ──► seals each Version's random Data Key
-//	  ├─► channel titles ──► find the Content and Journal Channels (ADR-0007)
+//	  ├─► Store names ──► find the Content and Journal Stores (ADR-0009)
+//	  ├─► backend keys ──► seal each Storage Backend's credentials (ADR-0005)
 //	  └─► transport key pair ──► receives browsers' Session Secrets (ADR-0006)
 //
 // The Master Key is never written anywhere; its only lasting form is the
@@ -30,11 +31,11 @@ const Epoch uint32 = 1
 const (
 	journalKeyLabel = "keepsafe/v1/journal"
 	wrapKeyLabel    = "keepsafe/v1/data-key-wrap"
-	sessionKeyLabel = "keepsafe/v1/telegram-session"
+	backendKeyLabel = "keepsafe/v1/backend/"
 	checkKeyLabel   = "keepsafe/v1/key-check"
 	transportLabel  = "keepsafe/v1/transport-kem"
-	contentLabel    = "keepsafe/v1/channel-title/content"
-	journalLabel    = "keepsafe/v1/channel-title/journal"
+	contentLabel    = "keepsafe/v1/store-name/content"
+	journalLabel    = "keepsafe/v1/store-name/journal"
 
 	purposeDataKey  = "data-key"
 	purposeKeyCheck = "key-check"
@@ -62,16 +63,19 @@ func (key MasterKey) derive(label string) []byte {
 // JournalKey seals Journal records and Snapshots.
 func (key MasterKey) JournalKey() []byte { return key.derive(journalKeyLabel) }
 
-// SessionKey seals the Telegram session kept on the Gateway's disk (ADR-0005).
-func (key MasterKey) SessionKey() []byte { return key.derive(sessionKeyLabel) }
+// BackendKey seals the credentials a Storage Backend keeps on the Gateway's
+// disk, such as Telegram's session (ADR-0005). Each backend, by its config
+// name, gets a key of its own.
+func (key MasterKey) BackendKey(backend string) []byte { return key.derive(backendKeyLabel + backend) }
 
-// ContentChannelTitle and JournalChannelTitle name the drive's two Telegram
-// channels (ADR-0007). They look random to Telegram, but a Gateway starting
-// from an empty disk can work them out again from the Recovery Phrase.
-func (key MasterKey) ContentChannelTitle() string { return key.channelTitle(contentLabel) }
-func (key MasterKey) JournalChannelTitle() string { return key.channelTitle(journalLabel) }
+// ContentStoreName and JournalStoreName name the drive's two Stores
+// (ADR-0007). They look random to the Storage Backend, but a Gateway
+// starting from an empty disk can work them out again from the Recovery
+// Phrase.
+func (key MasterKey) ContentStoreName() string { return key.storeName(contentLabel) }
+func (key MasterKey) JournalStoreName() string { return key.storeName(journalLabel) }
 
-func (key MasterKey) channelTitle(label string) string {
+func (key MasterKey) storeName(label string) string {
 	return hex.EncodeToString(key.derive(label)[:8])
 }
 

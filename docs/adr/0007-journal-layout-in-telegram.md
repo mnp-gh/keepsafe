@@ -1,3 +1,5 @@
+*Its Telegram-specific rules (channels, pinning, message IDs) are superseded by [ADR-0009](./0009-storage-backend-is-a-neutral-object-store.md); the rest stands.*
+
 # The Journal is a trimmed hash chain in a channel found by a derived title
 
 The drive lives in two private Telegram channels owned by the Storage Account: a **Content Channel** for Chunks and a **Journal Channel** for Journal Records and Snapshots, so a rebuild reads only the small channel and never scans Chunks. Their titles are derived from the Master Key (an HMAC under a fixed label, shortened), so a Gateway starting from an empty disk finds them by listing the account's channels and matching titles, while Telegram learns nothing from the names. The Gateway creates them on the first Unlock after `keepsafe login` if they don't exist.

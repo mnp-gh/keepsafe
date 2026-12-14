@@ -1,3 +1,5 @@
+*Since [ADR-0009](./0009-storage-backend-is-a-neutral-object-store.md), each Storage Backend seals its credentials under a key of its own, HKDF(Master Key, `keepsafe/v1/backend/<name>`); the decision stands.*
+
 # The Telegram session is sealed under the Master Key, so a Locked Gateway is offline
 
 The Gateway's Telegram session (the login for the Storage Account) is stored on disk as a sealed object under a key derived from the Master Key, and the Gateway connects to Telegram only after the Owner Unlocks it. A Locked Gateway therefore holds no key, no readable session and no Telegram connection. We chose this over keeping the session in plaintext so that a stolen or snapshotted disk on the rented VM ([ADR-0002](./0002-gateway-encrypts-not-devices.md)) cannot be used to take over the Storage Account.
