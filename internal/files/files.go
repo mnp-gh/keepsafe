@@ -21,6 +21,7 @@ import (
 	"keepsafe/internal/index"
 	"keepsafe/internal/journal"
 	"keepsafe/internal/keys"
+	"keepsafe/internal/name"
 	"keepsafe/internal/staging"
 )
 
@@ -103,17 +104,22 @@ func (files *Files) Rename(ctx context.Context, id journal.EntryID, name string)
 	return notFound(files.staging.Rename(id, name))
 }
 
-// Move moves a file or folder into parent.
-func (files *Files) Move(ctx context.Context, id, parent journal.EntryID) error {
+// Move moves a file or folder into parent, renaming it to newName in the
+// same step unless newName is empty.
+func (files *Files) Move(ctx context.Context, id, parent journal.EntryID, newName string) error {
 	files.mu.Lock()
 	defer files.mu.Unlock()
 	if _, ok := files.drive.Index.Entry(id); ok {
-		return files.drive.Record(ctx, journal.Change{Kind: journal.Move, Entry: id, Parent: parent})
+		changes := []journal.Change{{Kind: journal.Move, Entry: id, Parent: parent}}
+		if newName != "" {
+			changes = append(changes, journal.Change{Kind: journal.Rename, Entry: id, Name: newName})
+		}
+		return files.drive.Record(ctx, changes...)
 	}
 	if !files.isFolder(parent) {
 		return ErrNotFolder
 	}
-	return notFound(files.staging.Move(id, parent))
+	return notFound(files.staging.Move(id, parent, newName))
 }
 
 // Delete discards a file's Staged Versions and moves what is Stored of it to
@@ -212,6 +218,16 @@ func (files *Files) store(ctx context.Context, version staging.Version) error {
 	}
 
 	var changes []journal.Change
+	if !version.New && version.Starting != "" && files.newestStored(version.Entry) != version.Starting {
+		// Another save landed since this one's base: keep this one as a
+		// Conflict Copy beside the file, so neither edit is lost.
+		stored, _ := files.drive.Index.Entry(version.Entry)
+		version.Entry, version.New, version.Parent = journal.EntryID(rand.Text()), true, stored.Parent
+		version.Name = name.ConflictCopy(stored.Name, time.Now(), func(candidate string) bool {
+			_, taken := files.Child(stored.Parent, candidate)
+			return taken
+		})
+	}
 	if version.New {
 		changes = append(changes, journal.Change{Kind: journal.Create, Entry: version.Entry, Parent: version.Parent, Name: version.Name})
 	}
@@ -272,18 +288,41 @@ func notFound(err error) error {
 	return err
 }
 
-// Child is the file or folder in parent named name, outside the Trash,
-// whether Stored or only Staged.
-//
-// shortcut: names match exactly; #42 matches them NFC-normalised and
-// case-folded.
-func (files *Files) Child(parent journal.EntryID, name string) (Entry, bool) {
+// Child is the file or folder in parent whose name clashes with childName,
+// outside the Trash, whether Stored or only Staged.
+func (files *Files) Child(parent journal.EntryID, childName string) (Entry, bool) {
 	for _, entry := range files.Entries() {
-		if entry.Parent == parent && entry.Name == name && entry.Trashed.IsZero() {
+		if entry.Parent == parent && name.Same(entry.Name, childName) && entry.Trashed.IsZero() {
 			return entry, true
 		}
 	}
 	return Entry{}, false
+}
+
+// Entry is one Entry, Stored or only Staged.
+func (files *Files) Entry(id journal.EntryID) (Entry, bool) {
+	for _, entry := range files.Entries() {
+		if entry.ID == id {
+			return entry, true
+		}
+	}
+	return Entry{}, false
+}
+
+// Newest is the ID of a file's newest Version, Staged or Stored, or "" if
+// it has none.
+func (files *Files) Newest(id journal.EntryID) string {
+	if entry, ok := files.Entry(id); ok && len(entry.Staged) > 0 {
+		return entry.Staged[len(entry.Staged)-1].ID
+	}
+	return files.newestStored(id)
+}
+
+func (files *Files) newestStored(id journal.EntryID) string {
+	if stored, ok := files.drive.Index.Entry(id); ok && len(stored.Versions) > 0 {
+		return stored.Versions[len(stored.Versions)-1].ID
+	}
+	return ""
 }
 
 // MakeFolder makes a folder named name in parent and returns its ID.

@@ -139,7 +139,7 @@ func TestRenameMoveAndDeleteOfAnOnlyStagedFileJournalNothing(t *testing.T) {
 	if err := f.Rename(t.Context(), id, "b.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Move(t.Context(), id, "folder"); err != nil {
+	if err := f.Move(t.Context(), id, "folder", ""); err != nil {
 		t.Fatal(err)
 	}
 	if entry, _ := f.entry(id); entry.Name != "b.txt" || entry.Parent != "folder" {

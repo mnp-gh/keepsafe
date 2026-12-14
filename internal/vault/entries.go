@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"keepsafe/internal/drive"
+	"keepsafe/internal/name"
 	"keepsafe/internal/files"
 	"keepsafe/internal/index"
 	"keepsafe/internal/journal"
@@ -59,15 +60,19 @@ type versionItem struct {
 
 type nameBody struct {
 	Name    string `json:"name"`
-	OnClash string `json:"on_clash"` // folders: "keep_both" or "skip"
+	OnClash string `json:"on_clash"` // "keep_both" or "skip"
 }
 
 type parentBody struct {
-	Parent journal.EntryID `json:"parent"`
+	Parent  journal.EntryID `json:"parent"`
+	OnClash string          `json:"on_clash"` // "keep_both" or "skip"
 }
 
+// entryBody answers a create, rename or move: the Entry and the name it
+// now has, or, if skipped, the Entry that has the name.
 type entryBody struct {
 	Entry   journal.EntryID `json:"entry"`
+	Name    string          `json:"name"`
 	Skipped bool            `json:"skipped,omitempty"`
 }
 
@@ -152,29 +157,17 @@ func listItem(f *files.Files, entry files.Entry) item {
 	return listed
 }
 
-// MakeFolder makes a folder in parent. If the name is taken, Keep Both
-// picks a free "name (2)" and Skip answers with the Entry that has it;
-// otherwise it is ErrConflict.
+// MakeFolder makes a folder in parent.
 func (vault *Vault) MakeFolder(ctx context.Context, request Request, parent string) ([]byte, error) {
 	var body nameBody
 	return vault.answer(request, &body, func(f *files.Files) (any, error) {
 		in := entryID(parent)
-		name := body.Name
-		if clash, taken := f.Child(in, name); taken {
-			switch body.OnClash {
-			case "skip":
-				return entryBody{Entry: clash.ID, Skipped: true}, nil
-			case "keep_both":
-				name = drive.KeepBoth(name, true, func(name string) bool {
-					_, taken := f.Child(in, name)
-					return taken
-				})
-			default:
-				return nil, ErrConflict
-			}
+		folderName, skipped, err := place(f, in, body.Name, true, "", body.OnClash)
+		if err != nil || skipped != nil {
+			return skipped, err
 		}
-		id, err := f.MakeFolder(ctx, in, name)
-		return entryBody{Entry: id}, err
+		id, err := f.MakeFolder(ctx, in, folderName)
+		return entryBody{Entry: id, Name: folderName}, err
 	})
 }
 
@@ -182,16 +175,60 @@ func (vault *Vault) MakeFolder(ctx context.Context, request Request, parent stri
 func (vault *Vault) Rename(ctx context.Context, request Request, entry string) ([]byte, error) {
 	var body nameBody
 	return vault.answer(request, &body, func(f *files.Files) (any, error) {
-		return nil, f.Rename(ctx, journal.EntryID(entry), body.Name)
+		id := journal.EntryID(entry)
+		renamed, ok := f.Entry(id)
+		if !ok {
+			return nil, files.ErrNotFound
+		}
+		newName, skipped, err := place(f, renamed.Parent, body.Name, renamed.Folder, id, body.OnClash)
+		if err != nil || skipped != nil {
+			return skipped, err
+		}
+		return entryBody{Entry: id, Name: newName}, f.Rename(ctx, id, newName)
 	})
 }
 
-// Move moves a file or folder into another folder.
+// Move moves a file or folder into another folder. If its name is taken
+// there, Keep Both renames it in the same step.
 func (vault *Vault) Move(ctx context.Context, request Request, entry string) ([]byte, error) {
 	var body parentBody
 	return vault.answer(request, &body, func(f *files.Files) (any, error) {
-		return nil, f.Move(ctx, journal.EntryID(entry), body.Parent)
+		id := journal.EntryID(entry)
+		moved, ok := f.Entry(id)
+		if !ok {
+			return nil, files.ErrNotFound
+		}
+		newName, skipped, err := place(f, body.Parent, moved.Name, moved.Folder, id, body.OnClash)
+		if err != nil || skipped != nil {
+			return skipped, err
+		}
+		renamed := ""
+		if newName != moved.Name {
+			renamed = newName
+		}
+		return entryBody{Entry: id, Name: newName}, f.Move(ctx, id, body.Parent, renamed)
 	})
+}
+
+// place works out the name an Entry takes in parent: childName, cleaned,
+// unless another Entry than self has it. Then Keep Both picks a free
+// "name (2)" and Skip answers with the Entry that has it; anything else,
+// Replace included, is ErrConflict.
+func place(f *files.Files, parent journal.EntryID, childName string, folder bool, self journal.EntryID, onClash string) (string, *entryBody, error) {
+	cleaned, err := name.Clean(childName)
+	if err != nil {
+		return "", nil, err
+	}
+	clash, taken := f.Child(parent, cleaned)
+	switch {
+	case !taken || clash.ID == self:
+		return cleaned, nil, nil
+	case onClash == "skip":
+		return "", &entryBody{Entry: clash.ID, Name: clash.Name, Skipped: true}, nil
+	case onClash == "keep_both":
+		return freeName(f, parent, cleaned, folder), nil, nil
+	}
+	return "", nil, ErrConflict
 }
 
 // Delete moves a file or folder to the Trash, or discards a file that is

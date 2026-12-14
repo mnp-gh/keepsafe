@@ -96,7 +96,7 @@ func fail(w http.ResponseWriter, err error) {
 		status = http.StatusServiceUnavailable
 	case errors.Is(err, vault.ErrNotFound), errors.Is(err, vault.ErrNoUpload):
 		status = http.StatusNotFound
-	case errors.Is(err, vault.ErrBadRequest):
+	case errors.Is(err, vault.ErrBadRequest), errors.Is(err, vault.ErrInvalidName):
 		status = http.StatusBadRequest
 	case errors.Is(err, vault.ErrConflict), errors.Is(err, vault.ErrOffset), errors.Is(err, vault.ErrRefused):
 		status = http.StatusConflict

@@ -125,7 +125,7 @@ func TestRenameMoveAndDiscardEditOnlyStagedFiles(t *testing.T) {
 	if err := staging.Rename("f", "b"); err != nil {
 		t.Fatal(err)
 	}
-	if err := staging.Move("f", "folder"); err != nil {
+	if err := staging.Move("f", "folder", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := staging.Rename("stored", "x"); !errors.Is(err, ErrNotFound) {

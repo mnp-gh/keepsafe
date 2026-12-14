@@ -205,31 +205,3 @@ func TestMirrorReplacesMarksInside(t *testing.T) {
 	}
 }
 
-func TestKeepBoth(t *testing.T) {
-	for _, test := range []struct {
-		name   string
-		folder bool
-		taken  []string
-		want   string
-	}{
-		{"report.pdf", false, nil, "report.pdf"},
-		{"report.pdf", false, []string{"REPORT.pdf"}, "report (2).pdf"},
-		{"report.pdf", false, []string{"report.pdf", "report (2).pdf"}, "report (3).pdf"},
-		{"a.tar.gz", false, []string{"a.tar.gz"}, "a (2).tar.gz"},
-		{".bashrc", false, []string{".bashrc"}, ".bashrc (2)"},
-		{".config.json", false, []string{".config.json"}, ".config (2).json"},
-		{"v1.2", true, []string{"v1.2"}, "v1.2 (2)"},
-	} {
-		got := KeepBoth(test.name, test.folder, func(name string) bool {
-			for _, taken := range test.taken {
-				if strings.EqualFold(taken, name) {
-					return true
-				}
-			}
-			return false
-		})
-		if got != test.want {
-			t.Errorf("KeepBoth(%q) = %q, want %q", test.name, got, test.want)
-		}
-	}
-}

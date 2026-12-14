@@ -166,9 +166,15 @@ func (staging *Staging) Rename(entry journal.EntryID, name string) error {
 	return staging.editNew(entry, func(version *Version) { version.Name = name })
 }
 
-// Move moves a file that is only Staged.
-func (staging *Staging) Move(entry journal.EntryID, parent journal.EntryID) error {
-	return staging.editNew(entry, func(version *Version) { version.Parent = parent })
+// Move moves a file that is only Staged into parent, renaming it to name
+// unless name is empty.
+func (staging *Staging) Move(entry journal.EntryID, parent journal.EntryID, name string) error {
+	return staging.editNew(entry, func(version *Version) {
+		version.Parent = parent
+		if name != "" {
+			version.Name = name
+		}
+	})
 }
 
 func (staging *Staging) editNew(entry journal.EntryID, change func(*Version)) error {
