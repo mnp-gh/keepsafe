@@ -44,30 +44,31 @@ func NewVerifier(teamDomain, audience string, fetch KeyFetcher) *Verifier {
 	return &Verifier{issuer: "https://" + teamDomain, audience: audience, fetch: fetch, now: time.Now}
 }
 
-// Email is an Identity: the verified email in the request's Access token.
-func (v *Verifier) Email(r *http.Request) (string, error) {
+// Login is an Identity: the verified email and expiry in the request's
+// Access token.
+func (v *Verifier) Login(r *http.Request) (Login, error) {
 	parts := strings.Split(r.Header.Get(TokenHeader), ".")
 	if len(parts) != 3 {
-		return "", errors.New("access: missing or malformed token")
+		return Login{}, errors.New("access: missing or malformed token")
 	}
 	var header struct{ Alg, Kid string }
 	if err := decodePart(parts[0], &header); err != nil {
-		return "", err
+		return Login{}, err
 	}
 	if header.Alg != "RS256" {
-		return "", fmt.Errorf("access: unexpected algorithm %q", header.Alg)
+		return Login{}, fmt.Errorf("access: unexpected algorithm %q", header.Alg)
 	}
 	key, err := v.key(r.Context(), header.Kid)
 	if err != nil {
-		return "", err
+		return Login{}, err
 	}
 	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
 	if err != nil {
-		return "", errors.New("access: malformed signature")
+		return Login{}, errors.New("access: malformed signature")
 	}
 	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
 	if err := rsa.VerifyPKCS1v15(key, crypto.SHA256, digest[:], signature); err != nil {
-		return "", errors.New("access: bad signature")
+		return Login{}, errors.New("access: bad signature")
 	}
 
 	var claims struct {
@@ -78,22 +79,22 @@ func (v *Verifier) Email(r *http.Request) (string, error) {
 		Email string   `json:"email"`
 	}
 	if err := decodePart(parts[1], &claims); err != nil {
-		return "", err
+		return Login{}, err
 	}
 	now := v.now()
 	switch {
 	case claims.Iss != v.issuer:
-		return "", errors.New("access: wrong issuer")
+		return Login{}, errors.New("access: wrong issuer")
 	case !claims.Aud.has(v.audience):
-		return "", errors.New("access: wrong audience")
+		return Login{}, errors.New("access: wrong audience")
 	case claims.Exp == 0 || now.After(time.Unix(claims.Exp, 0).Add(clockLeeway)):
-		return "", errors.New("access: token expired")
+		return Login{}, errors.New("access: token expired")
 	case claims.Nbf != 0 && now.Add(clockLeeway).Before(time.Unix(claims.Nbf, 0)):
-		return "", errors.New("access: token not yet valid")
+		return Login{}, errors.New("access: token not yet valid")
 	case claims.Email == "":
-		return "", errors.New("access: token has no email")
+		return Login{}, errors.New("access: token has no email")
 	}
-	return claims.Email, nil
+	return Login{Email: claims.Email, Expires: time.Unix(claims.Exp, 0)}, nil
 }
 
 // key returns the signing key for kid, refetching when the cache is stale or

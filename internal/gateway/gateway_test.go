@@ -47,10 +47,17 @@ func newDrive(t *testing.T) *testDrive {
 }
 
 func (drive *testDrive) do(method, path, body string) *httptest.ResponseRecorder {
-	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	return drive.serve(httptest.NewRequest(method, path, strings.NewReader(body)))
+}
+
+// serve passes request through RequireOwner as the Owner, whose Access
+// session lasts another hour.
+func (drive *testDrive) serve(request *http.Request) *httptest.ResponseRecorder {
 	request.RemoteAddr = drive.caller
 	rec := httptest.NewRecorder()
-	who := func(*http.Request) (string, error) { return owner, nil }
+	who := func(*http.Request) (access.Login, error) {
+		return access.Login{Email: owner, Expires: time.Now().Add(time.Hour)}, nil
+	}
 	access.RequireOwner(owner, who, drive.gateway.Handler()).ServeHTTP(rec, request)
 	return rec
 }

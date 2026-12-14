@@ -21,6 +21,7 @@ import (
 	"github.com/mnp-gh/keepsafe/internal/drive"
 	"github.com/mnp-gh/keepsafe/internal/guard"
 	"github.com/mnp-gh/keepsafe/internal/keys"
+	"github.com/mnp-gh/keepsafe/internal/session"
 	"github.com/mnp-gh/keepsafe/internal/storage"
 	"github.com/mnp-gh/keepsafe/internal/transport"
 )
@@ -39,8 +40,9 @@ type Gateway struct {
 	now        func() time.Time
 
 	mu        sync.Mutex
-	key       *guard.Secret // the Master Key, nil while Locked
-	transport []byte        // the transport public key, nil while Locked
+	key       *guard.Secret  // the Master Key, nil while Locked
+	transport []byte         // the transport public key, nil while Locked
+	sessions  *session.Store // browser sessions, nil while Locked
 	failures  map[string]*failure
 
 	disconnect func()       // ends the Storage Backend connection, nil while Locked
@@ -79,6 +81,9 @@ func (gateway *Gateway) Handler() http.Handler {
 	mux.HandleFunc("GET /unlock-key", gateway.unlockPublicKey)
 	mux.HandleFunc("POST /lock", gateway.lock)
 	mux.HandleFunc("GET /transport-key", gateway.transportKey)
+	mux.HandleFunc("POST /session", gateway.openSession)
+	mux.HandleFunc("DELETE /session", gateway.endSession)
+	mux.HandleFunc("GET /entries/{entry}/versions/{version}", gateway.download)
 	mux.HandleFunc("/", gateway.notFound)
 	return mux
 }
@@ -125,7 +130,7 @@ func (gateway *Gateway) unlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	gateway.unlockWith(w, r, func() (string, error) {
-		return transport.UnwrapRecoveryPhrase(unlockKey, wrapped, access.Owner(r))
+		return transport.UnwrapRecoveryPhrase(unlockKey, wrapped, access.Owner(r).Email)
 	})
 }
 
@@ -180,8 +185,14 @@ func (gateway *Gateway) unlockWith(w http.ResponseWriter, r *http.Request, phras
 	}
 	transportPair, err := key.TransportKey()
 	var secret *guard.Secret
+	var sessions *session.Store
 	if err == nil {
 		secret, err = guard.NewSecret(key[:])
+	}
+	if err == nil {
+		if sessions, err = session.New(); err != nil {
+			secret.Destroy()
+		}
 	}
 	if err == nil {
 		gateway.connect(key)
@@ -194,6 +205,7 @@ func (gateway *Gateway) unlockWith(w http.ResponseWriter, r *http.Request, phras
 	delete(gateway.failures, caller)
 	gateway.key = secret
 	gateway.transport = transportPair.PublicKey().Bytes()
+	gateway.sessions = sessions
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -302,7 +314,7 @@ func (gateway *Gateway) lock(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// Lock zeroes the Master Key. It is safe to call when already Locked.
+// Lock zeroes the Master Key and ends every session. It is safe to call when already Locked.
 func (gateway *Gateway) Lock() {
 	gateway.mu.Lock()
 	defer gateway.mu.Unlock()
@@ -311,6 +323,10 @@ func (gateway *Gateway) Lock() {
 		gateway.key = nil
 	}
 	gateway.transport = nil
+	if gateway.sessions != nil {
+		gateway.sessions.Destroy() // every Session Secret is wiped
+		gateway.sessions = nil
+	}
 	if gateway.disconnect != nil {
 		gateway.disconnect()
 		gateway.disconnect = nil

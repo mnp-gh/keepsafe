@@ -222,7 +222,7 @@ func serve(cfg config.Config, insecureDirect bool) error {
 	}
 	verifier := access.NewVerifier(cfg.AccessTeamDomain, cfg.AccessAudience,
 		access.FetchKeys("https://"+cfg.AccessTeamDomain+"/cdn-cgi/access/certs"))
-	handler := access.RequireOwner(cfg.OwnerLogin, verifier.Email, access.ProtectCSRF(drive.Handler()))
+	handler := access.RequireOwner(cfg.OwnerLogin, verifier.Login, access.ProtectCSRF(drive.Handler()))
 	log.Printf("Gateway Locked, listening on %s for cloudflared", listener.Addr())
 	return access.Serve(ctx, listener, handler)
 }
