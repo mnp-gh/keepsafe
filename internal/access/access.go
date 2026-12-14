@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // TokenHeader carries the signed Access token Cloudflare adds to each request.
@@ -20,8 +21,15 @@ const TokenHeader = "Cf-Access-Jwt-Assertion"
 // CSRFHeader carries the CSRF token on state-changing requests.
 const CSRFHeader = "X-CSRF-Token"
 
+// Login is a verified Access login: who, and when the Access session behind
+// its token ends.
+type Login struct {
+	Email   string
+	Expires time.Time
+}
+
 // Identity names the Access login behind a request, or says why it has none.
-type Identity func(r *http.Request) (email string, err error)
+type Identity func(r *http.Request) (Login, error)
 
 type ownerKey struct{}
 
@@ -29,21 +37,21 @@ type ownerKey struct{}
 // ownerLogin. Anyone else, or a failed check, gets 403 and never reaches next.
 func RequireOwner(ownerLogin string, who Identity, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		email, err := who(r)
-		if err != nil || !strings.EqualFold(email, ownerLogin) {
+		login, err := who(r)
+		if err != nil || !strings.EqualFold(login.Email, ownerLogin) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ownerKey{}, email)))
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ownerKey{}, login)))
 	})
 }
 
-// Owner is the verified Access email RequireOwner let r through with,
-// exactly as the token gave it. It is empty for a request that didn't pass
-// through RequireOwner.
-func Owner(r *http.Request) string {
-	email, _ := r.Context().Value(ownerKey{}).(string)
-	return email
+// Owner is the verified Access login RequireOwner let r through with, its
+// email exactly as the token gave it. It is zero for a request that didn't
+// pass through RequireOwner.
+func Owner(r *http.Request) Login {
+	login, _ := r.Context().Value(ownerKey{}).(Login)
+	return login
 }
 
 // ProtectCSRF guards state-changing requests, which Access authenticates with a

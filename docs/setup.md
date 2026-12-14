@@ -27,7 +27,7 @@ docker run -it --rm -v keepsafe-data:/data keepsafe init /data/config.json
 docker run -it --rm -v keepsafe-data:/data -e TELEGRAM_API_ID -e TELEGRAM_API_HASH keepsafe login /data/config.json
 ```
 
-Make sure the container's `RLIMIT_MEMLOCK` allows at least one memory page (see [Memory hardening limits](#memory-hardening-limits)), and that `proxy` is an address the container can reach (inside the container `127.0.0.1` is the container itself).
+Make sure the container's `RLIMIT_MEMLOCK` allows at least two memory pages (see [Memory hardening limits](#memory-hardening-limits)), and that `proxy` is an address the container can reach (inside the container `127.0.0.1` is the container itself).
 
 ## Configuration
 
@@ -132,7 +132,7 @@ To Lock again, `POST /lock` from a Device, or run `docker exec keepsafe /keepsaf
 
 ## Memory hardening limits
 
-While Unlocked, the Master Key has to be in memory. At startup the Gateway turns off core dumps (`RLIMIT_CORE=0`, and on Linux a non-dumpable process, which also blocks other non-root users from reading its memory). Each Unlock puts the key in its own memory page that is pinned out of swap, and Lock zeroes it and releases the page. If the page can't be pinned, Unlock fails rather than continuing unprotected. In a container, make sure `RLIMIT_MEMLOCK` allows at least one page.
+While Unlocked, the Master Key has to be in memory. At startup the Gateway turns off core dumps (`RLIMIT_CORE=0`, and on Linux a non-dumpable process, which also blocks other non-root users from reading its memory). Each Unlock puts the key in its own memory page that is pinned out of swap, and a second pinned page holds every browser's Session Secret; Lock zeroes both and releases them. If a page can't be pinned, Unlock fails rather than continuing unprotected. In a container, make sure `RLIMIT_MEMLOCK` allows at least two pages.
 
 What this stops: the key reaching disk through swap or a crash dump, and ordinary users on the VM reading it.
 
@@ -163,5 +163,6 @@ CI uses fakes for Cloudflare and Telegram, so run this once against the real ser
 - [ ] On a fresh Storage Account, the first Unlock creates two channels with random-looking titles, and `/status` reaches `"index":"ready"`. A second Unlock finds the same two channels instead of creating more.
 - [ ] A 128 MB Chunk uploads and reads back (whole and a range in its middle), and a burst of uploads that hits FLOOD_WAIT slows down instead of failing (Gateway log).
 - [ ] After recording some Changes, stop the Gateway, delete `data_dir` except the config, key check and Telegram session, start and Unlock: the Index rebuilds to the same state.
-- [ ] Lock returns `/status` to `"locked"` and `"storage":"disconnected"`.
+- [ ] Through Access, `POST /session` with a wrapped Session Secret returns `201` and an ID; a download with that ID returns a sealed body that the browser opens, with `X-Keepsafe-Range` intact through Cloudflare; `DELETE /session` makes the next download `401`.
+- [ ] Lock returns `/status` to `"locked"` and `"storage":"disconnected"`, and a session opened before it gets `401` after the next Unlock.
 - [ ] Restart the container: the Gateway is Locked and the tunnel reconnects by itself.

@@ -104,9 +104,9 @@ func TestVerifierEmail(t *testing.T) {
 		{"garbage", "a.b.c", false},
 	}
 	for _, test := range tests {
-		email, err := v.Email(request(test.token))
-		if (err == nil) != test.ok || (test.ok && email != owner) {
-			t.Errorf("%s: email %q, err %v, want ok=%v", test.name, email, err, test.ok)
+		login, err := v.Login(request(test.token))
+		if (err == nil) != test.ok || (test.ok && (login.Email != owner || login.Expires.IsZero())) {
+			t.Errorf("%s: login %+v, err %v, want ok=%v", test.name, login, err, test.ok)
 		}
 	}
 }
@@ -117,7 +117,7 @@ func TestVerifierTamperedClaims(t *testing.T) {
 	parts := strings.Split(mint(t, key, "RS256", testKid, nil), ".")
 	forged, _ := json.Marshal(map[string]any{"iss": "https://" + team, "aud": []string{aud}, "exp": baseTime + 600, "email": "evil@example.com"})
 	parts[1] = b64(forged)
-	if _, err := v.Email(request(strings.Join(parts, "."))); err == nil {
+	if _, err := v.Login(request(strings.Join(parts, "."))); err == nil {
 		t.Error("a token with edited claims was accepted")
 	}
 }
@@ -130,21 +130,21 @@ func TestVerifierKeyRotation(t *testing.T) {
 	now := time.Unix(baseTime, 0)
 	v.now = func() time.Time { return now }
 
-	if _, err := v.Email(request(mint(t, oldKey, "RS256", "old", nil))); err != nil {
+	if _, err := v.Login(request(mint(t, oldKey, "RS256", "old", nil))); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := v.Email(request(mint(t, oldKey, "RS256", "old", nil))); err != nil || fetches != 1 {
+	if _, err := v.Login(request(mint(t, oldKey, "RS256", "old", nil))); err != nil || fetches != 1 {
 		t.Fatalf("second request: err %v, fetches %d, want cached", err, fetches)
 	}
 
 	// Cloudflare rotates. An unknown key right after a fetch is not refetched.
 	keys["new"] = &newer.PublicKey
 	newToken := mint(t, newer, "RS256", "new", map[string]any{"exp": baseTime + 7200})
-	if _, err := v.Email(request(newToken)); err == nil || fetches != 1 {
+	if _, err := v.Login(request(newToken)); err == nil || fetches != 1 {
 		t.Fatalf("unknown key refetched too soon: err %v, fetches %d", err, fetches)
 	}
 	now = now.Add(2 * time.Minute)
-	if _, err := v.Email(request(newToken)); err != nil || fetches != 2 {
+	if _, err := v.Login(request(newToken)); err != nil || fetches != 2 {
 		t.Fatalf("after the refetch window: err %v, fetches %d", err, fetches)
 	}
 }
@@ -153,7 +153,7 @@ func TestVerifierFailsClosedWhenKeysUnavailable(t *testing.T) {
 	key := newKey(t)
 	v := NewVerifier(team, aud, func(context.Context) (map[string]*rsa.PublicKey, error) { return nil, errors.New("down") })
 	v.now = func() time.Time { return time.Unix(baseTime, 0) }
-	if _, err := v.Email(request(mint(t, key, "RS256", testKid, nil))); err == nil {
+	if _, err := v.Login(request(mint(t, key, "RS256", testKid, nil))); err == nil {
 		t.Error("accepted a token with no keys to check it against")
 	}
 }
@@ -184,7 +184,7 @@ func TestFetchKeys(t *testing.T) {
 }
 
 func TestRequireOwner(t *testing.T) {
-	reached, seen := false, ""
+	reached, seen := false, Login{}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached, seen = true, Owner(r) })
 
 	tests := []struct {
@@ -192,10 +192,10 @@ func TestRequireOwner(t *testing.T) {
 		who  Identity
 		want int
 	}{
-		{"owner", func(*http.Request) (string, error) { return owner, nil }, 200},
-		{"owner, different case", func(*http.Request) (string, error) { return "Me@Example.com", nil }, 200},
-		{"someone else", func(*http.Request) (string, error) { return "other@example.com", nil }, 403},
-		{"failed check", func(*http.Request) (string, error) { return "", errors.New("bad token") }, 403},
+		{"owner", func(*http.Request) (Login, error) { return Login{Email: owner}, nil }, 200},
+		{"owner, different case", func(*http.Request) (Login, error) { return Login{Email: "Me@Example.com"}, nil }, 200},
+		{"someone else", func(*http.Request) (Login, error) { return Login{Email: "other@example.com"}, nil }, 403},
+		{"failed check", func(*http.Request) (Login, error) { return Login{}, errors.New("bad token") }, 403},
 	}
 	for _, test := range tests {
 		reached = false
@@ -205,7 +205,7 @@ func TestRequireOwner(t *testing.T) {
 			t.Errorf("%s: code %d reached %v, want code %d", test.name, rec.Code, reached, test.want)
 		}
 	}
-	if seen != "Me@Example.com" {
+	if seen.Email != "Me@Example.com" {
 		t.Errorf("Owner = %q, want the token's email as given", seen)
 	}
 }
@@ -213,7 +213,7 @@ func TestRequireOwner(t *testing.T) {
 func TestRequireOwnerWithRealVerifier(t *testing.T) {
 	key := newKey(t)
 	v := newVerifier(map[string]*rsa.PublicKey{testKid: &key.PublicKey}, nil)
-	handler := RequireOwner(owner, v.Email, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	handler := RequireOwner(owner, v.Login, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 
 	for token, want := range map[string]int{
 		mint(t, key, "RS256", testKid, nil):                                          200,
