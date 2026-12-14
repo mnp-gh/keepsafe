@@ -76,7 +76,7 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 	} {
 		v := &fakeVault{}
 		method, path, _ := strings.Cut(route, " ")
-		rec := serve(Handler(v), uploadRequest(method, path, "sealed", nil))
+		rec := serve(Handler(v, app), uploadRequest(method, path, "sealed", nil))
 		if rec.Code != http.StatusNoContent || len(v.calls) != 1 || v.calls[0] != want {
 			t.Errorf("%s: %d, called %q", route, rec.Code, v.calls)
 		}
@@ -85,12 +85,12 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 
 func TestSealedAnswersAndRefusals(t *testing.T) {
 	v := &fakeVault{fakeEntries: fakeEntries{answer: []byte("sealed page")}}
-	rec := serve(Handler(v), uploadRequest("POST", "/trash", "", nil))
+	rec := serve(Handler(v, app), uploadRequest("POST", "/trash", "", nil))
 	if rec.Code != http.StatusOK || rec.Body.String() != "sealed page" || rec.Header().Get("Cache-Control") != "no-store" {
 		t.Errorf("= %d %q", rec.Code, rec.Body)
 	}
 	v = &fakeVault{fakeEntries: fakeEntries{err: vault.ErrRefused}}
-	if rec := serve(Handler(v), uploadRequest("POST", "/entries/e/move", "", nil)); rec.Code != http.StatusConflict {
+	if rec := serve(Handler(v, app), uploadRequest("POST", "/entries/e/move", "", nil)); rec.Code != http.StatusConflict {
 		t.Errorf("refused move = %d", rec.Code)
 	}
 }

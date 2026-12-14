@@ -1,7 +1,8 @@
 // Package gateway is the HTTP surface every Device talks to. It holds no
 // state and no keys: each handler group asks the Vault, through the small
 // interface it needs, and turns the answer into HTTP. While Locked it
-// answers 423 to everything except /status, /unlock and /unlock-key.
+// answers 423 to everything except /status, /unlock, /unlock-key, /identity
+// and the web app's files.
 package gateway
 
 import (
@@ -9,9 +10,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"keepsafe/internal/auth"
@@ -49,8 +52,9 @@ type Vault interface {
 	Entries
 }
 
-// Handler serves the Gateway's HTTP API. Put it behind auth.RequireOwner.
-func Handler(v Vault) http.Handler {
+// Handler serves the Gateway's HTTP API and the web app's files, app. Put it
+// behind auth.RequireOwner.
+func Handler(v Vault, app fs.FS) http.Handler {
 	locking, sessions, files, uploads := lockingHandlers{v}, sessionHandlers{v}, fileHandlers{v}, uploadHandlers{v}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", locking.status)
@@ -58,6 +62,7 @@ func Handler(v Vault) http.Handler {
 	mux.HandleFunc("GET /unlock-key", locking.unlockPublicKey)
 	mux.HandleFunc("POST /lock", locking.lock)
 	mux.HandleFunc("GET /transport-key", locking.transportKey)
+	mux.HandleFunc("GET /identity", identity)
 	mux.HandleFunc("POST /session", sessions.open)
 	mux.HandleFunc("DELETE /session", sessions.end)
 	mux.HandleFunc("GET /entries/{entry}/versions/{version}", files.download)
@@ -65,8 +70,47 @@ func Handler(v Vault) http.Handler {
 	mux.HandleFunc("HEAD /uploads/{upload}", uploads.offset)
 	mux.HandleFunc("PATCH /uploads/{upload}", uploads.part)
 	entryRoutes(mux, v)
-	mux.HandleFunc("/", locking.notFound)
+	mux.HandleFunc("/", appFiles(app, locking.notFound))
 	return mux
+}
+
+// identity answers the Owner's verified Access email, which the browser
+// binds when it wraps the Session Secret or the Recovery Phrase.
+func identity(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	io.WriteString(w, auth.Owner(r).Email)
+}
+
+// appCSP keeps any script but the app's own from running beside the Session
+// Secret.
+const appCSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; frame-ancestors 'none'; base-uri 'none'"
+
+// appFiles serves a GET for a file in app, Locked or not, and passes
+// anything else to next. Vite names /assets/ files by their content, so
+// they never change; every other file is checked on each load.
+func appFiles(app fs.FS, next http.HandlerFunc) http.HandlerFunc {
+	files := http.FileServerFS(app)
+	return func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		if name == "" {
+			name = "index.html"
+		}
+		info, err := fs.Stat(app, name)
+		if (r.Method != http.MethodGet && r.Method != http.MethodHead) || err != nil || info.IsDir() {
+			next(w, r)
+			return
+		}
+		w.Header().Set("Content-Security-Policy", appCSP)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		if strings.HasPrefix(name, "assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		files.ServeHTTP(w, r)
+	}
 }
 
 // ControlHandler serves the local control socket, reachable only by the user

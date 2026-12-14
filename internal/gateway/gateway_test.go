@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"keepsafe/internal/auth"
@@ -19,6 +20,13 @@ import (
 )
 
 const owner = "owner@example.com"
+
+// app stands in for the built web app.
+var app = fstest.MapFS{
+	"index.html":       {Data: []byte("<!doctype html>")},
+	"assets/app-1a.js": {Data: []byte("app")},
+	"keepsafe.wasm":    {Data: []byte("wasm")},
+}
 
 // fakeVault answers with whatever a test sets, and records what it was asked.
 type fakeVault struct {
@@ -88,7 +96,7 @@ func serve(handler http.Handler, request *http.Request) *httptest.ResponseRecord
 }
 
 func do(v Vault, method, path, body string) *httptest.ResponseRecorder {
-	return serve(Handler(v), httptest.NewRequest(method, path, strings.NewReader(body)))
+	return serve(Handler(v, app), httptest.NewRequest(method, path, strings.NewReader(body)))
 }
 
 func TestLockedAnswers423ExceptToUnlock(t *testing.T) {
@@ -99,7 +107,7 @@ func TestLockedAnswers423ExceptToUnlock(t *testing.T) {
 	if rec := do(v, "GET", "/unlock-key", ""); rec.Code != 200 || rec.Body.String() != "unlock key" {
 		t.Errorf("/unlock-key = %d %s", rec.Code, rec.Body)
 	}
-	for _, path := range []string{"/", "/files", "/transport-key"} {
+	for _, path := range []string{"/files", "/transport-key", "/assets/missing.js"} {
 		if rec := do(v, "GET", path, ""); rec.Code != http.StatusLocked {
 			t.Errorf("%s while Locked = %d, want 423", path, rec.Code)
 		}
@@ -107,6 +115,33 @@ func TestLockedAnswers423ExceptToUnlock(t *testing.T) {
 	v.status.Locked = false
 	if rec := do(v, "GET", "/files", ""); rec.Code != http.StatusNotFound {
 		t.Errorf("unknown path while Unlocked = %d, want 404", rec.Code)
+	}
+}
+
+func TestAppFilesServedLockedOrNot(t *testing.T) {
+	v := &fakeVault{status: vault.Status{Locked: true}}
+	for path, cache := range map[string]string{
+		"/":                 "no-cache",
+		"/keepsafe.wasm":    "no-cache",
+		"/assets/app-1a.js": "public, max-age=31536000, immutable",
+	} {
+		rec := do(v, "GET", path, "")
+		if rec.Code != 200 || rec.Header().Get("Cache-Control") != cache {
+			t.Errorf("%s = %d, Cache-Control %q", path, rec.Code, rec.Header().Get("Cache-Control"))
+		}
+		if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("%s headers %v", path, rec.Header())
+		}
+	}
+	if rec := do(v, "POST", "/keepsafe.wasm", ""); rec.Code != http.StatusLocked {
+		t.Errorf("POST to an app file = %d, want 423", rec.Code)
+	}
+}
+
+func TestIdentityAnswersOwnerEmail(t *testing.T) {
+	rec := do(&fakeVault{status: vault.Status{Locked: true}}, "GET", "/identity", "")
+	if rec.Code != 200 || rec.Body.String() != owner {
+		t.Errorf("/identity = %d %q", rec.Code, rec.Body)
 	}
 }
 
@@ -161,7 +196,7 @@ func TestSessionHandlers(t *testing.T) {
 
 	request := httptest.NewRequest("DELETE", "/session", nil)
 	request.Header.Set(sessionHeader, "abc")
-	if rec := serve(Handler(v), request); rec.Code != http.StatusNoContent || len(v.ended) != 1 || v.ended[0] != "abc" {
+	if rec := serve(Handler(v, app), request); rec.Code != http.StatusNoContent || len(v.ended) != 1 || v.ended[0] != "abc" {
 		t.Errorf("end = %d, ended %v", rec.Code, v.ended)
 	}
 }
@@ -172,7 +207,7 @@ func download(v Vault, byteRange string) *httptest.ResponseRecorder {
 	if byteRange != "" {
 		request.Header.Set("Range", byteRange)
 	}
-	return serve(Handler(v), request)
+	return serve(Handler(v, app), request)
 }
 
 func TestDownloadAsksTheVaultAndSendsWhatItSealed(t *testing.T) {

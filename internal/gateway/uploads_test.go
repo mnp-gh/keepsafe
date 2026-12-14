@@ -22,7 +22,7 @@ func uploadRequest(method, path, body string, header map[string]string) *http.Re
 
 func TestCreateAnswersWithTheUploadURL(t *testing.T) {
 	v := &fakeVault{created: vault.Created{Upload: "u1", Sealed: []byte("sealed")}}
-	rec := serve(Handler(v), uploadRequest("POST", "/uploads", "sealed body", nil))
+	rec := serve(Handler(v, app), uploadRequest("POST", "/uploads", "sealed body", nil))
 	if rec.Code != http.StatusCreated || rec.Header().Get("Location") != "/uploads/u1" || rec.Body.String() != "sealed" {
 		t.Errorf("= %d, Location %q, %q", rec.Code, rec.Header().Get("Location"), rec.Body)
 	}
@@ -32,23 +32,23 @@ func TestCreateAnswersWithTheUploadURL(t *testing.T) {
 	}
 
 	v.created = vault.Created{Sealed: []byte("skipped")}
-	if rec := serve(Handler(v), uploadRequest("POST", "/uploads", "x", nil)); rec.Code != http.StatusOK || rec.Header().Get("Location") != "" {
+	if rec := serve(Handler(v, app), uploadRequest("POST", "/uploads", "x", nil)); rec.Code != http.StatusOK || rec.Header().Get("Location") != "" {
 		t.Errorf("nothing to send: %d, Location %q", rec.Code, rec.Header().Get("Location"))
 	}
 }
 
 func TestOffsetAndParts(t *testing.T) {
 	v := &fakeVault{offset: 42}
-	rec := serve(Handler(v), uploadRequest("HEAD", "/uploads/u1", "", nil))
+	rec := serve(Handler(v, app), uploadRequest("HEAD", "/uploads/u1", "", nil))
 	if rec.Code != http.StatusNoContent || rec.Header().Get(offsetHeader) != "42" {
 		t.Errorf("HEAD = %d, offset %q", rec.Code, rec.Header().Get(offsetHeader))
 	}
 
-	rec = serve(Handler(v), uploadRequest("PATCH", "/uploads/u1", "part", map[string]string{offsetHeader: "42"}))
+	rec = serve(Handler(v, app), uploadRequest("PATCH", "/uploads/u1", "part", map[string]string{offsetHeader: "42"}))
 	if rec.Code != http.StatusNoContent || rec.Header().Get(offsetHeader) != "46" {
 		t.Errorf("PATCH = %d, offset %q", rec.Code, rec.Header().Get(offsetHeader))
 	}
-	if rec := serve(Handler(v), uploadRequest("PATCH", "/uploads/u1", "part", nil)); rec.Code != http.StatusBadRequest {
+	if rec := serve(Handler(v, app), uploadRequest("PATCH", "/uploads/u1", "part", nil)); rec.Code != http.StatusBadRequest {
 		t.Errorf("PATCH without Upload-Offset = %d", rec.Code)
 	}
 }
@@ -56,7 +56,7 @@ func TestOffsetAndParts(t *testing.T) {
 func TestPartsOver100MBAreRefused(t *testing.T) {
 	v := &fakeVault{}
 	huge := strings.Repeat("x", maxPart+1)
-	rec := serve(Handler(v), uploadRequest("PATCH", "/uploads/u1", huge, map[string]string{offsetHeader: "0"}))
+	rec := serve(Handler(v, app), uploadRequest("PATCH", "/uploads/u1", huge, map[string]string{offsetHeader: "0"}))
 	if rec.Code != http.StatusRequestEntityTooLarge || v.request.Body != nil {
 		t.Errorf("= %d, reached the Vault: %v", rec.Code, v.request.Body != nil)
 	}
@@ -74,7 +74,7 @@ func TestUploadStatuses(t *testing.T) {
 		vault.ErrNoSession:  http.StatusUnauthorized,
 		errors.New("x"):     http.StatusBadGateway,
 	} {
-		rec := serve(Handler(&fakeVault{uploadErr: err}), uploadRequest("POST", "/uploads", "x", nil))
+		rec := serve(Handler(&fakeVault{uploadErr: err}, app), uploadRequest("POST", "/uploads", "x", nil))
 		if rec.Code != want {
 			t.Errorf("%v: %d, want %d", err, rec.Code, want)
 		}

@@ -45,6 +45,18 @@ describe("Session Secret", () => {
   });
 });
 
+describe("Recovery Phrase", () => {
+  it("unwraps with the Unlock Key only for the identity it was wrapped for, and never as a Session Secret", () => {
+    const [privateKey, publicKey] = new TextDecoder().decode(peer(["keypair"])).trim().split("\n");
+    const phrase = "abandon ability able about above absent";
+    const wrapped = keepsafe.wrapRecoveryPhrase(Buffer.from(publicKey, "hex"), phrase, "owner@example.com");
+
+    expect(new TextDecoder().decode(peer(["unwrap-recovery-phrase", privateKey, "owner@example.com"], wrapped))).toBe(phrase);
+    expect(() => peer(["unwrap-recovery-phrase", privateKey, "someone@example.com"], wrapped)).toThrow();
+    expect(() => peer(["unwrap-session-secret", privateKey, "owner@example.com"], wrapped)).toThrow();
+  });
+});
+
 describe("fingerprint", () => {
   it("is the first 128 bits of SHA-256, in groups of four", () => {
     const key = new Uint8Array([1, 2, 3]);
