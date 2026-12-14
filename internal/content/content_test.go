@@ -187,3 +187,25 @@ func TestWriterRefusesTheWrongSize(t *testing.T) {
 		t.Errorf("empty Version: %+v, %v", empty.Version(), err)
 	}
 }
+
+func TestSamePlaintextGetsTheSameKeyedHash(t *testing.T) {
+	key, data := keys.NewMasterKey(), pattern(1000)
+	stored := store(t, &storagetest.Store{}, key, data)
+	writer, _ := NewWriter(key, int64(len(data)), func(int) (io.WriteCloser, error) { return nopCloser{&bytes.Buffer{}}, nil })
+	writer.Write(data)
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !stored.Same(writer.Version()) || stored.ID == writer.Version().ID {
+		t.Error("the same plaintext stored and Staged does not match")
+	}
+	if other := store(t, &storagetest.Store{}, keys.NewMasterKey(), data); stored.Same(other) {
+		t.Error("another drive's hash matches: the hash is not keyed")
+	}
+	if changed := store(t, &storagetest.Store{}, key, pattern(999)); stored.Same(changed) {
+		t.Error("different plaintext matches")
+	}
+	if (Version{}).Same(Version{}) {
+		t.Error("Versions without a hash match")
+	}
+}

@@ -8,10 +8,13 @@ package content
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"slices"
 
@@ -39,6 +42,7 @@ type Version struct {
 	WrappedKey []byte  `json:"wrapped_key"`         // the Data Key, sealed under the Master Key
 	Size       int64   `json:"size"`                // plaintext bytes
 	Chunks     []Chunk `json:"chunks"`
+	Hash       []byte  `json:"hash,omitempty"` // HMAC-SHA256 of the plaintext under the dedup key
 }
 
 // Chunk is one stored piece of a Version.
@@ -50,11 +54,22 @@ type Chunk struct {
 
 // Restored returns a new Version with the same content, sharing this one's
 // Chunks and wrapped Data Key, so nothing is uploaded again.
-func (version Version) Restored() Version {
+func (version Version) Restored() Version { return version.Shared(rand.Text()) }
+
+// Shared is Restored with the new Version's ID given.
+func (version Version) Shared(id string) Version {
 	version.SealedAs = version.sealedID()
-	version.ID = rand.Text()
+	version.ID = id
 	return version
 }
+
+// Same says whether two Versions hold the same plaintext, by their keyed
+// hashes. A Version without a hash matches nothing.
+func (version Version) Same(other Version) bool {
+	return version.Hash != nil && version.Size == other.Size && hmac.Equal(version.Hash, other.Hash)
+}
+
+func newHash(masterKey keys.MasterKey) hash.Hash { return hmac.New(sha256.New, masterKey.DedupKey()) }
 
 // sealedID is the Version ID the Data Key and Chunks were sealed with.
 func (version Version) sealedID() string {
@@ -76,6 +91,8 @@ func Store(ctx context.Context, store storage.Store, masterKey keys.MasterKey, p
 		return Version{}, err
 	}
 	version.WrappedKey = wrapped
+	hashed := newHash(masterKey)
+	plaintext = io.TeeReader(plaintext, hashed)
 
 	for number := 0; int64(number)*chunkPlaintext < size; number++ {
 		chunkSize := min(chunkPlaintext, size-int64(number)*chunkPlaintext)
@@ -92,6 +109,7 @@ func Store(ctx context.Context, store storage.Store, masterKey keys.MasterKey, p
 		}
 		version.Chunks = append(version.Chunks, chunk)
 	}
+	version.Hash = hashed.Sum(nil)
 	return version, nil
 }
 
@@ -101,6 +119,7 @@ func Store(ctx context.Context, store storage.Store, masterKey keys.MasterKey, p
 type Writer struct {
 	version Version
 	dataKey keys.DataKey
+	hash    hash.Hash
 	create  func(number int) (io.WriteCloser, error)
 
 	number      int // Chunks begun so far
@@ -113,7 +132,7 @@ type Writer struct {
 // NewWriter begins a Version of size bytes under a fresh Data Key. create
 // gives the destination for each Chunk, in order, as it is reached.
 func NewWriter(masterKey keys.MasterKey, size int64, create func(number int) (io.WriteCloser, error)) (*Writer, error) {
-	writer := &Writer{version: Version{ID: rand.Text(), Size: size}, dataKey: keys.NewDataKey(), create: create}
+	writer := &Writer{version: Version{ID: rand.Text(), Size: size}, dataKey: keys.NewDataKey(), hash: newHash(masterKey), create: create}
 	wrapped, err := keys.WrapDataKey(masterKey, []byte(writer.version.ID), writer.dataKey)
 	if err != nil {
 		return nil, err
@@ -143,6 +162,7 @@ func (writer *Writer) Write(plaintext []byte) (int, error) {
 		if _, err := writer.chunk.Write(part); err != nil {
 			return written, err
 		}
+		writer.hash.Write(part)
 		written += len(part)
 		writer.left -= int64(len(part))
 		writer.written += int64(len(part))
@@ -181,6 +201,7 @@ func (writer *Writer) closeChunk() error {
 
 // Version is the Version being written. Its ID, wrapped Data Key and Chunks
 // are fixed from the start; the Chunks have no Ref until they are uploaded.
+// Its Hash is set once Close succeeds.
 func (writer *Writer) Version() Version {
 	version := writer.version
 	version.Chunks = slices.Clone(version.Chunks)
@@ -195,7 +216,11 @@ func (writer *Writer) Close() error {
 		writer.closeChunk()
 		return io.ErrUnexpectedEOF
 	}
-	return writer.closeChunk()
+	if err := writer.closeChunk(); err != nil {
+		return err
+	}
+	writer.version.Hash = writer.hash.Sum(nil)
+	return nil
 }
 
 func sealChunk(destination io.Writer, dataKey keys.DataKey, context []byte, plaintext io.Reader, size int64) error {

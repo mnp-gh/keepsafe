@@ -177,10 +177,12 @@ func (files *Files) Run(ctx context.Context) {
 
 // store uploads the Chunks of a Staged Version that are not uploaded yet,
 // then records it. Each Chunk's ref is saved as it is uploaded, so a restart
-// carries on from there.
+// carries on from there. A Version whose plaintext is Stored already
+// uploads nothing and shares that Version's Chunks (#56).
 func (files *Files) store(ctx context.Context, version staging.Version) error {
+	_, duplicate := files.duplicate(version.Version)
 	for number, chunk := range version.Chunks {
-		if chunk.Ref != "" {
+		if chunk.Ref != "" || duplicate {
 			continue
 		}
 		file, err := files.staging.Chunk(version.ID, number)
@@ -232,11 +234,31 @@ func (files *Files) store(ctx context.Context, version staging.Version) error {
 		changes = append(changes, journal.Change{Kind: journal.Create, Entry: version.Entry, Parent: version.Parent, Name: version.Name})
 	}
 	stored := version.Version
+	match, duplicate := files.duplicate(version.Version)
+	if duplicate {
+		stored = match.Shared(version.ID) // the same ID, so a restart can tell it was recorded
+	} else if slices.ContainsFunc(stored.Chunks, func(chunk content.Chunk) bool { return chunk.Ref == "" }) {
+		return errors.New("files: the identical Version is gone; uploading this one after all")
+	}
 	changes = append(changes, journal.Change{Kind: journal.NewVersion, Entry: version.Entry, Version: &stored})
 	if err := files.drive.Record(ctx, changes...); err != nil {
 		return err
 	}
+	if duplicate {
+		files.deleteUploaded(ctx, version) // what it uploaded before a restart, now unused
+	}
 	return files.staging.Remove(version.ID)
+}
+
+// duplicate finds a Stored Version, not Damaged, holding the same
+// plaintext as version.
+func (files *Files) duplicate(version content.Version) (content.Version, bool) {
+	for _, stored := range files.drive.Index.Versions() {
+		if version.Same(stored) && !slices.ContainsFunc(files.drive.Damaged, func(damaged content.Version) bool { return damaged.ID == stored.ID }) {
+			return stored, true
+		}
+	}
+	return content.Version{}, false
 }
 
 // unlessDiscarded is err, unless the Version was discarded meanwhile, which
