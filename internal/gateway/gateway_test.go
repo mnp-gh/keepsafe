@@ -227,7 +227,7 @@ func TestEndToEnd(t *testing.T) {
 	key := keys.NewMasterKey()
 	keyCheck, _ := keys.SealKeyCheck(key)
 	unlockKey, _ := keys.NewUnlockKey()
-	real := vault.New(keyCheck, func() (hpke.PrivateKey, error) { return unlockKey, nil }, nil, nil)
+	real := vault.New(vault.Config{KeyCheck: keyCheck, UnlockKey: func() (hpke.PrivateKey, error) { return unlockKey, nil }})
 	t.Cleanup(real.Lock)
 
 	wrapped, err := transport.WrapRecoveryPhrase(do(real, "GET", "/unlock-key", "").Body.Bytes(), key.RecoveryPhrase(), owner)

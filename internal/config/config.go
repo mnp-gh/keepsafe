@@ -28,6 +28,9 @@ type Config struct {
 	// StagingCapGB is the most Staging holds on disk, in GB, before saves
 	// are refused until the Gateway catches up. It defaults to 30.
 	StagingCapGB int64 `json:"staging_cap_gb"`
+	// CacheGB is the most the read cache keeps on disk, in GB. It defaults
+	// to 20.
+	CacheGB int64 `json:"cache_gb"`
 }
 
 // Providers is a section holding exactly one provider's own section, named
@@ -81,6 +84,9 @@ func Load(path string) (Config, error) {
 	if cfg.StagingCapGB == 0 {
 		cfg.StagingCapGB = 30
 	}
+	if cfg.CacheGB == 0 {
+		cfg.CacheGB = 20
+	}
 	return cfg, cfg.validate()
 }
 
@@ -96,6 +102,8 @@ func (cfg Config) validate() error {
 		return fmt.Errorf("config: storage needs exactly one Storage Backend section, found %d", len(cfg.Storage))
 	case cfg.StagingCapGB < 0:
 		return errors.New("config: staging_cap_gb must be positive")
+	case cfg.CacheGB < 0:
+		return errors.New("config: cache_gb must be positive")
 	}
 	return nil
 }
@@ -112,6 +120,12 @@ func (cfg Config) StagingDir() string { return filepath.Join(cfg.DataDir, "stagi
 
 // StagingCap is StagingCapGB in bytes.
 func (cfg Config) StagingCap() int64 { return cfg.StagingCapGB << 30 }
+
+// CacheDir holds the read cache.
+func (cfg Config) CacheDir() string { return filepath.Join(cfg.DataDir, "cache") }
+
+// CacheBytes is CacheGB in bytes.
+func (cfg Config) CacheBytes() int64 { return cfg.CacheGB << 30 }
 
 // ControlSocketPath is the local socket `keepsafe lock` talks to.
 func (cfg Config) ControlSocketPath() string { return filepath.Join(cfg.DataDir, "control.sock") }
