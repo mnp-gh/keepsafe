@@ -11,7 +11,8 @@ Recovery Phrase (24 words) ──► Master Key (256 bit)
   ├─► backend keys     ──► seal each Storage Backend's credentials on disk
   ├─► key-check key    ──► seals a known constant so Unlock can reject a wrong phrase
   ├─► transport key pair ──► receives browsers' wrapped Session Secrets
-  └─► staging key      ──► seals the Staging Manifest on the Gateway's disk
+  ├─► staging key      ──► seals the Staging Manifest on the Gateway's disk
+  └─► dedup key        ──► keys the hash of each Version's plaintext
 Data Key (random, one per Version) ──► seals that Version's Chunks, Staged or Stored
 Unlock Key (random, not derived) ──► receives the browser's wrapped Recovery Phrase
 ```
@@ -30,6 +31,7 @@ Each sealed object also gets two fresh layer keys (AES-256-GCM and XChaCha20-Pol
 | Transport key pair | HPKE `DeriveKeyPair` on HKDF(Master Key, `keepsafe/v1/transport-kem`), KEM `MLKEM768X25519` | Private half: derived when needed, never kept. Public half: served at `GET /transport-key` while Unlocked; its fingerprint (first 128 bits of SHA-256) is printed by `init` and `keepsafe fingerprint`, and pinned by the browser. | Wrapped Session Secrets (ADR-0006) | Re-derivable | Session Secrets recorded in transit can be unwrapped | M2b |
 | Session Secret | 256 random bits per browser session, made in the browser | Browser memory; the Gateway holds it in a slot of one shared pinned page until the session ends or it Locks | All uploads and downloads of that session, in transit. Wrapped with HPKE (`HKDFSHA256`, `AES256GCM`, the Owner's Access identity in `info`); per-object keys are HKDF(Session Secret, `keepsafe/v1/transport/upload` or `/download` + object id) | The session restarts | That session's recorded traffic is readable | Wrap and key derivation M2b; sessions M4 done |
 | Staging key | HKDF(Master Key, `keepsafe/v1/staging`) | Memory only | The Staging Manifest: each Staged Version's wrapped Data Key, parent, name and starting Version. Staged content itself is sealed under its own Data Key as it arrives, so plaintext never reaches disk. | Re-derivable; Staged Versions resume Storing after the next Unlock | Names and layout of Staged files readable from the disk | M4 |
+| Dedup key | HKDF(Master Key, `keepsafe/v1/dedup`) | Memory only | Keys an HMAC-SHA256 of each Version's whole plaintext, kept only inside sealed Journal Records, so an identical save shares Chunks instead of uploading again | Re-derivable | Nothing: the hashes stay sealed; without the key they can't be used to test guesses of content | M4 |
 | Unlock Key pair | Random HPKE key pair, KEM `MLKEM768X25519`, made by `keepsafe init`. **Not derived from the Master Key.** | Private half: the Gateway's data directory, unsealed (a Locked Gateway must use it). Public half: served while Locked at `GET /unlock-key`; its fingerprint is printed by `init` and pinned by the browser. | The Recovery Phrase on its way to `POST /unlock` (ADR-0008) | Make a new one with `keepsafe unlock-key rotate`; every browser re-pins | Alone, nothing. Together with a recording of an Unlock request, the Master Key. | M4 done |
 
 Rotating the Master Key (a Rekey) is not in v1. The header's Master Key epoch is the hook for it.

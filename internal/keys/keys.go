@@ -37,6 +37,7 @@ const (
 	contentLabel    = "keepsafe/v1/store-name/content"
 	journalLabel    = "keepsafe/v1/store-name/journal"
 	stagingLabel    = "keepsafe/v1/staging"
+	dedupLabel      = "keepsafe/v1/dedup"
 
 	purposeDataKey  = "data-key"
 	purposeKeyCheck = "key-check"
@@ -71,6 +72,10 @@ func (key MasterKey) BackendKey(backend string) []byte { return key.derive(backe
 
 // StagingKey seals the Staging Manifest on the Gateway's disk.
 func (key MasterKey) StagingKey() []byte { return key.derive(stagingLabel) }
+
+// DedupKey keys the hash of each Version's plaintext, so identical saves
+// can share Chunks while the Storage Backend can't test guesses of content.
+func (key MasterKey) DedupKey() []byte { return key.derive(dedupLabel) }
 
 // ContentStoreName and JournalStoreName name the drive's two Stores
 // (ADR-0007). They look random to the Storage Backend, but a Gateway

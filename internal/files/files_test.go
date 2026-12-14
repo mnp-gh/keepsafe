@@ -3,6 +3,7 @@ package files
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -267,5 +268,81 @@ func TestChildFindsStoredAndStagedNamesOutsideTheTrash(t *testing.T) {
 	}
 	if _, ok := f.Child("", "old.txt"); ok {
 		t.Error("found a name in the Trash")
+	}
+}
+
+func (f *testFiles) newest(t *testing.T, id journal.EntryID) content.Version {
+	t.Helper()
+	entry, _ := f.drive.Index.Entry(id)
+	return entry.Versions[len(entry.Versions)-1].Version
+}
+
+func TestIdenticalContentIsStoredOnce(t *testing.T) {
+	f := newFiles(t)
+	contentStore := f.backend.Named(f.key.ContentStoreName())
+	first := f.newFile(t, "", "a.txt", "same bytes")
+	f.storeAll(t)
+	objects := count(contentStore)
+
+	second := f.newFile(t, "", "b.txt", "same bytes")
+	f.storeAll(t)
+	if count(contentStore) != objects {
+		t.Errorf("uploaded %d Chunks for identical content", count(contentStore)-objects)
+	}
+	a, b := f.newest(t, first), f.newest(t, second)
+	if b.Chunks[0].Ref != a.Chunks[0].Ref || b.SealedAs != a.ID || b.ID == a.ID {
+		t.Errorf("not shared: %+v vs %+v", b, a)
+	}
+	if got := f.read(t, second); got != "same bytes" {
+		t.Errorf("read %q", got)
+	}
+
+	f.newFile(t, "", "c.txt", "other bytes")
+	f.storeAll(t)
+	if count(contentStore) != objects+1 {
+		t.Error("different content was not uploaded")
+	}
+}
+
+func TestADuplicateFoundAfterARestartDeletesWhatItUploaded(t *testing.T) {
+	f := newFiles(t)
+	contentStore := f.backend.Named(f.key.ContentStoreName())
+	staged := f.newFile(t, "", "a.txt", "same bytes")
+	version := f.staging.Versions()[0]
+	file, _ := f.staging.Chunk(version.ID, 0)
+	partial, _ := contentStore.Put(t.Context(), version.Chunks[0].ID, file, version.Chunks[0].Size)
+	file.Close()
+	f.staging.Uploaded(version.ID, 0, partial)
+
+	// Meanwhile the same content was Stored under another file.
+	other, err := content.Store(t.Context(), f.drive.Content, f.key, strings.NewReader("same bytes"), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.drive.Record(t.Context(),
+		journal.Change{Kind: journal.Create, Entry: "other", Name: "other.txt"},
+		journal.Change{Kind: journal.NewVersion, Entry: "other", Version: &other})
+
+	f.storeAll(t)
+	if contentStore.Data(partial) != nil {
+		t.Error("the Chunk uploaded before finding the duplicate was kept")
+	}
+	if got := f.read(t, staged); got != "same bytes" {
+		t.Errorf("read %q", got)
+	}
+}
+
+func TestDamagedVersionsAreNotSharedWith(t *testing.T) {
+	f := newFiles(t)
+	contentStore := f.backend.Named(f.key.ContentStoreName())
+	first := f.newFile(t, "", "a.txt", "same bytes")
+	f.storeAll(t)
+	f.drive.Damaged = []content.Version{f.newest(t, first)}
+	objects := count(contentStore)
+
+	f.newFile(t, "", "b.txt", "same bytes")
+	f.storeAll(t)
+	if count(contentStore) != objects+1 {
+		t.Error("shared Chunks with a Damaged Version")
 	}
 }

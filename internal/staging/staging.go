@@ -336,6 +336,7 @@ func (upload *Upload) Write(plaintext []byte) (int, error) { return upload.write
 func (upload *Upload) Commit() error {
 	err := upload.writer.Close()
 	if err == nil {
+		upload.version.Version = upload.writer.Version() // now with its hash
 		upload.version.Staged = time.Now()
 		err = upload.staging.edit(func(versions []Version) ([]Version, error) {
 			return append(versions, upload.version), nil
