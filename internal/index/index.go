@@ -33,6 +33,10 @@ type Version struct {
 	Added time.Time `json:"added"`
 }
 
+// ErrDoesNotFit means a Change was refused because it doesn't fit the
+// Index, such as a move into the folder itself or a Purge outside the Trash.
+var ErrDoesNotFit = errors.New("index: does not fit")
+
 // Index implements journal.State.
 type Index struct {
 	mu      sync.RWMutex
@@ -72,7 +76,10 @@ func (index *Index) Fits(changes ...journal.Change) error {
 		trial.entries[id] = &copied
 	}
 	index.mu.RUnlock()
-	return trial.Apply(journal.Record{Time: time.Now(), Changes: changes}) // a zero time would make Delete a no-op
+	if err := trial.Apply(journal.Record{Time: time.Now(), Changes: changes}); err != nil { // a zero time would make Delete a no-op
+		return fmt.Errorf("%w: %w", ErrDoesNotFit, err)
+	}
+	return nil
 }
 
 // Apply skips any Change that doesn't fit the Index, and reports it.

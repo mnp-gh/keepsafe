@@ -35,6 +35,8 @@ type fakeVault struct {
 	downloadErr error
 	requested   vault.DownloadRequest
 
+	fakeEntries
+
 	created   vault.Created
 	uploadErr error
 	request   vault.Request // the last sealed-body request

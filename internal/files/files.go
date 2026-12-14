@@ -285,3 +285,57 @@ func (files *Files) Child(parent journal.EntryID, name string) (Entry, bool) {
 	}
 	return Entry{}, false
 }
+
+// MakeFolder makes a folder named name in parent and returns its ID.
+// Folders are journaled at once, so a Staged file's folder is always Stored.
+func (files *Files) MakeFolder(ctx context.Context, parent journal.EntryID, name string) (journal.EntryID, error) {
+	if !files.isFolder(parent) {
+		return "", ErrNotFolder
+	}
+	id := journal.EntryID(rand.Text())
+	return id, files.drive.Record(ctx, journal.Change{Kind: journal.Create, Entry: id, Parent: parent, Name: name, Folder: true})
+}
+
+// Restore brings a Stored file or folder back from the Trash.
+func (files *Files) Restore(ctx context.Context, id journal.EntryID) error {
+	return files.stored(id, func() error { return files.drive.Restore(ctx, id) })
+}
+
+// Purge is Delete Permanently: it removes an Entry in the Trash for good.
+func (files *Files) Purge(ctx context.Context, id journal.EntryID) error {
+	return files.stored(id, func() error { return files.drive.Purge(ctx, id) })
+}
+
+// EmptyTrash Purges everything in the Trash.
+func (files *Files) EmptyTrash(ctx context.Context) error {
+	var ids []journal.EntryID
+	for _, entry := range files.drive.Index.Entries() {
+		if !entry.Trashed.IsZero() {
+			ids = append(ids, entry.ID)
+		}
+	}
+	return files.drive.Purge(ctx, ids...)
+}
+
+// RestoreVersion makes an earlier Stored Version of a file its newest.
+func (files *Files) RestoreVersion(ctx context.Context, id journal.EntryID, versionID string) error {
+	return files.stored(id, func() error { return files.drive.RestoreVersion(ctx, id, versionID) })
+}
+
+// Mirror marks a folder as a Mirrored Folder, or unmarks it.
+func (files *Files) Mirror(ctx context.Context, id journal.EntryID, marked bool) error {
+	return files.stored(id, func() error {
+		if marked {
+			return files.drive.Mirror(ctx, id)
+		}
+		return files.drive.Record(ctx, journal.Change{Kind: journal.Unmirror, Entry: id})
+	})
+}
+
+// stored runs change if id is a Stored Entry.
+func (files *Files) stored(id journal.EntryID, change func() error) error {
+	if _, ok := files.drive.Index.Entry(id); !ok {
+		return ErrNotFound
+	}
+	return change()
+}

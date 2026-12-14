@@ -1,0 +1,96 @@
+package gateway
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"keepsafe/internal/vault"
+)
+
+// fakeEntries records each Files API call as "Method args..." and answers
+// with answer and err.
+type fakeEntries struct {
+	calls  []string
+	answer []byte
+	err    error
+}
+
+func (f *fakeEntries) did(call string, args ...any) ([]byte, error) {
+	f.calls = append(f.calls, strings.TrimSpace(call+" "+fmt.Sprint(args...)))
+	return f.answer, f.err
+}
+
+func (f *fakeEntries) ListChildren(_ vault.Request, parent string) ([]byte, error) {
+	return f.did("ListChildren", parent)
+}
+func (f *fakeEntries) ListTrash(vault.Request) ([]byte, error) { return f.did("ListTrash") }
+func (f *fakeEntries) MakeFolder(_ context.Context, _ vault.Request, parent string) ([]byte, error) {
+	return f.did("MakeFolder", parent)
+}
+func (f *fakeEntries) Rename(_ context.Context, _ vault.Request, entry string) ([]byte, error) {
+	return f.did("Rename", entry)
+}
+func (f *fakeEntries) Move(_ context.Context, _ vault.Request, entry string) ([]byte, error) {
+	return f.did("Move", entry)
+}
+func (f *fakeEntries) Delete(_ context.Context, _ vault.Request, entry string) ([]byte, error) {
+	return f.did("Delete", entry)
+}
+func (f *fakeEntries) Restore(_ context.Context, _ vault.Request, entry string) ([]byte, error) {
+	return f.did("Restore", entry)
+}
+func (f *fakeEntries) Purge(_ context.Context, _ vault.Request, entry string) ([]byte, error) {
+	return f.did("Purge", entry)
+}
+func (f *fakeEntries) EmptyTrash(context.Context, vault.Request) ([]byte, error) {
+	return f.did("EmptyTrash")
+}
+func (f *fakeEntries) ListVersions(_ vault.Request, entry string) ([]byte, error) {
+	return f.did("ListVersions", entry)
+}
+func (f *fakeEntries) RestoreVersion(_ context.Context, _ vault.Request, entry, version string) ([]byte, error) {
+	return f.did("RestoreVersion", entry+" "+version)
+}
+func (f *fakeEntries) Mirror(_ context.Context, _ vault.Request, entry string, marked bool) ([]byte, error) {
+	return f.did("Mirror", entry+" "+fmt.Sprint(marked))
+}
+
+func TestEachRouteReachesItsOperation(t *testing.T) {
+	for route, want := range map[string]string{
+		"POST /entries/root/children":        "ListChildren root",
+		"POST /entries/e/folders":            "MakeFolder e",
+		"POST /entries/e/rename":             "Rename e",
+		"POST /entries/e/move":               "Move e",
+		"DELETE /entries/e":                  "Delete e",
+		"POST /entries/e/restore":            "Restore e",
+		"POST /entries/e/purge":              "Purge e",
+		"POST /trash":                        "ListTrash",
+		"DELETE /trash":                      "EmptyTrash",
+		"GET /entries/e/versions":            "ListVersions e",
+		"POST /entries/e/versions/v/restore": "RestoreVersion e v",
+		"PUT /entries/e/mirror":              "Mirror e true",
+		"DELETE /entries/e/mirror":           "Mirror e false",
+	} {
+		v := &fakeVault{}
+		method, path, _ := strings.Cut(route, " ")
+		rec := serve(Handler(v), uploadRequest(method, path, "sealed", nil))
+		if rec.Code != http.StatusNoContent || len(v.calls) != 1 || v.calls[0] != want {
+			t.Errorf("%s: %d, called %q", route, rec.Code, v.calls)
+		}
+	}
+}
+
+func TestSealedAnswersAndRefusals(t *testing.T) {
+	v := &fakeVault{fakeEntries: fakeEntries{answer: []byte("sealed page")}}
+	rec := serve(Handler(v), uploadRequest("POST", "/trash", "", nil))
+	if rec.Code != http.StatusOK || rec.Body.String() != "sealed page" || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("= %d %q", rec.Code, rec.Body)
+	}
+	v = &fakeVault{fakeEntries: fakeEntries{err: vault.ErrRefused}}
+	if rec := serve(Handler(v), uploadRequest("POST", "/entries/e/move", "", nil)); rec.Code != http.StatusConflict {
+		t.Errorf("refused move = %d", rec.Code)
+	}
+}

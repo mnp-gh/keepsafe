@@ -16,7 +16,8 @@ import (
 // Retention is how long the Trash and superseded Versions are kept.
 const Retention = 30 * 24 * time.Hour
 
-var errNoEntry = errors.New("drive: no such Entry")
+// ErrNotFound means there is no such Entry, or no such Version of it.
+var ErrNotFound = errors.New("drive: no such Entry or Version")
 
 // Record checks changes against the Index, records them in the Journal, and
 // then deletes the Chunks no Version refers to any more. Every alteration of
@@ -76,7 +77,7 @@ func (drive *Drive) Restore(ctx context.Context, id journal.EntryID) error {
 	defer drive.mu.Unlock()
 	entry, ok := drive.Index.Entry(id)
 	if !ok {
-		return errNoEntry
+		return ErrNotFound
 	}
 	path := []index.Entry{entry}
 	for _, ancestor := range drive.Index.Ancestors(id) {
@@ -132,11 +133,11 @@ func (drive *Drive) RestoreVersion(ctx context.Context, id journal.EntryID, vers
 	defer drive.mu.Unlock()
 	entry, ok := drive.Index.Entry(id)
 	if !ok {
-		return errNoEntry
+		return ErrNotFound
 	}
 	at := slices.IndexFunc(entry.Versions, func(version index.Version) bool { return version.ID == versionID })
 	if at < 0 {
-		return errors.New("drive: no such Version")
+		return ErrNotFound
 	}
 	restored := entry.Versions[at].Restored()
 	return drive.record(ctx, []journal.Change{{Kind: journal.NewVersion, Entry: id, Version: &restored}})
