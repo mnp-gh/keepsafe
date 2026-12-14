@@ -10,6 +10,7 @@ import (
 	"keepsafe/internal/content"
 	"keepsafe/internal/index"
 	"keepsafe/internal/journal"
+	"keepsafe/internal/seal"
 	"keepsafe/internal/session"
 	"keepsafe/internal/transport"
 )
@@ -114,6 +115,14 @@ func (vault *Vault) Download(ctx context.Context, request DownloadRequest) (Down
 	masterKey := vault.masterKey()
 	vault.mu.Unlock()
 	plaintext, err := content.Read(ctx, opened.Content, masterKey, version, start, length)
+	if (errors.Is(err, seal.ErrAuth) || errors.Is(err, seal.ErrMalformed) || errors.Is(err, seal.ErrUnsupported)) && vault.cache != nil {
+		// A cached block may be bad: drop the Version's Chunks from the
+		// cache and read once more from the Storage Backend.
+		for _, chunk := range version.Chunks {
+			vault.cache.Forget(chunk.Ref)
+		}
+		plaintext, err = content.Read(ctx, opened.Content, masterKey, version, start, length)
+	}
 	clear(masterKey[:])
 	if err != nil {
 		return Download{}, err

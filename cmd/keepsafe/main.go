@@ -27,6 +27,7 @@ import (
 
 	"keepsafe/internal/auth"
 	"keepsafe/internal/auth/cloudflare"
+	"keepsafe/internal/cache"
 	"keepsafe/internal/config"
 	"keepsafe/internal/gateway"
 	"keepsafe/internal/guard"
@@ -196,15 +197,24 @@ func serve(cfg config.Config) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	unlockKey := func() (hpke.PrivateKey, error) { return readUnlockKey(cfg) }
-	keeper := vault.New(keyCheck, unlockKey, func(key keys.MasterKey) storage.Backend {
-		backend, err := newBackend(key)
-		if err != nil {
-			return failedBackend{err}
-		}
-		return backend
-	}, func(key keys.MasterKey) (*staging.Staging, error) {
-		return staging.Open(cfg.StagingDir(), cfg.StagingCap(), key)
+	readCache, err := cache.Open(cfg.CacheDir(), cfg.CacheBytes())
+	if err != nil {
+		return err
+	}
+	keeper := vault.New(vault.Config{
+		KeyCheck:  keyCheck,
+		UnlockKey: func() (hpke.PrivateKey, error) { return readUnlockKey(cfg) },
+		NewBackend: func(key keys.MasterKey) storage.Backend {
+			backend, err := newBackend(key)
+			if err != nil {
+				return failedBackend{err}
+			}
+			return backend
+		},
+		NewStaging: func(key keys.MasterKey) (*staging.Staging, error) {
+			return staging.Open(cfg.StagingDir(), cfg.StagingCap(), key)
+		},
+		Cache: readCache,
 	})
 
 	os.Remove(cfg.ControlSocketPath())

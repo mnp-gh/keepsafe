@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"keepsafe/internal/cache"
 	"keepsafe/internal/content"
 	"keepsafe/internal/drive"
 	"keepsafe/internal/files"
@@ -36,6 +37,7 @@ type Vault struct {
 	unlockKey  func() (hpke.PrivateKey, error)
 	newBackend func(keys.MasterKey) storage.Backend
 	newStaging func(keys.MasterKey) (*staging.Staging, error)
+	cache      *cache.Cache // nil for none
 	now        func() time.Time
 
 	mu        sync.Mutex
@@ -52,17 +54,29 @@ type Vault struct {
 	index      string        // "not loaded", "rebuilding", "ready ..." or an error
 }
 
-// New returns a Locked Vault. keyCheck is the sealed key check written by
-// `keepsafe init`, or nil if the drive has not been initialised. unlockKey
-// reads the Unlock Key each time it is needed. newBackend makes the Storage
-// Backend connection that is opened on each Unlock, and newStaging opens
-// Staging alongside the drive.
-func New(keyCheck []byte, unlockKey func() (hpke.PrivateKey, error), newBackend func(keys.MasterKey) storage.Backend, newStaging func(keys.MasterKey) (*staging.Staging, error)) *Vault {
+// Config is what a Vault is made from.
+type Config struct {
+	// KeyCheck is the sealed key check written by `keepsafe init`, or nil if
+	// the drive has not been initialised.
+	KeyCheck []byte
+	// UnlockKey reads the Unlock Key each time it is needed.
+	UnlockKey func() (hpke.PrivateKey, error)
+	// NewBackend makes the Storage Backend connection opened on each Unlock.
+	NewBackend func(keys.MasterKey) storage.Backend
+	// NewStaging opens Staging alongside the drive.
+	NewStaging func(keys.MasterKey) (*staging.Staging, error)
+	// Cache is the read cache, or nil for none.
+	Cache *cache.Cache
+}
+
+// New returns a Locked Vault.
+func New(config Config) *Vault {
 	return &Vault{
-		keyCheck:   keyCheck,
-		unlockKey:  unlockKey,
-		newBackend: newBackend,
-		newStaging: newStaging,
+		keyCheck:   config.KeyCheck,
+		unlockKey:  config.UnlockKey,
+		newBackend: config.NewBackend,
+		newStaging: config.NewStaging,
+		cache:      config.Cache,
 		now:        time.Now,
 		failures:   map[string]*failure{},
 		connection: "disconnected",
@@ -168,11 +182,23 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	for _, version := range staged.Versions() {
 		stagedVersions = append(stagedVersions, version.Version)
 	}
+	if vault.cache != nil {
+		backend = vault.cache.Backend(backend, key.ContentStoreName())
+	}
 	opened, err := drive.Open(ctx, backend, key, stagedVersions)
 	if err != nil {
 		log.Printf("Index: %v", err)
 		vault.setDrive(ctx, "error: "+err.Error(), nil, nil, nil)
 		return
+	}
+	if vault.cache != nil { // a crash between a Purge and its cache removal leaves nothing behind
+		referenced := map[string]bool{}
+		for _, version := range append(opened.Index.Versions(), stagedVersions...) {
+			for _, chunk := range version.Chunks {
+				referenced[chunk.Ref] = true
+			}
+		}
+		vault.cache.Keep(referenced)
 	}
 	state := "ready"
 	for _, version := range opened.Damaged {

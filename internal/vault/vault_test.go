@@ -40,8 +40,12 @@ func newVault(t *testing.T) *testVault {
 	}
 	dir := stagingDir(t)
 	v := &testVault{master: key, unlockKey: unlockKey, clock: time.Unix(1_000_000, 0), staging: dir}
-	v.Vault = New(keyCheck, func() (hpke.PrivateKey, error) { return v.unlockKey, nil }, nil, func(key keys.MasterKey) (*staging.Staging, error) {
-		return staging.Open(dir, 1<<30, key)
+	v.Vault = New(Config{
+		KeyCheck:  keyCheck,
+		UnlockKey: func() (hpke.PrivateKey, error) { return v.unlockKey, nil },
+		NewStaging: func(key keys.MasterKey) (*staging.Staging, error) {
+			return staging.Open(dir, 1<<30, key)
+		},
 	})
 	v.now = func() time.Time { return v.clock }
 	t.Cleanup(v.Lock)
@@ -161,7 +165,7 @@ func TestFailedUnlocksBackOffPerCaller(t *testing.T) {
 }
 
 func TestUnlockBeforeInit(t *testing.T) {
-	v := New(nil, func() (hpke.PrivateKey, error) { return nil, os.ErrNotExist }, nil, nil)
+	v := New(Config{UnlockKey: func() (hpke.PrivateKey, error) { return nil, os.ErrNotExist }})
 	if err := v.Unlock("x", "a"); !errors.Is(err, ErrNotInitialised) {
 		t.Errorf("Unlock = %v", err)
 	}
