@@ -33,6 +33,7 @@ import (
 	"keepsafe/internal/keys"
 	"keepsafe/internal/storage"
 	"keepsafe/internal/storage/telegram"
+	"keepsafe/internal/vault"
 )
 
 const usage = `usage:
@@ -195,7 +196,7 @@ func serve(cfg config.Config) error {
 		return err
 	}
 	unlockKey := func() (hpke.PrivateKey, error) { return readUnlockKey(cfg) }
-	drive := gateway.New(keyCheck, unlockKey, func(key keys.MasterKey) storage.Backend {
+	keeper := vault.New(keyCheck, unlockKey, func(key keys.MasterKey) storage.Backend {
 		backend, err := newBackend(key)
 		if err != nil {
 			return failedBackend{err}
@@ -211,7 +212,7 @@ func serve(cfg config.Config) error {
 	if err := os.Chmod(cfg.ControlSocketPath(), 0o600); err != nil {
 		return err
 	}
-	go http.Serve(control, drive.ControlHandler())
+	go http.Serve(control, gateway.ControlHandler(keeper))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -223,7 +224,7 @@ func serve(cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	handler := auth.RequireOwner(cfg.Auth.Owner, identity, auth.ProtectCSRF(drive.Handler()))
+	handler := auth.RequireOwner(cfg.Auth.Owner, identity, auth.ProtectCSRF(gateway.Handler(keeper)))
 	log.Printf("Gateway Locked, listening on %s", listener.Addr())
 	return gateway.Serve(ctx, listener, handler)
 }

@@ -1,0 +1,151 @@
+package vault
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	"keepsafe/internal/content"
+	"keepsafe/internal/index"
+	"keepsafe/internal/journal"
+	"keepsafe/internal/session"
+	"keepsafe/internal/transport"
+)
+
+// MaxDownload is the most plaintext one download holds; the browser asks
+// again for the rest.
+const MaxDownload = 8 << 20
+
+var (
+	// ErrNoSession means the session is unknown, expired, evicted, ended or
+	// another identity's. The browser opens a new one.
+	ErrNoSession = session.ErrNoSession
+	// ErrNotReady means the Index is still being rebuilt after Unlock.
+	ErrNotReady = errors.New("vault: the Index is not ready yet")
+	// ErrNotFound means there is no such Entry, or no such Version of it.
+	ErrNotFound = errors.New("vault: no such Entry or Version")
+	// ErrRange means the requested range starts outside the Version.
+	ErrRange = errors.New("vault: range outside the Version")
+	// ErrContentMissing means a Chunk is gone from the Storage Backend for
+	// good; retrying won't help.
+	ErrContentMissing = content.ErrContentMissing
+)
+
+// OpenSession takes a Session Secret the browser wrapped to the transport
+// key for email, and keeps it until expires, the end of the identity
+// provider's session. It returns the session's ID, which is not secret.
+func (vault *Vault) OpenSession(wrapped []byte, email string, expires time.Time) (string, error) {
+	vault.mu.Lock()
+	sessions, masterKey := vault.sessions, vault.masterKey()
+	vault.mu.Unlock()
+	defer clear(masterKey[:])
+	if sessions == nil {
+		return "", ErrLocked
+	}
+	transportKey, err := masterKey.TransportKey()
+	if err != nil {
+		return "", err
+	}
+	return sessions.Open(transportKey, wrapped, email, expires)
+}
+
+// EndSession is logout. Ending a session that is already gone does nothing.
+func (vault *Vault) EndSession(id string) {
+	vault.mu.Lock()
+	sessions := vault.sessions
+	vault.mu.Unlock()
+	if sessions != nil {
+		sessions.End(id)
+	}
+}
+
+// Range is a requested plaintext range: from Start to End, inclusive, or to
+// the end of the Version if End is negative.
+type Range struct{ Start, End int64 }
+
+// DownloadRequest names what to download and for whom.
+type DownloadRequest struct {
+	Session, Email string
+	Entry, Version string
+	Path           string // the request path, which the sealed response is bound to
+	Range          Range
+}
+
+// Download is one download response: up to MaxDownload bytes of plaintext
+// from the requested start, sealed for the session and the request.
+type Download struct {
+	Start, Length int64 // the plaintext range it holds
+	Size          int64 // the whole Version's
+	Sealed        []byte
+}
+
+// Download reads the range and seals it (ADR-0006). A Version in the Trash
+// can be downloaded too, so it can be previewed.
+func (vault *Vault) Download(ctx context.Context, request DownloadRequest) (Download, error) {
+	vault.mu.Lock()
+	sessions, opened := vault.sessions, vault.drive
+	vault.mu.Unlock()
+	if sessions == nil {
+		return Download{}, ErrLocked
+	}
+	sessionSecret, err := sessions.Secret(request.Session, request.Email)
+	if err != nil {
+		return Download{}, err
+	}
+	defer clear(sessionSecret)
+	if opened == nil {
+		return Download{}, ErrNotReady
+	}
+
+	entry, _ := opened.Index.Entry(journal.EntryID(request.Entry))
+	at := slices.IndexFunc(entry.Versions, func(version index.Version) bool { return version.ID == request.Version })
+	if at < 0 {
+		return Download{}, ErrNotFound
+	}
+	version := entry.Versions[at].Version
+	start, length, ok := clamp(request.Range, version.Size)
+	if !ok {
+		return Download{}, ErrRange
+	}
+
+	vault.mu.Lock()
+	masterKey := vault.masterKey()
+	vault.mu.Unlock()
+	plaintext, err := content.Read(ctx, opened.Content, masterKey, version, start, length)
+	clear(masterKey[:])
+	if err != nil {
+		return Download{}, err
+	}
+	defer clear(plaintext)
+
+	var sealed bytes.Buffer
+	sealing, err := transport.SealDownload(&sealed, sessionSecret, request.Path, version.ID, start)
+	if err == nil {
+		_, err = sealing.Write(plaintext)
+	}
+	if err == nil {
+		err = sealing.Close()
+	}
+	return Download{Start: start, Length: length, Size: version.Size, Sealed: sealed.Bytes()}, err
+}
+
+// clamp fits a range to a Version of size bytes and to MaxDownload. An
+// empty Version gives an empty range from 0.
+func clamp(want Range, size int64) (start, length int64, ok bool) {
+	if size == 0 && want.Start == 0 {
+		return 0, 0, true
+	}
+	if want.Start < 0 || want.Start >= size {
+		return 0, 0, false
+	}
+	end := size - 1
+	if want.End >= 0 {
+		end = min(want.End, end)
+	}
+	if end < want.Start {
+		return 0, 0, false
+	}
+	return want.Start, min(end-want.Start+1, MaxDownload), true
+}
