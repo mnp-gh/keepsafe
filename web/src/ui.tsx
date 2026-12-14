@@ -1,0 +1,187 @@
+// Small pieces every screen uses: icons, the seal, sheets and notices.
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+
+const paths = {
+  folder: <path d="M3 6.5h6l2 2h10v10H3zM3 10.5h18" />,
+  file: <path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 15.5h6" />,
+  lock: <path d="M5 10.5h14v10H5zM8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5V17" />,
+  unlock: <path d="M5 10.5h14v10H5zM8 10.5V7.5a4 4 0 0 1 7.7-1.5M12 14.5V17" />,
+  more: <path d="M5.5 12h.01M12 12h.01M18.5 12h.01" strokeWidth="3" />,
+  trash: <path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5" />,
+  plus: <path d="M12 5v14M5 12h14" strokeWidth="2" />,
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" strokeWidth="2" />,
+  back: <path d="M15 5l-7 7 7 7" />,
+  chevron: <path d="M9 5l7 7-7 7" />,
+  mirror: <path d="M9 12a4.5 4.5 0 1 1 0 .01M15 12a4.5 4.5 0 1 1 0 .01" />,
+};
+
+export function Icon({ name, size = 24 }: { name: keyof typeof paths; size?: number }) {
+  return (
+    <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {paths[name]}
+    </svg>
+  );
+}
+
+const loops = [0, 30, 60, 90, 120, 150];
+
+/** The guilloche rosette with its word: drawn whole once Stored, dashed while Staged. */
+export function Seal({ state }: { state: "stored" | "staged" }) {
+  return (
+    <span className={`seal seal-${state}`}>
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true">
+        <circle cx="10" cy="10" r="9.4" />
+        {loops.map((turn) => (
+          <ellipse key={turn} cx="10" cy="10" rx="8" ry="3.2" transform={`rotate(${turn} 10 10)`} />
+        ))}
+      </svg>
+      {state === "stored" ? "Stored" : "Staged"}
+    </span>
+  );
+}
+
+/** A bottom sheet on a phone, a centred dialog on a wide screen; closes on Escape or a tap outside. */
+export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!dialog.current?.open) dialog.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className="sheet"
+      aria-label={title}
+      onClose={onClose}
+      onClick={(event) => event.target === dialog.current && dialog.current.close()}
+    >
+      {/* Focus starts on the title, so a tap doesn't land on the first action. */}
+      <h2 className="sheet-title" tabIndex={-1} autoFocus>
+        {title}
+      </h2>
+      {children}
+    </dialog>
+  );
+}
+
+/** A sheet asking yes or no; the yes button names its action. */
+export function Confirm(props: { title: string; body: ReactNode; action: string; danger?: boolean; onConfirm: () => void; onClose: () => void }) {
+  return (
+    <Sheet title={props.title} onClose={props.onClose}>
+      <p className="sheet-body">{props.body}</p>
+      <div className="sheet-actions">
+        <button className="button" onClick={props.onClose}>
+          Cancel
+        </button>
+        <button className={props.danger ? "button danger" : "button primary"} onClick={() => (props.onConfirm(), props.onClose())}>
+          {props.action}
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
+interface Notice {
+  text: string;
+  action?: { label: string; run: () => void };
+}
+
+const NoticeContext = createContext<(notice: Notice) => void>(() => {});
+
+/** Shows one short notice at a time above the tab bar, read out by screen readers. */
+export function Notices({ children }: { children: ReactNode }) {
+  const [notice, setNotice] = useState<Notice | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  return (
+    <NoticeContext.Provider value={setNotice}>
+      {children}
+      <div className="notice" role="status" aria-live="polite">
+        {notice && (
+          <>
+            <span>{notice.text}</span>
+            {notice.action && (
+              <button className="link" onClick={() => (notice.action!.run(), setNotice(null))}>
+                {notice.action.label}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </NoticeContext.Provider>
+  );
+}
+
+export const useNotice = () => useContext(NoticeContext);
+
+const sizes = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+
+export function formatSize(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let unit = 0;
+  for (; bytes >= 1000 && unit < units.length - 1; unit++) bytes /= 1000;
+  return `${sizes.format(bytes)} ${units[unit]}`;
+}
+
+export function formatDate(iso?: string): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleDateString(undefined, sameYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** The words for an error the Owner can act on. */
+export function explain(err: unknown): string {
+  const status = (err as { status?: number }).status;
+  const message = (err as Error).message ?? String(err);
+  switch (status) {
+    case 507:
+      return "The Gateway is catching up. Try again in a little while.";
+    case 503:
+      return "The Gateway is still loading the drive. Try again in a moment.";
+    case 400:
+      return message.includes("name") ? "That name can't be used: it must not be empty, . or .., contain /, or run past 255 bytes." : message;
+    case 404:
+      return "That item is gone. It may have been moved or deleted elsewhere.";
+    case 409:
+      return "That change doesn't fit the drive, such as moving a folder into itself.";
+    case 410:
+      return "This Version's content is missing from storage.";
+    case 502:
+      return "The Gateway couldn't reach storage. Try again.";
+  }
+  return message;
+}
+
+/** The intaglio band: the wordmark, the Gateway's state in words, and whatever the screen adds. */
+export function Header({ locked, actions, children }: { locked?: boolean; actions?: ReactNode; children?: ReactNode }) {
+  return (
+    <header className="band">
+      <div className="band-bar">
+        <span className="wordmark">Keepsafe</span>
+        {actions}
+        {locked !== undefined && (
+          <span className="lock-state">
+            <Icon name={locked ? "lock" : "unlock"} size={20} />
+            {locked ? "Locked" : "Unlocked"}
+          </span>
+        )}
+      </div>
+      {children}
+    </header>
+  );
+}
+
+export function Fingerprint({ value }: { value: string }) {
+  // Groups never break apart, so the Owner can compare them by eye.
+  const groups = value.split("-");
+  return (
+    <code className="fingerprint">
+      {groups.map((group, i) => (
+        <span key={i}>{i < groups.length - 1 ? `${group}-` : group}</span>
+      ))}
+    </code>
+  );
+}

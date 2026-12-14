@@ -94,7 +94,7 @@ Prints the 24-word **Recovery Phrase** once. Write it on paper and keep it in mo
 
 It also prints two **fingerprints**: the Unlock Key's, and the transport key's (ADR-0006). Note both down: when a browser connects for the first time, check that it shows the same values; it then pins them, and a changed fingerprint is a hard error. `keepsafe fingerprint /path/to/config.json` (or `docker exec keepsafe /keepsafe fingerprint /data/config.json`) shows them again: the Unlock Key's always, the transport key's only while the Gateway is Unlocked, since it is derived from the Master Key and never changes.
 
-If you suspect someone has copied `data_dir`, replace the Unlock Key with `keepsafe unlock-key rotate /path/to/config.json`. It prints the new fingerprint; the running Gateway uses the new key at once, and every browser must re-pin it before it can Unlock again.
+If you suspect someone has copied `data_dir`, replace the Unlock Key with `keepsafe unlock-key rotate /path/to/config.json`. It prints the new fingerprint; the running Gateway uses the new key at once, and every browser must re-pin it before it can Unlock again: the web app refuses the changed key until that site's data is cleared in the browser, after which it shows the new fingerprint to confirm.
 
 ## Running
 
@@ -128,7 +128,7 @@ Once connected, the Gateway rebuilds the Index from the Storage Backend (ADR-000
 
 After every start the Gateway is Locked. There are two ways to Unlock:
 
-- **From a browser**, through Cloudflare: the web app's Unlock screen wraps the phrase to the Unlock Key before it leaves the browser, so Cloudflare never sees it (ADR-0008). `POST /unlock` accepts nothing else; a plain phrase is refused. (The web app arrives later in M4.)
+- **From a browser**, through Cloudflare: the web app's Unlock screen wraps the phrase to the Unlock Key before it leaves the browser, so Cloudflare never sees it (ADR-0008). `POST /unlock` accepts nothing else; a plain phrase is refused.
 - **On the Gateway host**, never through Cloudflare:
 
   ```sh

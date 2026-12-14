@@ -6,9 +6,18 @@
     "strict": true,
     "allowJs": false,
     "skipLibCheck": true,
-    "lib": ["ES2022", "DOM"],
-    "types": ["node"],
-    "noEmit": true
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "node"
+    ],
+    "noEmit": true,
+    "jsx": "react-jsx"
   },
-  "include": ["src"]
+  "include": [
+    "src"
+  ]
 }

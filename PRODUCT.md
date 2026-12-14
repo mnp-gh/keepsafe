@@ -1,0 +1,55 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Users
+
+One Owner, the only person who ever signs in. They use the web app mostly on a phone browser (Android, iPhone), and also on a Mac. Their day-to-day job is organising a drive: browsing folders, uploading, downloading, renaming, moving, making folders and deleting, the way they would in the iOS Files app or iCloud Drive.
+
+## Product Purpose
+
+Keepsafe is a personal, iCloud-Drive-like drive whose bytes live encrypted in a Storage Backend (a dedicated Telegram account in v1), fronted by the Gateway, a single Go service reached through a Cloudflare Tunnel. The web app is the browser UI for it. Success: the Owner can do everything a file drive needs from any browser, and recover from mistakes (Trash, Versions) and restarts (Unlock), without Cloudflare ever seeing file contents or names.
+
+## Positioning
+
+Files and their names are encrypted in the browser before they leave it, and the whole drive can be rebuilt from the Storage Backend plus the Owner's 24-word Recovery Phrase. No hosted drive can claim both.
+
+## Operating Context
+
+- The Gateway may be Locked after a restart; the Owner Unlocks it from the browser with the Recovery Phrase.
+- Saves are Staged on the Gateway and Stored to Telegram in the background, so a file has a visible Staged/Stored state.
+- Staging can fill up; the Gateway then answers 507 and the app says "Gateway is catching up".
+- Mirrored Folders are also copied to a Backblaze B2 bucket.
+
+## Capabilities and Constraints
+
+- Browse, upload, download, rename, move, make folders, delete to Trash, restore from Trash, restore a Version, mark a folder Mirrored.
+- Name clashes ask Replace / Keep Both / Skip; concurrent edits produce Conflict Copies.
+- Versions and Trash are kept for 30 days.
+- The browser pins the transport key's and Unlock Key's fingerprints on first use; a changed fingerprint is a hard error.
+- The Session Secret and File Passwords live in memory only, never in browser storage, so a reload starts a new session.
+- Vocabulary follows GLOSSARY.md (Entry, Version, Staged, Stored, Trash, Mirror, Conflict Copy, Unlock, Lock).
+- File Passwords and media previews are out of scope for the first web app (#21).
+
+## Brand Commitments
+
+None yet.
+
+## Evidence on Hand
+
+No real screenshots, logos or user content. Do not invent usage numbers or claims.
+
+## Product Principles
+
+- The tool disappears into the task: familiar file-drive affordances, no invented ones.
+- Always show the truth about safety: Locked/Unlocked, Staged/Stored, and pin failures are stated plainly, never hidden.
+- Mistakes are recoverable and the UI shows how (Trash, Versions).
+- Nothing secret is remembered by the browser beyond the session.
+
+## Accessibility & Inclusion
+
+WCAG 2.2 AA: contrast, full keyboard use, visible focus, screen-reader labels, reduced motion, 44px touch targets.

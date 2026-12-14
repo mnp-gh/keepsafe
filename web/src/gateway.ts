@@ -1,0 +1,235 @@
+// The Gateway's HTTP API as the browser uses it (ADR-0006, ADR-0008): plain
+// calls while Locked, and once Unlocked a session whose every body is sealed.
+import { KeepsafeCrypto } from "./crypto/keepsafe";
+
+/** A Gateway answer that isn't a success. */
+export class GatewayError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly retryAfter = 0, // seconds, from Retry-After
+  ) {
+    super(message);
+  }
+
+  get locked() {
+    return this.status === 423;
+  }
+  /** 507: Staging is full and the Gateway is catching up. */
+  get full() {
+    return this.status === 507;
+  }
+  /** 409 on a name clash, rather than a change that doesn't fit the drive. */
+  get clash() {
+    return this.status === 409 && this.message.includes("already has that name");
+  }
+}
+
+async function check(response: Response): Promise<Response> {
+  if (response.ok) return response;
+  throw new GatewayError(response.status, (await response.text()).trim(), Number(response.headers.get("Retry-After")) || 0);
+}
+
+async function bytes(path: string): Promise<Uint8Array<ArrayBuffer>> {
+  return new Uint8Array(await (await check(await fetch(path))).arrayBuffer());
+}
+
+async function text(path: string): Promise<string> {
+  return (await check(await fetch(path, { cache: "no-store" }))).text();
+}
+
+export interface Status {
+  state: "locked" | "unlocked";
+  storage: string;
+  index: string;
+}
+
+export const status = async (): Promise<Status> => JSON.parse(await text("/status"));
+
+/** What the browser needs before its first sealed call, from plain endpoints. */
+export interface Basics {
+  crypto: KeepsafeCrypto;
+  identity: string; // the Owner's Access email, bound when wrapping
+  csrf: string;
+}
+
+export async function basics(): Promise<Basics> {
+  const [crypto, identity, csrf] = await Promise.all([
+    bytes("/keepsafe.wasm").then((wasm) => KeepsafeCrypto.load(wasm)),
+    text("/identity"),
+    text("/csrf-token"),
+  ]);
+  return { crypto, identity, csrf };
+}
+
+export const unlockKey = () => bytes("/unlock-key");
+export const transportKey = () => bytes("/transport-key");
+
+/** Unlocks with the Recovery Phrase, wrapped to the pinned Unlock Key. */
+export async function unlock({ crypto, identity, csrf }: Basics, key: Uint8Array, phrase: string): Promise<void> {
+  const wrapped = crypto.wrapRecoveryPhrase(key, phrase.trim().toLowerCase().split(/\s+/).join(" "), identity);
+  await check(await fetch("/unlock", { method: "POST", headers: { "X-CSRF-Token": csrf }, body: wrapped }));
+}
+
+// The Files API's shapes (internal/vault/entries.go, uploads.go).
+export interface Entry {
+  id: string;
+  name: string;
+  folder: boolean;
+  state: "stored" | "staged";
+  version?: string;
+  size: number;
+  modified?: string;
+  mirror: boolean;
+  trashed?: string;
+}
+export interface Cursor {
+  folder: boolean;
+  name: string;
+  id: string;
+}
+export interface Page {
+  entries: Entry[];
+  cursor: Cursor | null;
+}
+export interface Version {
+  id: string;
+  size: number;
+  added: string;
+  state: "stored" | "staged";
+}
+/** A name clash's resolution. Replace is for uploads only. */
+export type OnClash = "" | "replace" | "keep_both" | "skip";
+export interface Placed {
+  entry: string;
+  name: string;
+  skipped?: boolean;
+}
+export interface Created {
+  upload?: string;
+  entry: string;
+  skipped?: boolean;
+  conflict?: boolean; // saved as a Conflict Copy
+}
+export interface NewUpload {
+  parent: string;
+  name: string;
+  size: number;
+  entry?: string; // a new Version of this file, based on base
+  base?: string;
+  on_clash: OnClash;
+}
+
+/**
+ * A session: the Session Secret, held in this object's memory only, and
+ * the ID the Gateway gave it. An ended session (401) is reopened once.
+ */
+export class Session {
+  private readonly secret: Uint8Array;
+  private id = "";
+
+  constructor(
+    private readonly basics: Basics,
+    private readonly transportKey: Uint8Array,
+  ) {
+    this.secret = basics.crypto.newSessionSecret();
+  }
+
+  private headers(extra: Record<string, string> = {}): Record<string, string> {
+    return { "X-CSRF-Token": this.basics.csrf, "X-Keepsafe-Session": this.id, ...extra };
+  }
+
+  async open(): Promise<void> {
+    const { crypto, identity } = this.basics;
+    const wrapped = crypto.wrapSessionSecret(this.transportKey, this.secret, identity);
+    this.id = await (await check(await fetch("/session", { method: "POST", headers: this.headers(), body: wrapped }))).text();
+  }
+
+  /** Logs out: ends this session; the Gateway stays Unlocked. */
+  async end(): Promise<void> {
+    await check(await fetch("/session", { method: "DELETE", headers: this.headers() }));
+  }
+
+  /** Locks the Gateway, ending every session. */
+  async lock(): Promise<void> {
+    await check(await fetch("/lock", { method: "POST", headers: this.headers() }));
+  }
+
+  /** Sends a request, reopening the session once if the Gateway lost it. */
+  private async send(request: () => Promise<Response>): Promise<Response> {
+    let response = await request();
+    if (response.status === 401) {
+      await this.open();
+      response = await request();
+    }
+    return check(response);
+  }
+
+  /** A Files API call: the body sealed for this request, the answer opened. */
+  async call<T>(method: string, path: string, body?: unknown): Promise<T | null> {
+    const { crypto } = this.basics;
+    let requestID = "";
+    const response = await this.send(() => {
+      requestID = crypto.newRequestID();
+      const plaintext = new TextEncoder().encode(body === undefined ? "" : JSON.stringify(body));
+      return fetch(path, {
+        method,
+        headers: this.headers({ "X-Keepsafe-Request": requestID }),
+        body: method === "GET" ? undefined : crypto.sealRequest(this.secret, requestID, method, path, plaintext),
+      });
+    });
+    if (response.status === 204) return null;
+    const sealed = new Uint8Array(await response.arrayBuffer());
+    return JSON.parse(new TextDecoder().decode(crypto.openResponse(this.secret, requestID, method, path, sealed)));
+  }
+
+  /** Every page of a listing: a folder's children ("root" is the drive's root), or the Trash. */
+  async list(path: string): Promise<Entry[]> {
+    const entries: Entry[] = [];
+    let cursor: Cursor | null = null;
+    do {
+      const page: Page = (await this.call<Page>("POST", path, { cursor, limit: 1000 }))!;
+      entries.push(...page.entries);
+      cursor = page.cursor;
+    } while (cursor);
+    return entries;
+  }
+
+  /**
+   * Uploads file, sealing each Upload Part in the browser. A Part that fails
+   * is retried from the offset the Gateway reports, a few times.
+   */
+  async upload(file: Blob, create: NewUpload, onProgress: (sent: number) => void): Promise<Created> {
+    const created = (await this.call<Created>("POST", "/uploads", create))!;
+    if (!created.upload) return created;
+    const path = `/uploads/${created.upload}`;
+    let offset = 0;
+    for (let failures = 0; ; ) {
+      try {
+        for await (const part of this.basics.crypto.sealUploadParts(this.secret, created.upload, file, offset)) {
+          const response = await this.send(() =>
+            fetch(path, { method: "PATCH", headers: this.headers({ "Upload-Offset": String(part.offset) }), body: part.sealed }),
+          );
+          offset = Number(response.headers.get("Upload-Offset"));
+          onProgress(offset);
+        }
+        return created;
+      } catch (err) {
+        if ((err instanceof GatewayError && err.status !== 409 && err.status < 500) || ++failures > 3) throw err;
+        offset = Number((await this.send(() => fetch(path, { method: "HEAD", headers: this.headers() }))).headers.get("Upload-Offset"));
+      }
+    }
+  }
+
+  /**
+   * Reads a Version from start, at most 8 MiB per response, opening each in
+   * the browser. It returns the plaintext range and the Version's size.
+   */
+  async read(entry: string, version: string, start: number): Promise<{ data: Uint8Array; size: number }> {
+    const path = `/entries/${entry}/versions/${version}`;
+    const response = await this.send(() => fetch(path, { headers: this.headers({ Range: `bytes=${start}-` }) }));
+    const size = Number(response.headers.get("X-Keepsafe-Range")?.split("/")[1] ?? 0);
+    const sealed = new Uint8Array(await response.arrayBuffer());
+    return { data: this.basics.crypto.openDownload(this.secret, path, version, start, sealed), size };
+  }
+}
