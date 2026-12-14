@@ -1,0 +1,82 @@
+// The browser's encryption: the Gateway's own Go code (cmd/keepsafe-wasm),
+// compiled to WebAssembly, so Cloudflare only ever sees ciphertext
+// (ADR-0006). This module only gives it types and reads files in Parts.
+import "./wasm_exec.js";
+
+// Defined by wasm_exec.js, which ships with the Go toolchain.
+declare class Go {
+  importObject: WebAssembly.Imports;
+  run(instance: WebAssembly.Instance): Promise<void>;
+}
+
+// What cmd/keepsafe-wasm sets on globalThis. Failures come back as Errors.
+interface Wasm {
+  fingerprint(publicKey: Uint8Array): string | Error;
+  wrapSessionSecret(transportKey: Uint8Array, sessionSecret: Uint8Array, identity: string): Uint8Array | Error;
+  sealUploadPart(sessionSecret: Uint8Array, uploadID: string, offset: number, plaintext: Uint8Array): Uint8Array | Error;
+  openDownload(sessionSecret: Uint8Array, path: string, versionID: string, rangeStart: number, sealed: Uint8Array): Uint8Array | Error;
+}
+
+/** Plaintext bytes per Upload Part; the same as transport.UploadPartSize. */
+export const UPLOAD_PART_SIZE = 8 << 20;
+
+export interface UploadPart {
+  offset: number; // where the Part's plaintext starts in the file
+  sealed: Uint8Array;
+}
+
+export class KeepsafeCrypto {
+  private constructor(private readonly wasm: Wasm) {}
+
+  /** Starts the WebAssembly module (public/keepsafe.wasm). */
+  static async load(module: BufferSource): Promise<KeepsafeCrypto> {
+    const go = new Go();
+    const { instance } = await WebAssembly.instantiate(module, go.importObject);
+    void go.run(instance); // settles only if the Go program exits; it sets keepsafeWasm before it waits
+    return new KeepsafeCrypto((globalThis as unknown as { keepsafeWasm: Wasm }).keepsafeWasm);
+  }
+
+  /**
+   * Makes a new Session Secret. Keep it in memory only, never in browser
+   * storage, so a reload starts a new session (ADR-0006).
+   */
+  newSessionSecret(): Uint8Array {
+    return crypto.getRandomValues(new Uint8Array(32));
+  }
+
+  /** The short form of a public key that the Owner compares by eye and the browser pins. */
+  fingerprint(publicKey: Uint8Array): string {
+    return check(this.wasm.fingerprint(publicKey));
+  }
+
+  /** Wraps the Session Secret to the Gateway's transport key, for the Owner's Access identity. */
+  wrapSessionSecret(transportKey: Uint8Array, sessionSecret: Uint8Array, identity: string): Uint8Array {
+    return check(this.wasm.wrapSessionSecret(transportKey, sessionSecret, identity));
+  }
+
+  /**
+   * Reads file in Upload Parts from fromOffset, sealing each for its upload
+   * and offset. One Part is in memory at a time. Pass the offset the Gateway
+   * last accepted to resume, even in a new session.
+   */
+  async *sealUploadParts(sessionSecret: Uint8Array, uploadID: string, file: Blob, fromOffset = 0): AsyncGenerator<UploadPart> {
+    for (let offset = fromOffset; offset < file.size; offset += UPLOAD_PART_SIZE) {
+      const plaintext = new Uint8Array(await file.slice(offset, offset + UPLOAD_PART_SIZE).arrayBuffer());
+      yield { offset, sealed: check(this.wasm.sealUploadPart(sessionSecret, uploadID, offset, plaintext)) };
+    }
+  }
+
+  /**
+   * Opens one download response: the range of a Version starting at
+   * rangeStart, requested at path. It throws if a byte was altered or the
+   * response belongs to another request.
+   */
+  openDownload(sessionSecret: Uint8Array, path: string, versionID: string, rangeStart: number, sealed: Uint8Array): Uint8Array {
+    return check(this.wasm.openDownload(sessionSecret, path, versionID, rangeStart, sealed));
+  }
+}
+
+function check<T>(result: T | Error): T {
+  if (result instanceof Error) throw result;
+  return result;
+}

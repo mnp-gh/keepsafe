@@ -1,0 +1,97 @@
+// Runs the real WebAssembly in Node and checks it against the Gateway's own
+// Go code, played by internal/transport/testdata/peer.
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeAll, describe, expect, it } from "vitest";
+import { KeepsafeCrypto, UPLOAD_PART_SIZE, type UploadPart } from "./keepsafe";
+
+const repo = join(import.meta.dirname, "../../..");
+let keepsafe: KeepsafeCrypto;
+let peerBinary: string;
+
+beforeAll(async () => {
+  keepsafe = await KeepsafeCrypto.load(readFileSync(join(repo, "web/public/keepsafe.wasm")));
+  peerBinary = join(mkdtempSync(join(tmpdir(), "keepsafe-peer-")), "peer");
+  execFileSync("go", ["build", "-o", peerBinary, "./internal/transport/testdata/peer"], { cwd: repo });
+}, 120_000);
+
+function peer(args: (string | number)[], input: Uint8Array = new Uint8Array()): Uint8Array {
+  return execFileSync(peerBinary, args.map(String), { input, stdio: ["pipe", "pipe", "pipe"], maxBuffer: 64 << 20 });
+}
+
+const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
+
+describe("Session Secret", () => {
+  it("is 32 random bytes", () => {
+    const [a, b] = [keepsafe.newSessionSecret(), keepsafe.newSessionSecret()];
+    expect(a).toHaveLength(32);
+    expect(hex(a)).not.toBe(hex(b));
+  });
+
+  it("unwraps on the Gateway only for the identity it was wrapped for", () => {
+    const [privateKey, publicKey] = new TextDecoder().decode(peer(["keypair"])).trim().split("\n");
+    const secret = keepsafe.newSessionSecret();
+    const wrapped = keepsafe.wrapSessionSecret(Buffer.from(publicKey, "hex"), secret, "owner@example.com");
+
+    expect(hex(peer(["unwrap-session-secret", privateKey, "owner@example.com"], wrapped))).toBe(hex(secret));
+    expect(() => peer(["unwrap-session-secret", privateKey, "someone@example.com"], wrapped)).toThrow();
+  });
+
+  it("refuses a public key that isn't one", () => {
+    expect(() => keepsafe.wrapSessionSecret(new Uint8Array(10), keepsafe.newSessionSecret(), "owner@example.com")).toThrow();
+  });
+});
+
+describe("fingerprint", () => {
+  it("is the first 128 bits of SHA-256, in groups of four", () => {
+    const key = new Uint8Array([1, 2, 3]);
+    const digits = createHash("sha256").update(key).digest("hex").slice(0, 32);
+    expect(keepsafe.fingerprint(key)).toBe(digits.match(/.{4}/g)!.join("-"));
+  });
+});
+
+describe("Upload Parts", () => {
+  const file = new Blob([new Uint8Array(2 * UPLOAD_PART_SIZE + 1000).map((_, i) => i % 251)]);
+
+  async function partsOf(secret: Uint8Array, fromOffset?: number): Promise<UploadPart[]> {
+    const parts: UploadPart[] = [];
+    for await (const part of keepsafe.sealUploadParts(secret, "upload-1", file, fromOffset)) parts.push(part);
+    return parts;
+  }
+
+  it("cover the file and open on the Gateway at their own offset only", async () => {
+    const secret = keepsafe.newSessionSecret();
+    const parts = await partsOf(secret);
+    expect(parts.map((part) => part.offset)).toEqual([0, UPLOAD_PART_SIZE, 2 * UPLOAD_PART_SIZE]);
+
+    const opened = parts.map((part) => peer(["open-upload-part", hex(secret), "upload-1", part.offset], part.sealed));
+    expect(Buffer.concat(opened).equals(Buffer.from(await file.arrayBuffer()))).toBe(true);
+    expect(() => peer(["open-upload-part", hex(secret), "upload-1", 0], parts[1].sealed)).toThrow();
+  });
+
+  it("resume from an offset, in a new session", async () => {
+    const parts = await partsOf(keepsafe.newSessionSecret(), UPLOAD_PART_SIZE);
+    expect(parts.map((part) => part.offset)).toEqual([UPLOAD_PART_SIZE, 2 * UPLOAD_PART_SIZE]);
+  });
+});
+
+describe("downloads", () => {
+  const secret = new Uint8Array(32).fill(9);
+  const content = new TextEncoder().encode("a range of a Version ".repeat(10_000));
+  const sealed = () => peer(["seal-download", hex(secret), "/versions/v1", "v1", 4096], content);
+
+  it("open what the Gateway sealed", () => {
+    expect(hex(keepsafe.openDownload(secret, "/versions/v1", "v1", 4096, sealed()))).toBe(hex(content));
+  });
+
+  it("refuse another request's response, or one altered in transit", () => {
+    const response = sealed();
+    expect(() => keepsafe.openDownload(secret, "/versions/v2", "v1", 4096, response)).toThrow();
+    expect(() => keepsafe.openDownload(secret, "/versions/v1", "v1", 0, response)).toThrow();
+    response[response.length - 1] ^= 1;
+    expect(() => keepsafe.openDownload(secret, "/versions/v1", "v1", 4096, response)).toThrow();
+  });
+});

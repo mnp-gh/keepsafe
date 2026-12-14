@@ -1,0 +1,4 @@
+node_modules/
+# Built by `pnpm build:wasm` from the Go source and the Go toolchain:
+public/keepsafe.wasm
+src/crypto/wasm_exec.js
