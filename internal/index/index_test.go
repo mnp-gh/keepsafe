@@ -1,6 +1,7 @@
 package index
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -126,8 +127,8 @@ func TestApplyRefuses(t *testing.T) {
 		if err := index.Apply(journal.Record{Time: time.Now(), Changes: setup}); err != nil {
 			t.Fatal(err)
 		}
-		if err := index.Fits(change); err == nil {
-			t.Errorf("%s: accepted", name)
+		if err := index.Fits(change); !errors.Is(err, ErrDoesNotFit) {
+			t.Errorf("%s: %v, want ErrDoesNotFit", name, err)
 		}
 	}
 }

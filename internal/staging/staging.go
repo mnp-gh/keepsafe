@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"time"
 
 	"keepsafe/internal/content"
 	"keepsafe/internal/journal"
@@ -48,6 +49,7 @@ type Version struct {
 	Parent          journal.EntryID `json:"parent,omitempty"`   // New only
 	Name            string          `json:"name,omitempty"`     // New only
 	Starting        string          `json:"starting,omitempty"` // the Version the save started from
+	Staged          time.Time       `json:"staged"`             // when it was committed
 }
 
 func (version Version) sealedSize() int64 {
@@ -328,6 +330,7 @@ func (upload *Upload) Write(plaintext []byte) (int, error) { return upload.write
 func (upload *Upload) Commit() error {
 	err := upload.writer.Close()
 	if err == nil {
+		upload.version.Staged = time.Now()
 		err = upload.staging.edit(func(versions []Version) ([]Version, error) {
 			return append(versions, upload.version), nil
 		})
