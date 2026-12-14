@@ -38,7 +38,7 @@ func newVault(t *testing.T) *testVault {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
+	dir := stagingDir(t)
 	v := &testVault{master: key, unlockKey: unlockKey, clock: time.Unix(1_000_000, 0), staging: dir}
 	v.Vault = New(keyCheck, func() (hpke.PrivateKey, error) { return v.unlockKey, nil }, nil, func(key keys.MasterKey) (*staging.Staging, error) {
 		return staging.Open(dir, 1<<30, key)
@@ -46,6 +46,26 @@ func newVault(t *testing.T) *testVault {
 	v.now = func() time.Time { return v.clock }
 	t.Cleanup(v.Lock)
 	return v
+}
+
+// stagingDir is a staging directory removed after the test. Background work
+// may still be finishing when the test Locks, so removing it retries for a
+// moment, where t.TempDir would fail.
+func stagingDir(t *testing.T) string {
+	dir, err := os.MkdirTemp("", "staging-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for range 100 {
+			if os.RemoveAll(dir) == nil {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Errorf("cannot remove %s", dir)
+	})
+	return dir
 }
 
 // unlock Unlocks as a browser does: the phrase wrapped to the Unlock Key for
