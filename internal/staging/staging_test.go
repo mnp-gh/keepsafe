@@ -47,7 +47,7 @@ func TestStagedVersionsSurviveARestart(t *testing.T) {
 
 	reopened := open(t, dir, key)
 	versions := reopened.Versions()
-	if len(versions) != 1 || versions[0].Name != "a.txt" || versions[0].Chunks[0].Ref != "ref" || versions[0].ID != staged.ID {
+	if len(versions) != 1 || versions[0].Name != "a.txt" || versions[0].Chunks[0].Ref != "ref" || versions[0].ID != staged.ID || versions[0].Staged.IsZero() {
 		t.Fatalf("after restart: %+v", versions)
 	}
 	select {
