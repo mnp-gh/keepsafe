@@ -93,7 +93,7 @@ func TestLockedAnswers423ExceptToUnlock(t *testing.T) {
 
 func TestUnlockStatuses(t *testing.T) {
 	for err, want := range map[error]int{
-		nil:              http.StatusNoContent,
+		nil:                  http.StatusNoContent,
 		vault.ErrWrongPhrase: http.StatusUnauthorized,
 		fmt.Errorf("%w: x", vault.ErrMalformedPhrase): http.StatusBadRequest,
 		vault.ErrAlreadyUnlocked:                      http.StatusConflict,
