@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"keepsafe/internal/keys"
+	"keepsafe/internal/staging"
 	"keepsafe/internal/storage"
 	"keepsafe/internal/storage/storagetest"
 	"keepsafe/internal/transport"
@@ -23,6 +24,7 @@ type testVault struct {
 	master    keys.MasterKey
 	unlockKey hpke.PrivateKey
 	clock     time.Time
+	staging   string // the staging directory
 }
 
 func newVault(t *testing.T) *testVault {
@@ -36,8 +38,11 @@ func newVault(t *testing.T) *testVault {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := &testVault{master: key, unlockKey: unlockKey, clock: time.Unix(1_000_000, 0)}
-	v.Vault = New(keyCheck, func() (hpke.PrivateKey, error) { return v.unlockKey, nil }, nil)
+	dir := t.TempDir()
+	v := &testVault{master: key, unlockKey: unlockKey, clock: time.Unix(1_000_000, 0), staging: dir}
+	v.Vault = New(keyCheck, func() (hpke.PrivateKey, error) { return v.unlockKey, nil }, nil, func(key keys.MasterKey) (*staging.Staging, error) {
+		return staging.Open(dir, 1<<30, key)
+	})
 	v.now = func() time.Time { return v.clock }
 	t.Cleanup(v.Lock)
 	return v
@@ -136,7 +141,7 @@ func TestFailedUnlocksBackOffPerCaller(t *testing.T) {
 }
 
 func TestUnlockBeforeInit(t *testing.T) {
-	v := New(nil, func() (hpke.PrivateKey, error) { return nil, os.ErrNotExist }, nil)
+	v := New(nil, func() (hpke.PrivateKey, error) { return nil, os.ErrNotExist }, nil, nil)
 	if err := v.Unlock("x", "a"); !errors.Is(err, ErrNotInitialised) {
 		t.Errorf("Unlock = %v", err)
 	}
@@ -212,5 +217,51 @@ func TestConnectsOnUnlockAndDisconnectsOnLock(t *testing.T) {
 	<-fake.stopped
 	if status := v.Status(); status.Storage != "disconnected" || v.drive != nil {
 		t.Errorf("after Lock: %+v, drive kept: %v", status, v.drive != nil)
+	}
+}
+
+func TestStagedVersionsAreStoredAfterTheNextUnlock(t *testing.T) {
+	v := newVault(t)
+	fake := newFakeBackend()
+	v.newBackend = func(keys.MasterKey) storage.Backend { return fake }
+	v.unlock(v.master.RecoveryPhrase(), "a")
+	<-fake.connected
+	stopped := fake.stopped
+
+	// Stage a file the worker can't reach: Lock first, then commit to a
+	// Staging opened on the same disk, as a restart leaves it.
+	withStaging := v.files
+	v.Lock()
+	<-stopped
+	if _, err := withStaging.NewFile(v.master, "", "a.txt", 1); !errors.Is(err, staging.ErrClosed) {
+		t.Fatalf("Staging after Lock: %v, want ErrClosed", err)
+	}
+	offline, err := v.newStaging(v.master)
+	if err != nil {
+		t.Fatal(err)
+	}
+	upload, _ := offline.Begin(v.master, staging.Version{Entry: "f", New: true, Name: "a.txt"}, 5)
+	upload.Write([]byte("hello"))
+	if err := upload.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	offline.Close()
+
+	fake.connected, fake.stopped = make(chan struct{}), make(chan struct{})
+	v.unlock(v.master.RecoveryPhrase(), "a")
+	<-fake.connected
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		v.mu.Lock()
+		opened := v.drive
+		v.mu.Unlock()
+		left, _ := os.ReadDir(v.staging)
+		if entry, ok := opened.Index.Entry("f"); ok && len(entry.Versions) == 1 && len(left) == 1 { // only the manifest
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the Staged Version was not Stored after Unlock")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

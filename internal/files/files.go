@@ -1,0 +1,273 @@
+// Package files is the drive as the Owner sees it: the Stored Index with
+// the Staged Versions on top. Each change either edits the Staging Manifest
+// or goes into the Journal, and Run Stores Staged Versions in the
+// background, oldest first. Nothing about a new file reaches the Journal
+// until its first Version is Stored.
+//
+// Name checks and conflicts are left to the caller (#42).
+package files
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"log"
+	"slices"
+	"sync"
+	"time"
+
+	"keepsafe/internal/content"
+	"keepsafe/internal/drive"
+	"keepsafe/internal/index"
+	"keepsafe/internal/journal"
+	"keepsafe/internal/keys"
+	"keepsafe/internal/staging"
+)
+
+const (
+	firstRetry = time.Second
+	maxRetry   = 5 * time.Minute
+)
+
+var (
+	// ErrNotFound means there is no such file or folder.
+	ErrNotFound = errors.New("files: no such file or folder")
+	// ErrNotFolder means a file can only go into a folder outside the Trash.
+	ErrNotFolder = errors.New("files: not a folder outside the Trash")
+)
+
+// Files is the opened drive and Staging, for one Unlocked period.
+type Files struct {
+	mu      sync.Mutex // a Staged file is not edited while Storing records it
+	drive   *drive.Drive
+	staging *staging.Staging
+}
+
+func New(opened *drive.Drive, staged *staging.Staging) *Files {
+	return &Files{drive: opened, staging: staged}
+}
+
+// Entry is an Index Entry with its Staged Versions on top. A file that is
+// only Staged has no Stored Versions.
+type Entry struct {
+	index.Entry
+	Staged []staging.Version // oldest first, all newer than the Stored ones
+}
+
+// Entries lists every Entry, Stored or only Staged.
+func (files *Files) Entries() []Entry {
+	var entries []Entry
+	at := map[journal.EntryID]int{}
+	for _, entry := range files.drive.Index.Entries() {
+		at[entry.ID] = len(entries)
+		entries = append(entries, Entry{Entry: entry})
+	}
+	for _, version := range files.staging.Versions() {
+		if version.New {
+			at[version.Entry] = len(entries)
+			entries = append(entries, Entry{Entry: index.Entry{ID: version.Entry, Parent: version.Parent, Name: version.Name}})
+		}
+		if i, ok := at[version.Entry]; ok {
+			entries[i].Staged = append(entries[i].Staged, version)
+		}
+	}
+	return entries
+}
+
+// NewFile starts Staging a new file of size bytes in parent.
+func (files *Files) NewFile(masterKey keys.MasterKey, parent journal.EntryID, name string, size int64) (*staging.Upload, error) {
+	if !files.isFolder(parent) {
+		return nil, ErrNotFolder
+	}
+	id := journal.EntryID(rand.Text())
+	return files.staging.Begin(masterKey, staging.Version{Entry: id, New: true, Parent: parent, Name: name}, size)
+}
+
+// NewVersion starts Staging a new Version of size bytes of a file, saved
+// from its Version starting.
+func (files *Files) NewVersion(masterKey keys.MasterKey, entry journal.EntryID, starting string, size int64) (*staging.Upload, error) {
+	stored, ok := files.drive.Index.Entry(entry)
+	if ok && stored.Folder || !ok && !files.onlyStaged(entry) {
+		return nil, ErrNotFound
+	}
+	return files.staging.Begin(masterKey, staging.Version{Entry: entry, Starting: starting}, size)
+}
+
+// Rename renames a file or folder.
+func (files *Files) Rename(ctx context.Context, id journal.EntryID, name string) error {
+	files.mu.Lock()
+	defer files.mu.Unlock()
+	if _, ok := files.drive.Index.Entry(id); ok {
+		return files.drive.Record(ctx, journal.Change{Kind: journal.Rename, Entry: id, Name: name})
+	}
+	return notFound(files.staging.Rename(id, name))
+}
+
+// Move moves a file or folder into parent.
+func (files *Files) Move(ctx context.Context, id, parent journal.EntryID) error {
+	files.mu.Lock()
+	defer files.mu.Unlock()
+	if _, ok := files.drive.Index.Entry(id); ok {
+		return files.drive.Record(ctx, journal.Change{Kind: journal.Move, Entry: id, Parent: parent})
+	}
+	if !files.isFolder(parent) {
+		return ErrNotFolder
+	}
+	return notFound(files.staging.Move(id, parent))
+}
+
+// Delete discards a file's Staged Versions and moves what is Stored of it to
+// the Trash. A file that is only Staged is gone, with nothing journaled.
+// Staged files inside a deleted folder go to the Trash with it once Stored.
+func (files *Files) Delete(ctx context.Context, id journal.EntryID) error {
+	files.mu.Lock()
+	defer files.mu.Unlock()
+	discarded, err := files.staging.Discard(id)
+	if err != nil {
+		return err
+	}
+	files.deleteUploaded(ctx, discarded...)
+	if _, ok := files.drive.Index.Entry(id); ok {
+		return files.drive.Record(ctx, journal.Change{Kind: journal.Delete, Entry: id})
+	}
+	if len(discarded) == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// Run Stores Staged Versions one at a time, oldest first, until ctx ends.
+// When Storing fails it tries the same Version again after 1s, then 2s, 4s
+// and so on, up to 5 minutes.
+func (files *Files) Run(ctx context.Context) {
+	wait := firstRetry
+	for {
+		versions := files.staging.Versions()
+		if len(versions) == 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-files.staging.Ready():
+			}
+			continue
+		}
+		err := files.store(ctx, versions[0])
+		if err == nil {
+			wait = firstRetry
+			continue
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		log.Printf("Storing Version %s: %v", versions[0].ID, err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = min(2*wait, maxRetry)
+	}
+}
+
+// store uploads the Chunks of a Staged Version that are not uploaded yet,
+// then records it. Each Chunk's ref is saved as it is uploaded, so a restart
+// carries on from there.
+func (files *Files) store(ctx context.Context, version staging.Version) error {
+	for number, chunk := range version.Chunks {
+		if chunk.Ref != "" {
+			continue
+		}
+		file, err := files.staging.Chunk(version.ID, number)
+		if err != nil {
+			return files.unlessDiscarded(version.ID, err)
+		}
+		ref, err := files.drive.Content.Put(ctx, chunk.ID, file, chunk.Size)
+		file.Close()
+		if err != nil {
+			return err
+		}
+		if err := files.staging.Uploaded(version.ID, number, ref); err != nil {
+			files.drive.Content.Delete(ctx, ref) // if this fails too, Cleanup deletes it later
+			return files.unlessDiscarded(version.ID, err)
+		}
+	}
+
+	files.mu.Lock()
+	defer files.mu.Unlock()
+	at := slices.IndexFunc(files.staging.Versions(), func(staged staging.Version) bool { return staged.ID == version.ID })
+	if at < 0 {
+		return nil // discarded while it uploaded
+	}
+	version = files.staging.Versions()[at] // with any rename or move since
+
+	if slices.ContainsFunc(files.drive.Index.Versions(), func(stored content.Version) bool { return stored.ID == version.ID }) {
+		return files.staging.Remove(version.ID) // recorded before a restart
+	}
+	_, entryStored := files.drive.Index.Entry(version.Entry)
+	_, parentStored := files.drive.Index.Entry(version.Parent)
+	if version.New && version.Parent != "" && !parentStored || !version.New && !entryStored {
+		// Its folder, or its file, was Purged.
+		files.deleteUploaded(ctx, version)
+		return files.staging.Remove(version.ID)
+	}
+
+	var changes []journal.Change
+	if version.New {
+		changes = append(changes, journal.Change{Kind: journal.Create, Entry: version.Entry, Parent: version.Parent, Name: version.Name})
+	}
+	stored := version.Version
+	changes = append(changes, journal.Change{Kind: journal.NewVersion, Entry: version.Entry, Version: &stored})
+	if err := files.drive.Record(ctx, changes...); err != nil {
+		return err
+	}
+	return files.staging.Remove(version.ID)
+}
+
+// unlessDiscarded is err, unless the Version was discarded meanwhile, which
+// is no failure.
+func (files *Files) unlessDiscarded(versionID string, err error) error {
+	if !slices.ContainsFunc(files.staging.Versions(), func(staged staging.Version) bool { return staged.ID == versionID }) {
+		return nil
+	}
+	return err
+}
+
+// deleteUploaded deletes the Chunks discarded Versions had already uploaded.
+// What it can't delete is left for Cleanup.
+func (files *Files) deleteUploaded(ctx context.Context, versions ...staging.Version) {
+	var refs []string
+	for _, version := range versions {
+		for _, chunk := range version.Chunks {
+			if chunk.Ref != "" {
+				refs = append(refs, chunk.Ref)
+			}
+		}
+	}
+	if err := files.drive.Content.Delete(ctx, refs...); err != nil {
+		log.Printf("files: deleting %d discarded Chunks: %v", len(refs), err)
+	}
+}
+
+// isFolder says whether a file can go into id: the root, or a Stored folder
+// outside the Trash.
+func (files *Files) isFolder(id journal.EntryID) bool {
+	if id == "" {
+		return true
+	}
+	folder, ok := files.drive.Index.Entry(id)
+	if !ok || !folder.Folder || !folder.Trashed.IsZero() {
+		return false
+	}
+	return !slices.ContainsFunc(files.drive.Index.Ancestors(id), func(ancestor index.Entry) bool { return !ancestor.Trashed.IsZero() })
+}
+
+func (files *Files) onlyStaged(id journal.EntryID) bool {
+	return slices.ContainsFunc(files.staging.Versions(), func(version staging.Version) bool { return version.Entry == id && version.New })
+}
+
+func notFound(err error) error {
+	if errors.Is(err, staging.ErrNotFound) {
+		return ErrNotFound
+	}
+	return err
+}

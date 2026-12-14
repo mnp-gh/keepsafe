@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"keepsafe/internal/keys"
 	"keepsafe/internal/seal"
@@ -92,6 +93,109 @@ func Store(ctx context.Context, store storage.Store, masterKey keys.MasterKey, p
 		version.Chunks = append(version.Chunks, chunk)
 	}
 	return version, nil
+}
+
+// Writer seals a Version's plaintext into its Chunks as it arrives, each
+// Chunk into its own destination, sealed exactly as Store would upload it.
+// Staging keeps them on disk and uploads them later as they are.
+type Writer struct {
+	version Version
+	dataKey keys.DataKey
+	create  func(number int) (io.WriteCloser, error)
+
+	number      int // Chunks begun so far
+	destination io.WriteCloser
+	chunk       *seal.Writer
+	left        int64 // plaintext still to go into the current Chunk
+	written     int64
+}
+
+// NewWriter begins a Version of size bytes under a fresh Data Key. create
+// gives the destination for each Chunk, in order, as it is reached.
+func NewWriter(masterKey keys.MasterKey, size int64, create func(number int) (io.WriteCloser, error)) (*Writer, error) {
+	writer := &Writer{version: Version{ID: rand.Text(), Size: size}, dataKey: keys.NewDataKey(), create: create}
+	wrapped, err := keys.WrapDataKey(masterKey, []byte(writer.version.ID), writer.dataKey)
+	if err != nil {
+		return nil, err
+	}
+	writer.version.WrappedKey = wrapped
+	for number := int64(0); number*chunkPlaintext < size; number++ {
+		chunkSize := min(chunkPlaintext, size-number*chunkPlaintext)
+		writer.version.Chunks = append(writer.version.Chunks, Chunk{ID: rand.Text(), Size: seal.SealedSize(chunkSize)})
+	}
+	return writer, nil
+}
+
+// Write seals plaintext, beginning each Chunk as it is reached. Writing
+// past the Version's size fails.
+func (writer *Writer) Write(plaintext []byte) (int, error) {
+	if int64(len(plaintext)) > writer.version.Size-writer.written {
+		return 0, errors.New("content: more plaintext than the Version's size")
+	}
+	written := 0
+	for written < len(plaintext) {
+		if writer.left == 0 {
+			if err := writer.nextChunk(); err != nil {
+				return written, err
+			}
+		}
+		part := plaintext[written : written+int(min(writer.left, int64(len(plaintext)-written)))]
+		if _, err := writer.chunk.Write(part); err != nil {
+			return written, err
+		}
+		written += len(part)
+		writer.left -= int64(len(part))
+		writer.written += int64(len(part))
+	}
+	return written, nil
+}
+
+func (writer *Writer) nextChunk() error {
+	if err := writer.closeChunk(); err != nil {
+		return err
+	}
+	destination, err := writer.create(writer.number)
+	if err != nil {
+		return err
+	}
+	writer.destination = destination
+	if writer.chunk, err = seal.NewWriter(destination, writer.dataKey[:], keys.Epoch, chunkContext(writer.version.ID, writer.number)); err != nil {
+		return err
+	}
+	writer.left = min(chunkPlaintext, writer.version.Size-int64(writer.number)*chunkPlaintext)
+	writer.number++
+	return nil
+}
+
+func (writer *Writer) closeChunk() error {
+	if writer.chunk == nil {
+		return nil
+	}
+	err := writer.chunk.Close()
+	if closeErr := writer.destination.Close(); err == nil {
+		err = closeErr
+	}
+	writer.chunk, writer.destination = nil, nil
+	return err
+}
+
+// Version is the Version being written. Its ID, wrapped Data Key and Chunks
+// are fixed from the start; the Chunks have no Ref until they are uploaded.
+func (writer *Writer) Version() Version {
+	version := writer.version
+	version.Chunks = slices.Clone(version.Chunks)
+	return version
+}
+
+// Close finishes the last Chunk. It fails if fewer bytes than the size were
+// written. Either way the Data Key is wiped.
+func (writer *Writer) Close() error {
+	defer clear(writer.dataKey[:])
+	if writer.written != writer.version.Size {
+		writer.closeChunk()
+		return io.ErrUnexpectedEOF
+	}
+	return writer.closeChunk()
 }
 
 func sealChunk(destination io.Writer, dataKey keys.DataKey, context []byte, plaintext io.Reader, size int64) error {

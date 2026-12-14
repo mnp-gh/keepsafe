@@ -31,6 +31,7 @@ import (
 	"keepsafe/internal/gateway"
 	"keepsafe/internal/guard"
 	"keepsafe/internal/keys"
+	"keepsafe/internal/staging"
 	"keepsafe/internal/storage"
 	"keepsafe/internal/storage/telegram"
 	"keepsafe/internal/vault"
@@ -202,6 +203,8 @@ func serve(cfg config.Config) error {
 			return failedBackend{err}
 		}
 		return backend
+	}, func(key keys.MasterKey) (*staging.Staging, error) {
+		return staging.Open(cfg.StagingDir(), cfg.StagingCap(), key)
 	})
 
 	os.Remove(cfg.ControlSocketPath())

@@ -25,6 +25,9 @@ type Config struct {
 	// Listen is where the Gateway serves plain HTTP for the reverse proxy in
 	// front of it. It defaults to 127.0.0.1:8080.
 	Listen string `json:"listen"`
+	// StagingCapGB is the most Staging holds on disk, in GB, before saves
+	// are refused until the Gateway catches up. It defaults to 30.
+	StagingCapGB int64 `json:"staging_cap_gb"`
 }
 
 // Providers is a section holding exactly one provider's own section, named
@@ -75,6 +78,9 @@ func Load(path string) (Config, error) {
 	if cfg.Listen == "" {
 		cfg.Listen = "127.0.0.1:8080"
 	}
+	if cfg.StagingCapGB == 0 {
+		cfg.StagingCapGB = 30
+	}
 	return cfg, cfg.validate()
 }
 
@@ -88,6 +94,8 @@ func (cfg Config) validate() error {
 		return fmt.Errorf("config: auth needs exactly one identity provider section, found %d", len(cfg.Auth.Providers))
 	case len(cfg.Storage) != 1:
 		return fmt.Errorf("config: storage needs exactly one Storage Backend section, found %d", len(cfg.Storage))
+	case cfg.StagingCapGB < 0:
+		return errors.New("config: staging_cap_gb must be positive")
 	}
 	return nil
 }
@@ -98,6 +106,12 @@ func (cfg Config) KeyCheckPath() string { return filepath.Join(cfg.DataDir, "key
 // UnlockKeyPath is where `keepsafe init` leaves the Unlock Key, unsealed
 // (ADR-0008).
 func (cfg Config) UnlockKeyPath() string { return filepath.Join(cfg.DataDir, "unlock-key") }
+
+// StagingDir holds Staged Versions until they are Stored.
+func (cfg Config) StagingDir() string { return filepath.Join(cfg.DataDir, "staging") }
+
+// StagingCap is StagingCapGB in bytes.
+func (cfg Config) StagingCap() int64 { return cfg.StagingCapGB << 30 }
 
 // ControlSocketPath is the local socket `keepsafe lock` talks to.
 func (cfg Config) ControlSocketPath() string { return filepath.Join(cfg.DataDir, "control.sock") }

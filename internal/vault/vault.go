@@ -1,5 +1,6 @@
 // Package vault holds the Gateway's Locked/Unlocked state: the Master Key,
-// the browser sessions, the opened drive and its daily Tidy. A Vault starts
+// the browser sessions, the opened drive with its Staging, and the work that
+// runs in the background while Unlocked: Storing and the daily Tidy. A Vault starts
 // Locked, holding no key. Every operation that needs a key happens here, so
 // no key ever leaves the Vault; the HTTP layer only asks.
 package vault
@@ -13,10 +14,13 @@ import (
 	"sync"
 	"time"
 
+	"keepsafe/internal/content"
 	"keepsafe/internal/drive"
+	"keepsafe/internal/files"
 	"keepsafe/internal/guard"
 	"keepsafe/internal/keys"
 	"keepsafe/internal/session"
+	"keepsafe/internal/staging"
 	"keepsafe/internal/storage"
 )
 
@@ -30,6 +34,7 @@ type Vault struct {
 	keyCheck   []byte // nil until `keepsafe init` has run
 	unlockKey  func() (hpke.PrivateKey, error)
 	newBackend func(keys.MasterKey) storage.Backend
+	newStaging func(keys.MasterKey) (*staging.Staging, error)
 	now        func() time.Time
 
 	mu        sync.Mutex
@@ -41,18 +46,21 @@ type Vault struct {
 	disconnect func()       // ends the Storage Backend connection, nil while Locked
 	connection string       // "disconnected", "connecting", "connected as ..." or an error
 	drive      *drive.Drive // the opened drive, nil until the Index is rebuilt
+	files      *files.Files // the drive with its Staged Versions, nil with drive
 	index      string       // "not loaded", "rebuilding", "ready ..." or an error
 }
 
 // New returns a Locked Vault. keyCheck is the sealed key check written by
 // `keepsafe init`, or nil if the drive has not been initialised. unlockKey
 // reads the Unlock Key each time it is needed. newBackend makes the Storage
-// Backend connection that is opened on each Unlock.
-func New(keyCheck []byte, unlockKey func() (hpke.PrivateKey, error), newBackend func(keys.MasterKey) storage.Backend) *Vault {
+// Backend connection that is opened on each Unlock, and newStaging opens
+// Staging alongside the drive.
+func New(keyCheck []byte, unlockKey func() (hpke.PrivateKey, error), newBackend func(keys.MasterKey) storage.Backend, newStaging func(keys.MasterKey) (*staging.Staging, error)) *Vault {
 	return &Vault{
 		keyCheck:   keyCheck,
 		unlockKey:  unlockKey,
 		newBackend: newBackend,
+		newStaging: newStaging,
 		now:        time.Now,
 		failures:   map[string]*failure{},
 		connection: "disconnected",
@@ -103,7 +111,7 @@ func (vault *Vault) Lock() {
 		vault.disconnect = nil
 	}
 	vault.connection = "disconnected"
-	vault.drive = nil
+	vault.drive, vault.files = nil, nil
 	vault.index = "not loaded"
 }
 
@@ -141,13 +149,26 @@ func (vault *Vault) setConnection(ctx context.Context, state string) {
 	}
 }
 
-// openDrive rebuilds the Index from the Storage Backend and cleans up after it.
+// openDrive opens Staging, rebuilds the Index from the Storage Backend and
+// cleans up after it, then starts Storing and the daily Tidy. Staging closes
+// when this Unlocked period ends.
 func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key keys.MasterKey) {
-	vault.setDrive(ctx, "rebuilding", nil)
-	opened, err := drive.Open(ctx, backend, key)
+	vault.setDrive(ctx, "rebuilding", nil, nil)
+	staged, err := vault.newStaging(key)
+	if err != nil {
+		log.Printf("Staging: %v", err)
+		vault.setDrive(ctx, "error: Staging: "+err.Error(), nil, nil)
+		return
+	}
+	context.AfterFunc(ctx, staged.Close)
+	var stagedVersions []content.Version
+	for _, version := range staged.Versions() {
+		stagedVersions = append(stagedVersions, version.Version)
+	}
+	opened, err := drive.Open(ctx, backend, key, stagedVersions)
 	if err != nil {
 		log.Printf("Index: %v", err)
-		vault.setDrive(ctx, "error: "+err.Error(), nil)
+		vault.setDrive(ctx, "error: "+err.Error(), nil, nil)
 		return
 	}
 	state := "ready"
@@ -157,8 +178,10 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	if len(opened.Damaged) > 0 {
 		state = fmt.Sprintf("ready, %d damaged Versions", len(opened.Damaged))
 	}
-	vault.setDrive(ctx, state, opened)
+	withStaging := files.New(opened, staged)
+	vault.setDrive(ctx, state, opened, withStaging)
 	go vault.tidyDaily(ctx, opened)
+	go withStaging.Run(ctx)
 }
 
 // tidyDaily Expires and Purges what is due: at once, to catch up on the time
@@ -176,11 +199,11 @@ func (vault *Vault) tidyDaily(ctx context.Context, opened *drive.Drive) {
 	}
 }
 
-func (vault *Vault) setDrive(ctx context.Context, state string, opened *drive.Drive) {
+func (vault *Vault) setDrive(ctx context.Context, state string, opened *drive.Drive, withStaging *files.Files) {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
 	if ctx.Err() == nil {
-		vault.index, vault.drive = state, opened
+		vault.index, vault.drive, vault.files = state, opened, withStaging
 	}
 }
 
