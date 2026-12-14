@@ -36,9 +36,13 @@ The Gateway reads one JSON file:
 ```json
 {
   "data_dir": "/data",
-  "owner_login": "you@example.com",
-  "access_team_domain": "yourteam.cloudflareaccess.com",
-  "access_audience": "<the Access application's AUD tag>",
+  "auth": {
+    "owner": "you@example.com",
+    "cloudflare": {
+      "team_domain": "yourteam.cloudflareaccess.com",
+      "audience": "<the Access application's AUD tag>"
+    }
+  },
   "listen": "0.0.0.0:8080",
   "proxy": "127.0.0.1:1080"
 }
@@ -47,9 +51,10 @@ The Gateway reads one JSON file:
 | Field | Meaning |
 |---|---|
 | `data_dir` | The Gateway's only volume. Created with mode 700; the Gateway refuses to start if other users can access it. |
-| `owner_login` | The one Cloudflare Access email allowed to call the Gateway. |
-| `access_team_domain` | Your Access team domain, which signs the tokens the Gateway verifies. |
-| `access_audience` | The Access application's audience (AUD) tag. Tokens for any other application are refused. |
+| `auth.owner` | The one email allowed to call the Gateway, as the identity provider reports it. |
+| `auth.<provider>` | Exactly one identity provider's section, named after it. Today that is `cloudflare` (see [Cloudflare](#cloudflare)); another provider is a new adapter in `internal/auth/` plus a line in `main.go`. |
+| `auth.cloudflare.team_domain` | Your Access team domain, which signs the tokens the Gateway verifies. |
+| `auth.cloudflare.audience` | The Access application's audience (AUD) tag. Tokens for any other application are refused. |
 | `listen` | Where the Gateway serves plain HTTP for `cloudflared`. Defaults to `127.0.0.1:8080`. In a container use `0.0.0.0:8080` and publish the port to no one: put only `cloudflared` on the same Docker network. |
 | `proxy` | SOCKS5 address all Telegram traffic goes through. Required: the Gateway won't start without it. |
 
@@ -61,11 +66,11 @@ One-time, in the Cloudflare Zero Trust dashboard:
 
 1. Create a **Tunnel** and a public hostname that points at `http://<gateway>:8080`. Run `cloudflared` on the same private Docker network as the Gateway, with the tunnel token in its environment.
 2. Create a **self-hosted Access application** for that hostname, with one policy that allows only your email.
-3. Copy the application's **AUD tag** into `access_audience`, and your team domain (Settings, Custom Pages) into `access_team_domain`.
+3. Copy the application's **AUD tag** into `auth.cloudflare.audience`, and your team domain (Settings, Custom Pages) into `auth.cloudflare.team_domain`.
 
-Access is not the only check. The Gateway verifies the `Cf-Access-Jwt-Assertion` token on every request: its signature against your team's keys (fetched from `https://<team domain>/cdn-cgi/access/certs` and cached), its audience, its expiry, and that its email equals `owner_login`. Anything else gets `403` before any other handler runs, including a request that reaches the Gateway's port without going through Cloudflare, or one that only sets an identity header.
+Access is not the only check. The Gateway verifies the `Cf-Access-Jwt-Assertion` token on every request: its signature against your team's keys (fetched from `https://<team domain>/cdn-cgi/access/certs` and cached), its audience, its expiry, and that its email equals `auth.owner`. Anything else gets `403` before any other handler runs, including a request that reaches the Gateway's port without going through Cloudflare, or one that only sets an identity header.
 
-Access authenticates with a cookie, so every request other than `GET`, `HEAD` and `OPTIONS` must also send a CSRF token. `GET /csrf-token` returns it; send it back in the `X-CSRF-Token` header. The token is tied to your Access token and is not an encryption key.
+Access authenticates with a cookie, so every request other than `GET`, `HEAD` and `OPTIONS` must also send a CSRF token. `GET /csrf-token` returns it; send it back in the `X-CSRF-Token` header. The token is tied to your login (its email and when its Access session ends) and is not an encryption key.
 
 ## Secrets
 

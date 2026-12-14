@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"keepsafe/internal/access"
+	"keepsafe/internal/auth"
 	"keepsafe/internal/drive"
 	"keepsafe/internal/guard"
 	"keepsafe/internal/keys"
@@ -117,7 +117,7 @@ func (gateway *Gateway) status(w http.ResponseWriter, r *http.Request) {
 }
 
 // unlock takes the Recovery Phrase wrapped to the Unlock Key, the only form
-// it accepts through Cloudflare (ADR-0008).
+// it accepts through the reverse proxy (ADR-0008).
 func (gateway *Gateway) unlock(w http.ResponseWriter, r *http.Request) {
 	wrapped, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
 	if err != nil {
@@ -130,12 +130,12 @@ func (gateway *Gateway) unlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	gateway.unlockWith(w, r, func() (string, error) {
-		return transport.UnwrapRecoveryPhrase(unlockKey, wrapped, access.Owner(r).Email)
+		return transport.UnwrapRecoveryPhrase(unlockKey, wrapped, auth.Owner(r).Email)
 	})
 }
 
 // localUnlock takes the Recovery Phrase as plain text, from `keepsafe unlock`
-// over the control socket, which never passes through Cloudflare.
+// over the control socket, which never passes through the reverse proxy.
 func (gateway *Gateway) localUnlock(w http.ResponseWriter, r *http.Request) {
 	phrase, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
 	if err != nil {

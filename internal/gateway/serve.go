@@ -1,4 +1,4 @@
-package access
+package gateway
 
 import (
 	"context"
@@ -6,8 +6,8 @@ import (
 	"net/http"
 )
 
-// Serve serves handler as plain HTTP on listener, for `cloudflared` to reach.
-// It returns when ctx ends or serving fails.
+// Serve serves handler as plain HTTP on listener, for the reverse proxy in
+// front of the Gateway to reach. It returns when ctx ends or serving fails.
 func Serve(ctx context.Context, listener net.Listener, handler http.Handler) error {
 	server := &http.Server{Handler: handler}
 	go func() {

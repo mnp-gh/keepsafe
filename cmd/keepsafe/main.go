@@ -26,7 +26,8 @@ import (
 
 	"golang.org/x/term"
 
-	"keepsafe/internal/access"
+	"keepsafe/internal/auth"
+	"keepsafe/internal/auth/cloudflare"
 	"keepsafe/internal/config"
 	"keepsafe/internal/gateway"
 	"keepsafe/internal/guard"
@@ -221,11 +222,28 @@ func serve(cfg config.Config, insecureDirect bool) error {
 	if err != nil {
 		return err
 	}
-	verifier := access.NewVerifier(cfg.AccessTeamDomain, cfg.AccessAudience,
-		access.FetchKeys("https://"+cfg.AccessTeamDomain+"/cdn-cgi/access/certs"))
-	handler := access.RequireOwner(cfg.OwnerLogin, verifier.Login, access.ProtectCSRF(drive.Handler()))
-	log.Printf("Gateway Locked, listening on %s for cloudflared", listener.Addr())
-	return access.Serve(ctx, listener, handler)
+	identity, err := newIdentity(cfg.Auth)
+	if err != nil {
+		return err
+	}
+	handler := auth.RequireOwner(cfg.Auth.Owner, identity, auth.ProtectCSRF(drive.Handler()))
+	log.Printf("Gateway Locked, listening on %s", listener.Addr())
+	return gateway.Serve(ctx, listener, handler)
+}
+
+// newIdentity sets up the identity provider config.json names. It is the
+// only place that knows which providers exist.
+func newIdentity(cfg config.Auth) (auth.Identity, error) {
+	name, section := cfg.Provider()
+	switch name {
+	case "cloudflare":
+		verifier, err := cloudflare.New(section)
+		if err != nil {
+			return nil, err
+		}
+		return verifier.Login, nil
+	}
+	return nil, fmt.Errorf("config: unknown identity provider %q", name)
 }
 
 // failedBackend reports why a Storage Backend could not be set up.
