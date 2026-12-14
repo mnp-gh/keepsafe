@@ -34,6 +34,11 @@ type fakeVault struct {
 	download    vault.Download
 	downloadErr error
 	requested   vault.DownloadRequest
+
+	created   vault.Created
+	uploadErr error
+	request   vault.Request // the last sealed-body request
+	offset    int64
 }
 
 func (f *fakeVault) Status() vault.Status { return f.status }
@@ -55,6 +60,18 @@ func (f *fakeVault) EndSession(id string) { f.ended = append(f.ended, id) }
 func (f *fakeVault) Download(_ context.Context, request vault.DownloadRequest) (vault.Download, error) {
 	f.requested = request
 	return f.download, f.downloadErr
+}
+
+func (f *fakeVault) CreateUpload(request vault.Request) (vault.Created, error) {
+	f.request = request
+	return f.created, f.uploadErr
+}
+func (f *fakeVault) UploadOffset(session, email, uploadID string) (int64, error) {
+	return f.offset, f.uploadErr
+}
+func (f *fakeVault) UploadPart(request vault.Request, uploadID string, offset int64) (int64, error) {
+	f.request = request
+	return offset + int64(len(request.Body)), f.uploadErr
 }
 
 // serve sends request through RequireOwner as the Owner, from 100.64.0.1.

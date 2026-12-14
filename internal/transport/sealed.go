@@ -52,3 +52,30 @@ func OpenDownload(sessionSecret []byte, path, versionID string, rangeStart int64
 func downloadContext(path, versionID string, rangeStart int64) []byte {
 	return seal.Context("download", []byte(path), []byte(versionID), binary.BigEndian.AppendUint64(nil, uint64(rangeStart)))
 }
+
+// SealRequest seals a request body, as the browser does. requestID is random
+// per request and travels in a header; the body opens only for that request
+// ID, method and path.
+func SealRequest(sessionSecret []byte, requestID, method, path string, plaintext []byte) ([]byte, error) {
+	return seal.Seal(Key(sessionSecret, Upload, []byte(requestID)), transportEpoch, bodyContext("request", method, path), plaintext)
+}
+
+// OpenRequest reverses SealRequest on the Gateway.
+func OpenRequest(sessionSecret []byte, requestID, method, path string, sealed []byte) ([]byte, error) {
+	return seal.OpenBytes(Key(sessionSecret, Upload, []byte(requestID)), bodyContext("request", method, path), sealed)
+}
+
+// SealResponse seals a response body on the Gateway. It opens only as the
+// response to the request it answers.
+func SealResponse(sessionSecret []byte, requestID, method, path string, plaintext []byte) ([]byte, error) {
+	return seal.Seal(Key(sessionSecret, Download, []byte(requestID)), transportEpoch, bodyContext("response", method, path), plaintext)
+}
+
+// OpenResponse reverses SealResponse in the browser.
+func OpenResponse(sessionSecret []byte, requestID, method, path string, sealed []byte) ([]byte, error) {
+	return seal.OpenBytes(Key(sessionSecret, Download, []byte(requestID)), bodyContext("response", method, path), sealed)
+}
+
+func bodyContext(purpose, method, path string) []byte {
+	return seal.Context(purpose, []byte(method), []byte(path))
+}

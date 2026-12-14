@@ -15,6 +15,8 @@ interface Wasm {
   wrapSessionSecret(transportKey: Uint8Array, sessionSecret: Uint8Array, identity: string): Uint8Array | Error;
   sealUploadPart(sessionSecret: Uint8Array, uploadID: string, offset: number, plaintext: Uint8Array): Uint8Array | Error;
   openDownload(sessionSecret: Uint8Array, path: string, versionID: string, rangeStart: number, sealed: Uint8Array): Uint8Array | Error;
+  sealRequest(sessionSecret: Uint8Array, requestID: string, method: string, path: string, plaintext: Uint8Array): Uint8Array | Error;
+  openResponse(sessionSecret: Uint8Array, requestID: string, method: string, path: string, sealed: Uint8Array): Uint8Array | Error;
 }
 
 /** Plaintext bytes per Upload Part; the same as transport.UploadPartSize. */
@@ -73,6 +75,24 @@ export class KeepsafeCrypto {
    */
   openDownload(sessionSecret: Uint8Array, path: string, versionID: string, rangeStart: number, sealed: Uint8Array): Uint8Array {
     return check(this.wasm.openDownload(sessionSecret, path, versionID, rangeStart, sealed));
+  }
+
+  /**
+   * A new request ID, sent in the X-Keepsafe-Request header. Every request
+   * gets its own, and its body and response are bound to it.
+   */
+  newRequestID(): string {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  /** Seals a request body for the Gateway, bound to its request ID, method and path. */
+  sealRequest(sessionSecret: Uint8Array, requestID: string, method: string, path: string, plaintext: Uint8Array): Uint8Array {
+    return check(this.wasm.sealRequest(sessionSecret, requestID, method, path, plaintext));
+  }
+
+  /** Opens the Gateway's response body to the request with this ID, method and path. */
+  openResponse(sessionSecret: Uint8Array, requestID: string, method: string, path: string, sealed: Uint8Array): Uint8Array {
+    return check(this.wasm.openResponse(sessionSecret, requestID, method, path, sealed));
   }
 }
 

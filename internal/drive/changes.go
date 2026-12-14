@@ -88,7 +88,7 @@ func (drive *Drive) Restore(ctx context.Context, id journal.EntryID) error {
 	entries := drive.Index.Entries()
 	var changes []journal.Change
 	for _, restored := range slices.Backward(path) { // outermost folder first
-		name := keepBoth(restored.Name, restored.Folder, func(name string) bool {
+		name := KeepBoth(restored.Name, restored.Folder, func(name string) bool {
 			return slices.ContainsFunc(entries, func(sibling index.Entry) bool {
 				return sibling.Parent == restored.Parent && sibling.ID != restored.ID &&
 					sibling.Trashed.IsZero() && strings.EqualFold(sibling.Name, name)
@@ -103,10 +103,10 @@ func (drive *Drive) Restore(ctx context.Context, id journal.EntryID) error {
 	return drive.record(ctx, changes)
 }
 
-// keepBoth returns name, or if taken says it is in use, the first free
+// KeepBoth returns name, or if taken says it is in use, the first free
 // "name (2)", "name (3)"... A file's number goes before its first extension;
 // a folder's goes at the end.
-func keepBoth(name string, folder bool, taken func(string) bool) string {
+func KeepBoth(name string, folder bool, taken func(string) bool) string {
 	if !taken(name) {
 		return name
 	}

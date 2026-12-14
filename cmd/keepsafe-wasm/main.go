@@ -30,6 +30,12 @@ func main() {
 		"openDownload": fn(func(args []js.Value) (any, error) {
 			return transport.OpenDownload(bytes(args[0]), args[1].String(), args[2].String(), int64(args[3].Float()), bytes(args[4]))
 		}),
+		"sealRequest": fn(func(args []js.Value) (any, error) {
+			return transport.SealRequest(bytes(args[0]), args[1].String(), args[2].String(), args[3].String(), bytes(args[4]))
+		}),
+		"openResponse": fn(func(args []js.Value) (any, error) {
+			return transport.OpenResponse(bytes(args[0]), args[1].String(), args[2].String(), args[3].String(), bytes(args[4]))
+		}),
 	}))
 	select {}
 }

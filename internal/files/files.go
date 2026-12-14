@@ -271,3 +271,17 @@ func notFound(err error) error {
 	}
 	return err
 }
+
+// Child is the file or folder in parent named name, outside the Trash,
+// whether Stored or only Staged.
+//
+// shortcut: names match exactly; #42 matches them NFC-normalised and
+// case-folded.
+func (files *Files) Child(parent journal.EntryID, name string) (Entry, bool) {
+	for _, entry := range files.Entries() {
+		if entry.Parent == parent && entry.Name == name && entry.Trashed.IsZero() {
+			return entry, true
+		}
+	}
+	return Entry{}, false
+}

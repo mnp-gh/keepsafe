@@ -220,7 +220,7 @@ func TestKeepBoth(t *testing.T) {
 		{".config.json", false, []string{".config.json"}, ".config (2).json"},
 		{"v1.2", true, []string{"v1.2"}, "v1.2 (2)"},
 	} {
-		got := keepBoth(test.name, test.folder, func(name string) bool {
+		got := KeepBoth(test.name, test.folder, func(name string) bool {
 			for _, taken := range test.taken {
 				if strings.EqualFold(taken, name) {
 					return true
@@ -229,7 +229,7 @@ func TestKeepBoth(t *testing.T) {
 			return false
 		})
 		if got != test.want {
-			t.Errorf("keepBoth(%q) = %q, want %q", test.name, got, test.want)
+			t.Errorf("KeepBoth(%q) = %q, want %q", test.name, got, test.want)
 		}
 	}
 }
