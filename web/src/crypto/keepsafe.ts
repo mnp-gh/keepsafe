@@ -12,12 +12,12 @@ declare class Go {
 // What cmd/keepsafe-wasm sets on globalThis. Failures come back as Errors.
 interface Wasm {
   fingerprint(publicKey: Uint8Array): string | Error;
-  wrapSessionSecret(transportKey: Uint8Array, sessionSecret: Uint8Array, identity: string): Uint8Array | Error;
-  wrapRecoveryPhrase(unlockKey: Uint8Array, phrase: string, identity: string): Uint8Array | Error;
-  sealUploadPart(sessionSecret: Uint8Array, uploadID: string, offset: number, plaintext: Uint8Array): Uint8Array | Error;
-  openDownload(sessionSecret: Uint8Array, path: string, versionID: string, rangeStart: number, sealed: Uint8Array): Uint8Array | Error;
-  sealRequest(sessionSecret: Uint8Array, requestID: string, method: string, path: string, plaintext: Uint8Array): Uint8Array | Error;
-  openResponse(sessionSecret: Uint8Array, requestID: string, method: string, path: string, sealed: Uint8Array): Uint8Array | Error;
+  wrapSessionSecret(transportKey: Uint8Array, sessionSecret: Uint8Array, identity: string): Uint8Array<ArrayBuffer> | Error;
+  wrapRecoveryPhrase(unlockKey: Uint8Array, phrase: string, identity: string): Uint8Array<ArrayBuffer> | Error;
+  sealUploadPart(sessionSecret: Uint8Array, uploadID: string, offset: number, plaintext: Uint8Array): Uint8Array<ArrayBuffer> | Error;
+  openDownload(sessionSecret: Uint8Array, path: string, versionID: string, rangeStart: number, sealed: Uint8Array): Uint8Array<ArrayBuffer> | Error;
+  sealRequest(sessionSecret: Uint8Array, requestID: string, method: string, path: string, plaintext: Uint8Array): Uint8Array<ArrayBuffer> | Error;
+  openResponse(sessionSecret: Uint8Array, requestID: string, method: string, path: string, sealed: Uint8Array): Uint8Array<ArrayBuffer> | Error;
 }
 
 /** Plaintext bytes per Upload Part; the same as transport.UploadPartSize. */
@@ -25,7 +25,7 @@ export const UPLOAD_PART_SIZE = 8 << 20;
 
 export interface UploadPart {
   offset: number; // where the Part's plaintext starts in the file
-  sealed: Uint8Array;
+  sealed: Uint8Array<ArrayBuffer>;
 }
 
 export class KeepsafeCrypto {
@@ -43,7 +43,7 @@ export class KeepsafeCrypto {
    * Makes a new Session Secret. Keep it in memory only, never in browser
    * storage, so a reload starts a new session (ADR-0006).
    */
-  newSessionSecret(): Uint8Array {
+  newSessionSecret(): Uint8Array<ArrayBuffer> {
     return crypto.getRandomValues(new Uint8Array(32));
   }
 
@@ -53,12 +53,12 @@ export class KeepsafeCrypto {
   }
 
   /** Wraps the Session Secret to the Gateway's transport key, for the Owner's Access identity. */
-  wrapSessionSecret(transportKey: Uint8Array, sessionSecret: Uint8Array, identity: string): Uint8Array {
+  wrapSessionSecret(transportKey: Uint8Array, sessionSecret: Uint8Array, identity: string): Uint8Array<ArrayBuffer> {
     return check(this.wasm.wrapSessionSecret(transportKey, sessionSecret, identity));
   }
 
   /** Wraps the Recovery Phrase to the Gateway's Unlock Key, for the Owner's Access identity (ADR-0008). */
-  wrapRecoveryPhrase(unlockKey: Uint8Array, phrase: string, identity: string): Uint8Array {
+  wrapRecoveryPhrase(unlockKey: Uint8Array, phrase: string, identity: string): Uint8Array<ArrayBuffer> {
     return check(this.wasm.wrapRecoveryPhrase(unlockKey, phrase, identity));
   }
 
@@ -79,7 +79,7 @@ export class KeepsafeCrypto {
    * rangeStart, requested at path. It throws if a byte was altered or the
    * response belongs to another request.
    */
-  openDownload(sessionSecret: Uint8Array, path: string, versionID: string, rangeStart: number, sealed: Uint8Array): Uint8Array {
+  openDownload(sessionSecret: Uint8Array, path: string, versionID: string, rangeStart: number, sealed: Uint8Array): Uint8Array<ArrayBuffer> {
     return check(this.wasm.openDownload(sessionSecret, path, versionID, rangeStart, sealed));
   }
 
@@ -92,12 +92,12 @@ export class KeepsafeCrypto {
   }
 
   /** Seals a request body for the Gateway, bound to its request ID, method and path. */
-  sealRequest(sessionSecret: Uint8Array, requestID: string, method: string, path: string, plaintext: Uint8Array): Uint8Array {
+  sealRequest(sessionSecret: Uint8Array, requestID: string, method: string, path: string, plaintext: Uint8Array): Uint8Array<ArrayBuffer> {
     return check(this.wasm.sealRequest(sessionSecret, requestID, method, path, plaintext));
   }
 
   /** Opens the Gateway's response body to the request with this ID, method and path. */
-  openResponse(sessionSecret: Uint8Array, requestID: string, method: string, path: string, sealed: Uint8Array): Uint8Array {
+  openResponse(sessionSecret: Uint8Array, requestID: string, method: string, path: string, sealed: Uint8Array): Uint8Array<ArrayBuffer> {
     return check(this.wasm.openResponse(sessionSecret, requestID, method, path, sealed));
   }
 }

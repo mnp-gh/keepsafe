@@ -1,3 +1,5 @@
 .git
 docs
 *.md
+web/node_modules
+web/dist

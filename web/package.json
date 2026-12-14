@@ -5,12 +5,23 @@
   "packageManager": "pnpm@9.15.3",
   "scripts": {
     "build:wasm": "GOOS=js GOARCH=wasm go build -trimpath -ldflags='-s -w' -o public/keepsafe.wasm ../cmd/keepsafe-wasm && cp \"$(go env GOROOT)/lib/wasm/wasm_exec.js\" src/crypto/wasm_exec.js",
+    "prebuild": "pnpm build:wasm",
+    "build": "tsc --noEmit && vite build && printf '*\\n' > dist/.gitignore",
     "pretest": "pnpm build:wasm",
     "test": "tsc --noEmit && vitest run"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "typescript": "^7.0.2",
+    "vite": "^8.4.3",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.108.7",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

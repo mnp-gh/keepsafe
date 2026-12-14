@@ -1,8 +1,22 @@
-FROM --platform=$BUILDPLATFORM golang:1.26 AS build
+FROM --platform=$BUILDPLATFORM golang:1.26 AS source
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
+# The browser's encryption, which the web app bundles.
+RUN GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o web/public/keepsafe.wasm ./cmd/keepsafe-wasm \
+ && cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/src/crypto/
+
+FROM --platform=$BUILDPLATFORM node:24-slim AS web
+WORKDIR /web
+RUN corepack enable
+COPY web/package.json web/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY --from=source /src/web ./
+RUN pnpm exec vite build
+
+FROM source AS build
+COPY --from=web /web/dist web/dist
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o /keepsafe ./cmd/keepsafe
 RUN mkdir /data && chmod 700 /data
 
