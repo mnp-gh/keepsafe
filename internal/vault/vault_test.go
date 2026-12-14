@@ -1,0 +1,216 @@
+package vault
+
+import (
+	"bytes"
+	"context"
+	"crypto/hpke"
+	"errors"
+	"os"
+	"testing"
+	"time"
+
+	"keepsafe/internal/keys"
+	"keepsafe/internal/storage"
+	"keepsafe/internal/storage/storagetest"
+	"keepsafe/internal/transport"
+)
+
+// owner is the identity every test browser wraps for.
+const owner = "Owner@Example.com"
+
+type testVault struct {
+	*Vault
+	master    keys.MasterKey
+	unlockKey hpke.PrivateKey
+	clock     time.Time
+}
+
+func newVault(t *testing.T) *testVault {
+	t.Helper()
+	key := keys.NewMasterKey()
+	keyCheck, err := keys.SealKeyCheck(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlockKey, err := keys.NewUnlockKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := &testVault{master: key, unlockKey: unlockKey, clock: time.Unix(1_000_000, 0)}
+	v.Vault = New(keyCheck, func() (hpke.PrivateKey, error) { return v.unlockKey, nil }, nil)
+	v.now = func() time.Time { return v.clock }
+	t.Cleanup(v.Lock)
+	return v
+}
+
+// unlock Unlocks as a browser does: the phrase wrapped to the Unlock Key for
+// the Owner's identity, from caller.
+func (v *testVault) unlock(phrase, caller string) error {
+	return v.unlockAs(owner, phrase, caller)
+}
+
+// unlockAs wraps the phrase for wrappedFor, as a browser would, and sends it
+// in a request from the Owner.
+func (v *testVault) unlockAs(wrappedFor, phrase, caller string) error {
+	wrapped, err := transport.WrapRecoveryPhrase(v.unlockKey.PublicKey().Bytes(), phrase, wrappedFor)
+	if err != nil {
+		panic(err)
+	}
+	return v.UnlockWrapped(wrapped, owner, caller)
+}
+
+func TestStartsLocked(t *testing.T) {
+	v := newVault(t)
+	if status := v.Status(); !status.Locked || status.Storage != "disconnected" || status.Index != "not loaded" {
+		t.Errorf("Status = %+v", status)
+	}
+	if _, err := v.TransportPublicKey(); !errors.Is(err, ErrLocked) {
+		t.Errorf("transport key while Locked: %v", err)
+	}
+}
+
+func TestUnlockThenLock(t *testing.T) {
+	v := newVault(t)
+	if err := v.unlock(v.master.RecoveryPhrase(), "a"); err != nil {
+		t.Fatal(err)
+	}
+	if v.Status().Locked {
+		t.Error("still Locked")
+	}
+	want, _ := v.master.TransportKey()
+	if got, err := v.TransportPublicKey(); err != nil || !bytes.Equal(got, want.PublicKey().Bytes()) {
+		t.Errorf("transport key while Unlocked: not the derived one, %v", err)
+	}
+	if err := v.unlock(v.master.RecoveryPhrase(), "a"); !errors.Is(err, ErrAlreadyUnlocked) {
+		t.Errorf("second Unlock: %v", err)
+	}
+
+	v.Lock()
+	if v.Vault.key != nil || v.sessions != nil || !v.Status().Locked {
+		t.Error("Master Key or sessions kept after Lock")
+	}
+	if _, err := v.TransportPublicKey(); !errors.Is(err, ErrLocked) {
+		t.Errorf("transport key after Lock: %v", err)
+	}
+}
+
+func TestUnlockRefuses(t *testing.T) {
+	v := newVault(t)
+	wrongDrive := keys.NewMasterKey().RecoveryPhrase()
+	for name, test := range map[string]struct {
+		attempt func() error
+		want    error
+	}{
+		"another drive's phrase": {func() error { return v.unlock(wrongDrive, "a") }, keys.ErrWrongKey},
+		"malformed phrase":       {func() error { return v.unlock("abandon abandon", "b") }, ErrMalformedPhrase},
+		"plain phrase":           {func() error { return v.UnlockWrapped([]byte(v.master.RecoveryPhrase()), owner, "c") }, ErrMalformedPhrase},
+		"wrong identity":         {func() error { return v.unlockAs("someone@example.com", v.master.RecoveryPhrase(), "d") }, ErrMalformedPhrase},
+	} {
+		if err := test.attempt(); !errors.Is(err, test.want) {
+			t.Errorf("%s: %v, want %v", name, err, test.want)
+		}
+	}
+	if !v.Status().Locked {
+		t.Error("Unlocked by a bad attempt")
+	}
+}
+
+func TestFailedUnlocksBackOffPerCaller(t *testing.T) {
+	v := newVault(t)
+	wrong := keys.NewMasterKey().RecoveryPhrase()
+	var tooMany *TooManyAttempts
+
+	v.unlock(wrong, "a") // wait is now 1s
+	if err := v.unlock(v.master.RecoveryPhrase(), "a"); !errors.As(err, &tooMany) || tooMany.Wait != time.Second {
+		t.Errorf("right phrase during backoff: %v", err)
+	}
+	v.clock = v.clock.Add(1100 * time.Millisecond)
+	v.unlock(wrong, "a") // wait is now 2s
+	v.clock = v.clock.Add(1100 * time.Millisecond)
+	if err := v.unlock(v.master.RecoveryPhrase(), "a"); !errors.As(err, &tooMany) {
+		t.Errorf("backoff did not double: %v", err)
+	}
+	if err := v.unlock(v.master.RecoveryPhrase(), "b"); err != nil {
+		t.Errorf("another caller was held back: %v", err)
+	}
+}
+
+func TestUnlockBeforeInit(t *testing.T) {
+	v := New(nil, func() (hpke.PrivateKey, error) { return nil, os.ErrNotExist }, nil)
+	if err := v.Unlock("x", "a"); !errors.Is(err, ErrNotInitialised) {
+		t.Errorf("Unlock = %v", err)
+	}
+	if _, err := v.UnlockPublicKey(); !errors.Is(err, ErrNoUnlockKey) {
+		t.Errorf("UnlockPublicKey = %v", err)
+	}
+}
+
+func TestUnlockKeyRotatesAtOnce(t *testing.T) {
+	v := newVault(t)
+	if got, _ := v.UnlockPublicKey(); !bytes.Equal(got, v.unlockKey.PublicKey().Bytes()) {
+		t.Fatal("not the Unlock Key")
+	}
+	old := v.unlockKey.PublicKey().Bytes()
+	v.unlockKey, _ = keys.NewUnlockKey() // what `keepsafe unlock-key rotate` does on disk
+	if got, _ := v.UnlockPublicKey(); bytes.Equal(got, old) {
+		t.Error("still the replaced key")
+	}
+	if err := v.unlock(v.master.RecoveryPhrase(), "a"); err != nil {
+		t.Errorf("Unlock with the new key: %v", err)
+	}
+}
+
+func TestUnlockWithAPlainPhrase(t *testing.T) {
+	v := newVault(t)
+	if err := v.Unlock(v.master.RecoveryPhrase(), "local"); err != nil || v.Status().Locked {
+		t.Errorf("Unlock = %v", err)
+	}
+}
+
+// fakeBackend is an in-memory Storage Account that says when it connects
+// and disconnects.
+type fakeBackend struct {
+	storagetest.Backend
+	connected chan struct{}
+	stopped   chan struct{}
+}
+
+func newFakeBackend() *fakeBackend {
+	return &fakeBackend{connected: make(chan struct{}), stopped: make(chan struct{})}
+}
+
+func (fake *fakeBackend) Run(ctx context.Context, connected func(account string)) error {
+	connected("storage_account")
+	close(fake.connected)
+	<-ctx.Done()
+	close(fake.stopped)
+	return nil
+}
+
+func TestConnectsOnUnlockAndDisconnectsOnLock(t *testing.T) {
+	v := newVault(t)
+	fake := newFakeBackend()
+	var madeWith keys.MasterKey
+	v.newBackend = func(key keys.MasterKey) storage.Backend {
+		madeWith = key
+		return fake
+	}
+
+	v.unlock(v.master.RecoveryPhrase(), "a")
+	<-fake.connected
+	if madeWith != v.master {
+		t.Error("backend not made with the Master Key")
+	}
+	if status := v.Status(); status.Storage != "connected as storage_account" || status.Index != "ready" {
+		t.Errorf("Unlocked Status = %+v", status)
+	}
+	if names := fake.Names(); len(names) != 2 {
+		t.Errorf("Stores %v; want the Content and Journal Stores made on the first Unlock", names)
+	}
+
+	v.Lock()
+	<-fake.stopped
+	if status := v.Status(); status.Storage != "disconnected" || v.drive != nil {
+		t.Errorf("after Lock: %+v, drive kept: %v", status, v.drive != nil)
+	}
+}

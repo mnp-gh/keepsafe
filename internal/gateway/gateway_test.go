@@ -4,285 +4,226 @@ import (
 	"bytes"
 	"context"
 	"crypto/hpke"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"keepsafe/internal/auth"
 	"keepsafe/internal/keys"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/storagetest"
 	"keepsafe/internal/transport"
+	"keepsafe/internal/vault"
 )
 
-// owner is the Access login every test request comes from.
-const owner = "Owner@Example.com"
+const owner = "owner@example.com"
 
-type testDrive struct {
-	gateway   *Gateway
-	key       keys.MasterKey
-	unlockKey hpke.PrivateKey
-	clock     time.Time
-	caller    string // the RemoteAddr requests come from
+// fakeVault answers with whatever a test sets, and records what it was asked.
+type fakeVault struct {
+	status    vault.Status
+	unlockErr error
+	unlocked  []string // "wrapped <identity> <caller>" or "plain <phrase> <caller>"
+	locks     int
+
+	sessionID  string
+	sessionErr error
+	ended      []string
+
+	download    vault.Download
+	downloadErr error
+	requested   vault.DownloadRequest
 }
 
-func newDrive(t *testing.T) *testDrive {
-	t.Helper()
-	key := keys.NewMasterKey()
-	keyCheck, err := keys.SealKeyCheck(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	unlockKey, err := keys.NewUnlockKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	drive := &testDrive{key: key, unlockKey: unlockKey, clock: time.Unix(1_000_000, 0), caller: "100.64.0.1:5555"}
-	drive.gateway = New(keyCheck, func() (hpke.PrivateKey, error) { return drive.unlockKey, nil }, nil)
-	drive.gateway.now = func() time.Time { return drive.clock }
-	return drive
+func (f *fakeVault) Status() vault.Status { return f.status }
+func (f *fakeVault) UnlockWrapped(wrapped []byte, identity, caller string) error {
+	f.unlocked = append(f.unlocked, fmt.Sprintf("wrapped %s %s", identity, caller))
+	return f.unlockErr
+}
+func (f *fakeVault) Unlock(phrase, caller string) error {
+	f.unlocked = append(f.unlocked, fmt.Sprintf("plain %s %s", phrase, caller))
+	return f.unlockErr
+}
+func (f *fakeVault) UnlockPublicKey() ([]byte, error)    { return []byte("unlock key"), nil }
+func (f *fakeVault) TransportPublicKey() ([]byte, error) { return nil, vault.ErrLocked }
+func (f *fakeVault) Lock()                               { f.locks++ }
+func (f *fakeVault) OpenSession(wrapped []byte, email string, expires time.Time) (string, error) {
+	return f.sessionID, f.sessionErr
+}
+func (f *fakeVault) EndSession(id string) { f.ended = append(f.ended, id) }
+func (f *fakeVault) Download(_ context.Context, request vault.DownloadRequest) (vault.Download, error) {
+	f.requested = request
+	return f.download, f.downloadErr
 }
 
-func (drive *testDrive) do(method, path, body string) *httptest.ResponseRecorder {
-	return drive.serve(httptest.NewRequest(method, path, strings.NewReader(body)))
-}
-
-// serve passes request through RequireOwner as the Owner, whose Access
-// session lasts another hour.
-func (drive *testDrive) serve(request *http.Request) *httptest.ResponseRecorder {
-	request.RemoteAddr = drive.caller
-	rec := httptest.NewRecorder()
+// serve sends request through RequireOwner as the Owner, from 100.64.0.1.
+func serve(handler http.Handler, request *http.Request) *httptest.ResponseRecorder {
+	request.RemoteAddr = "100.64.0.1:5555"
 	who := func(*http.Request) (auth.Login, error) {
 		return auth.Login{Email: owner, Expires: time.Now().Add(time.Hour)}, nil
 	}
-	auth.RequireOwner(owner, who, drive.gateway.Handler()).ServeHTTP(rec, request)
+	rec := httptest.NewRecorder()
+	auth.RequireOwner(owner, who, handler).ServeHTTP(rec, request)
 	return rec
 }
 
-// unlock sends phrase as a browser does: wrapped to the Unlock Key for the
-// Owner's Access identity.
-func (drive *testDrive) unlock(phrase string) *httptest.ResponseRecorder {
-	return drive.unlockAs(owner, phrase)
+func do(v Vault, method, path, body string) *httptest.ResponseRecorder {
+	return serve(Handler(v), httptest.NewRequest(method, path, strings.NewReader(body)))
 }
 
-func (drive *testDrive) unlockAs(identity, phrase string) *httptest.ResponseRecorder {
-	wrapped, err := transport.WrapRecoveryPhrase(drive.unlockKey.PublicKey().Bytes(), phrase, identity)
-	if err != nil {
-		panic(err)
+func TestLockedAnswers423ExceptToUnlock(t *testing.T) {
+	v := &fakeVault{status: vault.Status{Locked: true, Storage: "disconnected", Index: "not loaded"}}
+	if rec := do(v, "GET", "/status", ""); !strings.Contains(rec.Body.String(), `"state":"locked"`) {
+		t.Errorf("/status = %s", rec.Body)
 	}
-	return drive.do("POST", "/unlock", string(wrapped))
-}
-
-func TestStartsLocked(t *testing.T) {
-	drive := newDrive(t)
-
-	if rec := drive.do("GET", "/status", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"locked"`) {
-		t.Errorf("/status = %d %s", rec.Code, rec.Body)
+	if rec := do(v, "GET", "/unlock-key", ""); rec.Code != 200 || rec.Body.String() != "unlock key" {
+		t.Errorf("/unlock-key = %d %s", rec.Code, rec.Body)
 	}
-	for _, path := range []string{"/", "/files", "/anything/else"} {
-		if rec := drive.do("GET", path, ""); rec.Code != http.StatusLocked {
+	for _, path := range []string{"/", "/files", "/transport-key"} {
+		if rec := do(v, "GET", path, ""); rec.Code != http.StatusLocked {
 			t.Errorf("%s while Locked = %d, want 423", path, rec.Code)
+		}
+	}
+	v.status.Locked = false
+	if rec := do(v, "GET", "/files", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown path while Unlocked = %d, want 404", rec.Code)
+	}
+}
+
+func TestUnlockStatuses(t *testing.T) {
+	for err, want := range map[error]int{
+		nil:              http.StatusNoContent,
+		vault.ErrWrongPhrase: http.StatusUnauthorized,
+		fmt.Errorf("%w: x", vault.ErrMalformedPhrase): http.StatusBadRequest,
+		vault.ErrAlreadyUnlocked:                      http.StatusConflict,
+		vault.ErrNotInitialised:                       http.StatusServiceUnavailable,
+		fmt.Errorf("%w: x", vault.ErrNoUnlockKey):     http.StatusServiceUnavailable,
+		&vault.TooManyAttempts{Wait: 2 * time.Second}: http.StatusTooManyRequests,
+		errors.New("pinning failed"):                  http.StatusInternalServerError,
+	} {
+		v := &fakeVault{unlockErr: err}
+		rec := do(v, "POST", "/unlock", "wrapped phrase")
+		if rec.Code != want {
+			t.Errorf("%v: %d, want %d", err, rec.Code, want)
+		}
+		if want == http.StatusTooManyRequests && rec.Header().Get("Retry-After") != "3" {
+			t.Errorf("Retry-After = %q", rec.Header().Get("Retry-After"))
 		}
 	}
 }
 
-func TestUnlockThenLock(t *testing.T) {
-	drive := newDrive(t)
-
-	if rec := drive.unlock(drive.key.RecoveryPhrase()); rec.Code != http.StatusNoContent {
-		t.Fatalf("unlock = %d %s", rec.Code, rec.Body)
+func TestUnlockPassesIdentityAndCaller(t *testing.T) {
+	v := &fakeVault{}
+	do(v, "POST", "/unlock", "wrapped phrase")
+	serve(ControlHandler(v), httptest.NewRequest("POST", "/unlock", strings.NewReader("word word")))
+	want := []string{"wrapped " + owner + " 100.64.0.1", "plain word word 100.64.0.1"}
+	if fmt.Sprint(v.unlocked) != fmt.Sprint(want) {
+		t.Errorf("unlocked %q, want %q", v.unlocked, want)
 	}
-	if rec := drive.do("GET", "/status", ""); !strings.Contains(rec.Body.String(), `"unlocked"`) {
-		t.Errorf("/status = %s", rec.Body)
-	}
-	if rec := drive.do("GET", "/files", ""); rec.Code != http.StatusNotFound {
-		t.Errorf("unknown path while Unlocked = %d, want 404", rec.Code)
-	}
-	if rec := drive.unlock(drive.key.RecoveryPhrase()); rec.Code != http.StatusConflict {
-		t.Errorf("second unlock = %d, want 409", rec.Code)
-	}
-
-	if rec := drive.do("POST", "/lock", ""); rec.Code != http.StatusNoContent {
-		t.Fatalf("lock = %d", rec.Code)
-	}
-	if drive.gateway.key != nil {
-		t.Error("Master Key kept after Lock")
-	}
-	if rec := drive.do("GET", "/files", ""); rec.Code != http.StatusLocked {
-		t.Errorf("after Lock = %d, want 423", rec.Code)
+	if do(v, "POST", "/lock", ""); v.locks != 1 {
+		t.Error("POST /lock did not Lock")
 	}
 }
 
-func TestTransportKeyOnlyWhileUnlocked(t *testing.T) {
-	drive := newDrive(t)
-	if rec := drive.do("GET", "/transport-key", ""); rec.Code != http.StatusLocked {
-		t.Errorf("/transport-key while Locked = %d, want 423", rec.Code)
+func TestSessionHandlers(t *testing.T) {
+	v := &fakeVault{sessionID: "abc"}
+	if rec := do(v, "POST", "/session", "wrapped"); rec.Code != http.StatusCreated || rec.Body.String() != "abc" {
+		t.Errorf("open = %d %s", rec.Code, rec.Body)
+	}
+	v.sessionErr = vault.ErrLocked
+	if rec := do(v, "POST", "/session", "wrapped"); rec.Code != http.StatusLocked {
+		t.Errorf("open while Locked = %d", rec.Code)
+	}
+	v.sessionErr = errors.New("bad wrap")
+	if rec := do(v, "POST", "/session", "wrapped"); rec.Code != http.StatusBadRequest {
+		t.Errorf("open with a bad wrap = %d", rec.Code)
 	}
 
-	drive.unlock(drive.key.RecoveryPhrase())
-	want, err := drive.key.TransportKey()
+	request := httptest.NewRequest("DELETE", "/session", nil)
+	request.Header.Set(sessionHeader, "abc")
+	if rec := serve(Handler(v), request); rec.Code != http.StatusNoContent || len(v.ended) != 1 || v.ended[0] != "abc" {
+		t.Errorf("end = %d, ended %v", rec.Code, v.ended)
+	}
+}
+
+func download(v Vault, byteRange string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest("GET", "/entries/e/versions/v", nil)
+	request.Header.Set(sessionHeader, "abc")
+	if byteRange != "" {
+		request.Header.Set("Range", byteRange)
+	}
+	return serve(Handler(v), request)
+}
+
+func TestDownloadAsksTheVaultAndSendsWhatItSealed(t *testing.T) {
+	v := &fakeVault{download: vault.Download{Start: 7, Length: 9, Size: 22, Sealed: []byte("sealed")}}
+	rec := download(v, "bytes=7-15")
+	if rec.Code != http.StatusOK || rec.Body.String() != "sealed" || rec.Header().Get(rangeHeader) != "7-15/22" {
+		t.Fatalf("= %d %q, range %q", rec.Code, rec.Body, rec.Header().Get(rangeHeader))
+	}
+	want := vault.DownloadRequest{Session: "abc", Email: owner, Entry: "e", Version: "v", Path: "/entries/e/versions/v", Range: vault.Range{Start: 7, End: 15}}
+	if v.requested != want {
+		t.Errorf("asked %+v, want %+v", v.requested, want)
+	}
+
+	v.download = vault.Download{Sealed: []byte("empty")}
+	if rec := download(v, ""); rec.Header().Get(rangeHeader) != "" || v.requested.Range != (vault.Range{Start: 0, End: -1}) {
+		t.Errorf("empty Version: range %q, asked %+v", rec.Header().Get(rangeHeader), v.requested.Range)
+	}
+}
+
+func TestDownloadStatuses(t *testing.T) {
+	for err, want := range map[error]int{
+		vault.ErrLocked:                   http.StatusLocked,
+		vault.ErrNoSession:                http.StatusUnauthorized,
+		vault.ErrNotReady:                 http.StatusServiceUnavailable,
+		vault.ErrNotFound:                 http.StatusNotFound,
+		vault.ErrRange:                    http.StatusRequestedRangeNotSatisfiable,
+		vault.ErrContentMissing:           http.StatusGone,
+		errors.New("FLOOD_WAIT, gave up"): http.StatusBadGateway,
+	} {
+		rec := download(&fakeVault{downloadErr: err}, "")
+		if rec.Code != want {
+			t.Errorf("%v: %d, want %d", err, rec.Code, want)
+		}
+		if want == http.StatusServiceUnavailable && rec.Header().Get("Retry-After") == "" {
+			t.Error("no Retry-After while the Index rebuilds")
+		}
+	}
+}
+
+func TestBadRangesNeverReachTheVault(t *testing.T) {
+	for _, byteRange := range []string{"bytes=-3", "bytes=0-1,3-4", "items=0-1", "bytes=4-2", "bytes=a-"} {
+		v := &fakeVault{}
+		if rec := download(v, byteRange); rec.Code != http.StatusRequestedRangeNotSatisfiable || v.requested.Session != "" {
+			t.Errorf("%s = %d, asked the Vault: %v", byteRange, rec.Code, v.requested.Session != "")
+		}
+	}
+}
+
+// TestEndToEnd runs the HTTP API over a real Vault: Unlock as a browser
+// does, then open a session.
+func TestEndToEnd(t *testing.T) {
+	key := keys.NewMasterKey()
+	keyCheck, _ := keys.SealKeyCheck(key)
+	unlockKey, _ := keys.NewUnlockKey()
+	real := vault.New(keyCheck, func() (hpke.PrivateKey, error) { return unlockKey, nil }, nil)
+	t.Cleanup(real.Lock)
+
+	wrapped, err := transport.WrapRecoveryPhrase(do(real, "GET", "/unlock-key", "").Body.Bytes(), key.RecoveryPhrase(), owner)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rec := drive.do("GET", "/transport-key", ""); rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), want.PublicKey().Bytes()) {
-		t.Errorf("/transport-key while Unlocked = %d, not the derived public key", rec.Code)
+	if rec := do(real, "POST", "/unlock", string(wrapped)); rec.Code != http.StatusNoContent {
+		t.Fatalf("unlock = %d %s", rec.Code, rec.Body)
 	}
-
-	drive.do("POST", "/lock", "")
-	if rec := drive.do("GET", "/transport-key", ""); rec.Code != http.StatusLocked {
-		t.Errorf("/transport-key after Lock = %d, want 423", rec.Code)
+	transportKey := do(real, "GET", "/transport-key", "").Body.Bytes()
+	wrappedSecret, err := transport.Wrap(transportKey, bytes.Repeat([]byte{1}, transport.SecretSize), owner)
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestUnlockRejectsBadPhrases(t *testing.T) {
-	drive := newDrive(t)
-
-	if rec := drive.unlock(keys.NewMasterKey().RecoveryPhrase()); rec.Code != http.StatusUnauthorized {
-		t.Errorf("another drive's phrase = %d, want 401", rec.Code)
-	}
-	drive.clock = drive.clock.Add(time.Hour)
-	if rec := drive.unlock("abandon abandon"); rec.Code != http.StatusBadRequest {
-		t.Errorf("malformed phrase = %d, want 400", rec.Code)
-	}
-	if !drive.gateway.isLocked() {
-		t.Error("Unlocked by a bad phrase")
-	}
-}
-
-func TestFailedUnlocksBackOff(t *testing.T) {
-	drive := newDrive(t)
-	wrong := keys.NewMasterKey().RecoveryPhrase()
-
-	drive.unlock(wrong) // wait is now 1s
-	if rec := drive.unlock(drive.key.RecoveryPhrase()); rec.Code != http.StatusTooManyRequests {
-		t.Errorf("right phrase during backoff = %d, want 429", rec.Code)
-	}
-	drive.clock = drive.clock.Add(1100 * time.Millisecond)
-	drive.unlock(wrong) // wait is now 2s
-	drive.clock = drive.clock.Add(1100 * time.Millisecond)
-	if rec := drive.unlock(drive.key.RecoveryPhrase()); rec.Code != http.StatusTooManyRequests {
-		t.Errorf("backoff did not double: %d, want 429", rec.Code)
-	}
-	drive.clock = drive.clock.Add(time.Second)
-	if rec := drive.unlock(drive.key.RecoveryPhrase()); rec.Code != http.StatusNoContent {
-		t.Errorf("after the wait = %d, want 204", rec.Code)
-	}
-}
-
-func TestBackoffIsPerCaller(t *testing.T) {
-	drive := newDrive(t)
-	drive.unlock(keys.NewMasterKey().RecoveryPhrase())
-
-	drive.caller = "100.64.0.2:5555"
-	if rec := drive.unlock(drive.key.RecoveryPhrase()); rec.Code != http.StatusNoContent {
-		t.Errorf("a different Device = %d, want 204", rec.Code)
-	}
-}
-
-func TestUnlockBeforeInit(t *testing.T) {
-	gateway := New(nil, func() (hpke.PrivateKey, error) { return nil, os.ErrNotExist }, nil)
-	request := httptest.NewRequest("POST", "/unlock", strings.NewReader("x"))
-	rec := httptest.NewRecorder()
-	gateway.Handler().ServeHTTP(rec, request)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Errorf("= %d, want 503", rec.Code)
-	}
-}
-
-func TestUnlockAcceptsOnlyAWrappedPhrase(t *testing.T) {
-	drive := newDrive(t)
-	if rec := drive.do("POST", "/unlock", drive.key.RecoveryPhrase()); rec.Code != http.StatusBadRequest {
-		t.Errorf("plain phrase = %d, want 400", rec.Code)
-	}
-	drive.clock = drive.clock.Add(time.Hour)
-	if rec := drive.unlockAs("someone@example.com", drive.key.RecoveryPhrase()); rec.Code != http.StatusBadRequest {
-		t.Errorf("wrong identity = %d, want 400", rec.Code)
-	}
-	drive.clock = drive.clock.Add(time.Hour)
-	if !drive.gateway.isLocked() {
-		t.Error("Unlocked without a wrapped phrase")
-	}
-	if rec := drive.unlock(drive.key.RecoveryPhrase()); rec.Code != http.StatusNoContent {
-		t.Errorf("wrapped phrase = %d, want 204", rec.Code)
-	}
-}
-
-func TestUnlockKeyServedWhileLockedAndRotatesAtOnce(t *testing.T) {
-	drive := newDrive(t)
-	if rec := drive.do("GET", "/unlock-key", ""); rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), drive.unlockKey.PublicKey().Bytes()) {
-		t.Fatalf("/unlock-key while Locked = %d, not the Unlock Key", rec.Code)
-	}
-
-	old := drive.unlockKey.PublicKey().Bytes()
-	drive.unlockKey, _ = keys.NewUnlockKey() // what `keepsafe unlock-key rotate` does on disk
-	if rec := drive.do("GET", "/unlock-key", ""); bytes.Equal(rec.Body.Bytes(), old) {
-		t.Error("/unlock-key still serves the replaced key")
-	}
-	if rec := drive.unlock(drive.key.RecoveryPhrase()); rec.Code != http.StatusNoContent {
-		t.Errorf("unlock with the new key = %d, want 204", rec.Code)
-	}
-}
-
-func TestLocalUnlockTakesAPlainPhrase(t *testing.T) {
-	drive := newDrive(t)
-	request := httptest.NewRequest("POST", "/unlock", strings.NewReader(drive.key.RecoveryPhrase()))
-	rec := httptest.NewRecorder()
-	drive.gateway.ControlHandler().ServeHTTP(rec, request)
-	if rec.Code != http.StatusNoContent || drive.gateway.isLocked() {
-		t.Errorf("control socket unlock = %d %s", rec.Code, rec.Body)
-	}
-}
-
-// fakeBackend is an in-memory Storage Account that says when it connects
-// and disconnects.
-type fakeBackend struct {
-	storagetest.Backend
-	connected chan struct{}
-	stopped   chan struct{}
-}
-
-func (fake *fakeBackend) Run(ctx context.Context, connected func(account string)) error {
-	connected("storage_account")
-	close(fake.connected)
-	<-ctx.Done()
-	close(fake.stopped)
-	return nil
-}
-
-func TestConnectsOnUnlockAndDisconnectsOnLock(t *testing.T) {
-	drive := newDrive(t)
-	fake := &fakeBackend{connected: make(chan struct{}), stopped: make(chan struct{})}
-	var madeWith keys.MasterKey
-	drive.gateway.newBackend = func(key keys.MasterKey) storage.Backend {
-		madeWith = key
-		return fake
-	}
-
-	if rec := drive.do("GET", "/status", ""); !strings.Contains(rec.Body.String(), `"storage":"disconnected"`) {
-		t.Errorf("Locked /status = %s", rec.Body)
-	}
-	drive.unlock(drive.key.RecoveryPhrase())
-	<-fake.connected
-	if madeWith != drive.key {
-		t.Error("backend not made with the Master Key")
-	}
-	if rec := drive.do("GET", "/status", ""); !strings.Contains(rec.Body.String(), `"storage":"connected as storage_account"`) ||
-		!strings.Contains(rec.Body.String(), `"index":"ready"`) {
-		t.Errorf("Unlocked /status = %s", rec.Body)
-	}
-	if names := fake.Names(); len(names) != 2 {
-		t.Errorf("Stores %v; want the Content and Journal Stores made on the first Unlock", names)
-	}
-
-	drive.do("POST", "/lock", "")
-	<-fake.stopped
-	if rec := drive.do("GET", "/status", ""); !strings.Contains(rec.Body.String(), `"storage":"disconnected"`) {
-		t.Errorf("after Lock /status = %s", rec.Body)
-	}
-	if drive.gateway.drive != nil {
-		t.Error("Index kept after Lock")
+	if rec := do(real, "POST", "/session", string(wrappedSecret)); rec.Code != http.StatusCreated || rec.Body.Len() == 0 {
+		t.Errorf("session = %d %s", rec.Code, rec.Body)
 	}
 }

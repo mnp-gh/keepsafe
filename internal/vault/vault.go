@@ -1,0 +1,195 @@
+// Package vault holds the Gateway's Locked/Unlocked state: the Master Key,
+// the browser sessions, the opened drive and its daily Tidy. A Vault starts
+// Locked, holding no key. Every operation that needs a key happens here, so
+// no key ever leaves the Vault; the HTTP layer only asks.
+package vault
+
+import (
+	"context"
+	"crypto/hpke"
+	"errors"
+	"fmt"
+	"log"
+	"sync"
+	"time"
+
+	"keepsafe/internal/drive"
+	"keepsafe/internal/guard"
+	"keepsafe/internal/keys"
+	"keepsafe/internal/session"
+	"keepsafe/internal/storage"
+)
+
+const tidyInterval = 24 * time.Hour
+
+// ErrLocked means the operation needs an Unlocked Vault.
+var ErrLocked = errors.New("vault: Locked")
+
+// Vault holds the Locked/Unlocked state and, while Unlocked, the Master Key.
+type Vault struct {
+	keyCheck   []byte // nil until `keepsafe init` has run
+	unlockKey  func() (hpke.PrivateKey, error)
+	newBackend func(keys.MasterKey) storage.Backend
+	now        func() time.Time
+
+	mu        sync.Mutex
+	key       *guard.Secret  // the Master Key, nil while Locked
+	transport []byte         // the transport public key, nil while Locked
+	sessions  *session.Store // browser sessions, nil while Locked
+	failures  map[string]*failure
+
+	disconnect func()       // ends the Storage Backend connection, nil while Locked
+	connection string       // "disconnected", "connecting", "connected as ..." or an error
+	drive      *drive.Drive // the opened drive, nil until the Index is rebuilt
+	index      string       // "not loaded", "rebuilding", "ready ..." or an error
+}
+
+// New returns a Locked Vault. keyCheck is the sealed key check written by
+// `keepsafe init`, or nil if the drive has not been initialised. unlockKey
+// reads the Unlock Key each time it is needed. newBackend makes the Storage
+// Backend connection that is opened on each Unlock.
+func New(keyCheck []byte, unlockKey func() (hpke.PrivateKey, error), newBackend func(keys.MasterKey) storage.Backend) *Vault {
+	return &Vault{
+		keyCheck:   keyCheck,
+		unlockKey:  unlockKey,
+		newBackend: newBackend,
+		now:        time.Now,
+		failures:   map[string]*failure{},
+		connection: "disconnected",
+		index:      "not loaded",
+	}
+}
+
+// Status is what /status reports.
+type Status struct {
+	Locked  bool
+	Storage string // the Storage Backend connection
+	Index   string
+}
+
+func (vault *Vault) Status() Status {
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	return Status{Locked: vault.key == nil, Storage: vault.connection, Index: vault.index}
+}
+
+// TransportPublicKey is the key browsers wrap their Session Secret to
+// (ADR-0006). Only an Unlocked Vault has one.
+func (vault *Vault) TransportPublicKey() ([]byte, error) {
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	if vault.transport == nil {
+		return nil, ErrLocked
+	}
+	return vault.transport, nil
+}
+
+// Lock zeroes the Master Key, ends every session and disconnects. It is safe
+// to call when already Locked.
+func (vault *Vault) Lock() {
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	if vault.key != nil {
+		vault.key.Destroy()
+		vault.key = nil
+	}
+	vault.transport = nil
+	if vault.sessions != nil {
+		vault.sessions.Destroy() // every Session Secret is wiped
+		vault.sessions = nil
+	}
+	if vault.disconnect != nil {
+		vault.disconnect()
+		vault.disconnect = nil
+	}
+	vault.connection = "disconnected"
+	vault.drive = nil
+	vault.index = "not loaded"
+}
+
+// connect opens the Storage Backend connection for this Unlocked period,
+// then the drive. Callers hold mu.
+func (vault *Vault) connect(key keys.MasterKey) {
+	if vault.newBackend == nil {
+		return
+	}
+	backend := vault.newBackend(key)
+	ctx, cancel := context.WithCancel(context.Background())
+	vault.disconnect = cancel
+	vault.connection = "connecting"
+	go func() {
+		defer func() { key = keys.MasterKey{} }() // this copy only lives until the drive is open
+		err := backend.Run(ctx, func(account string) {
+			vault.setConnection(ctx, "connected as "+account)
+			vault.openDrive(ctx, backend, key)
+			key = keys.MasterKey{}
+		})
+		if err != nil && ctx.Err() == nil {
+			log.Printf("Storage Backend: %v", err)
+			vault.setConnection(ctx, "error: "+err.Error())
+		}
+	}()
+}
+
+// setConnection records the connection state unless this Unlocked period is
+// already over.
+func (vault *Vault) setConnection(ctx context.Context, state string) {
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	if ctx.Err() == nil {
+		vault.connection = state
+	}
+}
+
+// openDrive rebuilds the Index from the Storage Backend and cleans up after it.
+func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key keys.MasterKey) {
+	vault.setDrive(ctx, "rebuilding", nil)
+	opened, err := drive.Open(ctx, backend, key)
+	if err != nil {
+		log.Printf("Index: %v", err)
+		vault.setDrive(ctx, "error: "+err.Error(), nil)
+		return
+	}
+	state := "ready"
+	for _, version := range opened.Damaged {
+		log.Printf("Index: Version %s is damaged: a Chunk is missing from the Storage Backend", version.ID)
+	}
+	if len(opened.Damaged) > 0 {
+		state = fmt.Sprintf("ready, %d damaged Versions", len(opened.Damaged))
+	}
+	vault.setDrive(ctx, state, opened)
+	go vault.tidyDaily(ctx, opened)
+}
+
+// tidyDaily Expires and Purges what is due: at once, to catch up on the time
+// spent Locked, and then once a day until this Unlocked period ends.
+func (vault *Vault) tidyDaily(ctx context.Context, opened *drive.Drive) {
+	for {
+		if err := opened.Tidy(ctx, vault.now()); err != nil && ctx.Err() == nil {
+			log.Printf("Tidy: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(tidyInterval):
+		}
+	}
+}
+
+func (vault *Vault) setDrive(ctx context.Context, state string, opened *drive.Drive) {
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	if ctx.Err() == nil {
+		vault.index, vault.drive = state, opened
+	}
+}
+
+// masterKey copies the Master Key out of pinned memory. Clear the copy when
+// done with it. Callers hold mu, and the Vault is Unlocked.
+func (vault *Vault) masterKey() keys.MasterKey {
+	var key keys.MasterKey
+	if vault.key != nil {
+		copy(key[:], vault.key.Bytes())
+	}
+	return key
+}
