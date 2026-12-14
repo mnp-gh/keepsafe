@@ -4,6 +4,7 @@
 //
 //	peer keypair                                          → private key hex, newline, public key hex
 //	peer unwrap-session-secret <private> <identity>       wrapped → secret
+//	peer unwrap-recovery-phrase <private> <identity>      wrapped → phrase
 //	peer open-upload-part <secret> <upload> <offset>      sealed → plaintext
 //	peer seal-download <secret> <path> <version> <start>  plaintext → sealed
 //	peer open-request <secret> <request> <method> <path>  sealed → plaintext
@@ -42,6 +43,12 @@ func main() {
 		check(err)
 		out, err = transport.Unwrap(key, stdin, args[2])
 		check(err)
+	case "unwrap-recovery-phrase":
+		key, err := hpke.MLKEM768X25519().NewPrivateKey(unhex(args[1]))
+		check(err)
+		phrase, err := transport.UnwrapRecoveryPhrase(key, stdin, args[2])
+		check(err)
+		out = []byte(phrase)
 	case "open-upload-part":
 		out, err = transport.OpenUploadPart(unhex(args[1]), args[2], number(args[3]), stdin)
 		check(err)

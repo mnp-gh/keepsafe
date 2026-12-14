@@ -24,6 +24,9 @@ func main() {
 		"wrapSessionSecret": fn(func(args []js.Value) (any, error) {
 			return transport.Wrap(bytes(args[0]), bytes(args[1]), args[2].String())
 		}),
+		"wrapRecoveryPhrase": fn(func(args []js.Value) (any, error) {
+			return transport.WrapRecoveryPhrase(bytes(args[0]), args[1].String(), args[2].String())
+		}),
 		"sealUploadPart": fn(func(args []js.Value) (any, error) {
 			return transport.SealUploadPart(bytes(args[0]), args[1].String(), int64(args[2].Float()), bytes(args[3]))
 		}),

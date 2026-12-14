@@ -13,6 +13,7 @@ declare class Go {
 interface Wasm {
   fingerprint(publicKey: Uint8Array): string | Error;
   wrapSessionSecret(transportKey: Uint8Array, sessionSecret: Uint8Array, identity: string): Uint8Array | Error;
+  wrapRecoveryPhrase(unlockKey: Uint8Array, phrase: string, identity: string): Uint8Array | Error;
   sealUploadPart(sessionSecret: Uint8Array, uploadID: string, offset: number, plaintext: Uint8Array): Uint8Array | Error;
   openDownload(sessionSecret: Uint8Array, path: string, versionID: string, rangeStart: number, sealed: Uint8Array): Uint8Array | Error;
   sealRequest(sessionSecret: Uint8Array, requestID: string, method: string, path: string, plaintext: Uint8Array): Uint8Array | Error;
@@ -54,6 +55,11 @@ export class KeepsafeCrypto {
   /** Wraps the Session Secret to the Gateway's transport key, for the Owner's Access identity. */
   wrapSessionSecret(transportKey: Uint8Array, sessionSecret: Uint8Array, identity: string): Uint8Array {
     return check(this.wasm.wrapSessionSecret(transportKey, sessionSecret, identity));
+  }
+
+  /** Wraps the Recovery Phrase to the Gateway's Unlock Key, for the Owner's Access identity (ADR-0008). */
+  wrapRecoveryPhrase(unlockKey: Uint8Array, phrase: string, identity: string): Uint8Array {
+    return check(this.wasm.wrapRecoveryPhrase(unlockKey, phrase, identity));
   }
 
   /**

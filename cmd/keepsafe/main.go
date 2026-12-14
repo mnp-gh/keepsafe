@@ -36,6 +36,7 @@ import (
 	"keepsafe/internal/storage"
 	"keepsafe/internal/storage/telegram"
 	"keepsafe/internal/vault"
+	"keepsafe/web"
 )
 
 const usage = `usage:
@@ -237,7 +238,7 @@ func serve(cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	handler := auth.RequireOwner(cfg.Auth.Owner, identity, auth.ProtectCSRF(gateway.Handler(keeper)))
+	handler := auth.RequireOwner(cfg.Auth.Owner, identity, auth.ProtectCSRF(gateway.Handler(keeper, web.App)))
 	log.Printf("Gateway Locked, listening on %s", listener.Addr())
 	return gateway.Serve(ctx, listener, handler)
 }
