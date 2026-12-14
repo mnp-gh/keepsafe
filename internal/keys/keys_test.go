@@ -137,17 +137,24 @@ func TestTransportKeyKnownAnswer(t *testing.T) {
 	}
 }
 
-func TestChannelTitles(t *testing.T) {
+func TestStoreNames(t *testing.T) {
 	key := NewMasterKey()
-	content, journal := key.ContentChannelTitle(), key.JournalChannelTitle()
+	content, journal := key.ContentStoreName(), key.JournalStoreName()
 	if content == journal || len(content) != 16 {
-		t.Errorf("titles %q and %q", content, journal)
+		t.Errorf("names %q and %q", content, journal)
 	}
-	if content != key.ContentChannelTitle() {
-		t.Error("title is not stable")
+	if content != key.ContentStoreName() {
+		t.Error("name is not stable")
 	}
-	if NewMasterKey().ContentChannelTitle() == content {
-		t.Error("another drive has the same title")
+	if NewMasterKey().ContentStoreName() == content {
+		t.Error("another drive has the same name")
+	}
+}
+
+func TestBackendKeysDiffer(t *testing.T) {
+	key := NewMasterKey()
+	if bytes.Equal(key.BackendKey("telegram"), key.BackendKey("b2")) || bytes.Equal(key.BackendKey("telegram"), key.JournalKey()) {
+		t.Error("backend keys are not separate")
 	}
 }
 

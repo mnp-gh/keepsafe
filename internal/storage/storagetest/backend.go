@@ -7,43 +7,43 @@ import (
 	"keepsafe/internal/storage"
 )
 
-// Backend is a Storage Account whose channels live in memory. It outlives
-// any one connection, as Telegram does, so a test can Open a drive again.
+// Backend is a Storage Backend whose Stores live in memory. It outlives any
+// one connection, as a real backend does, so a test can Open a drive again.
 type Backend struct {
-	mu       sync.Mutex
-	channels map[string]*Channel
+	mu     sync.Mutex
+	stores map[string]*Store
 }
 
-func (backend *Backend) Run(ctx context.Context, connected func(storage.Identity)) error {
-	connected(storage.Identity{ID: 7, Username: "storage_account"})
+func (backend *Backend) Run(ctx context.Context, connected func(account string)) error {
+	connected("test_account")
 	<-ctx.Done()
 	return nil
 }
 
-func (backend *Backend) Channel(_ context.Context, title string) (storage.Channel, error) {
-	return backend.Named(title), nil
+func (backend *Backend) Store(_ context.Context, name string) (storage.Store, error) {
+	return backend.Named(name), nil
 }
 
-// Named returns the channel with this title, creating it if needed.
-func (backend *Backend) Named(title string) *Channel {
+// Named returns the Store with this name, creating it if needed.
+func (backend *Backend) Named(name string) *Store {
 	backend.mu.Lock()
 	defer backend.mu.Unlock()
-	if backend.channels == nil {
-		backend.channels = map[string]*Channel{}
+	if backend.stores == nil {
+		backend.stores = map[string]*Store{}
 	}
-	if backend.channels[title] == nil {
-		backend.channels[title] = &Channel{}
+	if backend.stores[name] == nil {
+		backend.stores[name] = &Store{}
 	}
-	return backend.channels[title]
+	return backend.stores[name]
 }
 
-// Titles lists the channels created so far.
-func (backend *Backend) Titles() []string {
+// Names lists the Stores created so far.
+func (backend *Backend) Names() []string {
 	backend.mu.Lock()
 	defer backend.mu.Unlock()
-	var titles []string
-	for title := range backend.channels {
-		titles = append(titles, title)
+	var names []string
+	for name := range backend.stores {
+		names = append(names, name)
 	}
-	return titles
+	return names
 }

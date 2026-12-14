@@ -30,35 +30,35 @@ func (state *entries) Apply(record Record) error {
 
 type testJournal struct {
 	*Journal
-	channel *storagetest.Channel
+	objects *storagetest.Store
 	key     []byte
 	state   *entries
 }
 
-func open(t *testing.T, channel *storagetest.Channel, key []byte) (*testJournal, error) {
+func open(t *testing.T, objects *storagetest.Store, key []byte) (*testJournal, error) {
 	t.Helper()
 	state := &entries{}
-	journal, err := Open(ctx, channel, key, state)
+	journal, err := Open(ctx, objects, key, state)
 	if err != nil {
 		return nil, err
 	}
 	journal.window = 0
-	return &testJournal{journal, channel, key, state}, nil
+	return &testJournal{journal, objects, key, state}, nil
 }
 
 func newJournal(t *testing.T) *testJournal {
 	t.Helper()
-	journal, err := open(t, &storagetest.Channel{}, keys.NewMasterKey().JournalKey())
+	journal, err := open(t, &storagetest.Store{}, keys.NewMasterKey().JournalKey())
 	if err != nil {
 		t.Fatal(err)
 	}
 	return journal
 }
 
-// reopen replays the same channel from scratch, as the next Unlock would.
+// reopen replays the same Store from scratch, as the next Unlock would.
 func (journal *testJournal) reopen(t *testing.T) (*testJournal, error) {
 	t.Helper()
-	return open(t, journal.channel, journal.key)
+	return open(t, journal.objects, journal.key)
 }
 
 func (journal *testJournal) create(t *testing.T, ids ...EntryID) {
@@ -72,13 +72,15 @@ func (journal *testJournal) create(t *testing.T, ids ...EntryID) {
 	}
 }
 
-func (journal *testJournal) messageIDs() []int {
-	messages, _ := journal.channel.List(ctx, 0)
-	var ids []int
-	for _, message := range messages {
-		ids = append(ids, message.ID)
+// names lists the Store's objects by name, in order, with the ref of each.
+func (journal *testJournal) names() (names []string, refs map[string]string) {
+	objects, _ := journal.objects.List(ctx)
+	refs = map[string]string{}
+	for _, object := range parseNames(objects) {
+		names = append(names, object.Name)
+		refs[object.Name] = object.Ref
 	}
-	return ids
+	return names, refs
 }
 
 func TestReplayRebuildsState(t *testing.T) {
@@ -100,19 +102,20 @@ func TestReplayRebuildsState(t *testing.T) {
 }
 
 func TestReplayFailsClosed(t *testing.T) {
-	tamper := map[string]func(channel *storagetest.Channel, ids []int){
-		"deleted": func(channel *storagetest.Channel, ids []int) {
-			channel.Delete(ctx, ids[1])
+	first, second := recordName(1), recordName(2)
+	tamper := map[string]func(objects *storagetest.Store, refs map[string]string){
+		"deleted": func(objects *storagetest.Store, refs map[string]string) {
+			objects.Delete(ctx, refs[second])
 		},
-		"reordered": func(channel *storagetest.Channel, ids []int) {
-			first, second := channel.Data(ids[0]), channel.Data(ids[1])
-			channel.SetData(ids[0], second)
-			channel.SetData(ids[1], first)
+		"reordered": func(objects *storagetest.Store, refs map[string]string) {
+			a, b := objects.Data(refs[first]), objects.Data(refs[second])
+			objects.SetData(refs[first], b)
+			objects.SetData(refs[second], a)
 		},
-		"altered": func(channel *storagetest.Channel, ids []int) {
-			altered := slices.Clone(channel.Data(ids[1]))
+		"altered": func(objects *storagetest.Store, refs map[string]string) {
+			altered := slices.Clone(objects.Data(refs[second]))
 			altered[len(altered)-1] ^= 1
-			channel.SetData(ids[1], altered)
+			objects.SetData(refs[second], altered)
 		},
 	}
 	for name, change := range tamper {
@@ -121,7 +124,8 @@ func TestReplayFailsClosed(t *testing.T) {
 		journal.create(t, "b")
 		journal.create(t, "c")
 
-		change(journal.channel, journal.messageIDs())
+		_, refs := journal.names()
+		change(journal.objects, refs)
 		if _, err := journal.reopen(t); !errors.Is(err, ErrBroken) {
 			t.Errorf("%s record: %v, want ErrBroken", name, err)
 		}
@@ -131,8 +135,9 @@ func TestReplayFailsClosed(t *testing.T) {
 func TestDuplicateFromRetriedSendIsSkipped(t *testing.T) {
 	journal := newJournal(t)
 	journal.create(t, "a")
-	duplicate := journal.channel.Data(journal.messageIDs()[0])
-	journal.channel.Send(ctx, "retry", bytes.NewReader(duplicate), int64(len(duplicate)))
+	_, refs := journal.names()
+	duplicate := journal.objects.Data(refs[recordName(1)])
+	journal.objects.Put(ctx, recordName(1), bytes.NewReader(duplicate), int64(len(duplicate)))
 
 	replayed, err := journal.reopen(t)
 	if err != nil || !slices.Equal(replayed.state.IDs, []EntryID{"a"}) {
@@ -166,12 +171,12 @@ func TestChangesInOneWindowShareARecord(t *testing.T) {
 		})
 	}
 	appends.Wait()
-	if messages := journal.messageIDs(); len(messages) != 1 || len(journal.state.IDs) != 50 {
-		t.Errorf("%d messages for %d Changes, want 1 for 50", len(messages), len(journal.state.IDs))
+	if names, _ := journal.names(); len(names) != 1 || len(journal.state.IDs) != 50 {
+		t.Errorf("%d objects for %d Changes, want 1 for 50", len(names), len(journal.state.IDs))
 	}
 }
 
-func TestSnapshotsArePinnedAndTrim(t *testing.T) {
+func TestSnapshotsTrim(t *testing.T) {
 	journal := newJournal(t)
 	many := make([]EntryID, SnapshotChanges)
 	for i := range many {
@@ -179,33 +184,40 @@ func TestSnapshotsArePinnedAndTrim(t *testing.T) {
 	}
 
 	journal.create(t, "before")
-	journal.create(t, many...) // record 2, then Snapshot 1
-	firstSnapshot := journal.snapshotID
+	journal.create(t, many...) // record 2, then Snapshot 2
 	journal.create(t, "after")
-	journal.create(t, many...) // record 4, then Snapshot 2, which trims everything before Snapshot 1
+	journal.create(t, many...) // record 4, then Snapshot 4, which trims everything Snapshot 2 covers
 
-	if pinned, _ := journal.channel.Pinned(ctx); pinned == 0 || pinned != journal.snapshotID || pinned == firstSnapshot {
-		t.Fatalf("pinned %d; want the second Snapshot %d", pinned, journal.snapshotID)
+	names, _ := journal.names()
+	if want := []string{snapshotName(2), recordName(3), recordName(4), snapshotName(4)}; !slices.Equal(names, want) {
+		t.Errorf("objects %v; want %v", names, want)
 	}
-	if ids := journal.messageIDs(); len(ids) != 4 || ids[0] != firstSnapshot {
-		t.Errorf("messages %v; want Snapshot 1, record 3, record 4, Snapshot 2", ids)
-	}
-
 	replayed, err := journal.reopen(t)
-	if err != nil || len(replayed.state.IDs) != len(journal.state.IDs) {
-		t.Errorf("replayed %d Entries, want %d: %v", len(replayed.state.IDs), len(journal.state.IDs), err)
+	if err != nil || len(replayed.state.IDs) != len(journal.state.IDs) || replayed.snapshotAt != 4 {
+		t.Errorf("replayed %d Entries from Snapshot %d, want %d from 4: %v", len(replayed.state.IDs), replayed.snapshotAt, len(journal.state.IDs), err)
 	}
 }
 
-func TestSnapshotIsFoundWithoutThePin(t *testing.T) {
+func TestDamagedSnapshotFallsBackToTheOneBefore(t *testing.T) {
 	journal := newJournal(t)
-	journal.create(t, make([]EntryID, SnapshotChanges)...)
-	journal.create(t, "after the Snapshot")
-	journal.channel.Pin(ctx, 0)
+	journal.create(t, make([]EntryID, SnapshotChanges)...) // Snapshot 1
+	journal.create(t, "after the first Snapshot")
+	_, refs := journal.names()
+	newer := journal.objects.Data(refs[snapshotName(1)])
+	journal.objects.Put(ctx, snapshotName(2), bytes.NewReader(newer[:len(newer)-1]), int64(len(newer)-1)) // damaged
 
 	replayed, err := journal.reopen(t)
-	if err != nil || len(replayed.state.IDs) != SnapshotChanges+1 || replayed.snapshotID != journal.snapshotID {
-		t.Errorf("without the pin: %d Entries from Snapshot %d, %v", len(replayed.state.IDs), replayed.snapshotID, err)
+	if err != nil || len(replayed.state.IDs) != SnapshotChanges+1 || replayed.snapshotAt != 1 {
+		t.Errorf("%d Entries from Snapshot %d, %v", len(replayed.state.IDs), replayed.snapshotAt, err)
+	}
+}
+
+func TestOtherObjectsAreIgnored(t *testing.T) {
+	journal := newJournal(t)
+	journal.create(t, "a")
+	journal.objects.Put(ctx, "not-a-record", bytes.NewReader([]byte("x")), 1)
+	if replayed, err := journal.reopen(t); err != nil || len(replayed.state.IDs) != 1 {
+		t.Errorf("replayed %v, %v", replayed.state.IDs, err)
 	}
 }
 
@@ -214,13 +226,13 @@ func TestSnapshotAfterADay(t *testing.T) {
 	now := time.Now()
 	journal.now = func() time.Time { return now }
 	journal.create(t, "a")
-	if journal.snapshotID != 0 {
+	if journal.snapshotAt != 0 {
 		t.Fatal("Snapshot taken too soon")
 	}
 
 	now = now.Add(SnapshotAge)
 	journal.create(t, "b")
-	if journal.snapshotID == 0 {
+	if journal.snapshotAt == 0 {
 		t.Error("no Snapshot a day after the first uncovered Change")
 	}
 }

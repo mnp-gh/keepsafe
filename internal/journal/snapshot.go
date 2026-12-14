@@ -9,7 +9,6 @@ import (
 
 	"keepsafe/internal/keys"
 	"keepsafe/internal/seal"
-	"keepsafe/internal/storage"
 )
 
 const (
@@ -21,35 +20,29 @@ const (
 
 var snapshotContext = seal.Context("journal-snapshot")
 
-// restoreNewestSnapshot restores state from the pinned Snapshot or, if the
-// pin is missing, the newest message that opens as one. It returns that
-// message's position, or -1 if there is no Snapshot yet and replay starts at
+// restoreNewestSnapshot restores state from the newest Snapshot that opens,
+// trying older ones if a newer one is damaged. With none, replay starts at
 // the first record.
-func (journal *Journal) restoreNewestSnapshot(ctx context.Context, messages []storage.Message, sealed [][]byte) (int, error) {
-	pinned, err := journal.channel.Pinned(ctx)
-	if err != nil {
-		return -1, err
-	}
-	var candidates []int
-	if position := slices.IndexFunc(messages, func(m storage.Message) bool { return m.ID == pinned }); position >= 0 {
-		candidates = append(candidates, position)
-	}
-	for position := len(messages) - 1; position >= 0; position-- {
-		candidates = append(candidates, position)
-	}
-
-	for _, position := range candidates {
-		sequence, hash, state, ok := journal.openSnapshot(sealed[position])
-		if !ok {
+func (journal *Journal) restoreNewestSnapshot(ctx context.Context, parsed []named) error {
+	for _, object := range slices.Backward(parsed) {
+		if !object.snapshot {
+			continue
+		}
+		sealed, err := journal.store.Get(ctx, object.Ref, 0, object.Size)
+		if err != nil {
+			return err
+		}
+		sequence, hash, state, ok := journal.openSnapshot(sealed)
+		if !ok || sequence != object.sequence {
 			continue
 		}
 		if err := journal.state.Restore(state); err != nil {
-			return -1, err
+			return err
 		}
-		journal.sequence, journal.lastHash, journal.snapshotID = sequence, hash, messages[position].ID
-		return position, nil
+		journal.sequence, journal.lastHash, journal.snapshotAt = sequence, hash, sequence
+		return nil
 	}
-	return -1, nil
+	return nil
 }
 
 // snapshotIfDue takes a Snapshot when enough Changes or time have built up
@@ -66,8 +59,8 @@ func (journal *Journal) snapshotIfDue(ctx context.Context) {
 	}
 }
 
-// snapshot saves state as of the newest record, pins it, and trims
-// everything older than the Snapshot before it. Callers hold writeMu.
+// snapshot saves state as of the newest record, then trims everything older
+// than the Snapshot before it. Callers hold writeMu.
 func (journal *Journal) snapshot(ctx context.Context) error {
 	state, err := journal.state.Snapshot()
 	if err != nil {
@@ -79,34 +72,31 @@ func (journal *Journal) snapshot(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	messageID, err := journal.send(ctx, sealed)
-	if err != nil {
+	if err := journal.put(ctx, snapshotName(journal.sequence), sealed); err != nil {
 		return err
 	}
-	previous := journal.snapshotID
-	journal.snapshotID, journal.uncovered = messageID, 0
-	if err := journal.channel.Pin(ctx, messageID); err != nil {
-		return err
-	}
+	previous := journal.snapshotAt
+	journal.snapshotAt, journal.uncovered = journal.sequence, 0
 	return journal.trimBefore(ctx, previous)
 }
 
-// trimBefore deletes every message older than messageID.
-func (journal *Journal) trimBefore(ctx context.Context, messageID int) error {
-	if messageID == 0 {
+// trimBefore deletes the records the Snapshot at sequence covers, and the
+// Snapshots older than it.
+func (journal *Journal) trimBefore(ctx context.Context, sequence uint64) error {
+	if sequence == 0 {
 		return nil
 	}
-	messages, err := journal.channel.List(ctx, 0)
+	objects, err := journal.store.List(ctx)
 	if err != nil {
 		return err
 	}
-	var older []int
-	for _, message := range messages {
-		if message.ID < messageID {
-			older = append(older, message.ID)
+	var older []string
+	for _, object := range parseNames(objects) {
+		if object.sequence < sequence || !object.snapshot && object.sequence == sequence {
+			older = append(older, object.Ref)
 		}
 	}
-	return journal.channel.Delete(ctx, older...)
+	return journal.store.Delete(ctx, older...)
 }
 
 // openSnapshot reports whether sealed is a Snapshot and, if so, the record

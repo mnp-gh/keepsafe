@@ -16,7 +16,7 @@ func writeConfig(t *testing.T, body string) string {
 	return path
 }
 
-const valid = `{"data_dir":"/data","auth":{"owner":"me@example.com","cloudflare":{"team_domain":"team.cloudflareaccess.com"}},"proxy":"127.0.0.1:1080"}`
+const valid = `{"data_dir":"/data","auth":{"owner":"me@example.com","cloudflare":{"team_domain":"team.cloudflareaccess.com"}},"storage":{"telegram":{"proxy":"127.0.0.1:1080"}}}`
 
 func TestLoadValid(t *testing.T) {
 	if _, err := Load(writeConfig(t, valid)); err != nil {
@@ -33,21 +33,26 @@ func TestLoadRequiredFields(t *testing.T) {
 	}
 }
 
-func TestAuthHasExactlyOneProvider(t *testing.T) {
+func TestExactlyOneProviderEach(t *testing.T) {
 	cfg, err := Load(writeConfig(t, valid))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if name, section := cfg.Auth.Provider(); name != "cloudflare" || !strings.Contains(string(section), "team_domain") {
-		t.Errorf("Provider = %q, %s", name, section)
+	if name, section := cfg.Auth.Only(); name != "cloudflare" || !strings.Contains(string(section), "team_domain") {
+		t.Errorf("auth provider = %q, %s", name, section)
 	}
-	for _, auth := range []string{
-		`{"owner":"me@example.com"}`,
-		`{"owner":"me@example.com","cloudflare":{},"oidc":{}}`,
+	if name, section := cfg.Storage.Only(); name != "telegram" || !strings.Contains(string(section), "proxy") {
+		t.Errorf("Storage Backend = %q, %s", name, section)
+	}
+	storage := `"storage":{"telegram":{}}`
+	for _, body := range []string{
+		`{"data_dir":"/data","auth":{"owner":"me@example.com"},` + storage + `}`,
+		`{"data_dir":"/data","auth":{"owner":"me@example.com","cloudflare":{},"oidc":{}},` + storage + `}`,
+		`{"data_dir":"/data","auth":{"owner":"me@example.com","cloudflare":{}}}`,
+		`{"data_dir":"/data","auth":{"owner":"me@example.com","cloudflare":{}},"storage":{"telegram":{},"b2":{}}}`,
 	} {
-		body := `{"data_dir":"/data","auth":` + auth + `}`
 		if _, err := Load(writeConfig(t, body)); err == nil {
-			t.Errorf("accepted auth %s", auth)
+			t.Errorf("accepted %s", body)
 		}
 	}
 }
@@ -59,20 +64,6 @@ func TestListenDefaultsToLoopback(t *testing.T) {
 	}
 	if cfg.Listen != "127.0.0.1:8080" {
 		t.Errorf("Listen = %q", cfg.Listen)
-	}
-}
-
-func TestProxyOptionalOnlyWithInsecureDirect(t *testing.T) {
-	body := `{"data_dir":"/data","auth":{"owner":"me@example.com","cloudflare":{}}}`
-	cfg, err := Load(writeConfig(t, body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.CheckProxy(false) == nil {
-		t.Error("no proxy accepted without --insecure-direct")
-	}
-	if err := cfg.CheckProxy(true); err != nil {
-		t.Errorf("--insecure-direct: %v", err)
 	}
 }
 

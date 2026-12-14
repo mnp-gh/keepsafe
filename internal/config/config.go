@@ -1,8 +1,7 @@
 // Package config loads the Gateway's settings from one JSON file.
 //
-// Secrets (the Telegram api_id and api_hash) come from
-// environment variables, never from this file; each is read by the part of
-// the Gateway that uses it.
+// Secrets come from environment variables, never from this file; each is
+// read by the part of the Gateway that uses it.
 package config
 
 import (
@@ -21,41 +20,46 @@ type Config struct {
 	// Auth says who the Owner is and which identity provider vouches for
 	// each request.
 	Auth Auth `json:"auth"`
+	// Storage says which Storage Backend holds the drive.
+	Storage Providers `json:"storage"`
 	// Listen is where the Gateway serves plain HTTP for the reverse proxy in
 	// front of it. It defaults to 127.0.0.1:8080.
 	Listen string `json:"listen"`
-	// Proxy is the SOCKS5 address all Telegram traffic must go through.
-	Proxy string `json:"proxy"`
 }
 
-// Auth is the "auth" section: the Owner's email and exactly one identity
-// provider's section, named after the provider, which only that provider's
-// adapter reads. For example:
+// Providers is a section holding exactly one provider's own section, named
+// after the provider, which only that provider's adapter reads. For example:
 //
-//	"auth": {"owner": "me@example.com", "cloudflare": {"team_domain": "...", "audience": "..."}}
-type Auth struct {
-	Owner     string
-	providers map[string]json.RawMessage
-}
+//	"storage": {"telegram": {"proxy": "127.0.0.1:1080"}}
+type Providers map[string]json.RawMessage
 
-func (a *Auth) UnmarshalJSON(raw []byte) error {
-	if err := json.Unmarshal(raw, &a.providers); err != nil {
-		return err
-	}
-	if owner, ok := a.providers["owner"]; ok {
-		delete(a.providers, "owner")
-		return json.Unmarshal(owner, &a.Owner)
-	}
-	return nil
-}
-
-// Provider is the identity provider's name and its section, as written.
-// Load has checked there is exactly one.
-func (a Auth) Provider() (name string, section json.RawMessage) {
-	for name, section := range a.providers {
+// Only is the provider's name and its section, as written. Load has checked
+// there is exactly one.
+func (providers Providers) Only() (name string, section json.RawMessage) {
+	for name, section := range providers {
 		return name, section
 	}
 	return "", nil
+}
+
+// Auth is the "auth" section: the Owner's email and the identity provider
+// that vouches for each request. For example:
+//
+//	"auth": {"owner": "me@example.com", "cloudflare": {"team_domain": "...", "audience": "..."}}
+type Auth struct {
+	Owner string
+	Providers
+}
+
+func (a *Auth) UnmarshalJSON(raw []byte) error {
+	if err := json.Unmarshal(raw, &a.Providers); err != nil {
+		return err
+	}
+	if owner, ok := a.Providers["owner"]; ok {
+		delete(a.Providers, "owner")
+		return json.Unmarshal(owner, &a.Owner)
+	}
+	return nil
 }
 
 // Load reads and validates the config file at path.
@@ -80,17 +84,10 @@ func (cfg Config) validate() error {
 		return errors.New("config: data_dir is required")
 	case cfg.Auth.Owner == "":
 		return errors.New("config: auth.owner is required")
-	case len(cfg.Auth.providers) != 1:
-		return fmt.Errorf("config: auth needs exactly one identity provider section, found %d", len(cfg.Auth.providers))
-	}
-	return nil
-}
-
-// CheckProxy fails closed: without insecureDirect, a missing Proxy is an error
-// rather than letting Telegram traffic go out directly.
-func (cfg Config) CheckProxy(insecureDirect bool) error {
-	if cfg.Proxy == "" && !insecureDirect {
-		return errors.New("config: proxy is required (pass --insecure-direct for local development only)")
+	case len(cfg.Auth.Providers) != 1:
+		return fmt.Errorf("config: auth needs exactly one identity provider section, found %d", len(cfg.Auth.Providers))
+	case len(cfg.Storage) != 1:
+		return fmt.Errorf("config: storage needs exactly one Storage Backend section, found %d", len(cfg.Storage))
 	}
 	return nil
 }

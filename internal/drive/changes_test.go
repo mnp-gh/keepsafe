@@ -77,13 +77,13 @@ func TestRecordRefusesBeforeTheJournal(t *testing.T) {
 	backend, key := &storagetest.Backend{}, keys.NewMasterKey()
 	drive := mustOpen(t, backend, key)
 	change(t, drive, folder("a", "", "A"), folder("b", "a", "B"))
-	journalChannel := backend.Named(key.JournalChannelTitle())
-	before, _ := journalChannel.List(ctx, 0)
+	journalStore := backend.Named(key.JournalStoreName())
+	before, _ := journalStore.List(ctx)
 
 	if err := drive.Record(ctx, journal.Change{Kind: journal.Move, Entry: "a", Parent: "b"}); err == nil {
 		t.Error("moved a folder into its own descendant")
 	}
-	if after, _ := journalChannel.List(ctx, 0); len(after) != len(before) {
+	if after, _ := journalStore.List(ctx); len(after) != len(before) {
 		t.Error("a refused Change reached the Journal")
 	}
 }
@@ -113,14 +113,14 @@ func TestRestoreVersionSharesChunksUntilNoVersionNeedsThem(t *testing.T) {
 	drive := mustOpen(t, backend, key)
 	storeFile(t, drive, key, "f", "f.txt", "original")
 	original, _ := drive.Index.Entry("f")
-	firstChunk := original.Versions[0].Chunks[0].MessageID
+	firstChunk := original.Versions[0].Chunks[0].Ref
 	addVersion(t, drive, key, "f", "edited")
 
 	if err := drive.RestoreVersion(ctx, "f", original.Versions[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	contentChannel := backend.Named(key.ContentChannelTitle())
-	sent, _ := contentChannel.List(ctx, 0)
+	contentStore := backend.Named(key.ContentStoreName())
+	sent, _ := contentStore.List(ctx)
 	if len(sent) != 2 {
 		t.Errorf("%d Chunks in Telegram, want 2: restoring must not upload", len(sent))
 	}
@@ -129,7 +129,7 @@ func TestRestoreVersionSharesChunksUntilNoVersionNeedsThem(t *testing.T) {
 	if err := drive.Tidy(ctx, time.Now().Add(Retention)); err != nil {
 		t.Fatal(err)
 	}
-	if contentChannel.Data(firstChunk) == nil {
+	if contentStore.Data(firstChunk) == nil {
 		t.Fatal("deleted a Chunk the restored Version still uses")
 	}
 	restored, _ := drive.Index.Entry("f")
@@ -141,7 +141,7 @@ func TestRestoreVersionSharesChunksUntilNoVersionNeedsThem(t *testing.T) {
 	if err := drive.Purge(ctx, "f"); err != nil {
 		t.Fatal(err)
 	}
-	if left, _ := contentChannel.List(ctx, 0); len(left) != 0 {
+	if left, _ := contentStore.List(ctx); len(left) != 0 {
 		t.Errorf("%d Chunks left after the Purge", len(left))
 	}
 }

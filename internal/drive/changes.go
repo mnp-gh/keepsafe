@@ -41,10 +41,10 @@ func (drive *Drive) record(ctx context.Context, changes []journal.Change) error 
 		return err
 	}
 	after := drive.referencedChunks()
-	var unused []int
-	for messageID := range before {
-		if !after[messageID] {
-			unused = append(unused, messageID)
+	var unused []string
+	for ref := range before {
+		if !after[ref] {
+			unused = append(unused, ref)
 		}
 	}
 	// The Changes are recorded either way; Chunks left behind are orphans
@@ -55,14 +55,14 @@ func (drive *Drive) record(ctx context.Context, changes []journal.Change) error 
 	return nil
 }
 
-// referencedChunks is the message IDs of every Chunk a Version in the Index
-// refers to. Restored Versions share Chunks, so a Chunk goes only when no
-// Version is left that uses it.
-func (drive *Drive) referencedChunks() map[int]bool {
-	referenced := map[int]bool{}
+// referencedChunks is the refs of every Chunk a Version in the Index refers
+// to. Restored Versions share Chunks, so a Chunk goes only when no Version
+// is left that uses it.
+func (drive *Drive) referencedChunks() map[string]bool {
+	referenced := map[string]bool{}
 	for _, version := range drive.Index.Versions() {
 		for _, chunk := range version.Chunks {
-			referenced[chunk.MessageID] = true
+			referenced[chunk.Ref] = true
 		}
 	}
 	return referenced

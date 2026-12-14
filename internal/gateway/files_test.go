@@ -177,7 +177,7 @@ func TestDownloadStatusesWhileNotReady(t *testing.T) {
 func TestMissingChunkIsGone(t *testing.T) {
 	drive, fake := unlockWithDrive(t)
 	version := drive.storeFile(t, "f", "content")
-	fake.Named(drive.key.ContentChannelTitle()).Delete(t.Context(), version.Chunks[0].MessageID)
+	fake.Named(drive.key.ContentStoreName()).Delete(t.Context(), version.Chunks[0].Ref)
 	id, _ := drive.openSession(t)
 	if rec := drive.download(id, "/entries/f/versions/"+version.ID, ""); rec.Code != http.StatusGone {
 		t.Errorf("missing Chunk = %d, want 410", rec.Code)

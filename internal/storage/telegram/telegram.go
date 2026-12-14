@@ -1,10 +1,14 @@
-// Package telegram is the gotd-backed Storage Backend. All of its traffic goes
-// through a SOCKS5 proxy unless the Gateway was started with --insecure-direct.
+// Package telegram is a Storage Backend on a dedicated Telegram account,
+// through gotd. Each Store is a private channel, and each object a document
+// message. All of its traffic goes through a SOCKS5 proxy unless its config
+// section says insecure_direct.
 package telegram
 
 import (
 	"bufio"
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -26,24 +30,59 @@ import (
 // ErrNotLoggedIn means `keepsafe login` has not been run for this drive.
 var ErrNotLoggedIn = errors.New("telegram: Storage Account not logged in; run `keepsafe login`")
 
+// Config is the "telegram" section of the Gateway's storage config.
+type Config struct {
+	// Proxy is the SOCKS5 address all Telegram traffic goes through.
+	Proxy string `json:"proxy"`
+	// InsecureDirect allows a direct connection without Proxy, for local
+	// development only.
+	InsecureDirect bool `json:"insecure_direct"`
+}
+
+// Settings is a checked config, ready to connect on each Unlock.
+type Settings struct {
+	dataDir, proxy string
+	appID          int
+	appHash        string
+}
+
+// Configure checks the config section and the app credentials, which come
+// from the environment, when the Gateway starts. It fails closed: without a
+// proxy, Telegram traffic would go out directly.
+func Configure(dataDir string, section json.RawMessage) (Settings, error) {
+	var cfg Config
+	if err := json.Unmarshal(section, &cfg); err != nil {
+		return Settings{}, fmt.Errorf("telegram: config: %w", err)
+	}
+	if cfg.Proxy == "" && !cfg.InsecureDirect {
+		return Settings{}, errors.New("telegram: config: proxy is required (set insecure_direct for local development only)")
+	}
+	appID, appHash, err := credentialsFromEnv()
+	if err != nil {
+		return Settings{}, err
+	}
+	return Settings{dataDir: dataDir, proxy: cfg.Proxy, appID: appID, appHash: appHash}, nil
+}
+
 // Backend is a Telegram connection for one Unlocked period.
 type Backend struct {
 	client *telegram.Client
 }
 
-// New prepares a connection. Proxy is a SOCKS5 address, or empty for a direct
-// connection (development only). appID and appHash come from the environment.
-func New(dataDir, proxyAddr string, sessionKey []byte) (*Backend, error) {
-	appID, appHash, err := credentialsFromEnv()
-	if err != nil {
-		return nil, err
-	}
+var (
+	_ storage.Backend     = (*Backend)(nil)
+	_ storage.Interactive = (*Backend)(nil)
+)
+
+// New prepares a connection whose session on disk is sealed under
+// credentialKey.
+func (settings Settings) New(credentialKey []byte) (*Backend, error) {
 	options := telegram.Options{
-		SessionStorage: sealedSession{filepath.Join(dataDir, "telegram-session"), sessionKey},
+		SessionStorage: sealedSession{filepath.Join(settings.dataDir, "telegram-session"), credentialKey},
 		Middlewares:    []telegram.Middleware{waitOutFloodWait(sleep)},
 	}
-	if proxyAddr != "" {
-		dialer, err := proxy.SOCKS5("tcp", proxyAddr, nil, proxy.Direct)
+	if settings.proxy != "" {
+		dialer, err := proxy.SOCKS5("tcp", settings.proxy, nil, proxy.Direct)
 		if err != nil {
 			return nil, err
 		}
@@ -54,7 +93,7 @@ func New(dataDir, proxyAddr string, sessionKey []byte) (*Backend, error) {
 			},
 		})
 	}
-	return &Backend{client: telegram.NewClient(appID, appHash, options)}, nil
+	return &Backend{client: telegram.NewClient(settings.appID, settings.appHash, options)}, nil
 }
 
 func credentialsFromEnv() (int, string, error) {
@@ -67,7 +106,7 @@ func credentialsFromEnv() (int, string, error) {
 }
 
 // Run implements storage.Backend.
-func (backend *Backend) Run(ctx context.Context, connected func(storage.Identity)) error {
+func (backend *Backend) Run(ctx context.Context, connected func(account string)) error {
 	return backend.client.Run(ctx, func(ctx context.Context) error {
 		status, err := backend.client.Auth().Status(ctx)
 		if err != nil {
@@ -80,13 +119,13 @@ func (backend *Backend) Run(ctx context.Context, connected func(storage.Identity
 		if err != nil {
 			return err
 		}
-		connected(storage.Identity{ID: self.ID, Username: self.Username})
+		connected(cmp.Or(self.Username, strconv.FormatInt(self.ID, 10)))
 		<-ctx.Done()
 		return nil
 	})
 }
 
-// Login does the one-time phone, code and 2FA login, prompting on in/out, and
+// Login implements storage.Interactive: the one-time phone, code and 2FA login, prompting on in/out, and
 // leaves the sealed session on disk. Nothing typed is stored except by Telegram's
 // own session.
 func (backend *Backend) Login(ctx context.Context, in io.Reader, out io.Writer, readSecret func() (string, error)) error {

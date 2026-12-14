@@ -21,7 +21,7 @@ _Avoid_: Server, backend, relay
 ### Storage
 
 **Storage Backend**:
-The service where Chunks, the Journal and Snapshots are kept. Telegram in v1; meant to be swappable later.
+The service where Chunks, the Journal and Snapshots are kept. Telegram in v1; another is a new adapter behind the same interface (ADR-0009).
 _Avoid_: Engine, provider, cloud
 
 **Locked / Unlocked**:
@@ -29,7 +29,7 @@ The Gateway's two states. After any restart it is Locked, holding no key and ser
 _Avoid_: Sealed, offline, logged out
 
 **Recovery Phrase**:
-The 24 words that are the drive's Master Key, held only by the Owner. Nothing stored in Telegram, the Mirror or on the Gateway's disk can be decrypted without it.
+The 24 words that are the drive's Master Key, held only by the Owner. Nothing stored in the Storage Backend, the Mirror or on the Gateway's disk can be decrypted without it.
 _Avoid_: Passphrase, password, seed, secret
 
 **Master Key**:
@@ -49,15 +49,15 @@ A key pair the Gateway keeps on its disk, not derived from the Master Key, so th
 _Avoid_: Transport key, boot key
 
 **Storage Account**:
-The dedicated Telegram account the drive is stored in. It is never the Owner's personal Telegram account.
+The account in the Storage Backend that the drive is stored in: in v1, a dedicated Telegram account, never the Owner's personal one.
 _Avoid_: Telegram user, bot
 
 **Index**:
-The Gateway's local, disposable record of what is stored where. It can always be rebuilt from Telegram alone.
+The Gateway's local, disposable record of what is stored where. It can always be rebuilt from the Storage Backend alone.
 _Avoid_: Database, catalog, metadata store
 
 **Chunk**:
-An encrypted, fixed-maximum-size piece of a file's content, stored as one Telegram message. Telegram only ever holds Chunks, never plaintext.
+An encrypted, fixed-maximum-size piece of a file's content, stored as one object in the Content Store. The Storage Backend only ever holds Chunks, never plaintext.
 _Avoid_: Block, slice, shard
 
 **Upload Part**:
@@ -65,7 +65,7 @@ One request's worth of an upload from a Device, sealed under the Session Secret 
 _Avoid_: Chunk, piece, fragment
 
 **Journal**:
-The encrypted, ordered sequence of Journal Records describing every Change to the drive, stored in Telegram. Replaying it from the latest Snapshot rebuilds the Index; records older than the Snapshot before that are trimmed, so the drive eventually forgets purged files.
+The encrypted, ordered sequence of Journal Records describing every Change to the drive, stored in the Journal Store. Replaying it from the latest Snapshot rebuilds the Index; records older than the Snapshot before that are trimmed, so the drive eventually forgets purged files.
 _Avoid_: Log, history, changelog, event stream
 
 **Journal Record**:
@@ -73,19 +73,23 @@ One sealed entry in the Journal, holding one or more Changes. Each Journal Recor
 _Avoid_: Journal entry, event, message
 
 **Change**:
-One alteration to the drive (create, new Version, rename, move, delete, restore, expire, purge, mark or unmark a Mirrored Folder). Changes reach Telegram grouped into Journal Records.
+One alteration to the drive (create, new Version, rename, move, delete, restore, expire, purge, mark or unmark a Mirrored Folder). Changes reach the Storage Backend grouped into Journal Records.
 _Avoid_: Event, operation, mutation
 
-**Content Channel**:
-The private Telegram channel that holds Chunks.
-_Avoid_: Data channel, storage channel
+**Store**:
+A named set of objects in the Storage Backend. The drive has two, the Content Store and the Journal Store.
+_Avoid_: Channel, bucket, container
 
-**Journal Channel**:
-The private Telegram channel that holds Journal Records and Snapshots. A rebuild reads only this channel.
-_Avoid_: Metadata channel, log channel
+**Content Store**:
+The Store in the Storage Backend that holds Chunks. In Telegram it is a private channel.
+_Avoid_: Content Channel, data channel, bucket
+
+**Journal Store**:
+The Store that holds Journal Records and Snapshots. A rebuild reads only this Store.
+_Avoid_: Journal Channel, metadata store, log channel
 
 **Snapshot**:
-An encrypted copy of the whole Index at one point in the Journal, stored in Telegram so a rebuild doesn't have to replay the Journal from the beginning.
+An encrypted copy of the whole Index at one point in the Journal, stored in the Journal Store so a rebuild doesn't have to replay the Journal from the beginning.
 _Avoid_: Checkpoint, backup, dump
 
 **Mirror**:
@@ -93,7 +97,7 @@ A second, independent copy of selected encrypted Chunks, Journal and Snapshots i
 _Avoid_: Backup, replica, second copy
 
 **Mirrored Folder**:
-A folder the Owner has marked so that it, and everything beneath it, is also kept in the Mirror. All other content lives only in Telegram.
+A folder the Owner has marked so that it, and everything beneath it, is also kept in the Mirror. All other content lives only in the Storage Backend.
 _Avoid_: Important folder, protected folder, pinned folder
 
 ### File lifecycle
@@ -103,11 +107,11 @@ A file or a folder in the drive. It keeps the same identity through renames and 
 _Avoid_: Item, node, object, alias
 
 **Staged**:
-A Version the Gateway has accepted and saved locally but not yet written to Telegram. Saving reports success to the Device at this point. A Staged Version survives a Gateway restart. Deleting a file before its Version is Stored discards that Version; it never reaches the Trash.
+A Version the Gateway has accepted and saved locally but not yet written to the Storage Backend. Saving reports success to the Device at this point. A Staged Version survives a Gateway restart. Deleting a file before its Version is Stored discards that Version; it never reaches the Trash.
 _Avoid_: Pending, uploading, queued
 
 **Stored**:
-A Version whose Chunks and Journal Record are in Telegram. Only Stored content can be dropped from the Gateway's local disk.
+A Version whose Chunks and Journal Record are in the Storage Backend. Only Stored content can be dropped from the Gateway's local disk.
 _Avoid_: Synced, uploaded, committed
 
 **Version**:
