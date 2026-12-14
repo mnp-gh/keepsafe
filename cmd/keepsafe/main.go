@@ -24,14 +24,15 @@ import (
 	"os/signal"
 	"strings"
 
-	"github.com/mnp-gh/keepsafe/internal/access"
-	"github.com/mnp-gh/keepsafe/internal/config"
-	"github.com/mnp-gh/keepsafe/internal/gateway"
-	"github.com/mnp-gh/keepsafe/internal/guard"
-	"github.com/mnp-gh/keepsafe/internal/keys"
-	"github.com/mnp-gh/keepsafe/internal/storage"
-	"github.com/mnp-gh/keepsafe/internal/telegram"
 	"golang.org/x/term"
+
+	"keepsafe/internal/access"
+	"keepsafe/internal/config"
+	"keepsafe/internal/gateway"
+	"keepsafe/internal/guard"
+	"keepsafe/internal/keys"
+	"keepsafe/internal/storage"
+	"keepsafe/internal/telegram"
 )
 
 const usage = `usage:

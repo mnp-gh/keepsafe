@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mnp-gh/keepsafe/internal/guard"
-	"github.com/mnp-gh/keepsafe/internal/transport"
+	"keepsafe/internal/guard"
+	"keepsafe/internal/transport"
 )
 
 // Capacity is how many sessions fit in the pinned page. Opening one more

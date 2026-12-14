@@ -10,7 +10,7 @@ import (
 	"crypto/sha256"
 	"errors"
 
-	"github.com/mnp-gh/keepsafe/internal/seal"
+	"keepsafe/internal/seal"
 )
 
 // SecretSize is the length of a Session Secret.

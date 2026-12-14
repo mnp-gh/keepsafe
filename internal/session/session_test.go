@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mnp-gh/keepsafe/internal/transport"
+	"keepsafe/internal/transport"
 )
 
 const owner = "owner@example.com"

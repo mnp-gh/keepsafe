@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mnp-gh/keepsafe/internal/keys"
-	"github.com/mnp-gh/keepsafe/internal/storage/storagetest"
+	"keepsafe/internal/keys"
+	"keepsafe/internal/storage/storagetest"
 )
 
 func TestCleanupDeletesOldOrphansOnly(t *testing.T) {

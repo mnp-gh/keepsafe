@@ -8,11 +8,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mnp-gh/keepsafe/internal/content"
-	"github.com/mnp-gh/keepsafe/internal/index"
-	"github.com/mnp-gh/keepsafe/internal/journal"
-	"github.com/mnp-gh/keepsafe/internal/keys"
-	"github.com/mnp-gh/keepsafe/internal/storage"
+	"keepsafe/internal/content"
+	"keepsafe/internal/index"
+	"keepsafe/internal/journal"
+	"keepsafe/internal/keys"
+	"keepsafe/internal/storage"
 )
 
 // Drive is an opened drive. Make every Change through Record or the methods

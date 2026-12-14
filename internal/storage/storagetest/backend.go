@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	"github.com/mnp-gh/keepsafe/internal/storage"
+	"keepsafe/internal/storage"
 )
 
 // Backend is a Storage Account whose channels live in memory. It outlives

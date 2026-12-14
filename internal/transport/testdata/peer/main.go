@@ -17,7 +17,7 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/mnp-gh/keepsafe/internal/transport"
+	"keepsafe/internal/transport"
 )
 
 func main() {

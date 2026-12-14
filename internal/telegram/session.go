@@ -7,8 +7,8 @@ import (
 
 	"github.com/gotd/td/session"
 
-	"github.com/mnp-gh/keepsafe/internal/keys"
-	"github.com/mnp-gh/keepsafe/internal/seal"
+	"keepsafe/internal/keys"
+	"keepsafe/internal/seal"
 )
 
 // sealedSession keeps the Telegram session on disk sealed under the session

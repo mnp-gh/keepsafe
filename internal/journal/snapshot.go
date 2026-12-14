@@ -7,9 +7,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/mnp-gh/keepsafe/internal/keys"
-	"github.com/mnp-gh/keepsafe/internal/seal"
-	"github.com/mnp-gh/keepsafe/internal/storage"
+	"keepsafe/internal/keys"
+	"keepsafe/internal/seal"
+	"keepsafe/internal/storage"
 )
 
 const (

@@ -20,7 +20,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/mnp-gh/keepsafe/internal/seal"
+	"keepsafe/internal/seal"
 )
 
 // Epoch is the Master Key generation. v1 drives only ever use epoch 1; a later

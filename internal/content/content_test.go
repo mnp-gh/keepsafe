@@ -6,9 +6,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/mnp-gh/keepsafe/internal/keys"
-	"github.com/mnp-gh/keepsafe/internal/seal"
-	"github.com/mnp-gh/keepsafe/internal/storage/storagetest"
+	"keepsafe/internal/keys"
+	"keepsafe/internal/seal"
+	"keepsafe/internal/storage/storagetest"
 )
 
 var ctx = context.Background()

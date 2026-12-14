@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mnp-gh/keepsafe/internal/content"
-	"github.com/mnp-gh/keepsafe/internal/journal"
+	"keepsafe/internal/content"
+	"keepsafe/internal/journal"
 )
 
 // Entry is a file or folder. Its JSON form is part of the Snapshot format.

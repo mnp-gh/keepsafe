@@ -17,7 +17,7 @@ import (
 	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
 
-	"github.com/mnp-gh/keepsafe/internal/storage"
+	"keepsafe/internal/storage"
 )
 
 const (

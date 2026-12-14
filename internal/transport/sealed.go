@@ -4,7 +4,7 @@ import (
 	"encoding/binary"
 	"io"
 
-	"github.com/mnp-gh/keepsafe/internal/seal"
+	"keepsafe/internal/seal"
 )
 
 // UploadPartSize is how much plaintext the browser puts in each Upload Part,
