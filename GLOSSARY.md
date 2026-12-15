@@ -103,7 +103,7 @@ _Avoid_: Important folder, protected folder, pinned folder
 ### Sharing
 
 **Guest**:
-A person the Owner lets into a Compartment, recognised by the email they sign in to Cloudflare Access with. A Guest never Unlocks and never sees anything outside that Compartment. Inside it, a Guest sees everything, adds, and renames, replaces or moves to Trash only what they added.
+A person the Owner lets into a Compartment, recognised by the email they sign in to Cloudflare Access with. A Guest never Unlocks and never sees anything outside that Compartment. Inside it, a Guest sees everything, adds, and renames, moves, replaces, moves to Trash or restores only what they added. A file counts as added by whoever saved its newest Version, and a folder by whoever made it.
 _Avoid_: User, member, collaborator, subscriber
 
 **Keeper**:

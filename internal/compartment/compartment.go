@@ -19,11 +19,13 @@ import (
 	"log"
 	"strings"
 
+	"keepsafe/internal/content"
 	"keepsafe/internal/drive"
 	"keepsafe/internal/index"
 	"keepsafe/internal/journal"
 	"keepsafe/internal/keys"
 	"keepsafe/internal/seal"
+	"keepsafe/internal/staging"
 	"keepsafe/internal/storage"
 )
 
@@ -46,10 +48,20 @@ type header struct {
 
 var headerContext = seal.Context("compartment-header")
 
+// Local is what Compartments keep on the Gateway's own disk.
+type Local struct {
+	// Staging opens a Compartment's Staging. It is closed with the
+	// Unlocked period.
+	Staging func(id string) (*staging.Staging, error)
+	// Cache, if set, makes a Content Store read through the read cache.
+	Cache func(storage.Store) storage.Store
+}
+
 // Compartment is an opened Compartment.
 type Compartment struct {
-	ID    string
-	Drive *drive.Drive
+	ID      string
+	Drive   *drive.Drive
+	Staging *staging.Staging
 
 	name      string // the Content Store's title
 	content   string // Store IDs
@@ -62,7 +74,7 @@ type Compartment struct {
 func (compartment *Compartment) Name() string { return compartment.name }
 
 // Create makes a Compartment named name, shared with nobody yet.
-func Create(ctx context.Context, sharing storage.Sharing, key keys.MasterKey, name string) (*Compartment, error) {
+func Create(ctx context.Context, sharing storage.Sharing, key keys.MasterKey, local Local, name string) (*Compartment, error) {
 	contentInfo, contentStore, err := sharing.Create(ctx, name)
 	if err != nil {
 		return nil, err
@@ -83,12 +95,12 @@ func Create(ctx context.Context, sharing storage.Sharing, key keys.MasterKey, na
 	if _, err := journalStore.Put(ctx, headerName, bytes.NewReader(sealed), int64(len(sealed))); err != nil {
 		return nil, err
 	}
-	return open(ctx, key, h, contentInfo, journalInfo, contentStore, journalStore)
+	return open(ctx, key, local, h, contentInfo, journalInfo, contentStore, journalStore)
 }
 
 // Find opens every Compartment in the Storage Backend, skipping the drive's
 // own Stores. A Compartment that can't be opened is logged and left out.
-func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKey) ([]*Compartment, error) {
+func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKey, local Local) ([]*Compartment, error) {
 	infos, err := sharing.Stores(ctx)
 	if err != nil {
 		return nil, err
@@ -116,7 +128,7 @@ func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKey) ([]*
 		contentStore, err := sharing.Open(ctx, h.Content)
 		if err == nil {
 			var opened *Compartment
-			if opened, err = open(ctx, key, h, byID[h.Content], info, contentStore, journalStore); err == nil {
+			if opened, err = open(ctx, key, local, h, byID[h.Content], info, contentStore, journalStore); err == nil {
 				found = append(found, opened)
 				continue
 			}
@@ -150,15 +162,26 @@ func readHeader(ctx context.Context, store storage.Store, key keys.MasterKey) (h
 	return header{}, false, nil
 }
 
-func open(ctx context.Context, key keys.MasterKey, h header, contentInfo, journalInfo storage.StoreInfo, contentStore, journalStore storage.Store) (*Compartment, error) {
-	built := index.New()
-	s := &state{index: built}
-	// shortcut: no Staged Versions yet, since uploads into a Compartment come with #109.
-	opened, err := drive.OpenStores(ctx, contentStore, journalStore, key.CompartmentJournalKey(h.ID), built, s, nil)
+func open(ctx context.Context, key keys.MasterKey, local Local, h header, contentInfo, journalInfo storage.StoreInfo, contentStore, journalStore storage.Store) (*Compartment, error) {
+	staged, err := local.Staging(h.ID)
 	if err != nil {
 		return nil, err
 	}
-	return &Compartment{ID: h.ID, Drive: opened, name: contentInfo.Title, content: contentInfo.ID, journalID: journalInfo.ID, state: s}, nil
+	var stagedVersions []content.Version
+	for _, version := range staged.Versions() {
+		stagedVersions = append(stagedVersions, version.Version)
+	}
+	if local.Cache != nil {
+		contentStore = local.Cache(contentStore)
+	}
+	built := index.New()
+	s := &state{index: built}
+	opened, err := drive.OpenStores(ctx, contentStore, journalStore, key.CompartmentJournalKey(h.ID), built, s, stagedVersions)
+	if err != nil {
+		staged.Close()
+		return nil, err
+	}
+	return &Compartment{ID: h.ID, Drive: opened, Staging: staged, name: contentInfo.Title, content: contentInfo.ID, journalID: journalInfo.ID, state: s}, nil
 }
 
 // Guests lists who the Compartment is shared with.

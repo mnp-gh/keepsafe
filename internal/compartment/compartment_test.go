@@ -3,12 +3,14 @@ package compartment
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"keepsafe/internal/drive"
 	"keepsafe/internal/journal"
 	"keepsafe/internal/keys"
+	"keepsafe/internal/staging"
 	"keepsafe/internal/storage"
 	"keepsafe/internal/storage/storagetest"
 )
@@ -21,7 +23,7 @@ func TestCreateFindAndHand(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	created, err := Create(ctx, backend, key, "Wedding")
+	created, err := Create(ctx, backend, key, local(t), "Wedding")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,10 +45,10 @@ func TestCreateFindAndHand(t *testing.T) {
 
 	// Another Unlock finds the same Compartment, Guests and all, and skips a
 	// header sealed under another Master Key.
-	if _, err := Create(ctx, backend, keys.NewMasterKey(), "Not ours"); err != nil {
+	if _, err := Create(ctx, backend, keys.NewMasterKey(), local(t), "Not ours"); err != nil {
 		t.Fatal(err)
 	}
-	found, err := Find(ctx, backend, key)
+	found, err := Find(ctx, backend, key, local(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +70,7 @@ func TestHandRetriesOnlyWhatIsLeft(t *testing.T) {
 	ctx := context.Background()
 	key := keys.NewMasterKey()
 	backend := &storagetest.Backend{Password: "2fa"}
-	created, err := Create(ctx, backend, key, "Album")
+	created, err := Create(ctx, backend, key, local(t), "Album")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,6 +90,14 @@ func TestHandRetriesOnlyWhatIsLeft(t *testing.T) {
 	if _, kept := created.Keeper(); !kept {
 		t.Fatal("no Keeper after the retry")
 	}
+}
+
+// local keeps Staging in the test's temporary directory.
+func local(t *testing.T) Local {
+	dir := t.TempDir()
+	return Local{Staging: func(id string) (*staging.Staging, error) {
+		return staging.Open(filepath.Join(dir, id), 1<<30, keys.MasterKey{})
+	}}
 }
 
 func mustStores(t *testing.T, backend *storagetest.Backend) []storage.StoreInfo {

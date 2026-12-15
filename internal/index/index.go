@@ -24,6 +24,7 @@ type Entry struct {
 	Versions []Version       `json:"versions,omitempty"` // oldest first
 	Trashed  time.Time       `json:"trashed,omitzero"`   // when it went to the Trash; zero if it isn't there
 	Mirrored bool            `json:"mirrored,omitempty"` // marked as a Mirrored Folder, which covers its whole subtree
+	By       string          `json:"by,omitempty"`       // the Guest who created it; empty for the Owner
 }
 
 // Version is a stored Version and when the Index first applied it. An earlier
@@ -31,6 +32,7 @@ type Entry struct {
 type Version struct {
 	content.Version
 	Added time.Time `json:"added"`
+	By    string    `json:"by,omitempty"` // the Guest who saved it; empty for the Owner
 }
 
 // ErrDoesNotFit means a Change was refused because it doesn't fit the
@@ -101,7 +103,7 @@ func (index *Index) apply(change journal.Change, at time.Time) error {
 		if entry != nil {
 			return errors.New("already exists")
 		}
-		index.entries[change.Entry] = &Entry{ID: change.Entry, Parent: change.Parent, Name: change.Name, Folder: change.Folder}
+		index.entries[change.Entry] = &Entry{ID: change.Entry, Parent: change.Parent, Name: change.Name, Folder: change.Folder, By: change.By}
 		return nil
 	}
 	if entry == nil {
@@ -113,7 +115,7 @@ func (index *Index) apply(change journal.Change, at time.Time) error {
 		if entry.Folder || change.Version == nil {
 			return errors.New("only a file gets Versions")
 		}
-		entry.Versions = append(entry.Versions, Version{*change.Version, at})
+		entry.Versions = append(entry.Versions, Version{*change.Version, at, change.By})
 	case journal.Rename:
 		entry.Name = change.Name
 	case journal.Move:

@@ -179,6 +179,10 @@ func (cache *Cache) Backend(backend storage.Backend, storeName string) storage.B
 	return cachedBackend{backend, storeName, cache}
 }
 
+// Store returns store read through the cache, for a Store not found by
+// name, such as a Compartment's.
+func (cache *Cache) Store(store storage.Store) storage.Store { return cachedStore{store, cache} }
+
 type cachedBackend struct {
 	storage.Backend
 	storeName string

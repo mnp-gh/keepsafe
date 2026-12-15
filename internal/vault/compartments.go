@@ -53,18 +53,22 @@ func (vault *Vault) CreateCompartment(ctx context.Context, request Request) ([]b
 			return nil, ErrInvalidName
 		}
 		vault.mu.Lock()
-		sharing, key := vault.sharing, vault.masterKey()
+		sharing, key, period := vault.sharing, vault.masterKey(), vault.period
 		vault.mu.Unlock()
 		defer clear(key[:])
-		if sharing == nil {
+		switch {
+		case period == nil:
+			return nil, ErrLocked
+		case sharing == nil:
 			return nil, errNoSharing
 		}
-		created, err := compartment.Create(ctx, sharing, key, cleaned)
+		created, err := compartment.Create(ctx, sharing, key, vault.local(key), cleaned)
 		if err != nil {
 			return nil, err
 		}
+		opened := vault.openSpace(period, created)
 		vault.mu.Lock()
-		vault.compartments = append(vault.compartments, created)
+		vault.compartments = append(vault.compartments, opened)
 		vault.mu.Unlock()
 		return map[string]string{"id": created.ID}, nil
 	})
@@ -145,7 +149,7 @@ func (vault *Vault) HandCompartment(ctx context.Context, request Request, id str
 }
 
 // guestOf finds Compartment id and checks the Guest's email.
-func (vault *Vault) guestOf(id string, body guestBody) (*compartment.Compartment, string, error) {
+func (vault *Vault) guestOf(id string, body guestBody) (*space, string, error) {
 	email := strings.TrimSpace(body.Email)
 	if !strings.Contains(email, "@") {
 		return nil, "", ErrBadRequest

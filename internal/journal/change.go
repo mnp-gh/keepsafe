@@ -44,6 +44,7 @@ type Change struct {
 	Folder    bool             `json:"folder,omitempty"`     // Create
 	Version   *content.Version `json:"version,omitempty"`    // NewVersion
 	VersionID string           `json:"version_id,omitempty"` // Expire
+	By        string           `json:"by,omitempty"`         // Create, NewVersion: the Guest who added it; empty for the Owner
 	Email     string           `json:"email,omitempty"`      // Guest, Handed
 	Store     string           `json:"store,omitempty"`      // Handed: the Store's ID
 	To        string           `json:"to,omitempty"`         // Handed

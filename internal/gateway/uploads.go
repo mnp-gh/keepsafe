@@ -27,7 +27,7 @@ const (
 // Uploads is what the upload handlers need.
 type Uploads interface {
 	CreateUpload(request vault.Request) (vault.Created, error)
-	UploadOffset(session, email, uploadID string) (int64, error)
+	UploadOffset(request vault.Request, uploadID string) (int64, error)
 	UploadPart(request vault.Request, uploadID string, offset int64) (int64, error)
 }
 
@@ -48,13 +48,14 @@ func sealedRequest(w http.ResponseWriter, r *http.Request, limit int64) (vault.R
 		return vault.Request{}, false
 	}
 	return vault.Request{
-		Session: r.Header.Get(sessionHeader),
-		Email:   auth.Verified(r).Email,
-		Owner:   auth.IsOwner(r),
-		ID:      r.Header.Get(requestHeader),
-		Method:  r.Method,
-		Path:    r.URL.Path,
-		Body:    body,
+		Session:     r.Header.Get(sessionHeader),
+		Email:       auth.Verified(r).Email,
+		Owner:       auth.IsOwner(r),
+		Compartment: r.PathValue("id"), // empty on the drive's routes
+		ID:          r.Header.Get(requestHeader),
+		Method:      r.Method,
+		Path:        r.URL.Path,
+		Body:        body,
 	}, true
 }
 
@@ -80,7 +81,8 @@ func (h uploadHandlers) create(w http.ResponseWriter, r *http.Request) {
 
 // offset says how far an upload has got, so the browser can resume.
 func (h uploadHandlers) offset(w http.ResponseWriter, r *http.Request) {
-	offset, err := h.vault.UploadOffset(r.Header.Get(sessionHeader), auth.Verified(r).Email, r.PathValue("upload"))
+	asked := vault.Request{Session: r.Header.Get(sessionHeader), Email: auth.Verified(r).Email, Owner: auth.IsOwner(r), Compartment: r.PathValue("id")}
+	offset, err := h.vault.UploadOffset(asked, r.PathValue("upload"))
 	if err != nil {
 		fail(w, err)
 		return

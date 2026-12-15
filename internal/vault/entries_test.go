@@ -14,7 +14,7 @@ import (
 // opens the answer into out, unless out is nil.
 func (b browser) call(t *testing.T, method, path string, body any, do func(Request) ([]byte, error), out any) error {
 	t.Helper()
-	request := Request{Session: b.id, Email: b.as, Owner: b.as == owner, ID: rand.Text(), Method: method, Path: path}
+	request := Request{Session: b.id, Email: b.as, Owner: b.as == owner, Compartment: b.in, ID: rand.Text(), Method: method, Path: path}
 	if body != nil {
 		plaintext, _ := json.Marshal(body)
 		request.Body, _ = transport.SealRequest(b.secret, request.ID, method, path, plaintext)

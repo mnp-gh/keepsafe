@@ -123,6 +123,12 @@ func (cfg Config) UnlockKeyPath() string { return filepath.Join(cfg.DataDir, "un
 // StagingDir holds Staged Versions until they are Stored.
 func (cfg Config) StagingDir() string { return filepath.Join(cfg.DataDir, "staging") }
 
+// CompartmentStagingDir is where a Compartment's Staging lives, outside
+// StagingDir, whose Staging deletes whatever it doesn't know.
+func (cfg Config) CompartmentStagingDir(id string) string {
+	return filepath.Join(cfg.DataDir, "compartments", id, "staging")
+}
+
 // StagingCap is StagingCapGB in bytes.
 func (cfg Config) StagingCap() int64 { return cfg.StagingCapGB << 30 }
 

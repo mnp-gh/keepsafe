@@ -51,6 +51,7 @@ type Version struct {
 	Name            string          `json:"name,omitempty"`     // New only
 	Starting        string          `json:"starting,omitempty"` // the Version the save started from
 	Staged          time.Time       `json:"staged"`             // when it was committed
+	By              string          `json:"by,omitempty"`       // the Guest saving it; empty for the Owner
 }
 
 func (version Version) sealedSize() int64 {
