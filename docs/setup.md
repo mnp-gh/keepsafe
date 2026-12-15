@@ -11,6 +11,8 @@ How to bring up a Keepsafe Gateway, in order:
 
 Every key and secret involved is listed in [`keys.md`](./keys.md).
 
+On the home lab, the [Home lab](#home-lab) section does steps 1, 4, 5 and 6 with Docker Compose.
+
 ## Container image
 
 The Gateway ships as a static Linux ARM64 binary on a distroless base, running as a non-root user. Its only volume is `/data`.
@@ -155,6 +157,26 @@ What it does not stop:
 - **Filenames can reach swap.** The Index (folder and file names, sizes, dates) is kept in ordinary memory, not pinned, so with swap on, parts of it can be written to disk. File content and keys never are. Turn swap off, or encrypt it, if names matter to you.
 
 A Locked drive is safe against all of these. An Unlocked drive is as safe as the VM it runs on, so Lock it when you aren't using it.
+
+## Home lab
+
+The Gateway runs on the home-lab VM as its own Compose project, [`deploy/compose.yml`](../deploy/compose.yml), next to the home-lab stack but not part of it, so home-lab's deploys never restart it. It joins home-lab's `homelab-net` network, where `cloudflared` reaches it at `http://keepsafe:8080` and it reaches Telegram through home-lab's `warp-socks5` at `gluetun:1080` (SOCKS5 inside gluetun's namespace, so on WARP behind its killswitch).
+
+In `config.json`, set `"listen": "0.0.0.0:8080"` and `"storage": {"telegram": {"proxy": "gluetun:1080"}}`. In the tunnel, point the Gateway's public hostname at `http://keepsafe:8080`.
+
+Once, on the VM, with `compose.yml`, `config.json` and an `.env` holding `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` in one directory:
+
+```sh
+docker compose create keepsafe   # creates keepsafe-data with the image's /data permissions
+docker cp config.json keepsafe:/data/config.json
+docker compose run --rm keepsafe init /data/config.json
+docker compose run --rm keepsafe login /data/config.json
+docker compose up -d
+```
+
+Turn on 2FA for the Storage Account before `login`, or soon after: sharing a Compartment (ADR-0010) hands channels to the Guest, which Telegram allows only once 2FA has been on for a while.
+
+Watchtower checks GHCR every 5 minutes and replaces only containers labelled `com.centurylinklabs.watchtower.enable=true`, which is just the Gateway. Every new image restarts it, so the drive Locks soon after each merge to main; Unlock it again from the web app. To hold a version, change the image to `ghcr.io/mnp-gh/keepsafe:<sha>` and run `docker compose up -d`.
 
 ## Manual checklist
 
