@@ -7,7 +7,7 @@ A personal, iCloud-Drive-like file drive whose encrypted bytes live in a Storage
 ### People and places
 
 **Owner**:
-The one person whose drive this is. In v1 the Owner is the only user.
+The one person whose drive this is, and the only one who Unlocks. Anyone else who signs in is a Guest.
 _Avoid_: User, account, admin
 
 **Device**:
@@ -77,7 +77,7 @@ One alteration to the drive (create, new Version, rename, move, delete, restore,
 _Avoid_: Event, operation, mutation
 
 **Store**:
-A named set of objects in the Storage Backend. The drive has two, the Content Store and the Journal Store.
+A named set of objects in the Storage Backend. The drive has two, the Content Store and the Journal Store, and each Compartment has its own two.
 _Avoid_: Channel, bucket, container
 
 **Content Store**:
@@ -99,6 +99,20 @@ _Avoid_: Backup, replica, second copy
 **Mirrored Folder**:
 A folder the Owner has marked so that it, and everything beneath it, is also kept in the Mirror. All other content lives only in the Storage Backend.
 _Avoid_: Important folder, protected folder, pinned folder
+
+### Sharing
+
+**Guest**:
+A person the Owner lets into a Compartment, recognised by the email they sign in to Cloudflare Access with. A Guest never Unlocks and never sees anything outside that Compartment. Inside it, a Guest sees everything, adds, and renames, replaces or moves to Trash only what they added.
+_Avoid_: User, member, collaborator, subscriber
+
+**Compartment**:
+A top-level part of the drive with its own Content Store and Journal Store, so it can be destroyed without touching the rest. The rest of the drive never mentions it. A Compartment with a Guest is how the Owner shares.
+_Avoid_: Shared channel, shared album, shared folder, vault
+
+**Shred**:
+Destroying a Compartment by deleting its Stores, either through the Gateway or directly in the Storage Backend by the Owner or a Guest. The rest of the drive keeps working.
+_Avoid_: Wipe, purge, delete
 
 ### File lifecycle
 

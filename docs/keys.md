@@ -47,7 +47,7 @@ Rotating the Master Key (a Rekey) is not in v1. The header's Master Key epoch is
 | Telegram `api_id` / `api_hash` | Identifies the app to Telegram | Environment variables | Per-app, not per-user. Not secret from Telegram. | M2 |
 | Telegram session | Keeps the Storage Account logged in | Data directory, sealed under the `telegram` backend key | Created by `keepsafe login`. Unreadable while Locked. | M2 |
 | Storage Account phone, login code, 2FA password | One-time login | Typed at the prompt, never stored | | M2 |
-| Backblaze B2 application key | Writing to the Mirror | To be decided in M8 (must be sealed, not plaintext on disk) | Scope it to one bucket | M8 |
+| Cloudflare R2 API token | Writing to the Mirror | To be decided in M8 (must be sealed, not plaintext on disk) | Scope it to one bucket | M8 |
 | WARP / SOCKS5 proxy address | Telegram traffic path | Config file | Not a secret | M2 / M7 |
 
 ## What to back up
