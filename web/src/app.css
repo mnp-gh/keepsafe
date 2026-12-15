@@ -954,6 +954,17 @@ textarea[aria-invalid="true"] {
   min-height: 56px;
   padding: 0 8px 0 16px;
 }
+.player-title {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.player-count {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
 .player-name {
   flex: 1;
   min-width: 0;
@@ -971,10 +982,38 @@ textarea[aria-invalid="true"] {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr); /* a definite cell, so media's max-height: 100% holds */
-  place-items: center;
-  padding: 0 16px;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  position: relative;
+  overflow: hidden;
+  user-select: none;
   text-align: center;
+}
+/* What slides: a definite cell, so media's max-height: 100% holds. */
+.player-slide {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  min-height: 0;
+  padding: 0 16px;
+}
+/* The edge chevrons: a quiet disc, so they read over a photo too. */
+.player-step {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
+  border-radius: 50%;
+  background: rgb(10 22 29 / 0.6);
+  color: var(--text);
+}
+.player-step.previous {
+  left: 8px;
+}
+.player-step.next {
+  right: 8px;
 }
 .player-media {
   max-width: 100%;

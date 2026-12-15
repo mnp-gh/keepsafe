@@ -68,7 +68,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const [password, setPassword] = useState<PasswordQuestion | null>(null);
   const [kept, setKept] = useState<Kept[]>([]); // File Passwords set this session, newest first; gone on Lock or reload
   const [seeingKept, setSeeingKept] = useState(false);
-  const [playing, setPlaying] = useState<{ name: string; type: string; source: Source } | null>(null);
+  const [playing, setPlaying] = useState<{ name: string; type: string; source: Source; media: Entry[]; at: number } | null>(null); // media: the folder's, when opened
   const [camera, setCamera] = useState(false);
   const [pending, setPending] = useState<File[] | null>(null); // picked or captured, waiting for the File Password choice
   const picker = useRef<HTMLInputElement>(null);
@@ -204,7 +204,11 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
         const source = await readable(stored, isProtected, name);
         if (!source) return;
         const type = !save && mediaType(name);
-        if (type) return setPlaying({ name, type, source });
+        if (type) {
+          const media = (listing.data ?? []).filter((entry) => !entry.folder && mediaType(entry.name));
+          const at = media.findIndex((entry) => entry.id === stored.entry && entry.version === stored.version);
+          return setPlaying(at < 0 ? { name, type, source, media: [], at: 0 } : { name, type, source, media, at });
+        }
         notice({ text: `Downloading ${name}…` });
         await download(source, name);
       } catch (err) {
@@ -496,7 +500,23 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
       )}
       {playing && (
         <Player
-          {...playing}
+          name={playing.name}
+          type={playing.type}
+          source={playing.source}
+          at={playing.at}
+          count={playing.media.length}
+          onStep={async (by) => {
+            const entry = playing.media[playing.at + by];
+            try {
+              const source = entry && (await readable({ entry: entry.id, version: entry.version!, size: entry.size }, entry.protected, entry.name));
+              if (!source) return false;
+              setPlaying({ ...playing, name: entry.name, type: mediaType(entry.name)!, source, at: playing.at + by });
+              return true;
+            } catch (err) {
+              notice({ text: `${entry.name}: ${explain(err)}` });
+              return false;
+            }
+          }}
           onClose={() => setPlaying(null)}
           onDownload={() => {
             history.back(); // closes the player, so the download's notice shows
