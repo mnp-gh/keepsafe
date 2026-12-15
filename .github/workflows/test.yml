@@ -18,7 +18,7 @@ jobs:
       - run: go test -race ./...
       - run: go test -run='^$' -fuzz=FuzzOpenNeverPanics -fuzztime=30s ./internal/seal/
       - name: Browser crypto runs under WebAssembly
-        run: GOOS=js GOARCH=wasm go test -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./internal/seal ./internal/transport
+        run: GOOS=js GOARCH=wasm go test -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./internal/seal ./internal/transport ./internal/protect
 
   web:
     runs-on: ubuntu-latest

@@ -257,14 +257,14 @@ func TestStagedVersionsAreStoredAfterTheNextUnlock(t *testing.T) {
 	withStaging := v.files
 	v.Lock()
 	<-stopped
-	if _, err := withStaging.NewFile(v.master, "", "a.txt", 1); !errors.Is(err, staging.ErrClosed) {
+	if _, err := withStaging.NewFile(v.master, "", "a.txt", 1, nil, false); !errors.Is(err, staging.ErrClosed) {
 		t.Fatalf("Staging after Lock: %v, want ErrClosed", err)
 	}
 	offline, err := v.newStaging(v.master)
 	if err != nil {
 		t.Fatal(err)
 	}
-	upload, _ := offline.Begin(v.master, staging.Version{Entry: "f", New: true, Name: "a.txt"}, 5)
+	upload, _ := offline.Begin(v.master, staging.Version{Entry: "f", New: true, Name: "a.txt"}, 5, nil)
 	upload.Write([]byte("hello"))
 	if err := upload.Commit(); err != nil {
 		t.Fatal(err)

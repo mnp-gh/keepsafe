@@ -40,22 +40,25 @@ type pageBody struct {
 // item is one listed Entry. Size, Version and Modified are the newest
 // Version's, Staged or Stored.
 type item struct {
-	ID       journal.EntryID `json:"id"`
-	Name     string          `json:"name"`
-	Folder   bool            `json:"folder"`
-	State    string          `json:"state"` // "stored" or "staged"
-	Version  string          `json:"version,omitempty"`
-	Size     int64           `json:"size"`
-	Modified time.Time       `json:"modified,omitzero"`
-	Mirror   bool            `json:"mirror"` // marked for the Mirror
-	Trashed  time.Time       `json:"trashed,omitzero"`
+	ID        journal.EntryID `json:"id"`
+	Name      string          `json:"name"`
+	Folder    bool            `json:"folder"`
+	State     string          `json:"state"` // "stored" or "staged"
+	Version   string          `json:"version,omitempty"`
+	Size      int64           `json:"size"`
+	Modified  time.Time       `json:"modified,omitzero"`
+	Mirror    bool            `json:"mirror"` // marked for the Mirror
+	Trashed   time.Time       `json:"trashed,omitzero"`
+	Protected bool            `json:"protected"` // the newest Version has a File Password
+	Thumbnail bool            `json:"thumbnail"` // the newest Version has a thumbnail
 }
 
 type versionItem struct {
-	ID    string    `json:"id"`
-	Size  int64     `json:"size"`
-	Added time.Time `json:"added"` // Staged or Stored
-	State string    `json:"state"`
+	ID        string    `json:"id"`
+	Size      int64     `json:"size"`
+	Added     time.Time `json:"added"` // Staged or Stored
+	State     string    `json:"state"`
+	Protected bool      `json:"protected"`
 }
 
 type nameBody struct {
@@ -150,9 +153,11 @@ func listItem(f *files.Files, entry files.Entry) item {
 	if staged := len(entry.Staged); staged > 0 {
 		newest := entry.Staged[staged-1]
 		listed.State, listed.Version, listed.Size, listed.Modified = "staged", newest.ID, newest.Size, newest.Staged
+		listed.Protected, listed.Thumbnail = newest.Protected, newest.Thumbnail != nil
 	} else if stored := len(entry.Versions); stored > 0 {
 		newest := entry.Versions[stored-1]
 		listed.Version, listed.Size, listed.Modified = newest.ID, newest.Size, newest.Added
+		listed.Protected, listed.Thumbnail = newest.Protected, newest.Thumbnail != nil
 	}
 	return listed
 }
@@ -271,10 +276,10 @@ func (vault *Vault) ListVersions(request Request, entry string) ([]byte, error) 
 			}
 			versions := []versionItem{}
 			for _, version := range listed.Versions {
-				versions = append(versions, versionItem{version.ID, version.Size, version.Added, "stored"})
+				versions = append(versions, versionItem{version.ID, version.Size, version.Added, "stored", version.Protected})
 			}
 			for _, version := range listed.Staged {
-				versions = append(versions, versionItem{version.ID, version.Size, version.Staged, "staged"})
+				versions = append(versions, versionItem{version.ID, version.Size, version.Staged, "staged", version.Protected})
 			}
 			return map[string]any{"versions": versions}, nil
 		}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"keepsafe/internal/content"
 	"keepsafe/internal/files"
 	"keepsafe/internal/journal"
 	"keepsafe/internal/name"
@@ -11,9 +12,6 @@ import (
 	"keepsafe/internal/transport"
 	"keepsafe/internal/upload"
 )
-
-// maxThumbnail is the largest thumbnail a creation body may carry.
-const maxThumbnail = 64 << 10
 
 var (
 	// ErrBadRequest means a body did not open for its request, or is not
@@ -96,7 +94,8 @@ type createUpload struct {
 	Size      int64           `json:"size"`
 	Entry     journal.EntryID `json:"entry"`
 	Base      string          `json:"base"`      // the Version the save started from
-	Thumbnail []byte          `json:"thumbnail"` // accepted, not kept yet
+	Thumbnail []byte          `json:"thumbnail"` // a JPEG for an unprotected image or video
+	Protected bool            `json:"protected"` // sealed in the browser under a File Password
 	OnClash   string          `json:"on_clash"`  // "replace", "keep_both" or "skip"
 }
 
@@ -130,7 +129,7 @@ func (vault *Vault) CreateUpload(request Request) (Created, error) {
 	if err := openBody(session.secret, request, &body); err != nil {
 		return Created{}, err
 	}
-	if body.Size < 0 || len(body.Thumbnail) > maxThumbnail {
+	if body.Size < 0 || len(body.Thumbnail) > content.MaxThumbnail || body.Protected && len(body.Thumbnail) > 0 {
 		return Created{}, ErrBadRequest
 	}
 	if body.Entry == "" {
@@ -149,27 +148,27 @@ func (vault *Vault) CreateUpload(request Request) (Created, error) {
 	save := func(entry journal.EntryID) (*staging.Upload, error) {
 		existing, ok := session.files.Entry(entry)
 		if !ok || body.Base == "" || body.Base == session.files.Newest(entry) {
-			return session.files.NewVersion(masterKey, entry, body.Base, body.Size)
+			return session.files.NewVersion(masterKey, entry, body.Base, body.Size, body.Thumbnail, body.Protected)
 		}
 		conflict = true
 		copyName := name.ConflictCopy(existing.Name, vault.now(), func(candidate string) bool {
 			_, taken := session.files.Child(existing.Parent, candidate)
 			return taken
 		})
-		return session.files.NewFile(masterKey, existing.Parent, copyName, body.Size)
+		return session.files.NewFile(masterKey, existing.Parent, copyName, body.Size, body.Thumbnail, body.Protected)
 	}
 	switch clash, taken := session.files.Child(body.Parent, body.Name); {
 	case body.Entry != "":
 		staged, err = save(body.Entry)
 	case !taken:
-		staged, err = session.files.NewFile(masterKey, body.Parent, body.Name, body.Size)
+		staged, err = session.files.NewFile(masterKey, body.Parent, body.Name, body.Size, body.Thumbnail, body.Protected)
 	case body.OnClash == "skip":
 		sealed, err := sealBody(session.secret, request, createdBody{Entry: clash.ID, Skipped: true})
 		return Created{Sealed: sealed}, err
 	case body.OnClash == "replace" && !clash.Folder:
 		staged, err = save(clash.ID)
 	case body.OnClash == "keep_both":
-		staged, err = session.files.NewFile(masterKey, body.Parent, freeName(session.files, body.Parent, body.Name, false), body.Size)
+		staged, err = session.files.NewFile(masterKey, body.Parent, freeName(session.files, body.Parent, body.Name, false), body.Size, body.Thumbnail, body.Protected)
 	default:
 		return Created{}, ErrConflict
 	}

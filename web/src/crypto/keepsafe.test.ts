@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { KeepsafeCrypto, UPLOAD_PART_SIZE, type UploadPart } from "./keepsafe";
+import { KeepsafeCrypto, PROTECT_HEADER_SIZE, UPLOAD_PART_SIZE, protectedRange, protectedSize, type UploadPart } from "./keepsafe";
 
 const repo = join(import.meta.dirname, "../../..");
 let keepsafe: KeepsafeCrypto;
@@ -87,6 +87,43 @@ describe("Upload Parts", () => {
   it("resume from an offset, in a new session", async () => {
     const parts = await partsOf(keepsafe.newSessionSecret(), UPLOAD_PART_SIZE);
     expect(parts.map((part) => part.offset)).toEqual([UPLOAD_PART_SIZE, 2 * UPLOAD_PART_SIZE]);
+  });
+});
+
+describe("File Password", () => {
+  const password = "correct horse battery";
+  const file = new Uint8Array(UPLOAD_PART_SIZE + 70_000).map((_, i) => (i * 7) % 253);
+
+  it("protects a file in Upload Parts that the Gateway's Go code opens, and resumes between Parts", async () => {
+    const secret = keepsafe.newSessionSecret();
+    const header = keepsafe.newProtectedHeader();
+    const key = keepsafe.protectedKey(password, header);
+    const parts: UploadPart[] = [];
+    for await (const part of keepsafe.sealProtectedParts(secret, "u1", new Blob([file]), key, header)) parts.push(part);
+    const protectedFile = Buffer.concat(parts.map((part) => peer(["open-upload-part", hex(secret), "u1", part.offset], part.sealed)));
+
+    expect(protectedFile.length).toBe(protectedSize(file.length));
+    expect(Buffer.from(peer(["open-protected", password], protectedFile)).equals(Buffer.from(file))).toBe(true);
+    expect(() => peer(["open-protected", "a wrong password"], protectedFile)).toThrow();
+
+    const resumed: UploadPart[] = [];
+    for await (const part of keepsafe.sealProtectedParts(secret, "u1", new Blob([file]), key, header, parts[1].offset)) resumed.push(part);
+    expect(resumed.map((part) => part.offset)).toEqual([parts[1].offset]);
+  });
+
+  it("opens any range of a file the Go code protected", () => {
+    const protectedFile = peer(["seal-protected", password], file);
+    const header = protectedFile.subarray(0, PROTECT_HEADER_SIZE);
+    const key = keepsafe.protectedKey(password, header);
+    for (const [start, end] of [[0, 10], [65_530, 65_540], [UPLOAD_PART_SIZE, file.length]]) {
+      const range = protectedRange(start, end, file.length);
+      const opened = keepsafe.openProtected(key, header, range.firstSegment, protectedFile.subarray(range.from, range.to), range.final);
+      expect(hex(opened.subarray(range.skip, range.skip + end - start))).toBe(hex(file.subarray(start, end)));
+    }
+  });
+
+  it("refuses a File Password under 10 characters", () => {
+    expect(() => keepsafe.protectedKey("too short", keepsafe.newProtectedHeader())).toThrow();
   });
 });
 

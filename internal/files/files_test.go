@@ -64,7 +64,7 @@ func (f *testFiles) save(t *testing.T, upload *staging.Upload, err error, text s
 
 func (f *testFiles) newFile(t *testing.T, parent journal.EntryID, name, text string) journal.EntryID {
 	t.Helper()
-	upload, err := f.NewFile(f.key, parent, name, int64(len(text)))
+	upload, err := f.NewFile(f.key, parent, name, int64(len(text)), nil, false)
 	return f.save(t, upload, err, text)
 }
 
@@ -164,7 +164,7 @@ func TestDeletingAFileWithAStagedNewestVersionTrashesTheStoredOnes(t *testing.T)
 	f := newFiles(t)
 	id := f.newFile(t, "", "a.txt", "one")
 	f.storeAll(t)
-	upload, err := f.NewVersion(f.key, id, "", 3)
+	upload, err := f.NewVersion(f.key, id, "", 3, nil, false)
 	f.save(t, upload, err, "two")
 
 	if err := f.Delete(t.Context(), id); err != nil {
@@ -232,7 +232,7 @@ func TestNewFilesGoOnlyIntoFoldersOutsideTheTrash(t *testing.T) {
 		journal.Change{Kind: journal.Create, Entry: "inner", Parent: "folder", Name: "Inner", Folder: true})
 	f.Delete(t.Context(), "folder")
 	for _, parent := range []journal.EntryID{"inner", "missing"} {
-		if _, err := f.NewFile(f.key, parent, "a.txt", 1); !errors.Is(err, ErrNotFolder) {
+		if _, err := f.NewFile(f.key, parent, "a.txt", 1, nil, false); !errors.Is(err, ErrNotFolder) {
 			t.Errorf("into %s: %v", parent, err)
 		}
 	}

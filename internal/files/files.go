@@ -11,6 +11,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"io"
 	"log"
 	"slices"
 	"sync"
@@ -75,23 +76,29 @@ func (files *Files) Entries() []Entry {
 	return entries
 }
 
-// NewFile starts Staging a new file of size bytes in parent.
-func (files *Files) NewFile(masterKey keys.MasterKey, parent journal.EntryID, name string, size int64) (*staging.Upload, error) {
+// NewFile starts Staging a new file of size bytes in parent, with an
+// optional thumbnail. protected says the browser sealed it under a File
+// Password.
+func (files *Files) NewFile(masterKey keys.MasterKey, parent journal.EntryID, name string, size int64, thumbnail []byte, protected bool) (*staging.Upload, error) {
 	if !files.isFolder(parent) {
 		return nil, ErrNotFolder
 	}
 	id := journal.EntryID(rand.Text())
-	return files.staging.Begin(masterKey, staging.Version{Entry: id, New: true, Parent: parent, Name: name}, size)
+	version := staging.Version{Entry: id, New: true, Parent: parent, Name: name}
+	version.Protected = protected
+	return files.staging.Begin(masterKey, version, size, thumbnail)
 }
 
 // NewVersion starts Staging a new Version of size bytes of a file, saved
-// from its Version starting.
-func (files *Files) NewVersion(masterKey keys.MasterKey, entry journal.EntryID, starting string, size int64) (*staging.Upload, error) {
+// from its Version starting, as NewFile does.
+func (files *Files) NewVersion(masterKey keys.MasterKey, entry journal.EntryID, starting string, size int64, thumbnail []byte, protected bool) (*staging.Upload, error) {
 	stored, ok := files.drive.Index.Entry(entry)
 	if ok && stored.Folder || !ok && !files.onlyStaged(entry) {
 		return nil, ErrNotFound
 	}
-	return files.staging.Begin(masterKey, staging.Version{Entry: entry, Starting: starting}, size)
+	version := staging.Version{Entry: entry, Starting: starting}
+	version.Protected = protected
+	return files.staging.Begin(masterKey, version, size, thumbnail)
 }
 
 // Rename renames a file or folder.
@@ -199,6 +206,21 @@ func (files *Files) store(ctx context.Context, version staging.Version) error {
 			return files.unlessDiscarded(version.ID, err)
 		}
 	}
+	if thumbnail := version.Thumbnail; thumbnail != nil && thumbnail.Ref == "" && !duplicate {
+		file, err := files.staging.Thumbnail(version.ID)
+		if err != nil {
+			return files.unlessDiscarded(version.ID, err)
+		}
+		ref, err := files.drive.Content.Put(ctx, thumbnail.ID, file, thumbnail.Size)
+		file.Close()
+		if err != nil {
+			return err
+		}
+		if err := files.staging.UploadedThumbnail(version.ID, ref); err != nil {
+			files.drive.Content.Delete(ctx, ref)
+			return files.unlessDiscarded(version.ID, err)
+		}
+	}
 
 	files.mu.Lock()
 	defer files.mu.Unlock()
@@ -237,7 +259,7 @@ func (files *Files) store(ctx context.Context, version staging.Version) error {
 	match, duplicate := files.duplicate(version.Version)
 	if duplicate {
 		stored = match.Shared(version.ID) // the same ID, so a restart can tell it was recorded
-	} else if slices.ContainsFunc(stored.Chunks, func(chunk content.Chunk) bool { return chunk.Ref == "" }) {
+	} else if slices.ContainsFunc(stored.Objects(), func(chunk content.Chunk) bool { return chunk.Ref == "" }) {
 		return errors.New("files: the identical Version is gone; uploading this one after all")
 	}
 	changes = append(changes, journal.Change{Kind: journal.NewVersion, Entry: version.Entry, Version: &stored})
@@ -275,7 +297,7 @@ func (files *Files) unlessDiscarded(versionID string, err error) error {
 func (files *Files) deleteUploaded(ctx context.Context, versions ...staging.Version) {
 	var refs []string
 	for _, version := range versions {
-		for _, chunk := range version.Chunks {
+		for _, chunk := range version.Objects() {
 			if chunk.Ref != "" {
 				refs = append(refs, chunk.Ref)
 			}
@@ -284,6 +306,39 @@ func (files *Files) deleteUploaded(ctx context.Context, versions ...staging.Vers
 	if err := files.drive.Content.Delete(ctx, refs...); err != nil {
 		log.Printf("files: deleting %d discarded Chunks: %v", len(refs), err)
 	}
+}
+
+// Thumbnail returns the thumbnail of a Version of a file, Staged or Stored.
+func (files *Files) Thumbnail(ctx context.Context, masterKey keys.MasterKey, id journal.EntryID, versionID string) ([]byte, error) {
+	entry, ok := files.Entry(id)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	var version *content.Version
+	for _, stored := range entry.Versions {
+		if stored.ID == versionID {
+			version = &stored.Version
+		}
+	}
+	for _, staged := range entry.Staged {
+		if staged.ID == versionID {
+			version = &staged.Version
+		}
+	}
+	if version == nil {
+		return nil, ErrNotFound
+	}
+	return content.ReadThumbnail(masterKey, *version, func(thumbnail content.Chunk) ([]byte, error) {
+		if thumbnail.Ref != "" {
+			return files.drive.Content.Get(ctx, thumbnail.Ref, 0, thumbnail.Size)
+		}
+		file, err := files.staging.Thumbnail(versionID)
+		if err != nil {
+			return nil, err
+		}
+		defer file.Close()
+		return io.ReadAll(file)
+	})
 }
 
 // isFolder says whether a file can go into id: the root, or a Stored folder

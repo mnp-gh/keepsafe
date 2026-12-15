@@ -34,6 +34,9 @@ func Cleanup(ctx context.Context, store storage.Store, versions []Version, now t
 			referenced[chunk.Ref] = true
 			isDamaged = isDamaged || !stored[chunk.Ref]
 		}
+		if version.Thumbnail != nil {
+			referenced[version.Thumbnail.Ref] = true // a lost thumbnail doesn't damage the Version
+		}
 		if isDamaged {
 			damaged = append(damaged, version)
 		}

@@ -5,6 +5,8 @@
 //	peer keypair                                          → private key hex, newline, public key hex
 //	peer unwrap-session-secret <private> <identity>       wrapped → secret
 //	peer unwrap-recovery-phrase <private> <identity>      wrapped → phrase
+//	peer seal-protected <password>                       plaintext → protected file
+//	peer open-protected <password>                       protected file → plaintext
 //	peer open-upload-part <secret> <upload> <offset>      sealed → plaintext
 //	peer seal-download <secret> <path> <version> <start>  plaintext → sealed
 //	peer open-request <secret> <request> <method> <path>  sealed → plaintext
@@ -20,6 +22,7 @@ import (
 	"os"
 	"strconv"
 
+	"keepsafe/internal/protect"
 	"keepsafe/internal/transport"
 )
 
@@ -49,6 +52,22 @@ func main() {
 		phrase, err := transport.UnwrapRecoveryPhrase(key, stdin, args[2])
 		check(err)
 		out = []byte(phrase)
+	case "seal-protected":
+		header := protect.NewHeader()
+		key, err := protect.Key(args[1], header)
+		check(err)
+		segments, err := protect.Segments(key, header)
+		check(err)
+		sealed, err := segments.Seal(0, stdin, true)
+		check(err)
+		out = append(header, sealed...)
+	case "open-protected":
+		key, err := protect.Key(args[1], stdin)
+		check(err)
+		segments, err := protect.Segments(key, stdin)
+		check(err)
+		out, err = segments.Open(0, stdin[protect.HeaderSize:], true)
+		check(err)
 	case "open-upload-part":
 		out, err = transport.OpenUploadPart(unhex(args[1]), args[2], number(args[3]), stdin)
 		check(err)

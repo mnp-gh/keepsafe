@@ -34,6 +34,13 @@ var chunkPlaintext int64 = (MaxChunkSize - seal.HeaderSize) / (seal.SegmentSize 
 // Store, so its content cannot be read.
 var ErrContentMissing = errors.New("content: a Chunk of this Version is missing")
 
+var (
+	// ErrNoThumbnail means the Version has no thumbnail.
+	ErrNoThumbnail = errors.New("content: no thumbnail")
+	// ErrThumbnailTooLarge means a thumbnail is over MaxThumbnail.
+	ErrThumbnailTooLarge = errors.New("content: thumbnail over 64 KB")
+)
+
 // Version is where one saved state of a file is stored. Journal Records carry
 // it, so its JSON form is part of the stored format.
 type Version struct {
@@ -42,7 +49,18 @@ type Version struct {
 	WrappedKey []byte  `json:"wrapped_key"`         // the Data Key, sealed under the Master Key
 	Size       int64   `json:"size"`                // plaintext bytes
 	Chunks     []Chunk `json:"chunks"`
-	Hash       []byte  `json:"hash,omitempty"` // HMAC-SHA256 of the plaintext under the dedup key
+	Hash       []byte  `json:"hash,omitempty"`      // HMAC-SHA256 of the plaintext under the dedup key
+	Thumbnail  *Chunk  `json:"thumbnail,omitempty"` // a small JPEG the browser made, sealed like a Chunk
+	Protected  bool    `json:"protected,omitempty"` // sealed by the browser under a File Password; the Gateway can't read it
+}
+
+// Objects is every stored object the Version refers to: its Chunks, then its
+// thumbnail if it has one.
+func (version Version) Objects() []Chunk {
+	if version.Thumbnail == nil {
+		return version.Chunks
+	}
+	return append(slices.Clone(version.Chunks), *version.Thumbnail)
 }
 
 // Chunk is one stored piece of a Version.
@@ -111,6 +129,31 @@ func Store(ctx context.Context, store storage.Store, masterKey keys.MasterKey, p
 	}
 	version.Hash = hashed.Sum(nil)
 	return version, nil
+}
+
+// MaxThumbnail is the largest thumbnail a Version keeps.
+const MaxThumbnail = 64 << 10
+
+func thumbnailContext(versionID string) []byte {
+	return seal.Context("thumbnail", []byte(versionID))
+}
+
+// ReadThumbnail returns the Version's thumbnail, read with get from
+// wherever its sealed bytes are.
+func ReadThumbnail(masterKey keys.MasterKey, version Version, get func(Chunk) ([]byte, error)) ([]byte, error) {
+	if version.Thumbnail == nil {
+		return nil, ErrNoThumbnail
+	}
+	sealed, err := get(*version.Thumbnail)
+	if err != nil {
+		return nil, err
+	}
+	dataKey, err := keys.UnwrapDataKey(masterKey, []byte(version.sealedID()), version.WrappedKey)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(dataKey[:])
+	return seal.OpenBytes(dataKey[:], thumbnailContext(version.sealedID()), sealed)
 }
 
 // Writer seals a Version's plaintext into its Chunks as it arrives, each
@@ -196,6 +239,26 @@ func (writer *Writer) closeChunk() error {
 		err = closeErr
 	}
 	writer.chunk, writer.destination = nil, nil
+	return err
+}
+
+// SealThumbnail seals a thumbnail for the Version into destination, under
+// its Data Key. Call it before Close.
+func (writer *Writer) SealThumbnail(thumbnail []byte, destination io.WriteCloser) error {
+	if len(thumbnail) > MaxThumbnail {
+		destination.Close()
+		return ErrThumbnailTooLarge
+	}
+	sealed, err := seal.Seal(writer.dataKey[:], keys.Epoch, thumbnailContext(writer.version.ID), thumbnail)
+	if err == nil {
+		_, err = destination.Write(sealed)
+	}
+	if closeErr := destination.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		writer.version.Thumbnail = &Chunk{ID: rand.Text(), Size: int64(len(sealed))}
+	}
 	return err
 }
 
