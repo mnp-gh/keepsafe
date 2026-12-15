@@ -287,6 +287,7 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 		}
 	}
 	withStaging, uploads := files.New(opened, staged), upload.New()
+	withStaging.Source = vault.source
 	vault.setDrive(ctx, state, opened, withStaging, uploads)
 	go vault.tidyDaily(ctx, opened)
 	go withStaging.Run(ctx)
@@ -307,10 +308,47 @@ func (vault *Vault) local(key keys.MasterKey) compartment.Local {
 func (vault *Vault) openSpace(ctx context.Context, opened *compartment.Compartment) *space {
 	context.AfterFunc(ctx, opened.Staging.Close)
 	each := &space{Compartment: opened, files: files.New(opened.Drive, opened.Staging), uploads: upload.New()}
+	each.files.Source = vault.source
 	go vault.tidyDaily(ctx, opened.Drive)
 	go each.files.Run(ctx)
 	go each.uploads.Run(ctx)
 	return each
+}
+
+// spaceFiles finds a space's Files: the drive's for "", or a Compartment's.
+func (vault *Vault) spaceFiles(id string) (*files.Files, error) {
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	if id == "" {
+		if vault.files == nil {
+			return nil, ErrNotReady
+		}
+		return vault.files, nil
+	}
+	for _, each := range vault.compartments {
+		if each.ID == id {
+			return each.files, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+// source finds the Content Store a copy comes from.
+func (vault *Vault) source(id string) (storage.Store, error) {
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	if id == "" {
+		if vault.drive == nil {
+			return nil, ErrNotReady
+		}
+		return vault.drive.Content, nil
+	}
+	for _, each := range vault.compartments {
+		if each.ID == id {
+			return each.Drive.Content, nil
+		}
+	}
+	return nil, storage.ErrStoreGone
 }
 
 // tidyDaily Expires and Purges what is due: at once, to catch up on the time

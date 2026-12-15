@@ -52,9 +52,31 @@ type Version struct {
 	Starting        string          `json:"starting,omitempty"` // the Version the save started from
 	Staged          time.Time       `json:"staged"`             // when it was committed
 	By              string          `json:"by,omitempty"`       // the Guest saving it; empty for the Owner
+	Copy            *Copy           `json:"copy,omitempty"`     // set if it is a copy of Stored content
+}
+
+// Copy says where a Staged copy's objects are Stored now, in another space:
+// nothing of it is on disk, and Storing copies the sealed objects as they
+// are.
+type Copy struct {
+	From      string   `json:"from"`                // the Compartment it comes from; empty for the drive
+	Chunks    []string `json:"chunks"`              // the source refs, in order
+	Thumbnail string   `json:"thumbnail,omitempty"` // the source ref of its thumbnail
+}
+
+// Source is the source ref of a copy's object number, or of its thumbnail
+// for -1.
+func (copied *Copy) Source(number int) string {
+	if number < 0 {
+		return copied.Thumbnail
+	}
+	return copied.Chunks[number]
 }
 
 func (version Version) sealedSize() int64 {
+	if version.Copy != nil {
+		return 0 // nothing on disk
+	}
 	var size int64
 	for _, chunk := range version.Objects() {
 		size += chunk.Size
@@ -396,6 +418,20 @@ func (upload *Upload) Commit() error {
 	default: // already signalled
 	}
 	return nil
+}
+
+// AddCopy Stages a copy, which Storing then copies from where its objects
+// are Stored; it takes no space on disk.
+func (staging *Staging) AddCopy(version Version) error {
+	version.Staged = time.Now()
+	err := staging.edit(func(versions []Version) ([]Version, error) { return append(versions, version), nil })
+	if err == nil {
+		select {
+		case staging.ready <- struct{}{}:
+		default:
+		}
+	}
+	return err
 }
 
 // Abort discards the upload.
