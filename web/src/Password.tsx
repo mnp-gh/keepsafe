@@ -1,8 +1,21 @@
 // The File Password sheet: setting one (once, with the warning, then copied
-// to the clipboard) or entering one to open a protected file.
+// to the clipboard) or entering one to open a protected file; and the list of
+// those set this session, since a phone's clipboard may keep only the last.
 import { useRef, useState } from "react";
 import { MIN_FILE_PASSWORD, generateFilePassword } from "./crypto/keepsafe";
-import { Icon, Sheet } from "./ui";
+import { Confirm, Icon, Sheet } from "./ui";
+
+/** A File Password set this session, with the file it protects. */
+export interface Kept {
+  name: string;
+  password: string;
+}
+
+/** What is copied for kept passwords: one line per file. */
+const lines = (kept: Kept[]) => kept.map(({ name, password }) => `file name: ${name}, pwd: ${password}`).join("\n");
+
+/** Copies kept passwords; call it within a tap, so the browser allows it. */
+export const copyKept = (kept: Kept[]) => navigator.clipboard?.writeText(lines(kept)) ?? Promise.reject(new Error("no clipboard"));
 
 export interface PasswordQuestion {
   kind: "set" | "open";
@@ -21,7 +34,7 @@ export function PasswordSheet({ question }: { question: PasswordQuestion }) {
   function submit(event: React.FormEvent) {
     event.preventDefault();
     // Within the tap, so the browser allows it.
-    const copied = setting ? (navigator.clipboard?.writeText(password) ?? Promise.reject(new Error("no clipboard"))) : undefined;
+    const copied = setting ? copyKept([{ name: question.name, password }]) : undefined;
     question.answer(password, copied);
   }
 
@@ -102,7 +115,7 @@ export function UploadSheet(props: {
     if (!asking) return onUpload(null);
     if (!ready) return;
     // Within the tap, so the browser allows it.
-    onUpload(password, navigator.clipboard?.writeText(password) ?? Promise.reject(new Error("no clipboard")));
+    onUpload(password, copyKept(names.map((name) => ({ name, password }))));
   }
 
   if (skipping)
@@ -189,5 +202,48 @@ export function UploadSheet(props: {
         )}
       </form>
     </Sheet>
+  );
+}
+
+/** The File Passwords set this session, newest first: copy one, copy all, or clear them. */
+export function KeptPasswords({ kept, onClear }: { kept: Kept[]; onClear: () => void }) {
+  const [copied, setCopied] = useState<number | "all" | null>(null);
+  const [clearing, setClearing] = useState(false);
+  const copy = (which: number | "all") =>
+    copyKept(which === "all" ? kept : [kept[which]]).then(
+      () => (setCopied(which), setTimeout(() => setCopied((now) => (now === which ? null : now)), 2000)),
+      () => {},
+    );
+  return (
+    <>
+      <ul className="kept">
+        {kept.map(({ name }, i) => (
+          <li key={i}>
+            <span className="kept-name">{name}</span>
+            <button className="button small" aria-label={`Copy the File Password for ${name}`} onClick={() => copy(i)}>
+              {copied === i ? "Copied" : "Copy"}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="actions kept-actions">
+        <button className="button" onClick={() => setClearing(true)}>
+          Clear
+        </button>
+        <button className="button primary" onClick={() => copy("all")}>
+          {copied === "all" ? "Copied" : "Copy all"}
+        </button>
+      </div>
+      {clearing && (
+        <Confirm
+          title="Clear the list?"
+          body="Passwords you haven't saved elsewhere can't be recovered."
+          action="Clear"
+          danger
+          onConfirm={onClear}
+          onClose={() => setClearing(false)}
+        />
+      )}
+    </>
   );
 }
