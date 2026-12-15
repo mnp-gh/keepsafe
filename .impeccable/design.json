@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-14T21:58:48+00:00",
+  "generatedAt": "2026-12-15T06:15:45+00:00",
   "title": "Design System: Keepsafe",
   "extensions": {
     "colorMeta": {
@@ -286,7 +286,7 @@
         "role": "primary",
         "displayName": "Band Night",
         "canonical": "#0a161d",
-        "purpose": "Band ground at night.",
+        "purpose": "Band ground at night, and the full-screen player and camera stage in both themes.",
         "tonalRamp": [
           "#070c0f",
           "#1e262b",
@@ -657,6 +657,18 @@
         "name": "sheet-desktop",
         "value": "480px"
       }
+    ],
+    "layers": [
+      {
+        "name": "stage",
+        "value": "4",
+        "purpose": "Player and camera, full screen."
+      },
+      {
+        "name": "notice",
+        "value": "5",
+        "purpose": "Above the player and camera, so a notice is never hidden."
+      }
     ]
   },
   "components": [
@@ -739,6 +751,38 @@
       "description": "One short status at a time in Intaglio Ink, no shadow, with an optional Undo.",
       "html": "<div class=\"ds-notice\" role=\"status\"><span>Moved notes.txt to Trash</span><button class=\"ds-link\">Undo</button></div>",
       "css": ":host{--paper:#eef1ea;--sheet:#f7f9f4;--ink:#1f3b4d;--on-ink:#fff;--on-ink-quiet:#d3e0d9;--text:#15191c;--muted:#4a5853;--hair:#c3cec6;--guilloche:#8fa9a0;--staged:#5a7570;--number:#b0301c;--danger:#a3261a;--pressed:#e2e8e0;font:400 16px/24px system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--text)} .ds-notice{display:flex;align-items:center;justify-content:space-between;gap:8px;max-width:560px;min-height:48px;padding:4px 8px 4px 16px;border-radius:8px;background:var(--ink);color:var(--on-ink);font-size:14px;line-height:20px}.ds-link{color:inherit;font:600 14px system-ui,sans-serif;text-decoration:underline;text-underline-offset:3px;min-height:44px;padding:0 8px;background:none;border:0;cursor:pointer}.ds-link:focus-visible{outline:2px solid var(--on-ink);outline-offset:2px}"
+    },
+    {
+      "name": "File Password Sheet",
+      "kind": "custom",
+      "refersTo": "sheet",
+      "description": "Sets a File Password (warning in 600, field with Show/Hide, 10-character hint, Cancel plus Set File Password) or opens a protected file, with a Danger error when wrong.",
+      "html": "<form class=\"ds-sheet\"><h2 class=\"ds-title\">File Password for scan.pdf</h2><p class=\"ds-warning\">A forgotten File Password can't be recovered, not even with your Recovery Phrase.</p><label class=\"ds-label\" for=\"ds-pw\">New File Password</label><div class=\"ds-field\"><input id=\"ds-pw\" class=\"ds-input\" type=\"password\"><button type=\"button\" class=\"ds-btn ds-small\">Show</button></div><p class=\"ds-quiet\">At least 10 characters. It's copied to your clipboard when you set it.</p><p class=\"ds-error\">That File Password doesn't open this file.</p><div class=\"ds-actions\"><button type=\"button\" class=\"ds-btn\">Cancel</button><button class=\"ds-btn ds-primary\">Set File Password</button></div></form>",
+      "css": ":host{--paper:#eef1ea;--sheet:#f7f9f4;--ink:#1f3b4d;--on-ink:#fff;--on-ink-quiet:#d3e0d9;--text:#15191c;--muted:#4a5853;--hair:#c3cec6;--guilloche:#8fa9a0;--staged:#5a7570;--number:#b0301c;--danger:#a3261a;--pressed:#e2e8e0;font:400 16px/24px system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--text)} .ds-btn{min-height:48px;padding:0 20px;border:1px solid var(--hair);border-radius:8px;background:none;color:var(--ink);font:600 14px/20px system-ui,sans-serif;cursor:pointer}.ds-btn:active{transform:translateY(1px)}.ds-btn:disabled{opacity:.45}.ds-btn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}.ds-primary{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}.ds-small{min-height:44px;padding:0 12px}.ds-sheet{display:grid;gap:8px;max-width:480px;padding:8px 16px 16px;background:var(--sheet);border-radius:12px}.ds-title{margin:8px 0 0;font:650 17px/24px system-ui,sans-serif}.ds-warning{margin:0;font-weight:600}.ds-label{font:600 14px/20px system-ui,sans-serif}.ds-field{display:flex;gap:8px}.ds-input{flex:1;min-width:0;min-height:48px;padding:12px;border:1px solid var(--muted);border-radius:8px;background:var(--sheet);color:var(--text);font:16px system-ui,sans-serif;box-sizing:border-box}.ds-input:focus-visible{outline:2px solid var(--ink);outline-offset:2px}.ds-quiet,.ds-error{margin:0;font-size:14px;line-height:20px}.ds-quiet{color:var(--muted)}.ds-error{color:var(--danger)}.ds-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}"
+    },
+    {
+      "name": "Protected Row",
+      "kind": "custom",
+      "refersTo": "row",
+      "description": "The protected meta mark (13px lock plus File Password, first) on a single truncating meta line, beside a 40px square thumbnail row for comparison.",
+      "html": "<ul class=\"ds-rows\"><li class=\"ds-row\"><span class=\"ds-icon\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 10.5h14v10H5zM8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5V17\"/></svg></span><span class=\"ds-text\"><span class=\"ds-name\">tax-return-2026.pdf</span><span class=\"ds-meta\"><svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 10.5h14v10H5zM8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5V17\"/></svg>File Password · 2.1 MB · Dec 15</span></span></li><li class=\"ds-row\"><span class=\"ds-thumb\"></span><span class=\"ds-text\"><span class=\"ds-name\">Photo 2026-12-15 11.42.03.jpg</span><span class=\"ds-meta\">3.4 MB · Dec 15</span></span></li></ul>",
+      "css": ":host{--paper:#eef1ea;--sheet:#f7f9f4;--ink:#1f3b4d;--on-ink:#fff;--on-ink-quiet:#d3e0d9;--text:#15191c;--muted:#4a5853;--hair:#c3cec6;--guilloche:#8fa9a0;--staged:#5a7570;--number:#b0301c;--danger:#a3261a;--pressed:#e2e8e0;font:400 16px/24px system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--text)} .ds-rows{list-style:none;margin:0;padding:0;max-width:390px;background:var(--paper);border-bottom:1px solid var(--hair)}.ds-row{display:flex;align-items:center;gap:16px;min-height:64px;padding:8px 4px 8px 16px;border-top:1px solid var(--hair)}.ds-icon{display:flex;margin:0 8px;color:var(--ink)}.ds-thumb{flex:none;width:40px;height:40px;box-sizing:border-box;border:1px solid var(--hair);background:linear-gradient(var(--pressed),var(--pressed))}.ds-text{flex:1;min-width:0;display:grid}.ds-name,.ds-meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ds-meta{color:var(--muted);font-size:13px;line-height:16px;font-variant-numeric:tabular-nums}.ds-meta svg{vertical-align:-2px;margin-right:4px}"
+    },
+    {
+      "name": "Camera Stage",
+      "kind": "custom",
+      "refersTo": "stage",
+      "description": "Full-screen Band Night stage in both themes: 56px bar with name, File Password mark and Close; the shutter ring with photo, video and recording marks; no red ink.",
+      "html": "<div class=\"ds-stage\"><div class=\"ds-bar\"><span class=\"ds-name\">Camera</span><span class=\"ds-lock\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 10.5h14v10H5zM8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5V17\"/></svg>File Password</span><button class=\"ds-action\">Close</button></div><div class=\"ds-view\"></div><div class=\"ds-controls\"><div class=\"ds-row\"><span class=\"ds-time\">Recording 0:07</span><button class=\"ds-shutter ds-recording\" aria-label=\"Stop recording\"></button><span></span></div><div class=\"ds-row\"><span></span><button class=\"ds-shutter\" aria-label=\"Take photo\"></button><span></span></div><div class=\"ds-row\"><span></span><button class=\"ds-shutter ds-video\" aria-label=\"Start recording\"></button><span></span></div></div></div>",
+      "css": ":host{--text:#e6ece6;--muted:#a7b8b1;--ink:#e6ece6;--hair:#2b4250;--sheet:#162a35;--danger:#ff8a7a;font:400 16px/24px system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--text)} .ds-stage{display:flex;flex-direction:column;max-width:390px;min-height:560px;background:#0a161d;color:var(--text)}.ds-bar{display:flex;align-items:center;gap:8px;min-height:56px;padding:0 8px 0 16px}.ds-name{flex:1;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ds-lock{display:inline-flex;align-items:center;gap:6px;font-size:13px;letter-spacing:.02em;color:var(--muted)}.ds-action{min-height:44px;padding:0 12px;background:none;border:0;color:var(--text);font:600 15px system-ui,sans-serif;cursor:pointer}.ds-action:focus-visible,.ds-shutter:focus-visible{outline:2px solid var(--ink);outline-offset:2px}.ds-view{flex:1;min-height:120px}.ds-controls{display:grid;gap:8px;padding:16px}.ds-row{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}.ds-time{font-size:15px}.ds-shutter{width:72px;height:72px;display:grid;place-items:center;padding:0;border-radius:50%;border:3px solid var(--text);background:none;cursor:pointer}.ds-shutter::after{content:'';width:56px;height:56px;border-radius:50%;background:var(--text)}.ds-shutter.ds-video::after{width:32px;height:32px}.ds-shutter.ds-recording::after{width:26px;height:26px;border-radius:2px}.ds-shutter:active{transform:translateY(1px)}"
+    },
+    {
+      "name": "Camera Review",
+      "kind": "custom",
+      "refersTo": "stage",
+      "description": "After a capture: an optional name field with the timestamp placeholder, Retake as default and Upload as primary, on the stage.",
+      "html": "<div class=\"ds-review\"><input class=\"ds-input\" placeholder=\"Photo 2026-12-15 11.42.03\" aria-label=\"Name\"><div class=\"ds-actions\"><button class=\"ds-btn\">Retake</button><button class=\"ds-btn ds-primary\">Upload</button></div></div>",
+      "css": ":host{--text:#e6ece6;--muted:#a7b8b1;--ink:#e6ece6;--hair:#2b4250;--sheet:#162a35;--danger:#ff8a7a;font:400 16px/24px system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--text)} .ds-btn{min-height:48px;padding:0 20px;border:1px solid var(--hair);border-radius:8px;background:none;color:var(--ink);font:600 14px/20px system-ui,sans-serif;cursor:pointer}.ds-btn:active{transform:translateY(1px)}.ds-btn:disabled{opacity:.45}.ds-btn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}.ds-primary{background:var(--ink);color:#0a161d;border-color:var(--ink)}.ds-small{min-height:44px;padding:0 12px}.ds-review{display:grid;gap:8px;max-width:560px;padding:16px;background:#0a161d}.ds-input{min-height:48px;padding:12px;border:1px solid var(--muted);border-radius:8px;background:var(--sheet);color:var(--text);font:16px system-ui,sans-serif}.ds-input::placeholder{color:var(--muted)}.ds-input:focus-visible{outline:2px solid var(--ink);outline-offset:2px}.ds-actions{display:flex;justify-content:flex-end;gap:8px}"
     }
   ],
   "narrative": {
@@ -754,7 +798,7 @@
     "rules": [
       {
         "name": "The Printed Mark Rule",
-        "body": "A state is an unboxed linework mark plus its word: the rosette solid in Intaglio Ink for Stored, the same drawing dashed in Staged for Staged, its word in Muted meta type; the lock glyph plus \"Unlocked\" or \"Locked\" in On Ink Quiet. No pills, badges, boxes or tinted chips.",
+        "body": "A state is an unboxed linework mark plus its word: the rosette solid in Intaglio Ink for Stored, the same drawing dashed in Staged for Staged, its word in Muted meta type; the lock glyph plus \"Unlocked\" or \"Locked\" in On Ink Quiet; the lock glyph plus \"File Password\" for a protected file. No pills, badges, boxes or tinted chips.",
         "section": "colors"
       },
       {
@@ -768,13 +812,18 @@
         "section": "colors"
       },
       {
+        "name": "The Dark Stage Rule",
+        "body": "The full-screen media stage (player and camera) is the one place Band Night is the ground in the day theme: photos and video read against a dark surround whatever the theme. On the stage the tokens remap to the night printing (text and ink #e6ece6, muted #a7b8b1, hairline #2b4250, sheet #162a35, danger #ff8a7a, numbering #ff9a82). Nothing else in the day theme sits on Band Night but the night band itself.",
+        "section": "colors"
+      },
+      {
         "name": "The One Sheet Rule",
         "body": "A folder is one continuous sheet of rows separated by 1px Hairlines, top and bottom; no cards, no gaps between rows, no zebra striping.",
         "section": "layout"
       },
       {
         "name": "The One Lift Rule",
-        "body": "Only the action sheet sits above the drive, over the Backdrop. The FAB and the notice separate by solid ink, not by shadow; rows, the band, the tab bar and fields are flat.",
+        "body": "Only the action sheet sits above the drive, over the Backdrop. The FAB and the notice separate by solid ink, not by shadow; rows, the band, the tab bar and fields are flat. The full-screen stage is not a lift: it replaces the drive outright, with no scrim and no shadow.",
         "section": "elevation"
       }
     ],
@@ -786,13 +835,17 @@
       "**Do** rule lists with 1px Hairline (#c3cec6) and keep rows 64px with a 44px ⋯ target.",
       "**Do** keep every touch target at least 44px and every field at 16px text.",
       "**Do** invert the shell when Locked, in both day and night themes.",
-      "**Do** honour reduced motion: all animation and transitions off."
+      "**Do** honour reduced motion: all animation and transitions off.",
+      "**Do** show a protected file with the lock glyph plus \"File Password\", first in its single-line meta.",
+      "**Do** put the player and camera on Band Night (#0a161d) in both themes, closed by a plain \"Close\" text action."
     ],
     "donts": [
       "**Don't** show state as a coloured pill, badge, box or tinted chip; use the printed mark and its word.",
       "**Don't** put guilloche anywhere but the band and the seals.",
       "**Don't** wrap rows or groups in cards or add a `box-shadow` anywhere; only the action sheet lifts, over the Backdrop.",
       "**Don't** use Numbering Red for errors, destructive actions or fingerprints; errors and destruction are Danger (#a3261a), fingerprints are Intaglio Ink.",
+      "**Don't** use red for recording; the shutter changes shape (dot to square), not colour.",
+      "**Don't** round thumbnails; they are 40px squares framed by a 1px Hairline.",
       "**Don't** add a second accent colour, a gradient fill, or a display typeface.",
       "**Don't** make it look like a SaaS dashboard, a hacker terminal or anything playful."
     ]

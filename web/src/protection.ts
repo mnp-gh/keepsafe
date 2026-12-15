@@ -1,0 +1,96 @@
+// Reading a Version's plaintext by range, through its File Password layer if
+// it has one, and the File Passwords entered this session. They live in
+// this module's memory only, never in browser storage, and go with the tab.
+import { PROTECT_HEADER_SIZE, plaintextSize, protectedRange, type Source } from "./crypto/keepsafe";
+import type { Protection, Session } from "./gateway";
+
+const SEALED_SEGMENT_SIZE = (64 << 10) + 32;
+
+/** File Passwords that opened a file this session, tried first on the next one. */
+const remembered: string[] = [];
+
+/** A Version as it is stored: its ID and its stored size. */
+export interface Stored {
+  entry: string;
+  version: string;
+  size: number;
+}
+
+/** Reads [start, end) of a Version as stored, in as many requests as it takes. */
+async function readStored(session: Session, stored: Stored, start: number, end: number): Promise<Uint8Array<ArrayBuffer>> {
+  const out = new Uint8Array(end - start);
+  for (let filled = 0; filled < out.length; ) {
+    const { data } = await session.read(stored.entry, stored.version, start + filled, end);
+    if (!data.length) throw new Error("keepsafe: the Gateway sent an empty range");
+    out.set(data, filled);
+    filled += data.length;
+  }
+  return out;
+}
+
+/** The Version's plaintext, as a Source that reads any range of it. */
+export function plaintext(session: Session, stored: Stored, protection?: Protection): Source {
+  if (!protection) return { size: stored.size, slice: (start, end) => ({ arrayBuffer: async () => (await readStored(session, stored, start, end)).buffer }) };
+  const size = plaintextSize(stored.size);
+  return {
+    size,
+    slice: (start, end) => ({
+      arrayBuffer: async () => {
+        end = Math.min(end, size);
+        if (end <= start) return new ArrayBuffer(0);
+        const range = protectedRange(start, end, size);
+        const sealed = await readStored(session, stored, range.from, range.to);
+        const opened = session.crypto.openProtected(protection.key, protection.header, range.firstSegment, sealed, range.final);
+        return opened.slice(range.skip, range.skip + end - start).buffer;
+      },
+    }),
+  };
+}
+
+/** Whether password opens the file whose header and first segment are given. */
+function tryPassword(session: Session, password: string, header: Uint8Array, first: Uint8Array, final: boolean): Protection | null {
+  try {
+    const key = session.crypto.protectedKey(password, header);
+    session.crypto.openProtected(key, header, 0, first, final);
+    return { header, key };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The key to a protected Version: from a password remembered this session,
+ * or else from ask, which is told whether the last try was wrong and
+ * answers null to give up.
+ */
+export async function unlockFile(session: Session, stored: Stored, ask: (wrong: boolean) => Promise<string | null>): Promise<Protection | null> {
+  const start = await readStored(session, stored, 0, Math.min(stored.size, PROTECT_HEADER_SIZE + SEALED_SEGMENT_SIZE));
+  const header = start.slice(0, PROTECT_HEADER_SIZE);
+  const first = start.slice(PROTECT_HEADER_SIZE);
+  const final = stored.size <= PROTECT_HEADER_SIZE + SEALED_SEGMENT_SIZE;
+  for (const password of remembered) {
+    const protection = tryPassword(session, password, header, first, final);
+    if (protection) return protection;
+  }
+  for (let wrong = false; ; wrong = true) {
+    const password = await ask(wrong);
+    if (password === null) return null;
+    const protection = tryPassword(session, password, header, first, final);
+    if (protection) {
+      remember(password);
+      return protection;
+    }
+  }
+}
+
+export function remember(password: string) {
+  if (!remembered.includes(password)) remembered.push(password);
+}
+
+/** A new File Password's protection for a file about to be uploaded. */
+export function protect(session: Session, password: string): Protection {
+  const header = session.crypto.newProtectedHeader();
+  const protection = { header, key: session.crypto.protectedKey(password, header) };
+  remember(password);
+  return protection;
+}

@@ -2,9 +2,15 @@
 // an Entry.
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { Camera } from "./Camera";
+import { plaintextSize, protectedSize, type Source } from "./crypto/keepsafe";
 import { download } from "./download";
-import { GatewayError, type Entry, type OnClash, type Session } from "./gateway";
+import { GatewayError, type Entry, type OnClash, type Protection, type Session, type Version } from "./gateway";
 import { More } from "./More";
+import { PasswordSheet, type PasswordQuestion } from "./Password";
+import { Player } from "./Player";
+import { plaintext, protect, unlockFile, type Stored } from "./protection";
+import { makeThumbnail, mediaType, thumbnailURL } from "./thumbnails";
 import { Confirm, Header, Icon, Notices, Seal, Sheet, explain, formatDate, formatSize, useNotice } from "./ui";
 
 type Tab = "drive" | "trash" | "more";
@@ -23,6 +29,16 @@ interface ClashQuestion {
 
 const parentID = (id: string) => (id === "root" ? "" : id);
 
+/** What rows and sheets can ask of the Drive for a file. */
+interface FileOps {
+  /** Opens a Version: media plays, anything else downloads; save always downloads. */
+  open: (stored: Stored, isProtected: boolean, name: string, save?: boolean) => void;
+  /** Adds, changes or removes a file's File Password, saving a new Version. */
+  password: (entry: Entry, change: "add" | "change" | "remove") => void;
+}
+
+
+
 export function Drive({ session, onLocked, onLoggedOut }: { session: Session; onLocked: () => void; onLoggedOut: () => void }) {
   return (
     <Notices>
@@ -40,7 +56,11 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const [moving, setMoving] = useState<Entry[] | null>(null);
   const [adding, setAdding] = useState(false);
   const [upload, setUpload] = useState<{ name: string; sent: number; size: number; left: number } | null>(null);
+  const [password, setPassword] = useState<PasswordQuestion | null>(null);
+  const [playing, setPlaying] = useState<{ name: string; type: string; source: Source } | null>(null);
+  const [camera, setCamera] = useState<{ password?: string } | null>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const pickedPassword = useRef<string>(undefined); // the File Password for the files being picked, if any
   const client = useQueryClient();
   const notice = useNotice();
   const folder = trail[trail.length - 1];
@@ -105,13 +125,93 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
     refresh();
   }
 
-  async function uploadFiles(files: File[]) {
+  /** Asks for a File Password to set or to open a file with; null means cancelled. */
+  const askPassword = (kind: PasswordQuestion["kind"], name: string, wrong = false) =>
+    new Promise<string | null>((resolve) =>
+      setPassword({
+        kind,
+        name,
+        wrong,
+        answer: (given, copied) => {
+          setPassword(null);
+          copied?.then(
+            () => notice({ text: "Your File Password is in the clipboard. Save it somewhere safe." }),
+            () => notice({ text: "Couldn't copy your File Password. Write it down now: it can't be recovered." }),
+          );
+          resolve(given);
+        },
+      }),
+    );
+
+  /** A Version's plaintext, asking for its File Password if it has one; null if cancelled. */
+  async function readable(stored: Stored, isProtected: boolean, name: string): Promise<Source | null> {
+    if (!isProtected) return plaintext(session, stored);
+    const protection = await unlockFile(session, stored, (wrong) => askPassword("open", name, wrong));
+    return protection && plaintext(session, stored, protection);
+  }
+
+  const ops: FileOps = {
+    open: async (stored, isProtected, name, save = false) => {
+      try {
+        const source = await readable(stored, isProtected, name);
+        if (!source) return;
+        const type = !save && mediaType(name);
+        if (type) return setPlaying({ name, type, source });
+        notice({ text: `Downloading ${name}…` });
+        await download(source, name);
+      } catch (err) {
+        notice({ text: `${name}: ${explain(err)}` });
+      }
+    },
+    password: async (entry, change) => {
+      try {
+        const stored = { entry: entry.id, version: entry.version!, size: entry.size };
+        const source = await readable(stored, entry.protected, entry.name);
+        if (!source) return;
+        let protection: Protection | undefined;
+        if (change !== "remove") {
+          const given = await askPassword("set", entry.name);
+          if (!given) return;
+          protection = protect(session, given);
+        }
+        const size = protection ? protectedSize(source.size) : source.size;
+        await each([entry], [], async () => {
+          setUpload({ name: entry.name, sent: 0, size, left: 1 });
+          const created = await session.upload(
+            source,
+            { parent: "", name: entry.name, size, entry: entry.id, base: entry.version, on_clash: "", protected: !!protection },
+            (sent) => setUpload((upload) => upload && { ...upload, sent }),
+            protection,
+          );
+          notice({
+            text: created.conflict
+              ? `${entry.name} changed elsewhere, so this was saved as a Conflict Copy.`
+              : `${entry.name} ${change === "remove" ? "no longer has a File Password" : "is protected"}. Earlier Versions keep their old protection for 30 days.`,
+          });
+        });
+      } catch (err) {
+        notice({ text: `${entry.name}: ${explain(err)}` });
+      } finally {
+        setUpload(null);
+      }
+    },
+  };
+
+  /** Uploads files, each protected by password if one is given. */
+  async function uploadFiles(files: File[], password?: string) {
     const parent = parentID(folder.id);
     let done = 0;
     await each(files, ["replace", "keep_both", "skip"], async (file, onClash) => {
-      setUpload({ name: file.name, sent: 0, size: file.size, left: files.length - done });
-      const created = await session.upload(file, { parent, name: file.name, size: file.size, on_clash: onClash }, (sent) =>
-        setUpload((upload) => upload && { ...upload, sent }),
+      // Every protected file gets its own header and salt, so its keys are its own.
+      const protection = password ? protect(session, password) : undefined;
+      const size = protection ? protectedSize(file.size) : file.size;
+      setUpload({ name: file.name, sent: 0, size, left: files.length - done });
+      const thumbnail = protection ? undefined : await makeThumbnail(file);
+      const created = await session.upload(
+        file,
+        { parent, name: file.name, size, on_clash: onClash, protected: !!protection, thumbnail },
+        (sent) => setUpload((upload) => upload && { ...upload, sent }),
+        protection,
       );
       if (created.conflict) notice({ text: `${file.name} changed elsewhere, so it was saved as a Conflict Copy.` });
       done++;
@@ -184,10 +284,10 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
                 onOpen={() => {
                   if (selecting) return setSelected((set) => new Set(set!.has(entry.id) ? [...set!].filter((id) => id !== entry.id) : [...set!, entry.id]));
                   if (entry.folder) return open(entry);
-                  notice({ text: `Downloading ${entry.name}…` });
-                  download(session, entry.id, entry.version!, entry.name, entry.size).catch((err) => notice({ text: `${entry.name}: ${explain(err)}` }));
+                  ops.open({ entry: entry.id, version: entry.version!, size: entry.size }, entry.protected, entry.name);
                 }}
-                actions={selecting ? undefined : <EntryActions session={session} entry={entry} each={each} onMove={() => setMoving([entry])} onDelete={() => remove([entry])} />}
+                session={session}
+                actions={selecting ? undefined : <EntryActions session={session} entry={entry} each={each} ops={ops} onMove={() => setMoving([entry])} onDelete={() => remove([entry])} />}
               />
             )}
           />
@@ -201,7 +301,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           <Icon name="plus" />
         </button>
       )}
-      <input ref={picker} type="file" multiple hidden onChange={(event) => (uploadFiles([...event.target.files!]), (event.target.value = ""))} />
+      <input ref={picker} type="file" multiple hidden onChange={(event) => (uploadFiles([...event.target.files!], pickedPassword.current), (event.target.value = ""))} />
 
       {full && !upload && (
         <section className="upload full" role="status">
@@ -249,8 +349,33 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
       {adding && (
         <Sheet title={`Add to ${folder.name}`} onClose={() => setAdding(false)}>
           <div className="sheet-list">
-            <button className="sheet-item" onClick={() => (setAdding(false), picker.current!.click())}>
+            <button className="sheet-item" onClick={() => (setAdding(false), (pickedPassword.current = undefined), picker.current!.click())}>
               Upload files
+            </button>
+            <button
+              className="sheet-item"
+              onClick={() => {
+                setAdding(false);
+                askPassword("set", "these files").then((given) => {
+                  if (!given) return;
+                  pickedPassword.current = given;
+                  picker.current!.click(); // still within the tap that set the password
+                });
+              }}
+            >
+              Upload with a File Password
+            </button>
+            <button className="sheet-item" onClick={() => (setAdding(false), setCamera({}))}>
+              Take photo or video
+            </button>
+            <button
+              className="sheet-item"
+              onClick={() => {
+                setAdding(false);
+                askPassword("set", "what you take").then((given) => given && setCamera({ password: given }));
+              }}
+            >
+              Take with a File Password
             </button>
             <NewFolder
               onCreate={(name) =>
@@ -275,6 +400,18 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
         />
       )}
       {clash && <ClashPrompt question={clash} />}
+      {password && <PasswordSheet question={password} />}
+      {playing && <Player {...playing} onClose={() => setPlaying(null)} />}
+      {camera && (
+        <Camera
+          protected={!!camera.password}
+          onCapture={(file) => {
+            setCamera(null);
+            uploadFiles([file], camera.password);
+          }}
+          onClose={() => setCamera(null)}
+        />
+      )}
     </>
   );
 }
@@ -307,18 +444,26 @@ function Listing({ title, query, empty, row }: { title: string; query: UseQueryR
   );
 }
 
-function Row({ entry, selected, onOpen, actions }: { entry: Entry; selected?: boolean; onOpen: () => void; actions?: React.ReactNode }) {
+function Row({ entry, session, selected, onOpen, actions }: { entry: Entry; session: Session; selected?: boolean; onOpen: () => void; actions?: React.ReactNode }) {
   const meta = entry.folder
     ? [entry.mirror && "Mirrored"]
-    : [formatSize(entry.size), formatDate(entry.trashed ?? entry.modified), entry.name.includes("(Conflict Copy") && "Conflict Copy"];
+    : [
+        entry.protected && "File Password", // first, so a narrow row cuts the date rather than this
+        formatSize(entry.protected ? plaintextSize(entry.size) : entry.size),
+        formatDate(entry.trashed ?? entry.modified),
+        entry.name.includes("(Conflict Copy") && "Conflict Copy",
+      ];
   return (
     <li className="row" aria-selected={selected}>
       <button className="row-main" onClick={onOpen} aria-pressed={selected}>
         {selected !== undefined && <span className="tick">{selected && <Icon name="check" size={18} />}</span>}
-        <Icon name={entry.folder ? "folder" : "file"} />
+        {entry.thumbnail ? <Thumbnail session={session} entry={entry} /> : <Icon name={entry.folder ? "folder" : "file"} />}
         <span className="row-text">
           <span className="row-name">{entry.name}</span>
-          <span className="row-meta">{meta.filter(Boolean).join(" · ") || "Folder"}</span>
+          <span className="row-meta">
+            {entry.protected && <Icon name="lock" size={13} />}
+            {meta.filter(Boolean).join(" · ") || "Folder"}
+          </span>
         </span>
         {entry.mirror && (
           <span className="mirror" title="Mirrored">
@@ -332,9 +477,22 @@ function Row({ entry, selected, onOpen, actions }: { entry: Entry; selected?: bo
   );
 }
 
+/** A row's thumbnail; the file icon until it loads, or if it can't. */
+function Thumbnail({ session, entry }: { session: Session; entry: Entry }) {
+  const thumbnail = useQuery({
+    queryKey: ["thumbnail", entry.id, entry.version],
+    // shortcut: object URLs are never revoked, about 20 KB each; revoke on eviction if folders grow huge.
+    queryFn: async () => thumbnailURL(await session.thumbnail(entry.id, entry.version!)),
+    staleTime: Infinity,
+    retry: false,
+  });
+  if (!thumbnail.data) return <Icon name="file" />;
+  return <img className="thumb" src={thumbnail.data} alt="" width={40} height={40} />;
+}
+
 type Each = <T extends { name: string }>(items: T[], choices: OnClash[], run: (item: T, onClash: OnClash) => Promise<unknown>) => Promise<void>;
 
-function EntryActions({ session, entry, each, onMove, onDelete }: { session: Session; entry: Entry; each: Each; onMove: () => void; onDelete: () => void }) {
+function EntryActions({ session, entry, each, ops, onMove, onDelete }: { session: Session; entry: Entry; each: Each; ops: FileOps; onMove: () => void; onDelete: () => void }) {
   const [sheet, setSheet] = useState<"menu" | "rename" | "versions" | null>(null);
   const client = useQueryClient();
   const notice = useNotice();
@@ -357,7 +515,7 @@ function EntryActions({ session, entry, each, onMove, onDelete }: { session: Ses
         <Sheet title={entry.name} onClose={close}>
           <div className="sheet-list">
             {!entry.folder && (
-              <button className="sheet-item" onClick={() => (close(), download(session, entry.id, entry.version!, entry.name, entry.size).catch((err) => notice({ text: explain(err) })))}>
+              <button className="sheet-item" onClick={() => (close(), ops.open({ entry: entry.id, version: entry.version!, size: entry.size }, entry.protected, entry.name, true))}>
                 Download
               </button>
             )}
@@ -372,6 +530,21 @@ function EntryActions({ session, entry, each, onMove, onDelete }: { session: Ses
                 Versions
               </button>
             )}
+            {!entry.folder &&
+              (entry.protected ? (
+                <>
+                  <button className="sheet-item" onClick={() => (close(), ops.password(entry, "change"))}>
+                    Change File Password
+                  </button>
+                  <button className="sheet-item" onClick={() => (close(), ops.password(entry, "remove"))}>
+                    Remove File Password
+                  </button>
+                </>
+              ) : (
+                <button className="sheet-item" onClick={() => (close(), ops.password(entry, "add"))}>
+                  Add File Password
+                </button>
+              ))}
             {entry.folder && (
               <button className="sheet-item" onClick={mirror}>
                 {entry.mirror ? "Stop mirroring" : "Mirror this folder"}
@@ -394,7 +567,7 @@ function EntryActions({ session, entry, each, onMove, onDelete }: { session: Ses
           />
         </Sheet>
       )}
-      {sheet === "versions" && <Versions session={session} entry={entry} onClose={close} />}
+      {sheet === "versions" && <Versions session={session} entry={entry} ops={ops} onClose={close} />}
     </>
   );
 }
@@ -433,12 +606,12 @@ function NewFolder({ onCreate, onDone }: { onCreate: (name: string) => void; onD
   return <NameForm label="Folder name" initial="" action="Make folder" onSubmit={(name) => (onDone(), onCreate(name))} onCancel={onDone} />;
 }
 
-function Versions({ session, entry, onClose }: { session: Session; entry: Entry; onClose: () => void }) {
+function Versions({ session, entry, ops, onClose }: { session: Session; entry: Entry; ops: FileOps; onClose: () => void }) {
   const client = useQueryClient();
   const notice = useNotice();
   const versions = useQuery({
     queryKey: ["versions", entry.id],
-    queryFn: async () => (await session.call<{ versions: { id: string; size: number; added: string; state: "stored" | "staged" }[] }>("GET", `/entries/${entry.id}/versions`))!.versions.reverse(),
+    queryFn: async () => (await session.call<{ versions: Version[] }>("GET", `/entries/${entry.id}/versions`))!.versions.reverse(),
   });
   return (
     <Sheet title={`Versions of ${entry.name}`} onClose={onClose}>
@@ -452,11 +625,15 @@ function Versions({ session, entry, onClose }: { session: Session; entry: Entry;
                 {new Date(version.added).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
                 {i === 0 && <span className="quiet"> · current</span>}
               </span>
-              <span className="row-meta">{formatSize(version.size)}</span>
+              <span className="row-meta">
+                {version.protected && <Icon name="lock" size={13} />}
+                {version.protected && "File Password · "}
+                {formatSize(version.protected ? plaintextSize(version.size) : version.size)}
+              </span>
             </span>
             <Seal state={version.state} />
             <span className="version-actions">
-              <button className="button small" onClick={() => download(session, entry.id, version.id, entry.name, version.size).catch((err) => notice({ text: explain(err) }))}>
+              <button className="button small" onClick={() => ops.open({ entry: entry.id, version: version.id, size: version.size }, version.protected, entry.name, true)}>
                 Download
               </button>
               {i > 0 && (
@@ -564,6 +741,7 @@ function Trash({ session }: { session: Session }) {
         empty="Trash is empty. Deleted files wait here for 30 days before they are gone for good."
         row={(entry) => (
           <Row
+            session={session}
             key={entry.id}
             entry={entry}
             onOpen={() => act(() => session.call("POST", `/entries/${entry.id}/restore`).then(() => notice({ text: `${entry.name} restored` })))}

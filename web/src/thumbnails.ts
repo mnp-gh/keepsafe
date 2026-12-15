@@ -1,0 +1,69 @@
+// Thumbnails, made in the browser for unprotected images and video: a JPEG
+// of at most 64 KB that the Gateway keeps with the Version (#67).
+const MAX_BYTES = 64 << 10;
+const EDGE = 240; // longest side in pixels: a 40px row square at up to 6x
+
+/** Whether the browser can play a file with this name, and its media type. */
+export function mediaType(name: string): string | null {
+  const extension = name.toLowerCase().split(".").pop() ?? "";
+  const type = mediaTypes[extension];
+  if (!type) return null;
+  const element = document.createElement(type.startsWith("video") ? "video" : "audio");
+  return element.canPlayType(type) ? type : null;
+}
+
+const mediaTypes: Record<string, string> = {
+  mp4: "video/mp4",
+  m4v: "video/mp4",
+  mov: "video/quicktime",
+  webm: "video/webm",
+  ogv: "video/ogg",
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  aac: "audio/aac",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  oga: "audio/ogg",
+  opus: "audio/ogg",
+  flac: "audio/flac",
+};
+
+/** A thumbnail for file as base64 JPEG, or undefined if it isn't an image or video the browser can draw. */
+export async function makeThumbnail(file: Blob): Promise<string | undefined> {
+  try {
+    const picture = file.type.startsWith("video/") ? await videoFrame(file) : file.type.startsWith("image/") ? await createImageBitmap(file) : null;
+    if (!picture) return undefined;
+    const scale = Math.min(1, EDGE / Math.max(picture.width, picture.height));
+    const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(picture.width * scale), height: Math.round(picture.height * scale) });
+    canvas.getContext("2d")!.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    for (const quality of [0.8, 0.6, 0.4]) {
+      const jpeg = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+      if (jpeg && jpeg.size <= MAX_BYTES) return base64(new Uint8Array(await jpeg.arrayBuffer()));
+    }
+  } catch {
+    // not something the browser can draw: no thumbnail
+  }
+  return undefined;
+}
+
+/** A frame about a second in, or the first if the video is shorter. */
+async function videoFrame(file: Blob): Promise<HTMLVideoElement> {
+  const video = Object.assign(document.createElement("video"), { muted: true, playsInline: true, preload: "auto", src: URL.createObjectURL(file) });
+  try {
+    await new Promise((loaded, failed) => ((video.onloadeddata = loaded), (video.onerror = failed)));
+    video.currentTime = Math.min(1, video.duration / 2 || 0);
+    await new Promise((seeked) => (video.onseeked = seeked));
+    return video;
+  } finally {
+    URL.revokeObjectURL(video.src);
+  }
+}
+
+function base64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+/** An object URL showing a thumbnail; revoke it when the row goes. */
+export const thumbnailURL = (jpeg: Uint8Array<ArrayBuffer>) => URL.createObjectURL(new Blob([jpeg], { type: "image/jpeg" }));

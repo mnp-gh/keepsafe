@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { KeepsafeCrypto, UPLOAD_PART_SIZE } from "./crypto/keepsafe";
 import { Session } from "./gateway";
+import { plaintext, protect, unlockFile } from "./protection";
 
 const repo = join(import.meta.dirname, "../..");
 let crypto: KeepsafeCrypto;
@@ -47,13 +48,13 @@ function gateway(handle: (method: string, path: string, body: Uint8Array, header
     const secret = secrets.get(headers.get("X-Keepsafe-Session") ?? "");
     if (!secret) return new Response("no session", { status: 401 });
     const requestID = headers.get("X-Keepsafe-Request") ?? "";
-    const plaintext = path.startsWith("/uploads/") || method === "GET" ? body : peer(["open-request", secret, requestID, method, path], body);
-    const answer = handle(method, path, method === "PATCH" ? peer(["open-upload-part", secret, path.slice(9), headers.get("Upload-Offset")!], body) : plaintext, headers);
+    const opened = path.startsWith("/uploads/") || method === "GET" ? body : peer(["open-request", secret, requestID, method, path], body);
+    const answer = handle(method, path, method === "PATCH" ? peer(["open-upload-part", secret, path.slice(9), headers.get("Upload-Offset")!], body) : opened, headers);
     if (answer instanceof Response) return answer;
     if (answer === null) return new Response(null, { status: 204 });
     return new Response(peer(["seal-response", secret, requestID, method, path], new TextEncoder().encode(JSON.stringify(answer))));
   });
-  return { calls, forget: () => secrets.clear() };
+  return { calls, forget: () => secrets.clear(), secret: (headers: Headers) => secrets.get(headers.get("X-Keepsafe-Session") ?? "")! };
 }
 
 const newSession = () => new Session({ crypto, identity: "owner@example.com", csrf: "token" }, publicKey);
@@ -94,5 +95,37 @@ describe("Session", () => {
     expect(created.entry).toBe("e1");
     expect(Buffer.concat(received).equals(Buffer.from(file))).toBe(true);
     expect(progress).toEqual([UPLOAD_PART_SIZE, file.length]);
+  });
+
+  it("reads back any range of a protected upload, remembering its File Password", async () => {
+    const file = new Uint8Array(UPLOAD_PART_SIZE + 100_000).map((_, i) => (i * 13) % 251);
+    let stored = new Uint8Array();
+    const fake = gateway((method, path, body, headers) => {
+      if (method === "POST") return { upload: "u1", entry: "e1" };
+      if (method === "PATCH") {
+        stored = new Uint8Array([...stored, ...body]);
+        return new Response(null, { status: 204, headers: { "Upload-Offset": String(stored.length) } });
+      }
+      const [, from, to] = headers.get("Range")!.match(/bytes=(\d+)-(\d*)/)!;
+      const start = Number(from);
+      const end = Math.min(stored.length, to ? Number(to) + 1 : stored.length, start + (8 << 20));
+      return new Response(peer(["seal-download", fake.secret(headers), path, "v1", start], stored.subarray(start, end)), {
+        headers: { "X-Keepsafe-Range": `${start}-${end - 1}/${stored.length}` },
+      });
+    });
+    const session = newSession();
+    await session.open();
+    const protection = protect(session, "a long File Password");
+    await session.upload(new Blob([file]), { parent: "", name: "a.bin", size: 0, on_clash: "", protected: true }, () => {}, protection);
+
+    const version = { entry: "e1", version: "v1", size: stored.length };
+    const asked: boolean[] = [];
+    const unlocked = await unlockFile(session, version, async (wrong) => (asked.push(wrong), null));
+    expect(asked).toEqual([]); // remembered from protect
+    const source = plaintext(session, version, unlocked!);
+    expect(source.size).toBe(file.length);
+    for (const [start, end] of [[0, 5], [70_000, 70_010], [UPLOAD_PART_SIZE - 3, file.length]]) {
+      expect(new Uint8Array(await source.slice(start, end).arrayBuffer())).toEqual(file.subarray(start, end));
+    }
   });
 });

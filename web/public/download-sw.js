@@ -1,23 +1,32 @@
-// Streams a download that the page decrypts. The page sends plaintext
-// through a MessagePort as the browser pulls it, so the Session Secret
-// never leaves the page and a file is never whole in memory (ADR-0006).
+// Streams files the page decrypts, so the Session Secret and File Passwords
+// never leave the page and a file is never whole in memory (ADR-0006).
+// /download/<id> is a download the browser pulls from start to end;
+// /media/<id> answers a player's Range requests, one range at a time.
 const pending = new Map();
+const media = new Map();
+const MEDIA_RANGE = 2 << 20; // bytes per answer to an open-ended Range
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
 self.addEventListener("message", (event) => {
-  const { id, name, size, port } = event.data;
-  pending.set(id, { name, size, port });
+  const { id, name, size, type, port, kind, close } = event.data;
+  if (close) return media.delete(close);
+  (kind === "media" ? media : pending).set(id, { name, size, type, port });
   port.postMessage({ ready: true });
 });
 
 self.addEventListener("fetch", (event) => {
-  const id = new URL(event.request.url).pathname.match(/^\/download\/([0-9a-f]+)$/)?.[1];
-  const download = id && pending.get(id);
-  if (!download) return;
-  pending.delete(id);
-  const { name, size, port } = download;
+  const [, kind, id] = new URL(event.request.url).pathname.match(/^\/(download|media)\/([0-9a-f]+)$/) ?? [];
+  if (kind === "download" && pending.has(id)) {
+    const download = pending.get(id);
+    pending.delete(id);
+    event.respondWith(streamed(download));
+  }
+  if (kind === "media" && media.has(id)) event.respondWith(ranged(media.get(id), event.request.headers.get("Range")));
+});
+
+function streamed({ name, size, port }) {
   const stream = new ReadableStream({
     start(controller) {
       port.onmessage = ({ data }) => {
@@ -29,11 +38,28 @@ self.addEventListener("fetch", (event) => {
     pull: () => port.postMessage({ pull: true }),
     cancel: () => port.postMessage({ cancel: true }),
   }, { highWaterMark: 1 });
-  event.respondWith(new Response(stream, {
+  return new Response(stream, {
     headers: {
       "Content-Type": "application/octet-stream",
       "Content-Length": String(size),
       "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
     },
-  }));
-});
+  });
+}
+
+// ranged asks the page for one range of the file and answers it as 206.
+async function ranged({ size, type, port }, header) {
+  const [, from, to] = header?.match(/^bytes=(\d+)-(\d*)$/) ?? [, "0", ""];
+  const start = Number(from);
+  const end = Math.min(size, to ? Number(to) + 1 : start + MEDIA_RANGE, start + MEDIA_RANGE);
+  if (start >= size) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+  const { port1, port2 } = new MessageChannel();
+  const answer = new Promise((resolve) => (port1.onmessage = ({ data }) => resolve(data)));
+  port.postMessage({ start, end, reply: port2 }, [port2]);
+  const { chunk, error } = await answer;
+  if (error) return new Response(error, { status: 502 });
+  return new Response(chunk, {
+    status: 206,
+    headers: { "Content-Type": type, "Content-Range": `bytes ${start}-${end - 1}/${size}`, "Content-Length": String(chunk.byteLength), "Accept-Ranges": "bytes" },
+  });
+}

@@ -85,8 +85,9 @@ func identity(w http.ResponseWriter, r *http.Request) {
 }
 
 // appCSP keeps any script but the app's own from running beside the Session
-// Secret.
-const appCSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; frame-ancestors 'none'; base-uri 'none'"
+// Secret. blob: images and media are thumbnails and camera captures the page
+// made itself from decrypted bytes.
+const appCSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'"
 
 // appFiles serves a GET for a file in app, Locked or not, and passes
 // anything else to next. Vite names /assets/ files by their content, so

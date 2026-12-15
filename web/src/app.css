@@ -327,6 +327,9 @@ code {
   white-space: nowrap;
 }
 .row-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--muted);
   font-size: 13px;
   line-height: 16px;
@@ -622,7 +625,7 @@ textarea[aria-invalid="true"] {
   left: 16px;
   right: 16px;
   bottom: calc(144px + env(safe-area-inset-bottom));
-  z-index: 3;
+  z-index: 5; /* above the player and camera, so a notice is never hidden */
   max-width: 560px;
   margin: 0 auto;
   display: flex;
@@ -752,4 +755,160 @@ textarea[aria-invalid="true"] {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Thumbnails take the icon's place at 40px; icons keep the same 40px column. */
+.row-main > .icon:not(:last-child) {
+  margin: 0 8px;
+}
+.thumb {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border: 1px solid var(--hair);
+  background: var(--pressed);
+}
+.row-meta .icon {
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+
+/* File Password sheet. */
+.password-field {
+  display: flex;
+  gap: 8px;
+}
+.password-field input {
+  flex: 1;
+  min-width: 0;
+}
+.warning {
+  font-weight: 600;
+}
+
+/* Player and camera: full screen, a dark stage under the band's ink. */
+.player,
+.camera {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  background: #0a161d;
+  color: #e6ece6;
+  --text: #e6ece6;
+  --muted: #a7b8b1;
+  --ink: #e6ece6;
+  --on-ink: #0a161d;
+  --hair: #2b4250;
+  --sheet: #162a35;
+  --danger: #ff8a7a;
+  --number: #ff9a82;
+}
+.player-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 0 8px 0 16px;
+}
+.player-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.player-bar .band-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.player-stage {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 16px;
+  text-align: center;
+}
+.player-media {
+  max-width: 100%;
+  max-height: 100%;
+}
+audio.player-media {
+  width: min(100%, 560px);
+}
+.camera-review,
+.camera-controls {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+}
+.camera-modes {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.camera-mode {
+  min-height: 44px;
+  padding: 0 16px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.camera-mode[aria-checked="true"] {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 6px;
+}
+.camera-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+}
+.camera-time {
+  justify-self: start;
+  font-size: 15px;
+}
+.flip {
+  justify-self: end;
+  color: var(--text);
+}
+/* The shutter: a printed ring around a dot for a photo, a smaller dot for video, a square while recording. */
+.shutter {
+  width: 72px;
+  height: 72px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 3px solid var(--text);
+}
+.shutter::after {
+  content: "";
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--text);
+}
+.shutter.video::after {
+  width: 32px;
+  height: 32px;
+}
+.shutter.recording::after {
+  width: 26px;
+  height: 26px;
+  border-radius: 2px;
+}
+
+video.player-media {
+  width: 100%;
 }
