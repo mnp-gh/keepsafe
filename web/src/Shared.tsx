@@ -2,7 +2,7 @@
 // the sheets that share, hand over and Shred one.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { GatewayError, compartments, keeper, type Compartment, type Session } from "./gateway";
+import { GatewayError, asking, compartments, keeper, setAsking, type Compartment, type Session } from "./gateway";
 import { Icon, Sheet, explain, useNotice } from "./ui";
 
 /** Names are compared as the Gateway compares file names: NFC, case-folded. */
@@ -85,6 +85,31 @@ function SharingWord({ compartment, viewer }: { compartment: Compartment; viewer
   );
 }
 
+/** How uploads in a space ask for a File Password, and a toggle for the Owner. */
+export function useAsking(session: Session, spaceKey: string, enabled = true) {
+  const client = useQueryClient();
+  const notice = useNotice();
+  const query = useQuery({ queryKey: ["settings", spaceKey], queryFn: () => asking(session), enabled });
+  const always = query.data !== "optional";
+  const toggle = () =>
+    setAsking(session, always ? "optional" : "always").then(
+      () => client.invalidateQueries({ queryKey: ["settings", spaceKey] }),
+      (err) => notice({ text: explain(err) }),
+    );
+  return { always, ready: query.isSuccess, toggle };
+}
+
+/** The setting as a two-line sheet item or switch row. */
+export function AskingToggle({ session, spaceKey }: { session: Session; spaceKey: string }) {
+  const { always, ready, toggle } = useAsking(session, spaceKey);
+  return (
+    <button className="sheet-item two-line" role="switch" aria-checked={always} disabled={!ready} onClick={toggle}>
+      Ask for a File Password on every upload
+      <span className="sheet-reason">{always ? "On: skipping it takes a second tap." : "Off: a File Password is offered."}</span>
+    </button>
+  );
+}
+
 /** A sheet item the viewer may not use: shown, dimmed, with the reason. */
 export function Barred({ label, reason, danger }: { label: string; reason: string; danger?: boolean }) {
   return (
@@ -112,6 +137,7 @@ function CompartmentActions({ session, compartment }: { session: Session; compar
             <button className="sheet-item" onClick={() => setSheet("guests")}>
               Guests
             </button>
+            {owner && <AskingToggle session={session.in(compartment.id)} spaceKey={compartment.id} />}
             {!kept &&
               (owner ? (
                 <button className="sheet-item" onClick={() => setSheet("keeper")}>
@@ -345,6 +371,7 @@ function ShredSheet({ session, compartment, onClose }: { session: Session; compa
 /** Names a new Compartment; its name titles the two Telegram channels. */
 export function NewCompartment({ session, onClose }: { session: Session; onClose: () => void }) {
   const [name, setName] = useState("");
+  const [always, setAlways] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const client = useQueryClient();
@@ -355,7 +382,8 @@ export function NewCompartment({ session, onClose }: { session: Session; onClose
     setBusy(true);
     setError("");
     try {
-      await session.in().call("POST", "/compartments", { name: name.trim() });
+      const made = (await session.in().call<{ id: string }>("POST", "/compartments", { name: name.trim() }))!;
+      if (!always) await setAsking(session.in(made.id), "optional");
       await client.invalidateQueries({ queryKey: ["compartments"] });
       notice({ text: `Made ${name.trim()}. Share it from its ⋯ menu.` });
       onClose();
@@ -373,6 +401,10 @@ export function NewCompartment({ session, onClose }: { session: Session; onClose
         <p id="compartment-note" className="quiet">
           Telegram can read this name: it titles the Compartment's two channels. Everything inside stays encrypted.
         </p>
+        <label className="check">
+          <input type="checkbox" checked={always} onChange={(event) => setAlways(event.target.checked)} />
+          Ask for a File Password on every upload
+        </label>
         {error && (
           <p id="compartment-error" className="error" role="alert">
             {error}

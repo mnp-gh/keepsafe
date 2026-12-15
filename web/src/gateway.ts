@@ -305,3 +305,12 @@ export async function compartments(session: Session): Promise<Compartment[]> {
 
 /** The Guest the Compartment's Stores were handed to, if any. */
 export const keeper = (compartment: Compartment) => compartment.guests.find((guest) => guest.telegram);
+
+/** How uploads in a space ask for a File Password (internal/vault/settings.go). */
+export type Asking = "always" | "optional";
+
+export async function asking(session: Session): Promise<Asking> {
+  return (await session.call<{ asking: Asking }>("POST", "/settings"))!.asking;
+}
+
+export const setAsking = (session: Session, to: Asking) => session.call("PUT", "/settings", { asking: to });

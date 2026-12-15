@@ -43,25 +43,60 @@ var ErrDoesNotFit = errors.New("index: does not fit")
 type Index struct {
 	mu      sync.RWMutex
 	entries map[journal.EntryID]*Entry
+	asking  string // the last Ask Change's, or "" for journal.AskAlways
+}
+
+// withSettings is the Snapshot format once a setting has been changed; until
+// then a Snapshot is the bare map of Entries, as it always was.
+type withSettings struct {
+	Entries map[journal.EntryID]*Entry `json:"entries"`
+	Asking  string                     `json:"asking"`
 }
 
 func New() *Index { return &Index{entries: map[journal.EntryID]*Entry{}} }
 
 func (index *Index) Restore(snapshot []byte) error {
-	entries := map[journal.EntryID]*Entry{}
-	if err := json.Unmarshal(snapshot, &entries); err != nil {
+	var restored withSettings
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(snapshot, &probe); err != nil {
 		return err
+	}
+	var err error
+	if _, ok := probe["asking"]; ok { // no Entry ID is "asking"
+		err = json.Unmarshal(snapshot, &restored)
+	} else {
+		err = json.Unmarshal(snapshot, &restored.Entries)
+	}
+	if err != nil {
+		return err
+	}
+	if restored.Entries == nil {
+		restored.Entries = map[journal.EntryID]*Entry{}
 	}
 	index.mu.Lock()
 	defer index.mu.Unlock()
-	index.entries = entries
+	index.entries, index.asking = restored.Entries, restored.Asking
 	return nil
 }
 
 func (index *Index) Snapshot() ([]byte, error) {
 	index.mu.RLock()
 	defer index.mu.RUnlock()
-	return json.Marshal(index.entries) // map keys are sorted, so equal Indexes give equal bytes
+	if index.asking == "" {
+		return json.Marshal(index.entries) // map keys are sorted, so equal Indexes give equal bytes
+	}
+	return json.Marshal(withSettings{index.entries, index.asking})
+}
+
+// Asking is how uploads ask for a File Password: journal.AskAlways or
+// journal.AskOptional.
+func (index *Index) Asking() string {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	if index.asking == "" {
+		return journal.AskAlways
+	}
+	return index.asking
 }
 
 // Fits reports whether changes would all apply, in order, without applying
@@ -98,6 +133,13 @@ func (index *Index) Apply(record journal.Record) error {
 }
 
 func (index *Index) apply(change journal.Change, at time.Time) error {
+	if change.Kind == journal.Ask {
+		if change.Asking != journal.AskAlways && change.Asking != journal.AskOptional {
+			return errors.New("unknown way of asking")
+		}
+		index.asking = change.Asking
+		return nil
+	}
 	entry := index.entries[change.Entry]
 	if change.Kind == journal.Create {
 		if entry != nil {

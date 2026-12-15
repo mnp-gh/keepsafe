@@ -643,3 +643,11 @@ func (files *Files) Copy(ctx context.Context, from *Files, space string, id, par
 	}
 	return folder, leftOut, nil
 }
+
+// Asking is how uploads here ask for a File Password.
+func (files *Files) Asking() string { return files.drive.Index.Asking() }
+
+// SetAsking records how uploads here ask for a File Password.
+func (files *Files) SetAsking(ctx context.Context, asking string) error {
+	return files.drive.Record(ctx, journal.Change{Kind: journal.Ask, Asking: asking})
+}

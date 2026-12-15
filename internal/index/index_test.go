@@ -1,7 +1,9 @@
 package index
 
 import (
+	"bytes"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -193,5 +195,32 @@ func TestMirroredVersionsCoverTheSubtreeAndTrash(t *testing.T) {
 	}
 	if len(ids) != 3 || !ids["a1"] || !ids["a2"] || !ids["b1"] {
 		t.Errorf("Mirrored Versions = %v, want a1, a2, b1", ids)
+	}
+}
+
+func TestAskingSurvivesASnapshot(t *testing.T) {
+	built := New()
+	built.Apply(journal.Record{Time: time.Now(), Changes: []journal.Change{{Kind: journal.Create, Entry: "f", Name: "a"}}})
+	before, _ := built.Snapshot()
+	if built.Asking() != journal.AskAlways || !strings.HasPrefix(string(before), `{"f":`) {
+		t.Fatalf("untouched: asking %q, Snapshot %s", built.Asking(), before)
+	}
+	if err := built.Apply(journal.Record{Time: time.Now(), Changes: []journal.Change{{Kind: journal.Ask, Asking: "sometimes"}}}); err == nil {
+		t.Error("an unknown way of asking was applied")
+	}
+	built.Apply(journal.Record{Time: time.Now(), Changes: []journal.Change{{Kind: journal.Ask, Asking: journal.AskOptional}}})
+	after, _ := built.Snapshot()
+	for _, snapshot := range [][]byte{before, after} {
+		restored := New()
+		if err := restored.Restore(snapshot); err != nil {
+			t.Fatal(err)
+		}
+		want := journal.AskAlways
+		if bytes.Equal(snapshot, after) {
+			want = journal.AskOptional
+		}
+		if _, ok := restored.Entry("f"); !ok || restored.Asking() != want {
+			t.Errorf("restored %s: asking %q, entry %v", snapshot, restored.Asking(), ok)
+		}
 	}
 }

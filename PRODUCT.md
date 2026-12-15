@@ -34,7 +34,7 @@ Files and their names are encrypted in the browser before they leave it, and the
 - The browser pins the transport key's and Unlock Key's fingerprints on first use; a changed fingerprint is a hard error.
 - The Session Secret and File Passwords live in memory only, never in browser storage, so a reload starts a new session.
 - Vocabulary follows GLOSSARY.md (Entry, Version, Staged, Stored, Trash, Mirror, Conflict Copy, Unlock, Lock, Compartment, Guest, Keeper, Shred).
-- Optional File Passwords on single files, set at upload, when capturing, or later from the file's menu. They are entered once, copied to the clipboard, and remembered only for the tab. Protected files have no thumbnails.
+- File Passwords on single files, chosen on the last step of every upload or camera batch (one password per batch), or later from the file's menu. Each space asks for one on every upload (skipping it takes a second, confirmed tap) unless the Owner makes it optional for that space; the drive and new Compartments ask by default. They are entered once, copied to the clipboard, and remembered only for the tab. Protected files have no thumbnails.
 - Thumbnails for images and video, a full-screen player for media the browser can play, and a camera inside the page whose captures never land outside Keepsafe.
 
 ## Brand Commitments

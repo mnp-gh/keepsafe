@@ -1,8 +1,8 @@
 // The File Password sheet: setting one (once, with the warning, then copied
 // to the clipboard) or entering one to open a protected file.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { MIN_FILE_PASSWORD, generateFilePassword } from "./crypto/keepsafe";
-import { Sheet } from "./ui";
+import { Icon, Sheet } from "./ui";
 
 export interface PasswordQuestion {
   kind: "set" | "open";
@@ -67,6 +67,126 @@ export function PasswordSheet({ question }: { question: PasswordQuestion }) {
             {setting ? "Set File Password" : "Open"}
           </button>
         </div>
+      </form>
+    </Sheet>
+  );
+}
+
+/**
+ * The last step of every upload or camera batch: what is about to go up,
+ * and its File Password. Where the space asks always (required), the
+ * password is asked for and skipping it is a separate, quieter choice that
+ * asks once more, so no file goes up unprotected by mistake; elsewhere it
+ * is offered. Nothing has left the browser before this.
+ */
+export function UploadSheet(props: {
+  names: string[];
+  where: string;
+  required: boolean;
+  onUpload: (password: string | null, copied?: Promise<void>) => void;
+  onCancel: () => void;
+}) {
+  const { names, where, required, onUpload, onCancel } = props;
+  const [password, setPassword] = useState("");
+  const [shown, setShown] = useState(false);
+  const [skipping, setSkipping] = useState(false);
+  const [offered, setOffered] = useState(false); // optional: the password fields are open
+  const asking = required || offered;
+  const field = useRef<HTMLInputElement>(null);
+  const ready = [...password].length >= MIN_FILE_PASSWORD;
+  const count = names.length === 1 ? "1 file" : `${names.length} files`;
+  const listed = names.length > 4 ? `${names.slice(0, 3).join(" · ")} and ${names.length - 3} more` : names.join(" · ");
+
+  function protect(event: React.FormEvent) {
+    event.preventDefault();
+    if (!asking) return onUpload(null);
+    if (!ready) return;
+    // Within the tap, so the browser allows it.
+    onUpload(password, navigator.clipboard?.writeText(password) ?? Promise.reject(new Error("no clipboard")));
+  }
+
+  if (skipping)
+    return (
+      <Sheet title="Upload without a File Password?" onClose={onCancel}>
+        <p className="sheet-body">
+          {names.length === 1 ? "This file won't have" : `These ${names.length} files won't have`} a File Password. They are still encrypted, but anyone who can open Keepsafe can open them.
+        </p>
+        <div className="sheet-actions">
+          <button className="button" onClick={() => setSkipping(false)}>
+            Back
+          </button>
+          <button className="button primary" onClick={() => onUpload(null)}>
+            Upload anyway
+          </button>
+        </div>
+      </Sheet>
+    );
+
+  return (
+    <Sheet title={`Upload ${count} to ${where}`} onClose={onCancel}>
+      <p className="sheet-body quiet upload-names">{listed}</p>
+      <form className="name-form" onSubmit={protect}>
+        {asking && (
+          <>
+            <label htmlFor="batch-password">File Password</label>
+            <div className="password-field">
+              <input
+                id="batch-password"
+                ref={field}
+                type={shown ? "text" : "password"}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete="new-password"
+                aria-describedby="batch-password-note batch-protection"
+              />
+              <button type="button" className="button small" aria-pressed={shown} onClick={() => setShown(!shown)}>
+                {shown ? "Hide" : "Show"}
+              </button>
+            </div>
+            <button type="button" className="button small generate" onClick={() => (setPassword(generateFilePassword()), setShown(true))}>
+              Generate
+            </button>
+            <p id="batch-password-note" className="quiet">
+              At least {MIN_FILE_PASSWORD} characters, for every file here. It's copied to your clipboard, and a forgotten one can't be recovered, not even with your Recovery Phrase.
+            </p>
+          </>
+        )}
+        <p id="batch-protection" className="protection" aria-live="polite">
+          {ready ? (
+            <span className="protection-on">
+              <Icon name="lock" size={16} />
+              Protected with a File Password
+            </span>
+          ) : (
+            <span className="protection-off">
+              Not protected by a File Password
+              {!asking && (
+                <button type="button" className="link" onClick={() => (setOffered(true), setTimeout(() => field.current?.focus()))}>
+                  Protect
+                </button>
+              )}
+            </span>
+          )}
+        </p>
+        <div className="sheet-actions">
+          <button type="button" className="button" onClick={onCancel}>
+            Cancel
+          </button>
+          <button className="button primary" disabled={asking && !ready}>
+            Upload {names.length === 1 ? "" : `${names.length} `}
+            {asking ? "protected" : ""}
+          </button>
+        </div>
+        {required && (
+          <button type="button" className="link skip-protection" onClick={() => setSkipping(true)}>
+            Upload without a File Password
+          </button>
+        )}
+        {offered && !required && (
+          <button type="button" className="link skip-protection" onClick={() => (setOffered(false), setPassword(""))}>
+            Don't add a File Password
+          </button>
+        )}
       </form>
     </Sheet>
   );
