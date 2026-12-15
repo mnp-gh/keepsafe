@@ -1,5 +1,5 @@
-/* Banknote paper: security-paper ground, intaglio ink, red numbering ink
-   for figures only, guilloche hairlines only in the band and the seals.
+/* Banknote paper: security-paper ground, intaglio ink, quiet figures,
+   guilloche hairlines only in the band and the seals.
    Night follows the system; Locked inverts the shell. */
 :root {
   --paper: #eef1ea;
@@ -12,7 +12,6 @@
   --hair: #c3cec6;
   --guilloche: #8fa9a0;
   --staged: #5a7570; /* 3:1 on paper, for the half-drawn seal */
-  --number: #b0301c; /* red numbering ink */
   --danger: #a3261a;
   --pressed: #e2e8e0;
   --backdrop: rgb(10 22 29 / 0.45);
@@ -31,7 +30,6 @@
     --hair: #2b4250;
     --guilloche: #3e5c66;
     --staged: #86a59b;
-    --number: #ff9a82;
     --danger: #ff8a7a;
     --pressed: #1b3340;
     --backdrop: rgb(0 0 0 / 0.6);
@@ -50,7 +48,6 @@
   --muted: #c9d6cf;
   --hair: #3c5a6b;
   --guilloche: #8fa9a0;
-  --number: #ffb3a1;
   --danger: #ffb3a1;
   --pressed: #2c5064;
 }
@@ -64,7 +61,6 @@
     --text: #15191c;
     --muted: #4a5853;
     --hair: #c3cec6;
-    --number: #b0301c;
     --danger: #a3261a;
     --pressed: #e2e8e0;
     color-scheme: light;
@@ -128,7 +124,7 @@ code {
   flex: none;
 }
 .number {
-  color: var(--number);
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 .quiet {
@@ -838,7 +834,6 @@ textarea[aria-invalid="true"] {
   --hair: #2b4250;
   --sheet: #162a35;
   --danger: #ff8a7a;
-  --number: #ff9a82;
 }
 .player-bar {
   display: flex;
