@@ -27,6 +27,9 @@ type Drive struct {
 	Content storage.Store
 	// Damaged lists the Versions with a Chunk missing from the Storage Backend.
 	Damaged []content.Version
+	// Recorded, if set before the drive is used, is called after each
+	// alteration reaches the Journal.
+	Recorded func()
 }
 
 // Open needs nothing but the Master Key and a connected Storage Backend, so

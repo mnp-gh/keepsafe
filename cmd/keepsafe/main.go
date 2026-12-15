@@ -199,6 +199,20 @@ func serve(cfg config.Config) error {
 	if err != nil {
 		return err
 	}
+	var newMirrorBackend func(keys.MasterKey) storage.Backend // nil for no Mirror
+	if len(cfg.Mirror) > 0 {
+		newMirror, err := newMirror(cfg)
+		if err != nil {
+			return err
+		}
+		newMirrorBackend = func(key keys.MasterKey) storage.Backend {
+			backend, err := newMirror(key)
+			if err != nil {
+				return failedBackend{err}
+			}
+			return backend
+		}
+	}
 	if err := cfg.PrepareDataDir(); err != nil {
 		return err
 	}
@@ -223,7 +237,8 @@ func serve(cfg config.Config) error {
 		NewStaging: func(key keys.MasterKey) (*staging.Staging, error) {
 			return staging.Open(cfg.StagingDir(), cfg.StagingCap(), key)
 		},
-		Cache: readCache,
+		NewMirror: newMirrorBackend,
+		Cache:     readCache,
 	})
 
 	os.Remove(cfg.ControlSocketPath())

@@ -279,3 +279,19 @@ func (index *Index) Versions() []content.Version {
 	}
 	return versions
 }
+
+// MirroredVersions returns every Version under a Mirrored Folder, including
+// old ones and those in the Trash: what the Mirror keeps (ADR-0011).
+func (index *Index) MirroredVersions() []content.Version {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	var versions []content.Version
+	for _, entry := range index.entries {
+		if index.mirrored(entry) {
+			for _, version := range entry.Versions {
+				versions = append(versions, version.Version)
+			}
+		}
+	}
+	return versions
+}

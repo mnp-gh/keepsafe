@@ -168,3 +168,30 @@ func TestFitsLeavesTheIndexAlone(t *testing.T) {
 		t.Errorf("Fits changed the Index:\n%s\n%s", before, after)
 	}
 }
+
+func TestMirroredVersionsCoverTheSubtreeAndTrash(t *testing.T) {
+	index := New()
+	err := index.Apply(journal.Record{Changes: []journal.Change{
+		{Kind: journal.Create, Entry: "photos", Name: "Photos", Folder: true},
+		{Kind: journal.Create, Entry: "trip", Parent: "photos", Name: "Trip", Folder: true},
+		{Kind: journal.Create, Entry: "a", Parent: "trip", Name: "a.jpg"},
+		{Kind: journal.NewVersion, Entry: "a", Version: &content.Version{ID: "a1"}},
+		{Kind: journal.NewVersion, Entry: "a", Version: &content.Version{ID: "a2"}},
+		{Kind: journal.Create, Entry: "b", Parent: "trip", Name: "b.jpg"},
+		{Kind: journal.NewVersion, Entry: "b", Version: &content.Version{ID: "b1"}},
+		{Kind: journal.Delete, Entry: "b"},
+		{Kind: journal.Create, Entry: "c", Name: "c.txt"},
+		{Kind: journal.NewVersion, Entry: "c", Version: &content.Version{ID: "c1"}},
+		{Kind: journal.Mirror, Entry: "photos"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, version := range index.MirroredVersions() {
+		ids[version.ID] = true
+	}
+	if len(ids) != 3 || !ids["a1"] || !ids["a2"] || !ids["b1"] {
+		t.Errorf("Mirrored Versions = %v, want a1, a2, b1", ids)
+	}
+}
