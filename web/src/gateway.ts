@@ -51,17 +51,19 @@ export const status = async (): Promise<Status> => JSON.parse(await text("/statu
 /** What the browser needs before its first sealed call, from plain endpoints. */
 export interface Basics {
   crypto: KeepsafeCrypto;
-  identity: string; // the Owner's Access email, bound when wrapping
+  identity: string; // the caller's Access email, bound when wrapping
+  /** "none" is anyone but the Owner while Locked, or someone with no Compartments (ADR-0010). */
+  role: "owner" | "guest" | "none";
   csrf: string;
 }
 
 export async function basics(): Promise<Basics> {
-  const [crypto, identity, csrf] = await Promise.all([
+  const [crypto, who, csrf] = await Promise.all([
     bytes("/keepsafe.wasm").then((wasm) => KeepsafeCrypto.load(wasm)),
-    text("/identity"),
+    text("/identity").then((body): { email: string; role: Basics["role"] } => JSON.parse(body)),
     text("/csrf-token"),
   ]);
-  return { crypto, identity, csrf };
+  return { crypto, identity: who.email, role: who.role, csrf };
 }
 
 export const unlockKey = () => bytes("/unlock-key");

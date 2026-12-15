@@ -17,11 +17,14 @@ type browser struct {
 	v      *testVault
 	id     string
 	secret []byte
+	as     string // the email signed in with
 }
 
-func (v *testVault) browser(t *testing.T) browser {
-	id, secret := v.openSession(t)
-	return browser{v, id, secret}
+func (v *testVault) browser(t *testing.T) browser { return v.browserAs(t, owner) }
+
+func (v *testVault) browserAs(t *testing.T, email string) browser {
+	id, secret := v.openSessionAs(t, email)
+	return browser{v, id, secret, email}
 }
 
 // create sends POST /uploads with body sealed, and opens the response.

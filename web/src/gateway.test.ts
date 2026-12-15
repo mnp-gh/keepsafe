@@ -57,7 +57,7 @@ function gateway(handle: (method: string, path: string, body: Uint8Array, header
   return { calls, forget: () => secrets.clear(), secret: (headers: Headers) => secrets.get(headers.get("X-Keepsafe-Session") ?? "")! };
 }
 
-const newSession = () => new Session({ crypto, identity: "owner@example.com", csrf: "token" }, publicKey);
+const newSession = () => new Session({ crypto, identity: "owner@example.com", role: "owner", csrf: "token" }, publicKey);
 
 describe("Session", () => {
   it("seals a call and reopens a session the Gateway lost", async () => {

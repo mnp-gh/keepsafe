@@ -36,6 +36,7 @@ var (
 // Request is a request from a session, with a body sealed for it.
 type Request struct {
 	Session, Email string
+	Owner          bool   // the request came from the Owner, not a Guest
 	ID             string // the request ID its body and response are sealed for
 	Method, Path   string
 	Body           []byte

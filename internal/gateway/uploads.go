@@ -49,7 +49,8 @@ func sealedRequest(w http.ResponseWriter, r *http.Request, limit int64) (vault.R
 	}
 	return vault.Request{
 		Session: r.Header.Get(sessionHeader),
-		Email:   auth.Owner(r).Email,
+		Email:   auth.Verified(r).Email,
+		Owner:   auth.IsOwner(r),
 		ID:      r.Header.Get(requestHeader),
 		Method:  r.Method,
 		Path:    r.URL.Path,
@@ -79,7 +80,7 @@ func (h uploadHandlers) create(w http.ResponseWriter, r *http.Request) {
 
 // offset says how far an upload has got, so the browser can resume.
 func (h uploadHandlers) offset(w http.ResponseWriter, r *http.Request) {
-	offset, err := h.vault.UploadOffset(r.Header.Get(sessionHeader), auth.Owner(r).Email, r.PathValue("upload"))
+	offset, err := h.vault.UploadOffset(r.Header.Get(sessionHeader), auth.Verified(r).Email, r.PathValue("upload"))
 	if err != nil {
 		fail(w, err)
 		return

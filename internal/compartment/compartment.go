@@ -164,6 +164,12 @@ func open(ctx context.Context, key keys.MasterKey, h header, contentInfo, journa
 // Guests lists who the Compartment is shared with.
 func (compartment *Compartment) Guests() []Guest { return compartment.state.list() }
 
+// HasGuest says whether email is one of the Compartment's Guests.
+func (compartment *Compartment) HasGuest(email string) bool {
+	_, ok := compartment.state.find(email)
+	return ok
+}
+
 // Keeper is the Guest both Stores were handed to, if any.
 func (compartment *Compartment) Keeper() (Guest, bool) {
 	for _, guest := range compartment.Guests() {

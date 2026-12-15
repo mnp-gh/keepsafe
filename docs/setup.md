@@ -78,10 +78,10 @@ Devices reach the Gateway through a Cloudflare Tunnel, behind Cloudflare Access 
 One-time, in the Cloudflare Zero Trust dashboard:
 
 1. Create a **Tunnel** and a public hostname that points at `http://<gateway>:8080`. Run `cloudflared` on the same private Docker network as the Gateway, with the tunnel token in its environment.
-2. Create a **self-hosted Access application** for that hostname, with one policy that allows only your email.
+2. Create a **self-hosted Access application** for that hostname, with one policy that allows your email and your Guests' emails (ADR-0010). The policy is the real gate: while Locked, the Gateway can't read the Guest lists, so it shows anyone the policy lets in that Keepsafe is locked.
 3. Copy the application's **AUD tag** into `auth.cloudflare.audience`, and your team domain (Settings, Custom Pages) into `auth.cloudflare.team_domain`.
 
-Access is not the only check. The Gateway verifies the `Cf-Access-Jwt-Assertion` token on every request: its signature against your team's keys (fetched from `https://<team domain>/cdn-cgi/access/certs` and cached), its audience, its expiry, and that its email equals `auth.owner`. Anything else gets `403` before any other handler runs, including a request that reaches the Gateway's port without going through Cloudflare, or one that only sets an identity header.
+Access is not the only check. The Gateway verifies the `Cf-Access-Jwt-Assertion` token on every request: its signature against your team's keys (fetched from `https://<team domain>/cdn-cgi/access/certs` and cached), its audience and its expiry. Anything else gets `403` before any other handler runs, including a request that reaches the Gateway's port without going through Cloudflare, or one that only sets an identity header. Only the email equal to `auth.owner` reaches the drive. A Guest of a Compartment reaches only sessions and the Compartment list, and anyone else only the app, `/status` and `/identity`.
 
 Access authenticates with a cookie, so every request other than `GET`, `HEAD` and `OPTIONS` must also send a CSRF token. `GET /csrf-token` returns it; send it back in the `X-CSRF-Token` header. The token is tied to your login (its email and when its Access session ends) and is not an encryption key.
 
@@ -202,7 +202,7 @@ CI uses fakes for Cloudflare and Telegram, so run this once against the real ser
 - [ ] `init` prints a 24-word phrase and two fingerprints, and leaves `key-check` and `unlock-key` (mode 600) in `data_dir`; a second `init` refuses.
 - [ ] `serve` without `proxy` refuses to start.
 - [ ] `https://<your hostname>/status` returns `{"state":"locked",...}` after you sign in through Access as the Owner.
-- [ ] Signing in as a different email is refused by Access; a request straight to the Gateway's port with no token (or only an identity header) returns `403`.
+- [ ] Signing in as an email not in the Access policy is refused by Access; a request straight to the Gateway's port with no token (or only an identity header) returns `403`.
 - [ ] A `POST` without the CSRF token returns `403`.
 - [ ] Any other path returns `423` while Locked.
 - [ ] `login` succeeds with the Storage Account, and `data_dir` then holds a `telegram-session` file with no readable text in it.
@@ -217,5 +217,6 @@ CI uses fakes for Cloudflare and Telegram, so run this once against the real ser
 - [ ] Through Access, an upload of a file over 8 MiB (`POST /uploads`, then `PATCH` Parts) survives a page reload part-way, resumes from `HEAD /uploads/{id}`, and the file is Stored: its Chunks appear in the Content Store and `data_dir/staging` is left with only `manifest`.
 - [ ] Lock returns `/status` to `"locked"` and `"storage":"disconnected"`, and a session opened before it gets `401` after the next Unlock.
 - [ ] Restart the container: the Gateway is Locked and the tunnel reconnects by itself.
+- [ ] Signed in as a Guest's email (in the Access policy): while Locked, `/identity` says `"role":"none"`, and `POST /unlock` and `POST /lock` return `403`. Once Unlocked and added to a Compartment, `/identity` says `"role":"guest"`, and `POST /compartments/list` lists only that Compartment.
 - [ ] `POST /compartments` creates two channels, "<name>" and "<name> · Journal". After Lock and Unlock, `POST /compartments/list` still lists the Compartment.
 - [ ] `POST /compartments/{id}/owner` with a wrong 2FA password returns `422`. With the right one, both channels belong to the Guest's Telegram account, the Storage Account is still an admin of each, and the list shows the Guest's @username. If Telegram answers `USER_NOT_MUTUAL_CONTACT` or `USER_PRIVACY_RESTRICTED`, add the Guest and the Storage Account to each other's contacts and retry; only the channel not yet handed is handed.

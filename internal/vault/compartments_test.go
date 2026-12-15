@@ -54,3 +54,45 @@ func TestCompartmentsAreCreatedSharedAndHanded(t *testing.T) {
 		t.Fatalf("list = %+v", listed)
 	}
 }
+
+func TestGuestsSeeOnlyTheirCompartments(t *testing.T) {
+	v, _ := unlockWithDrive(t)
+	b := v.browser(t)
+	ids := map[string]string{}
+	for _, name := range []string{"Shared", "Private"} {
+		var created struct{ ID string }
+		err := b.call(t, "POST", "/compartments", map[string]any{"name": name}, func(r Request) ([]byte, error) {
+			return v.CreateCompartment(t.Context(), r)
+		}, &created)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = created.ID
+	}
+	if v.IsGuest("guest@example.com") {
+		t.Fatal("a Guest before being added")
+	}
+	path := "/compartments/" + ids["Shared"] + "/guests"
+	err := b.call(t, "POST", path, map[string]any{"email": "guest@example.com"}, func(r Request) ([]byte, error) {
+		return v.AddGuest(t.Context(), r, ids["Shared"])
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !v.IsGuest("Guest@Example.com") {
+		t.Fatal("not a Guest after being added")
+	}
+
+	var listed struct{ Compartments []compartmentItem }
+	g := v.browserAs(t, "guest@example.com")
+	if err := g.call(t, "POST", "/compartments/list", nil, func(r Request) ([]byte, error) { return v.ListCompartments(r) }, &listed); err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Compartments) != 1 || listed.Compartments[0].Name != "Shared" || len(listed.Compartments[0].Guests) != 1 {
+		t.Fatalf("Guest's list = %+v", listed)
+	}
+	v.Lock()
+	if v.IsGuest("guest@example.com") {
+		t.Error("a Guest while Locked")
+	}
+}

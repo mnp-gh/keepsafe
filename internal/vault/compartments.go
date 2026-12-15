@@ -70,7 +70,21 @@ func (vault *Vault) CreateCompartment(ctx context.Context, request Request) ([]b
 	})
 }
 
-// ListCompartments lists every Compartment and its Guests.
+// IsGuest says whether email is a Guest of any Compartment. While Locked,
+// or before the Compartments are opened, nobody is.
+func (vault *Vault) IsGuest(email string) bool {
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	for _, listed := range vault.compartments {
+		if listed.HasGuest(email) {
+			return true
+		}
+	}
+	return false
+}
+
+// ListCompartments lists every Compartment and its Guests to the Owner, and
+// to a Guest the Compartments they are a Guest of.
 func (vault *Vault) ListCompartments(request Request) ([]byte, error) {
 	return vault.respond(request, nil, func(opened) (any, error) {
 		vault.mu.Lock()
@@ -78,6 +92,9 @@ func (vault *Vault) ListCompartments(request Request) ([]byte, error) {
 		vault.mu.Unlock()
 		items := []compartmentItem{}
 		for _, listed := range list {
+			if !request.Owner && !listed.HasGuest(request.Email) {
+				continue
+			}
 			item := compartmentItem{ID: listed.ID, Name: listed.Name(), Guests: []guestItem{}}
 			keeper, kept := listed.Keeper()
 			for _, guest := range listed.Guests() {

@@ -66,6 +66,7 @@ func (f *fakeEntries) ListCompartments(vault.Request) ([]byte, error) {
 func (f *fakeEntries) AddGuest(_ context.Context, _ vault.Request, id string) ([]byte, error) {
 	return f.did("AddGuest", id)
 }
+func (f *fakeEntries) IsGuest(email string) bool { return email == guest }
 func (f *fakeEntries) HandCompartment(_ context.Context, _ vault.Request, id string) ([]byte, error) {
 	return f.did("HandCompartment", id)
 }
