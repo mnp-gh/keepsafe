@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM golang:1.26 AS source
+FROM --platform=$BUILDPLATFORM golang:1.27 AS source
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
