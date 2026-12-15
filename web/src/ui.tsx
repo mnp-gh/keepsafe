@@ -14,6 +14,9 @@ const paths = {
   chevron: <path d="M9 5l7 7-7 7" />,
   mirror: <path d="M9 12a4.5 4.5 0 1 1 0 .01M15 12a4.5 4.5 0 1 1 0 .01" />,
   flip: <path d="M4 9a8 8 0 0 1 14-3l2 2M20 15a8 8 0 0 1-14 3l-2-2M20 4v4h-4M4 20v-4h4" />,
+  upload: <path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M4 14v6h16v-6" />,
+  camera: <path d="M3 8h4l2-3h6l2 3h4v11H3zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" />,
+  newFolder: <path d="M3 6.5h6l2 2h10v10H3zM12 11v5M9.5 13.5h5" />,
 };
 
 export function Icon({ name, size = 24 }: { name: keyof typeof paths; size?: number }) {

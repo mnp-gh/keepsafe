@@ -347,44 +347,28 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
       )}
 
       {adding && (
-        <Sheet title={`Add to ${folder.name}`} onClose={() => setAdding(false)}>
-          <div className="sheet-list">
-            <button className="sheet-item" onClick={() => (setAdding(false), (pickedPassword.current = undefined), picker.current!.click())}>
-              Upload files
-            </button>
-            <button
-              className="sheet-item"
-              onClick={() => {
-                setAdding(false);
-                askPassword("set", "these files").then((given) => {
-                  if (!given) return;
-                  pickedPassword.current = given;
-                  picker.current!.click(); // still within the tap that set the password
-                });
-              }}
-            >
-              Upload with a File Password
-            </button>
-            <button className="sheet-item" onClick={() => (setAdding(false), setCamera({}))}>
-              Take photo or video
-            </button>
-            <button
-              className="sheet-item"
-              onClick={() => {
-                setAdding(false);
-                askPassword("set", "what you take").then((given) => given && setCamera({ password: given }));
-              }}
-            >
-              Take with a File Password
-            </button>
-            <NewFolder
-              onCreate={(name) =>
-                each([{ name }], ["keep_both", "skip"], (item, onClash) => session.call("POST", `/entries/${folder.id}/folders`, { name: item.name, on_clash: onClash }))
-              }
-              onDone={() => setAdding(false)}
-            />
-          </div>
-        </Sheet>
+        <AddSheet
+          title={`Add to ${folder.name}`}
+          onClose={() => setAdding(false)}
+          onUpload={(protect) => {
+            setAdding(false);
+            pickedPassword.current = undefined;
+            if (!protect) return picker.current!.click();
+            askPassword("set", "these files").then((given) => {
+              if (!given) return;
+              pickedPassword.current = given;
+              picker.current!.click(); // still within the tap that set the password
+            });
+          }}
+          onCamera={(protect) => {
+            setAdding(false);
+            if (!protect) return setCamera({});
+            askPassword("set", "what you take").then((given) => given && setCamera({ password: given }));
+          }}
+          onFolder={(name) =>
+            each([{ name }], ["keep_both", "skip"], (item, onClash) => session.call("POST", `/entries/${folder.id}/folders`, { name: item.name, on_clash: onClash }))
+          }
+        />
       )}
       {moving && (
         <MovePicker
@@ -595,15 +579,51 @@ function NameForm({ label, initial, action, onSubmit, onCancel }: { label: strin
   );
 }
 
-function NewFolder({ onCreate, onDone }: { onCreate: (name: string) => void; onDone: () => void }) {
+/** Upload, Camera and Folder, with one switch that puts a File Password on what is uploaded or taken. */
+function AddSheet({
+  title,
+  onClose,
+  onUpload,
+  onCamera,
+  onFolder,
+}: {
+  title: string;
+  onClose: () => void;
+  onUpload: (protect: boolean) => void;
+  onCamera: (protect: boolean) => void;
+  onFolder: (name: string) => void;
+}) {
+  const [protect, setProtect] = useState(false);
   const [naming, setNaming] = useState(false);
-  if (!naming)
-    return (
-      <button className="sheet-item" onClick={() => setNaming(true)}>
-        New folder
-      </button>
-    );
-  return <NameForm label="Folder name" initial="" action="Make folder" onSubmit={(name) => (onDone(), onCreate(name))} onCancel={onDone} />;
+  return (
+    <Sheet title={title} onClose={onClose}>
+      {naming ? (
+        <NameForm label="Folder name" initial="" action="Make folder" onSubmit={(name) => (onClose(), onFolder(name))} onCancel={onClose} />
+      ) : (
+        <>
+          <label className="check add-protect">
+            <input type="checkbox" checked={protect} onChange={(event) => setProtect(event.target.checked)} />
+            <Icon name="lock" size={20} />
+            Protect with a File Password
+          </label>
+          <div className="add-actions">
+            <button className="add-action" onClick={() => onUpload(protect)}>
+              <Icon name="upload" size={28} />
+              Upload
+            </button>
+            <button className="add-action" onClick={() => onCamera(protect)}>
+              <Icon name="camera" size={28} />
+              Camera
+            </button>
+            <button className="add-action" onClick={() => setNaming(true)}>
+              <Icon name="newFolder" size={28} />
+              Folder
+            </button>
+          </div>
+        </>
+      )}
+    </Sheet>
+  );
 }
 
 function Versions({ session, entry, ops, onClose }: { session: Session; entry: Entry; ops: FileOps; onClose: () => void }) {
