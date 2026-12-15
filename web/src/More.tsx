@@ -21,6 +21,8 @@ export function More({ session, onLocked, onLoggedOut }: { session: Session; onL
         <dd>{gateway.data?.storage ?? waiting}</dd>
         <dt>Index</dt>
         <dd>{gateway.data?.index ?? waiting}</dd>
+        <dt>Mirror</dt>
+        <dd>{gateway.data?.mirror ?? waiting}</dd>
       </dl>
 
       <h2 className="section">Pinned fingerprints</h2>

@@ -42,6 +42,8 @@ export interface Status {
   state: "locked" | "unlocked";
   storage: string;
   index: string;
+  /** "off", "connecting", "up to date", "N behind" or an error (ADR-0011). */
+  mirror: string;
 }
 
 export const status = async (): Promise<Status> => JSON.parse(await text("/status"));
