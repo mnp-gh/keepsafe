@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { KeepsafeCrypto, PROTECT_HEADER_SIZE, UPLOAD_PART_SIZE, protectedRange, protectedSize, type UploadPart } from "./keepsafe";
+import { KeepsafeCrypto, PROTECT_HEADER_SIZE, generateFilePassword, UPLOAD_PART_SIZE, protectedRange, protectedSize, type UploadPart } from "./keepsafe";
 
 const repo = join(import.meta.dirname, "../../..");
 let keepsafe: KeepsafeCrypto;
@@ -158,5 +158,13 @@ describe("request and response bodies", () => {
     const response = peer(["seal-response", hex(secret), requestID, "POST", "/uploads"], body);
     expect(hex(keepsafe.openResponse(secret, requestID, "POST", "/uploads", response))).toBe(hex(body));
     expect(() => keepsafe.openResponse(secret, keepsafe.newRequestID(), "POST", "/uploads", response)).toThrow();
+  });
+});
+
+describe("generateFilePassword", () => {
+  it("makes 20 unambiguous characters in groups of four, different each time", () => {
+    const made = new Set(Array.from({ length: 200 }, generateFilePassword));
+    expect(made.size).toBe(200);
+    for (const password of made) expect(password).toMatch(/^[a-km-zA-HJ-NP-Z2-9]{4}(-[a-km-zA-HJ-NP-Z2-9]{4}){4}$/);
   });
 });
