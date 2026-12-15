@@ -2,7 +2,7 @@
   "name": "keepsafe-web",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@9.15.3",
+  "packageManager": "pnpm@12.29.0+sha512.deae9ae2928a517c74b622f46829a861265c024d8a26f0900d551a894f026951b8c3a8bfa09cccda152d354adae29fdea33667f67ad6b19c079450a5239a2871",
   "scripts": {
     "build:wasm": "GOOS=js GOARCH=wasm go build -trimpath -ldflags='-s -w' -o public/keepsafe.wasm ../cmd/keepsafe-wasm && cp \"$(go env GOROOT)/lib/wasm/wasm_exec.js\" src/crypto/wasm_exec.js",
     "prebuild": "pnpm build:wasm",
@@ -11,12 +11,12 @@
     "test": "tsc --noEmit && vitest run"
   },
   "devDependencies": {
-    "@types/node": "^24.19.5",
-    "@types/react": "^19.3.4",
+    "@types/node": "^24.19.4",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "typescript": "^7.0.2",
-    "vite": "^8.4.3",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   },
   "dependencies": {
