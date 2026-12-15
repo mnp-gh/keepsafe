@@ -3,8 +3,11 @@ package compartment
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"keepsafe/internal/drive"
@@ -19,11 +22,12 @@ func TestCreateFindAndHand(t *testing.T) {
 	ctx := context.Background()
 	key := keys.NewMasterKey()
 	backend := &storagetest.Backend{Password: "2fa"}
+	here := local(t)
 	if _, err := drive.Open(ctx, backend, key, nil); err != nil {
 		t.Fatal(err)
 	}
 
-	created, err := Create(ctx, backend, key, local(t), "Wedding")
+	created, err := Create(ctx, backend, key, here, "Wedding")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +52,7 @@ func TestCreateFindAndHand(t *testing.T) {
 	if _, err := Create(ctx, backend, keys.NewMasterKey(), local(t), "Not ours"); err != nil {
 		t.Fatal(err)
 	}
-	found, err := Find(ctx, backend, key, local(t))
+	found, err := Find(ctx, backend, key, here)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,8 +99,8 @@ func TestHandRetriesOnlyWhatIsLeft(t *testing.T) {
 // local keeps Staging in the test's temporary directory.
 func local(t *testing.T) Local {
 	dir := t.TempDir()
-	return Local{Staging: func(id string) (*staging.Staging, error) {
-		return staging.Open(filepath.Join(dir, id), 1<<30, keys.MasterKey{})
+	return Local{Dir: dir, Staging: func(id string) (*staging.Staging, error) {
+		return staging.Open(filepath.Join(dir, id, "staging"), 1<<30, keys.MasterKey{})
 	}}
 }
 
@@ -106,4 +110,87 @@ func mustStores(t *testing.T, backend *storagetest.Backend) []storage.StoreInfo 
 		t.Fatal(err)
 	}
 	return infos
+}
+
+func TestShred(t *testing.T) {
+	ctx := context.Background()
+	key := keys.NewMasterKey()
+	backend := &storagetest.Backend{Password: "2fa"}
+	here := local(t)
+
+	// Without a Keeper, the Storage Account deletes both channels.
+	unshared, err := Create(ctx, backend, key, here, "Unshared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unshared.Shred(ctx, backend, here.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if names := backend.Names(); len(names) != 0 {
+		t.Errorf("Stores left: %q", names)
+	}
+	if _, err := os.Stat(filepath.Join(here.Dir, unshared.ID)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("local directory left: %v", err)
+	}
+
+	// With a Keeper, both channels stay, emptied.
+	kept, err := Create(ctx, backend, key, here, "Kept")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := kept.Hand(ctx, backend, "keeper@example.com", "@keeper", "2fa"); err != nil {
+		t.Fatal(err)
+	}
+	if err := kept.Shred(ctx, backend, here.Dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Kept", "Kept · Journal"} {
+		if objects, _ := backend.Named(name).List(ctx); len(objects) != 0 {
+			t.Errorf("%s holds %d objects", name, len(objects))
+		}
+	}
+	if found, _ := Find(ctx, backend, key, here); len(found) != 0 {
+		t.Errorf("found after a Shred: %v", found)
+	}
+}
+
+func TestAShredInTheStorageBackendIsNoticed(t *testing.T) {
+	ctx := context.Background()
+	key := keys.NewMasterKey()
+	backend := &storagetest.Backend{Password: "2fa"}
+	here := local(t)
+	opened, err := Create(ctx, backend, key, here, "Album")
+	if err != nil {
+		t.Fatal(err)
+	}
+	contentStore := backend.Named("Album")
+	contentStore.Put(ctx, "chunk", strings.NewReader("x"), 1)
+
+	backend.Remove(opened.journalID) // the Keeper deletes the Journal channel
+	if gone, err := opened.Gone(ctx, backend); !gone || err != nil {
+		t.Fatalf("Gone = %v, %v", gone, err)
+	}
+	if err := opened.AddGuest(ctx, "late@example.com"); err == nil {
+		t.Fatal("writing to a deleted Journal succeeded")
+	}
+	select {
+	case <-opened.Failed():
+	default:
+		t.Error("a failed write wasn't signalled")
+	}
+
+	// A later Unlock finds nothing, and cleans up what is left.
+	found, err := Find(ctx, backend, key, here)
+	if err != nil || len(found) != 0 {
+		t.Fatalf("Find = %v, %v", found, err)
+	}
+	if err := Vanished(ctx, backend, key, here, found); err != nil {
+		t.Fatal(err)
+	}
+	if names := backend.Names(); len(names) != 0 {
+		t.Errorf("Stores left: %q", names)
+	}
+	if _, err := os.Stat(filepath.Join(here.Dir, opened.ID)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("local directory left: %v", err)
+	}
 }

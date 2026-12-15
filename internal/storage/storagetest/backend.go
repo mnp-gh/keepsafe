@@ -121,12 +121,28 @@ func (backend *Backend) Owner(id string) string {
 	return ""
 }
 
-// Drop deletes a Store, as its owner could from outside the Gateway.
-func (backend *Backend) Drop(id string) {
+func (backend *Backend) Drop(_ context.Context, id string) error {
+	backend.mu.Lock()
+	h := backend.find(id)
+	backend.mu.Unlock()
+	switch {
+	case h == nil:
+		return storage.ErrStoreGone
+	case h.owner != "":
+		return fmt.Errorf("%w: storagetest: handed to %s", storage.ErrRefused, h.owner)
+	}
+	backend.Remove(id)
+	return nil
+}
+
+// Remove deletes a Store, as its owner could from outside the Gateway. Its
+// objects are gone, and any use of it fails, as Telegram's would.
+func (backend *Backend) Remove(id string) {
 	backend.mu.Lock()
 	defer backend.mu.Unlock()
 	for i, h := range backend.stores {
 		if h.info.ID == id {
+			h.store.vanish()
 			backend.stores = append(backend.stores[:i], backend.stores[i+1:]...)
 			return
 		}

@@ -246,8 +246,9 @@ func serve(cfg config.Config) error {
 			}
 			return staging.Open(dir, cfg.StagingCap(), key)
 		},
-		NewMirror: newMirrorBackend,
-		Cache:     readCache,
+		CompartmentsDir: cfg.CompartmentsDir(),
+		NewMirror:       newMirrorBackend,
+		Cache:           readCache,
 	})
 
 	os.Remove(cfg.ControlSocketPath())

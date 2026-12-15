@@ -16,7 +16,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"log"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"keepsafe/internal/content"
@@ -50,6 +55,10 @@ var headerContext = seal.Context("compartment-header")
 
 // Local is what Compartments keep on the Gateway's own disk.
 type Local struct {
+	// Dir holds a directory per Compartment, named by its ID, with a note
+	// of its Stores that lets a later Unlock clean up after a Shred done
+	// while Locked. Staging may live inside it too.
+	Dir string
 	// Staging opens a Compartment's Staging. It is closed with the
 	// Unlocked period.
 	Staging func(id string) (*staging.Staging, error)
@@ -67,6 +76,7 @@ type Compartment struct {
 	content   string // Store IDs
 	journalID string
 	state     *state
+	failed    chan struct{} // signalled on any Store error
 }
 
 // Name is the Compartment's name: its Content Store's title, which the
@@ -174,14 +184,183 @@ func open(ctx context.Context, key keys.MasterKey, local Local, h header, conten
 	if local.Cache != nil {
 		contentStore = local.Cache(contentStore)
 	}
+	failed := make(chan struct{}, 1)
+	contentStore, journalStore = watched{contentStore, failed}, watched{journalStore, failed}
 	built := index.New()
 	s := &state{index: built}
 	opened, err := drive.OpenStores(ctx, contentStore, journalStore, key.CompartmentJournalKey(h.ID), built, s, stagedVersions)
+	if err == nil {
+		err = writeNote(local.Dir, key, h.ID, note{Journal: journalInfo.ID, Content: contentInfo.ID})
+	}
 	if err != nil {
 		staged.Close()
 		return nil, err
 	}
-	return &Compartment{ID: h.ID, Drive: opened, Staging: staged, name: contentInfo.Title, content: contentInfo.ID, journalID: journalInfo.ID, state: s}, nil
+	return &Compartment{ID: h.ID, Drive: opened, Staging: staged, name: contentInfo.Title, content: contentInfo.ID,
+		journalID: journalInfo.ID, state: s, failed: failed}, nil
+}
+
+// Failed is signalled whenever one of the Compartment's Stores fails, as a
+// Shred in the Storage Backend would make it.
+func (compartment *Compartment) Failed() <-chan struct{} { return compartment.failed }
+
+// Gone says whether the Compartment's Journal Store is gone from the
+// Storage Backend: Shredded there.
+func (compartment *Compartment) Gone(ctx context.Context, sharing storage.Sharing) (bool, error) {
+	_, err := sharing.Open(ctx, compartment.journalID)
+	if errors.Is(err, storage.ErrStoreGone) {
+		return true, nil
+	}
+	return false, err
+}
+
+// Shred deletes the Compartment from the Storage Backend, the Journal Store
+// first, so that what is left is unreadable as soon as it is gone. Stores
+// the Storage Account still owns are deleted outright; handed ones are
+// emptied, since only their Keeper can delete them. The note stays until
+// the Content Store is done.
+func (compartment *Compartment) Shred(ctx context.Context, sharing storage.Sharing, dir string) error {
+	if err := empty(ctx, sharing, compartment.journalID); err != nil {
+		return err
+	}
+	return orphaned(ctx, sharing, dir, compartment.ID, compartment.content)
+}
+
+// orphaned deletes the Content Store of Shredded Compartment id, then its
+// directory in dir.
+func orphaned(ctx context.Context, sharing storage.Sharing, dir, id, content string) error {
+	if err := empty(ctx, sharing, content); err != nil {
+		return err
+	}
+	return os.RemoveAll(filepath.Join(dir, id))
+}
+
+// empty drops a Store if this account still owns it, and otherwise deletes
+// every object in it. One already gone is fine.
+func empty(ctx context.Context, sharing storage.Sharing, id string) error {
+	err := sharing.Drop(ctx, id)
+	if !errors.Is(err, storage.ErrRefused) {
+		if errors.Is(err, storage.ErrStoreGone) {
+			return nil
+		}
+		return err
+	}
+	store, err := sharing.Open(ctx, id)
+	if errors.Is(err, storage.ErrStoreGone) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	objects, err := store.List(ctx)
+	if err != nil {
+		return err
+	}
+	refs := make([]string, 0, len(objects))
+	for _, object := range objects {
+		refs = append(refs, object.Ref)
+	}
+	return store.Delete(ctx, refs...)
+}
+
+// Vanished cleans up after every Compartment noted in local.Dir but not
+// among found whose Journal Store is gone: Shredded while the Gateway was
+// Locked. One whose Journal Store is still there is left alone.
+func Vanished(ctx context.Context, sharing storage.Sharing, key keys.MasterKey, local Local, found []*Compartment) error {
+	dirs, err := os.ReadDir(local.Dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var failed []error
+	for _, dir := range dirs {
+		id := dir.Name()
+		if slices.ContainsFunc(found, func(c *Compartment) bool { return c.ID == id }) {
+			continue
+		}
+		noted, err := readNote(local.Dir, key, id)
+		if err != nil {
+			log.Printf("Compartment %s: unreadable note left alone: %v", id, err)
+			continue
+		}
+		if _, err := sharing.Open(ctx, noted.Journal); !errors.Is(err, storage.ErrStoreGone) {
+			continue // not Shredded: it failed to open, which Find has logged
+		}
+		log.Printf("Compartment %s was Shredded while Locked; deleting what is left", id)
+		failed = append(failed, orphaned(ctx, sharing, local.Dir, id, noted.Content))
+	}
+	return errors.Join(failed...)
+}
+
+// note is the plaintext of a Compartment's local note.
+type note struct {
+	Journal string `json:"journal"`
+	Content string `json:"content"`
+}
+
+func writeNote(dir string, key keys.MasterKey, id string, n note) error {
+	plaintext, err := json.Marshal(n)
+	if err != nil {
+		return err
+	}
+	sealed, err := seal.Seal(key.CompartmentHeaderKey(), keys.Epoch, seal.Context("compartment-note", []byte(id)), plaintext)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(dir, id), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, id, "note"), sealed, 0o600)
+}
+
+func readNote(dir string, key keys.MasterKey, id string) (note, error) {
+	sealed, err := os.ReadFile(filepath.Join(dir, id, "note"))
+	if err != nil {
+		return note{}, err
+	}
+	plaintext, err := seal.OpenBytes(key.CompartmentHeaderKey(), seal.Context("compartment-note", []byte(id)), sealed)
+	if err != nil {
+		return note{}, err
+	}
+	var n note
+	return n, json.Unmarshal(plaintext, &n)
+}
+
+// watched signals failed on any error from its Store but a missing object.
+type watched struct {
+	storage.Store
+	failed chan struct{}
+}
+
+func (store watched) signal(err error) error {
+	if err != nil && !errors.Is(err, storage.ErrNotFound) {
+		select {
+		case store.failed <- struct{}{}:
+		default:
+		}
+	}
+	return err
+}
+
+func (store watched) Put(ctx context.Context, name string, data io.Reader, size int64) (string, error) {
+	ref, err := store.Store.Put(ctx, name, data, size)
+	return ref, store.signal(err)
+}
+
+func (store watched) Get(ctx context.Context, ref string, offset, length int64) ([]byte, error) {
+	data, err := store.Store.Get(ctx, ref, offset, length)
+	return data, store.signal(err)
+}
+
+func (store watched) Delete(ctx context.Context, refs ...string) error {
+	return store.signal(store.Store.Delete(ctx, refs...))
+}
+
+func (store watched) List(ctx context.Context) ([]storage.Object, error) {
+	objects, err := store.Store.List(ctx)
+	return objects, store.signal(err)
 }
 
 // Guests lists who the Compartment is shared with.

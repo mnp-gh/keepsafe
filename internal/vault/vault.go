@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sync"
 	"time"
 
@@ -34,6 +35,9 @@ const (
 	// mirrorInterval is how often the Mirror is reconciled, or reconnected,
 	// besides after each alteration.
 	mirrorInterval = 5 * time.Minute
+	// shredInterval is how often each Compartment is checked for a Shred
+	// done in the Storage Backend, besides after any failed read or write.
+	shredInterval = 10 * time.Minute
 )
 
 var (
@@ -46,13 +50,15 @@ var (
 
 // Vault holds the Locked/Unlocked state and, while Unlocked, the Master Key.
 type Vault struct {
-	keyCheck   []byte // nil until `keepsafe init` has run
-	unlockKey  func() (hpke.PrivateKey, error)
-	newBackend func(keys.MasterKey) storage.Backend
-	newStaging func(key keys.MasterKey, compartment string) (*staging.Staging, error)
-	newMirror  func(keys.MasterKey) storage.Backend // nil for no Mirror
-	cache      *cache.Cache                         // nil for none
-	now        func() time.Time
+	keyCheck        []byte // nil until `keepsafe init` has run
+	unlockKey       func() (hpke.PrivateKey, error)
+	newBackend      func(keys.MasterKey) storage.Backend
+	newStaging      func(key keys.MasterKey, compartment string) (*staging.Staging, error)
+	compartmentsDir string
+	shredInterval   time.Duration
+	newMirror       func(keys.MasterKey) storage.Backend // nil for no Mirror
+	cache           *cache.Cache                         // nil for none
+	now             func() time.Time
 
 	mu        sync.Mutex
 	key       *guard.Secret  // the Master Key, nil while Locked
@@ -78,6 +84,7 @@ type space struct {
 	*compartment.Compartment
 	files   *files.Files
 	uploads *upload.Table
+	stop    context.CancelFunc // ends its background work
 }
 
 // Config is what a Vault is made from.
@@ -92,6 +99,8 @@ type Config struct {
 	// NewStaging opens Staging alongside the drive, or alongside a
 	// Compartment when compartment is its ID.
 	NewStaging func(key keys.MasterKey, compartment string) (*staging.Staging, error)
+	// CompartmentsDir holds what each Compartment keeps on disk (ADR-0010).
+	CompartmentsDir string
 	// NewMirror makes the Mirror's backend connection opened once the drive
 	// is open, or is nil for no Mirror (ADR-0011).
 	NewMirror func(keys.MasterKey) storage.Backend
@@ -102,17 +111,19 @@ type Config struct {
 // New returns a Locked Vault.
 func New(config Config) *Vault {
 	return &Vault{
-		keyCheck:   config.KeyCheck,
-		unlockKey:  config.UnlockKey,
-		newBackend: config.NewBackend,
-		newStaging: config.NewStaging,
-		newMirror:  config.NewMirror,
-		cache:      config.Cache,
-		now:        time.Now,
-		failures:   map[string]*failure{},
-		connection: "disconnected",
-		index:      "not loaded",
-		mirror:     mirrorOff(config.NewMirror),
+		keyCheck:        config.KeyCheck,
+		unlockKey:       config.UnlockKey,
+		newBackend:      config.NewBackend,
+		newStaging:      config.NewStaging,
+		compartmentsDir: config.CompartmentsDir,
+		shredInterval:   shredInterval,
+		newMirror:       config.NewMirror,
+		cache:           config.Cache,
+		now:             time.Now,
+		failures:        map[string]*failure{},
+		connection:      "disconnected",
+		index:           "not loaded",
+		mirror:          mirrorOff(config.NewMirror),
 	}
 }
 
@@ -238,6 +249,11 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 		vault.setDrive(ctx, "error: "+err.Error(), nil, nil, nil)
 		return
 	}
+	if sharing != nil {
+		if err := compartment.Vanished(ctx, sharing, key, vault.local(key), found); err != nil {
+			log.Printf("Compartments: %v", err)
+		}
+	}
 	var spaces []*space
 	for _, each := range found {
 		spaces = append(spaces, vault.openSpace(ctx, each))
@@ -296,7 +312,7 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 
 // local is where Compartments keep what they hold on the Gateway's disk.
 func (vault *Vault) local(key keys.MasterKey) compartment.Local {
-	local := compartment.Local{Staging: func(id string) (*staging.Staging, error) { return vault.newStaging(key, id) }}
+	local := compartment.Local{Dir: vault.compartmentsDir, Staging: func(id string) (*staging.Staging, error) { return vault.newStaging(key, id) }}
 	if vault.cache != nil {
 		local.Cache = vault.cache.Store
 	}
@@ -306,13 +322,64 @@ func (vault *Vault) local(key keys.MasterKey) compartment.Local {
 // openSpace starts a Compartment's Storing, daily Tidy and deletion of idle
 // uploads, as openDrive does for the drive, until this Unlocked period ends.
 func (vault *Vault) openSpace(ctx context.Context, opened *compartment.Compartment) *space {
+	ctx, stop := context.WithCancel(ctx)
 	context.AfterFunc(ctx, opened.Staging.Close)
-	each := &space{Compartment: opened, files: files.New(opened.Drive, opened.Staging), uploads: upload.New()}
+	each := &space{Compartment: opened, files: files.New(opened.Drive, opened.Staging), uploads: upload.New(), stop: stop}
 	each.files.Source = vault.source
 	go vault.tidyDaily(ctx, opened.Drive)
 	go each.files.Run(ctx)
 	go each.uploads.Run(ctx)
+	go vault.watchShred(ctx, each)
 	return each
+}
+
+// watchShred checks every few minutes, and after any failed read or write,
+// whether the Compartment's Journal Store was deleted in the Storage
+// Backend. If so it deletes what is left there and on this disk.
+func (vault *Vault) watchShred(ctx context.Context, each *space) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-each.Failed():
+		case <-time.After(vault.shredInterval):
+		}
+		vault.mu.Lock()
+		sharing, period := vault.sharing, vault.period
+		vault.mu.Unlock()
+		if period == nil {
+			return // Locked meanwhile
+		}
+		gone, err := each.Gone(ctx, sharing)
+		if err != nil || !gone {
+			continue
+		}
+		log.Printf("Compartment %q was Shredded in the Storage Backend", each.Name())
+		vault.dropSpace(each)
+		if err := each.Shred(period, sharing, vault.compartmentsDir); err != nil { // its Content Store and local directory
+			log.Printf("Compartment %q: %v; the next Unlock retries", each.Name(), err)
+		}
+		return
+	}
+}
+
+// dropSpace forgets a Compartment: it leaves the list, its background work
+// and Staging stop, and its Chunks leave the read cache.
+func (vault *Vault) dropSpace(each *space) {
+	vault.mu.Lock()
+	vault.compartments = slices.DeleteFunc(vault.compartments, func(listed *space) bool { return listed == each })
+	vault.mu.Unlock()
+	each.stop()
+	each.Staging.Close()
+	if vault.cache != nil {
+		var refs []string
+		for _, version := range each.Drive.Index.Versions() {
+			for _, chunk := range version.Objects() {
+				refs = append(refs, chunk.Ref)
+			}
+		}
+		vault.cache.Forget(refs...)
+	}
 }
 
 // spaceFiles finds a space's Files: the drive's for "", or a Compartment's.

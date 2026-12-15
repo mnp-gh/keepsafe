@@ -187,6 +187,19 @@ func (backend *Backend) Hand(ctx context.Context, id, to, password string) error
 	return refused(err)
 }
 
+// Drop implements storage.Sharing: only the channel's creator may delete it.
+func (backend *Backend) Drop(ctx context.Context, id string) error {
+	found, err := backend.channelByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !found.Creator {
+		return fmt.Errorf("%w: telegram: the Storage Account no longer owns channel %s", storage.ErrRefused, id)
+	}
+	_, err = backend.client.API().ChannelsDeleteChannel(ctx, found.AsInput())
+	return err
+}
+
 // refused marks Telegram's own answers, such as PASSWORD_HASH_INVALID or
 // USER_PRIVACY_RESTRICTED, as refusals; a failed connection stays as it is.
 func refused(err error) error {
