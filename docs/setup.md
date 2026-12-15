@@ -185,7 +185,7 @@ Once, on the VM, with `compose.yml`, `config.json` and an `.env` holding `TELEGR
 
 ```sh
 docker compose create keepsafe   # creates keepsafe-data with the image's /data permissions
-docker cp config.json keepsafe:/data/config.json
+docker run --rm -v keepsafe-data:/data -v "$PWD/config.json:/c:ro" busybox install -o 65532 -g 65532 -m 600 /c /data/config.json   # owned by the Gateway's user
 docker compose run --rm keepsafe init /data/config.json
 docker compose run --rm keepsafe login /data/config.json
 docker compose up -d
