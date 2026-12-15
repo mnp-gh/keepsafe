@@ -2,7 +2,7 @@
 
 A personal, iCloud-Drive-like file drive whose bytes live, encrypted, in a Storage Backend (a dedicated Telegram account in v1, swappable later) and fronted by a single Go service (the **Gateway**, built on [gotd](https://github.com/gotd/td)) reached through a Cloudflare Tunnel.
 
-Status: M3 (Storage) in progress. See the [milestones](https://github.com/mnp-gh/keepsafe/milestones) for the v1 plan.
+Status: M5 (Deploy + mirror) in progress. See the [milestones](https://github.com/mnp-gh/keepsafe/milestones) for the v1 plan.
 
 ## Read first
 
