@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { status, type Session } from "./gateway";
+import { useAsking } from "./Shared";
 import { pinned } from "./pins";
 import { Confirm, Fingerprint, explain, useNotice } from "./ui";
 
@@ -12,6 +13,7 @@ export function More({ session, onLocked, onLoggedOut }: { session: Session; onL
   const gateway = useQuery({ queryKey: ["status"], queryFn: status, refetchInterval: 10_000 });
   const waiting = <span className="quiet">{gateway.isError ? `Can't ask: ${explain(gateway.error)}` : "Checking…"}</span>;
   const owner = session.role === "owner";
+  const uploads = useAsking(session.in(), "drive", owner);
 
   return (
     <>
@@ -26,6 +28,19 @@ export function More({ session, onLocked, onLoggedOut }: { session: Session; onL
         <dt>Mirror</dt>
         <dd>{gateway.data?.mirror ?? waiting}</dd>
       </dl>
+
+      {owner && (
+        <>
+          <h2 className="section">Uploads to the drive</h2>
+          <div className="stack">
+            <label className="check">
+              <input type="checkbox" checked={uploads.always} disabled={!uploads.ready} onChange={uploads.toggle} />
+              Ask for a File Password on every upload
+            </label>
+            <p className="quiet">{uploads.always ? "Skipping it takes a second tap." : "A File Password is offered, not asked for."} Each Compartment has its own setting, in its ⋯ menu.</p>
+          </div>
+        </>
+      )}
 
       <h2 className="section">Pinned fingerprints</h2>
       <p className="quiet">

@@ -1,7 +1,7 @@
 // The camera, inside the page: what it captures goes straight into memory
 // and is uploaded from there, so no copy lands in the phone's gallery.
 import { useEffect, useRef, useState } from "react";
-import { Icon } from "./ui";
+import { Confirm, Icon } from "./ui";
 
 type Mode = "photo" | "video";
 
@@ -16,7 +16,8 @@ function captureName(mode: Mode, extension: string, chosen: string): string {
 // MP4 where the browser records it (Safari), else WebM.
 const videoType = ["video/mp4", "video/webm;codecs=vp9,opus", "video/webm"].find((type) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(type)) ?? "";
 
-export function Camera({ protected: isProtected, onCapture, onClose }: { protected: boolean; onCapture: (file: File) => void; onClose: () => void }) {
+/** Captures queue in memory until Done; the File Password is chosen afterwards, for all of them. */
+export function Camera({ onDone, onClose }: { onDone: (files: File[]) => void; onClose: () => void }) {
   const [mode, setMode] = useState<Mode>("photo");
   const [facing, setFacing] = useState<"environment" | "user">("environment");
   const [stream, setStream] = useState<MediaStream>();
@@ -25,6 +26,8 @@ export function Camera({ protected: isProtected, onCapture, onClose }: { protect
   const [elapsed, setElapsed] = useState(0);
   const [taken, setTaken] = useState<{ blob: Blob; url: string; mode: Mode }>();
   const [name, setName] = useState("");
+  const [queued, setQueued] = useState<File[]>([]);
+  const [discarding, setDiscarding] = useState(false);
   const viewfinder = useRef<HTMLVideoElement>(null);
 
   // A new stream whenever the camera or the need for sound changes.
@@ -74,22 +77,30 @@ export function Camera({ protected: isProtected, onCapture, onClose }: { protect
     setRecording({ recorder, started: Date.now() });
   }
 
-  function upload() {
+  /** The capture under review, as a file. */
+  function kept(): File {
     const extension = taken!.mode === "photo" ? "jpg" : taken!.blob.type.includes("mp4") ? "mp4" : "webm";
-    onCapture(new File([taken!.blob], captureName(taken!.mode, extension, name), { type: taken!.blob.type }));
+    return new File([taken!.blob], captureName(taken!.mode, extension, name), { type: taken!.blob.type });
   }
+
+  function another() {
+    setQueued((queued) => [...queued, kept()]);
+    setTaken(undefined);
+    setName("");
+  }
+
+  const close = () => (queued.length ? setDiscarding(true) : onClose());
 
   return (
     <div className="camera" role="dialog" aria-modal="true" aria-label="Camera">
       <div className="player-bar">
         <span className="player-name">{taken ? "Keep this?" : "Camera"}</span>
-        {isProtected && (
+        {queued.length > 0 && (
           <span className="lock-state">
-            <Icon name="lock" size={16} />
-            File Password
+            <span className="number">{queued.length}</span> taken
           </span>
         )}
-        <button className="band-action" onClick={onClose} disabled={!!recording}>
+        <button className="band-action" onClick={close} disabled={!!recording}>
           Close
         </button>
       </div>
@@ -114,8 +125,11 @@ export function Camera({ protected: isProtected, onCapture, onClose }: { protect
             <button className="button" onClick={() => (setTaken(undefined), setName(""))}>
               Retake
             </button>
-            <button className="button primary" onClick={upload}>
-              Upload
+            <button className="button" onClick={another}>
+              Take another
+            </button>
+            <button className="button primary" onClick={() => onDone([...queued, kept()])}>
+              Done{queued.length ? ` (${queued.length + 1})` : ""}
             </button>
           </div>
         </div>
@@ -142,7 +156,22 @@ export function Camera({ protected: isProtected, onCapture, onClose }: { protect
               <Icon name="flip" />
             </button>
           </div>
+          {queued.length > 0 && !recording && (
+            <button className="button primary camera-done" onClick={() => onDone(queued)}>
+              Done ({queued.length})
+            </button>
+          )}
         </div>
+      )}
+      {discarding && (
+        <Confirm
+          title={`Discard ${queued.length === 1 ? "1 capture" : `${queued.length} captures`}?`}
+          body="They haven't been uploaded, and they exist only in this page."
+          action="Discard"
+          danger
+          onConfirm={onClose}
+          onClose={() => setDiscarding(false)}
+        />
       )}
     </div>
   );

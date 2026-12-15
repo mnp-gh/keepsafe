@@ -5,9 +5,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Camera } from "./Camera";
 import { plaintextSize, protectedSize, type Source } from "./crypto/keepsafe";
 import { download } from "./download";
-import { GatewayError, type Compartment, type Copied, type Entry, type OnClash, type Protection, type Session, type Version } from "./gateway";
+import { GatewayError, asking, type Compartment, type Copied, type Entry, type OnClash, type Protection, type Session, type Version } from "./gateway";
 import { More } from "./More";
-import { PasswordSheet, type PasswordQuestion } from "./Password";
+import { PasswordSheet, UploadSheet, type PasswordQuestion } from "./Password";
 import { Player } from "./Player";
 import { Barred, NewCompartment, SharedList, sameEmail, useCompartments } from "./Shared";
 import { plaintext, protect, unlockFile, type Stored } from "./protection";
@@ -68,9 +68,9 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const [upload, setUpload] = useState<{ name: string; sent: number; size: number; left: number } | null>(null);
   const [password, setPassword] = useState<PasswordQuestion | null>(null);
   const [playing, setPlaying] = useState<{ name: string; type: string; source: Source } | null>(null);
-  const [camera, setCamera] = useState<{ password?: string } | null>(null);
+  const [camera, setCamera] = useState(false);
+  const [pending, setPending] = useState<File[] | null>(null); // picked or captured, waiting for the File Password choice
   const picker = useRef<HTMLInputElement>(null);
-  const pickedPassword = useRef<string>(undefined); // the File Password for the files being picked, if any
   const client = useQueryClient();
   const notice = useNotice();
   const tabRef = useRef(tab);
@@ -84,6 +84,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const here = useMemo(() => session.in(space?.space), [session, space?.space]); // the Files API of the open space
   const atList = browsing === "shared" && !space; // the Shared tab's list of Compartments
   const spaces = useCompartments(session);
+  const uploadsAsk = useQuery({ queryKey: ["settings", spaceKey], queryFn: () => asking(here) });
 
   // A Guest with one Compartment goes straight into it.
   const enteredOnly = useRef(false);
@@ -382,7 +383,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           <Icon name="plus" />
         </button>
       )}
-      <input ref={picker} type="file" multiple hidden onChange={(event) => (uploadFiles([...event.target.files!], pickedPassword.current), (event.target.value = ""))} />
+      <input ref={picker} type="file" multiple hidden onChange={(event) => (event.target.files?.length && setPending([...event.target.files]), (event.target.value = ""))} />
 
       {full && !upload && (
         <section className="upload full" role="status">
@@ -442,21 +443,8 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
         <AddSheet
           title={`Add to ${folder.name}`}
           onClose={() => setAdding(false)}
-          onUpload={(protect) => {
-            setAdding(false);
-            pickedPassword.current = undefined;
-            if (!protect) return picker.current!.click();
-            askPassword("set", "these files").then((given) => {
-              if (!given) return;
-              pickedPassword.current = given;
-              picker.current!.click(); // still within the tap that set the password
-            });
-          }}
-          onCamera={(protect) => {
-            setAdding(false);
-            if (!protect) return setCamera({});
-            askPassword("set", "what you take").then((given) => given && setCamera({ password: given }));
-          }}
+          onUpload={() => (setAdding(false), picker.current!.click())}
+          onCamera={() => (setAdding(false), setCamera(true))}
           onFolder={(name) =>
             each([{ name }], ["keep_both", "skip"], (item, onClash) => here.call("POST", `/entries/${folder.id}/folders`, { name: item.name, on_clash: onClash }))
           }
@@ -496,14 +484,22 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
       {clash && <ClashPrompt question={clash} />}
       {password && <PasswordSheet question={password} />}
       {playing && <Player {...playing} onClose={() => setPlaying(null)} />}
-      {camera && (
-        <Camera
-          protected={!!camera.password}
-          onCapture={(file) => {
-            setCamera(null);
-            uploadFiles([file], camera.password);
+      {camera && <Camera onDone={(files) => (setCamera(false), setPending(files))} onClose={() => setCamera(false)} />}
+      {pending && (
+        <UploadSheet
+          names={pending.map((file) => file.name)}
+          where={folder.name}
+          required={uploadsAsk.data !== "optional"} // asked for until the setting says otherwise
+          onCancel={() => setPending(null)}
+          onUpload={(given, copied) => {
+            const files = pending;
+            setPending(null);
+            copied?.then(
+              () => notice({ text: "Your File Password is in the clipboard. Save it somewhere safe." }),
+              () => notice({ text: "Couldn't copy your File Password. Write it down now: it can't be recovered." }),
+            );
+            uploadFiles(files, given ?? undefined);
           }}
-          onClose={() => setCamera(null)}
         />
       )}
     </>
@@ -710,7 +706,7 @@ function NameForm({ label, initial, action, onSubmit, onCancel }: { label: strin
   );
 }
 
-/** Upload, Camera and Folder, with one switch that puts a File Password on what is uploaded or taken. */
+/** Upload, Camera and Folder. A File Password is chosen afterwards, on the last step of an upload. */
 function AddSheet({
   title,
   onClose,
@@ -720,11 +716,10 @@ function AddSheet({
 }: {
   title: string;
   onClose: () => void;
-  onUpload: (protect: boolean) => void;
-  onCamera: (protect: boolean) => void;
+  onUpload: () => void;
+  onCamera: () => void;
   onFolder: (name: string) => void;
 }) {
-  const [protect, setProtect] = useState(false);
   const [naming, setNaming] = useState(false);
   return (
     <Sheet title={title} onClose={onClose}>
@@ -732,21 +727,16 @@ function AddSheet({
         <NameForm label="Folder name" initial="" action="Make folder" onSubmit={(name) => (onClose(), onFolder(name))} onCancel={onClose} />
       ) : (
         <>
-          <label className="check add-protect">
-            <input type="checkbox" checked={protect} onChange={(event) => setProtect(event.target.checked)} />
-            <Icon name="lock" size={20} />
-            Protect with a File Password
-          </label>
           <div className="add-actions">
-            <button className="add-action" onClick={() => onUpload(protect)}>
+            <button className="add-action" onClick={onUpload}>
               <Icon name="upload" size={28} />
               Upload
             </button>
-            <button className="add-action" onClick={() => onCamera(protect)}>
+            <button className="add-action" onClick={onCamera}>
               <Icon name="camera" size={28} />
               Camera
             </button>
-            <button className="add-action" disabled={protect} onClick={() => setNaming(true)}>
+            <button className="add-action" onClick={() => setNaming(true)}>
               <Icon name="newFolder" size={28} />
               Folder
             </button>

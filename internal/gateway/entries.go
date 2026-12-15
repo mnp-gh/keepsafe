@@ -22,6 +22,8 @@ type Entries interface {
 	ListVersions(request vault.Request, entry string) ([]byte, error)
 	RestoreVersion(ctx context.Context, request vault.Request, entry, version string) ([]byte, error)
 	Mirror(ctx context.Context, request vault.Request, entry string, marked bool) ([]byte, error)
+	Settings(request vault.Request) ([]byte, error)
+	SetSettings(ctx context.Context, request vault.Request) ([]byte, error)
 }
 
 // Compartments is what the Compartment routes need (ADR-0010).
@@ -105,6 +107,12 @@ func entryRoutes(handle func(string, http.HandlerFunc), v Entries) {
 	})
 	route("DELETE /entries/{entry}/mirror", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.Mirror(r.Context(), q, r.PathValue("entry"), false)
+	})
+	route("POST /settings", func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.Settings(q)
+	})
+	route("PUT /settings", func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.SetSettings(r.Context(), q)
 	})
 }
 

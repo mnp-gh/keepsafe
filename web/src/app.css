@@ -437,6 +437,9 @@ code {
 .stack .quiet {
   padding: 0 16px 16px;
 }
+.stack .check {
+  padding: 0 16px;
+}
 
 input:not([type="checkbox"]),
 select,
@@ -719,6 +722,13 @@ textarea[aria-invalid="true"] {
 .sheet-reason {
   font-size: 13px;
   line-height: 16px;
+  color: var(--muted);
+}
+.sheet-item.two-line {
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  padding-block: 8px;
 }
 /* Who a Compartment is shared with: printed words in Muted, like a seal's. */
 .sharing {
@@ -735,13 +745,7 @@ textarea[aria-invalid="true"] {
   min-height: 56px;
   padding: 8px 16px;
 }
-/* Add: the File Password switch, then three printed icons on one hairline-ruled strip. */
-.add-protect {
-  margin-bottom: 8px;
-}
-.add-protect .icon {
-  color: var(--muted);
-}
+/* Add: three printed icons on one hairline-ruled strip. */
 .add-actions {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -853,6 +857,41 @@ textarea[aria-invalid="true"] {
 }
 .warning {
   font-weight: 600;
+}
+/* Whether a batch will have a File Password: a printed mark, never a colour of its own. */
+.protection {
+  font-size: 14px;
+  line-height: 20px;
+}
+.protection-on {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.protection-off {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  color: var(--muted);
+}
+.protection-off .link,
+.skip-protection {
+  min-height: 44px;
+}
+.skip-protection {
+  justify-self: center;
+  color: var(--muted);
+  font-weight: 400;
+}
+.upload-names {
+  padding-bottom: 8px;
+}
+.camera-done {
+  justify-self: center;
 }
 
 /* Player and camera: full screen, a dark stage under the band's ink. */

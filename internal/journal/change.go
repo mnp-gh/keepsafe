@@ -24,10 +24,18 @@ const (
 	Purge      Kind = "purge"    // removes an Entry for good
 	Mirror     Kind = "mirror"   // marks a Mirrored Folder
 	Unmirror   Kind = "unmirror" // unmarks a Mirrored Folder
+	Ask        Kind = "ask"      // whether uploads ask for a File Password: Asking says how
 
 	// Only in a Compartment's Journal (ADR-0010):
 	Guest  Kind = "guest"  // lets Email into the Compartment
 	Handed Kind = "handed" // Store was handed to the Guest Email, as Telegram user To
+)
+
+// How uploads ask for a File Password, set by an Ask Change. A drive or
+// Compartment that never had one asks always.
+const (
+	AskAlways   = "always"   // a File Password is asked for, and skipping it is confirmed
+	AskOptional = "optional" // a File Password is offered
 )
 
 // Change is one alteration to the drive. Its JSON form is part of the stored
@@ -45,6 +53,7 @@ type Change struct {
 	Version   *content.Version `json:"version,omitempty"`    // NewVersion
 	VersionID string           `json:"version_id,omitempty"` // Expire
 	By        string           `json:"by,omitempty"`         // Create, NewVersion: the Guest who added it; empty for the Owner
+	Asking    string           `json:"asking,omitempty"`     // Ask: AskAlways or AskOptional
 	Email     string           `json:"email,omitempty"`      // Guest, Handed
 	Store     string           `json:"store,omitempty"`      // Handed: the Store's ID
 	To        string           `json:"to,omitempty"`         // Handed

@@ -323,3 +323,32 @@ func mustStores(t *testing.T, fake *fakeBackend) []storage.StoreInfo {
 	}
 	return infos
 }
+
+func TestOnlyTheOwnerSetsHowUploadsAsk(t *testing.T) {
+	v, _ := unlockWithDrive(t)
+	id := shareWith(t, v, "Album", "guest@example.com")
+	o, g := v.browser(t), v.browserAs(t, "guest@example.com")
+	o.in, g.in = id, id
+	asking := func(b browser) string {
+		var settings settingsBody
+		if err := b.call(t, "POST", "/settings", nil, func(r Request) ([]byte, error) { return v.Settings(r) }, &settings); err != nil {
+			t.Fatal(err)
+		}
+		return settings.Asking
+	}
+	set := func(b browser, to string) error {
+		return b.call(t, "PUT", "/settings", map[string]any{"asking": to}, func(r Request) ([]byte, error) { return v.SetSettings(t.Context(), r) }, nil)
+	}
+	if got := asking(g); got != "always" {
+		t.Errorf("a new Compartment asks %q", got)
+	}
+	if err := set(g, "optional"); !errors.Is(err, ErrForbidden) {
+		t.Errorf("a Guest's change = %v", err)
+	}
+	if err := set(o, "sometimes"); !errors.Is(err, ErrBadRequest) {
+		t.Errorf("an unknown way = %v", err)
+	}
+	if err := set(o, "optional"); err != nil || asking(g) != "optional" || asking(v.browser(t)) != "always" {
+		t.Errorf("after the Owner's change: %v, Compartment %q, drive %q", err, asking(g), asking(v.browser(t)))
+	}
+}

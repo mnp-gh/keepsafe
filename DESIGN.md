@@ -342,6 +342,9 @@ Tab bar on Paper with a Hairline top rule; tabs are 56px, icon over 12px label, 
 ### Action sheet
 Rises from the bottom on a phone (16px top radius, 85dvh cap), centres at 720px and up. Sheet fill, Sheet title, then a full-bleed list of 52px sheet items in Intaglio Ink on Hairline rules. A destructive item stands 16px apart with its own top rule, in Danger. **Barred item:** an action the viewer may not take stays in the list, label and reason both in Muted, the reason in 13px on its own line beneath ("Only asha@… or the Owner can change this."), and pressing it does nothing; a barred destructive item is Muted too, never Danger. Typed-name confirms (Shred) keep the Danger button disabled until the name matches as file names compare. Confirms end in a right-aligned Cancel plus a button that names its action. The name-clash prompt (Replace / Keep Both / Skip, with "Apply to the remaining N") makes only the non-destructive Keep Both primary; Replace and Skip stay default.
 
+### Upload step
+Every upload and camera batch ends on one sheet: the title ("Upload 3 files to Wedding"), the names in Quiet, then the File Password field with Show and Generate. Under it a printed protection note: the lock glyph plus "Protected with a File Password" in Intaglio Ink at 600 once the password is long enough, otherwise "Not protected by a File Password" in Muted. Where the space asks always, the primary reads "Upload 3 protected" and stays disabled until then, and a Muted underlined "Upload without a File Password" below leads to a second confirm. Where it's optional, the fields stay hidden behind "Protect" and the primary reads "Upload 3". No colour of its own for either state.
+
 ### Notice
 One at a time, above the stack: Intaglio Ink ground, On Ink text, no shadow, 8px radius, 48px tall, optional underlined action (Undo) at 44px. Rises in 200ms and leaves after 6 seconds.
 
