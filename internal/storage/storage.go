@@ -36,6 +36,11 @@ var ErrNotFound = errors.New("storage: object not found")
 // because its owner deleted it.
 var ErrStoreGone = errors.New("storage: Store gone")
 
+// ErrRefused means the Storage Backend refused a Hand, for example over a
+// wrong password or the other account's privacy settings. Retrying the same
+// request won't help.
+var ErrRefused = errors.New("storage: refused")
+
 // StoreInfo names a Store for Sharing.
 type StoreInfo struct {
 	ID    string // opaque and stable, even if the Store is renamed
@@ -54,7 +59,8 @@ type Sharing interface {
 	// Create makes a new Store, even if another has the same title.
 	Create(ctx context.Context, title string) (StoreInfo, Store, error)
 	// Hand makes the account named to the Store's owner. password is this
-	// account's own, needed by the backend to confirm; it is not kept.
+	// account's own, needed by the backend to confirm; it is not kept. A
+	// refusal wraps ErrRefused.
 	Hand(ctx context.Context, id, to, password string) error
 }
 

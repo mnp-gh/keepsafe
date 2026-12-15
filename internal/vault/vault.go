@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"keepsafe/internal/cache"
+	"keepsafe/internal/compartment"
 	"keepsafe/internal/content"
 	"keepsafe/internal/drive"
 	"keepsafe/internal/files"
@@ -66,6 +67,9 @@ type Vault struct {
 	uploads    *upload.Table // the uploads in progress, nil with drive
 	index      string        // "not loaded", "rebuilding", "ready ..." or an error
 	mirror     string        // "off", "disconnected", "connecting", "up to date", "N behind" or an error
+
+	sharing      storage.Sharing            // nil while Locked, or if the Storage Backend can't share
+	compartments []*compartment.Compartment // opened with drive
 }
 
 // Config is what a Vault is made from.
@@ -155,6 +159,7 @@ func (vault *Vault) Lock() {
 	}
 	vault.connection = "disconnected"
 	vault.drive, vault.files, vault.uploads = nil, nil, nil
+	vault.sharing, vault.compartments = nil, nil
 	vault.index = "not loaded"
 	vault.mirror = mirrorOff(vault.newMirror)
 }
@@ -210,15 +215,25 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	for _, version := range staged.Versions() {
 		stagedVersions = append(stagedVersions, version.Version)
 	}
+	sharing, _ := backend.(storage.Sharing)
 	if vault.cache != nil {
 		backend = vault.cache.Backend(backend, key.ContentStoreName())
 	}
 	opened, err := drive.Open(ctx, backend, key, stagedVersions)
+	var found []*compartment.Compartment
+	if err == nil && sharing != nil {
+		found, err = compartment.Find(ctx, sharing, key)
+	}
 	if err != nil {
 		log.Printf("Index: %v", err)
 		vault.setDrive(ctx, "error: "+err.Error(), nil, nil, nil)
 		return
 	}
+	vault.mu.Lock()
+	if ctx.Err() == nil {
+		vault.sharing, vault.compartments = sharing, found
+	}
+	vault.mu.Unlock()
 	if vault.cache != nil { // a crash between a Purge and its cache removal leaves nothing behind
 		referenced := map[string]bool{}
 		for _, version := range append(opened.Index.Versions(), stagedVersions...) {

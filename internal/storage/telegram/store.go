@@ -20,6 +20,7 @@ import (
 	"github.com/gotd/td/telegram/query/messages"
 	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 
 	"keepsafe/internal/storage"
 )
@@ -165,14 +166,14 @@ func (backend *Backend) Hand(ctx context.Context, id, to, password string) error
 	}
 	resolved, err := api.ContactsResolveUsername(ctx, &tg.ContactsResolveUsernameRequest{Username: strings.TrimPrefix(to, "@")})
 	if err != nil {
-		return err
+		return refused(err)
 	}
 	var user *tg.User
 	if peer, ok := resolved.Peer.(*tg.PeerUser); ok {
 		user = resolved.MapUsers().UserToMap()[peer.UserID]
 	}
 	if user == nil {
-		return errors.New("telegram: " + to + " is not a user")
+		return fmt.Errorf("%w: telegram: %s is not a user", storage.ErrRefused, to)
 	}
 	current, err := api.AccountGetPassword(ctx)
 	if err != nil {
@@ -180,9 +181,18 @@ func (backend *Backend) Hand(ctx context.Context, id, to, password string) error
 	}
 	check, err := auth.PasswordHash([]byte(password), current.SRPID, current.SRPB, current.SecureRandom, current.CurrentAlgo)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: telegram: %v", storage.ErrRefused, err) // no 2FA password set
 	}
 	_, err = api.MessagesEditChatCreator(ctx, &tg.MessagesEditChatCreatorRequest{Peer: found.AsInputPeer(), UserID: user.AsInput(), Password: check})
+	return refused(err)
+}
+
+// refused marks Telegram's own answers, such as PASSWORD_HASH_INVALID or
+// USER_PRIVACY_RESTRICTED, as refusals; a failed connection stays as it is.
+func refused(err error) error {
+	if _, ok := tgerr.As(err); ok {
+		return fmt.Errorf("%w: telegram: %v", storage.ErrRefused, err)
+	}
 	return err
 }
 

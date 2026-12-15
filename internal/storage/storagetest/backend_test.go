@@ -28,18 +28,22 @@ func TestSharing(t *testing.T) {
 		t.Fatalf("Open = %v, %v; want the created Store", opened, err)
 	}
 
-	if err := backend.Hand(ctx, first.ID, "@guest", "wrong"); err == nil || backend.Owner(first.ID) != "" {
+	if err := backend.Hand(ctx, first.ID, "@guest", "wrong"); !errors.Is(err, storage.ErrRefused) || backend.Owner(first.ID) != "" {
 		t.Fatal("Hand with a wrong password succeeded")
 	}
 	if err := backend.Hand(ctx, first.ID, "@guest", "2fa"); err != nil || backend.Owner(first.ID) != "@guest" {
 		t.Fatalf("Hand = %v, owner %q", err, backend.Owner(first.ID))
 	}
 
+	if err := backend.Hand(ctx, first.ID, "@other", "2fa"); !errors.Is(err, storage.ErrRefused) {
+		t.Fatalf("second Hand = %v, want ErrRefused", err)
+	}
+
 	backend.Drop(first.ID)
 	if _, err := backend.Open(ctx, first.ID); !errors.Is(err, storage.ErrStoreGone) {
 		t.Fatalf("Open after Drop = %v, want ErrStoreGone", err)
 	}
-	if err := backend.Hand(ctx, first.ID, "@guest", "2fa"); !errors.Is(err, storage.ErrStoreGone) {
+	if err := backend.Hand(ctx, first.ID, "@other", "2fa"); !errors.Is(err, storage.ErrStoreGone) {
 		t.Fatalf("Hand after Drop = %v, want ErrStoreGone", err)
 	}
 }

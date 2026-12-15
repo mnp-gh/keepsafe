@@ -24,6 +24,31 @@ type Entries interface {
 	Mirror(ctx context.Context, request vault.Request, entry string, marked bool) ([]byte, error)
 }
 
+// Compartments is what the Compartment routes need (ADR-0010).
+type Compartments interface {
+	CreateCompartment(ctx context.Context, request vault.Request) ([]byte, error)
+	ListCompartments(request vault.Request) ([]byte, error)
+	AddGuest(ctx context.Context, request vault.Request, id string) ([]byte, error)
+	HandCompartment(ctx context.Context, request vault.Request, id string) ([]byte, error)
+}
+
+// compartmentRoutes adds the Compartment routes. URLs carry only
+// Compartment IDs.
+func compartmentRoutes(mux *http.ServeMux, v Compartments) {
+	mux.HandleFunc("POST /compartments", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.CreateCompartment(r.Context(), q)
+	}))
+	mux.HandleFunc("POST /compartments/list", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.ListCompartments(q)
+	}))
+	mux.HandleFunc("POST /compartments/{id}/guests", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.AddGuest(r.Context(), q, r.PathValue("id"))
+	}))
+	mux.HandleFunc("POST /compartments/{id}/owner", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.HandCompartment(r.Context(), q, r.PathValue("id"))
+	}))
+}
+
 // entryRoutes adds the Files API, one route per operation. URLs carry only
 // Entry and Version IDs; "root" is the drive's root.
 func entryRoutes(mux *http.ServeMux, v Entries) {

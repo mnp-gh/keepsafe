@@ -2,6 +2,7 @@
 //
 //	Recovery Phrase ── 24 words ──► Master Key
 //	  ├─► Journal key ──► seals Journal records and Snapshots
+//	  ├─► Compartment keys ──► seal each Compartment's header and Journal (ADR-0010)
 //	  ├─► wrap key    ──► seals each Version's random Data Key
 //	  ├─► Store names ──► find the Content and Journal Stores (ADR-0009)
 //	  ├─► backend keys ──► seal each Storage Backend's credentials (ADR-0005)
@@ -39,6 +40,9 @@ const (
 	stagingLabel    = "keepsafe/v1/staging"
 	dedupLabel      = "keepsafe/v1/dedup"
 
+	compartmentHeaderLabel  = "keepsafe/v1/compartment-header"
+	compartmentJournalLabel = "keepsafe/v1/compartment-journal/"
+
 	purposeDataKey  = "data-key"
 	purposeKeyCheck = "key-check"
 )
@@ -64,6 +68,16 @@ func (key MasterKey) derive(label string) []byte {
 
 // JournalKey seals Journal records and Snapshots.
 func (key MasterKey) JournalKey() []byte { return key.derive(journalKeyLabel) }
+
+// CompartmentHeaderKey seals every Compartment's header, which is how a
+// rebuild recognises a Compartment's Journal Store.
+func (key MasterKey) CompartmentHeaderKey() []byte { return key.derive(compartmentHeaderLabel) }
+
+// CompartmentJournalKey seals one Compartment's Journal, so its records open
+// in no other Journal.
+func (key MasterKey) CompartmentJournalKey(id string) []byte {
+	return key.derive(compartmentJournalLabel + id)
+}
 
 // BackendKey seals the credentials a Storage Backend keeps on the Gateway's
 // disk, such as Telegram's session (ADR-0005). Each backend, by its config

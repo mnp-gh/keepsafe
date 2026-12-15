@@ -1,0 +1,144 @@
+package vault
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"keepsafe/internal/compartment"
+	"keepsafe/internal/name"
+	"keepsafe/internal/storage"
+)
+
+var (
+	// ErrOwned means a Compartment already has another Guest as its Keeper.
+	ErrOwned = compartment.ErrOwned
+	// ErrHandRefused means the Storage Backend refused to hand a
+	// Compartment over, for example over a wrong password.
+	ErrHandRefused = storage.ErrRefused
+
+	errNoSharing = errors.New("vault: the Storage Backend can't hold Compartments")
+)
+
+type compartmentBody struct {
+	Name string `json:"name"`
+}
+
+// guestBody adds a Guest; Telegram and Password are only for a Hand.
+type guestBody struct {
+	Email    string `json:"email"`
+	Telegram string `json:"telegram"`
+	Password string `json:"password"`
+}
+
+type compartmentItem struct {
+	ID     string      `json:"id"`
+	Name   string      `json:"name"`
+	Guests []guestItem `json:"guests"`
+}
+
+// guestItem is a listed Guest. Telegram is set only for the Keeper, who owns
+// both Stores.
+type guestItem struct {
+	Email    string `json:"email"`
+	Telegram string `json:"telegram,omitempty"`
+}
+
+// CreateCompartment makes a Compartment shared with nobody yet.
+func (vault *Vault) CreateCompartment(ctx context.Context, request Request) ([]byte, error) {
+	var body compartmentBody
+	return vault.respond(request, &body, func(opened) (any, error) {
+		cleaned, err := name.Clean(body.Name)
+		if err != nil {
+			return nil, ErrInvalidName
+		}
+		vault.mu.Lock()
+		sharing, key := vault.sharing, vault.masterKey()
+		vault.mu.Unlock()
+		defer clear(key[:])
+		if sharing == nil {
+			return nil, errNoSharing
+		}
+		created, err := compartment.Create(ctx, sharing, key, cleaned)
+		if err != nil {
+			return nil, err
+		}
+		vault.mu.Lock()
+		vault.compartments = append(vault.compartments, created)
+		vault.mu.Unlock()
+		return map[string]string{"id": created.ID}, nil
+	})
+}
+
+// ListCompartments lists every Compartment and its Guests.
+func (vault *Vault) ListCompartments(request Request) ([]byte, error) {
+	return vault.respond(request, nil, func(opened) (any, error) {
+		vault.mu.Lock()
+		list := vault.compartments
+		vault.mu.Unlock()
+		items := []compartmentItem{}
+		for _, listed := range list {
+			item := compartmentItem{ID: listed.ID, Name: listed.Name(), Guests: []guestItem{}}
+			keeper, kept := listed.Keeper()
+			for _, guest := range listed.Guests() {
+				shown := guestItem{Email: guest.Email}
+				if kept && guest.Email == keeper.Email {
+					shown.Telegram = keeper.Telegram
+				}
+				item.Guests = append(item.Guests, shown)
+			}
+			items = append(items, item)
+		}
+		return map[string]any{"compartments": items}, nil
+	})
+}
+
+// AddGuest shares a Compartment with a Guest, who gets no part in the
+// Storage Backend unless later made the Keeper.
+func (vault *Vault) AddGuest(ctx context.Context, request Request, id string) ([]byte, error) {
+	var body guestBody
+	return vault.respond(request, &body, func(opened) (any, error) {
+		found, email, err := vault.guestOf(id, body)
+		if err != nil {
+			return nil, err
+		}
+		return nil, found.AddGuest(ctx, email)
+	})
+}
+
+// HandCompartment shares a Compartment with a Guest, if it isn't already,
+// and makes them the Keeper by handing both its Stores to their Telegram account, confirmed with the
+// Storage Account's 2FA password, which is used once and never kept.
+func (vault *Vault) HandCompartment(ctx context.Context, request Request, id string) ([]byte, error) {
+	var body guestBody
+	return vault.respond(request, &body, func(opened) (any, error) {
+		found, email, err := vault.guestOf(id, body)
+		if err != nil {
+			return nil, err
+		}
+		telegram := strings.TrimSpace(body.Telegram)
+		if strings.TrimPrefix(telegram, "@") == "" || body.Password == "" {
+			return nil, ErrBadRequest
+		}
+		vault.mu.Lock()
+		sharing := vault.sharing
+		vault.mu.Unlock()
+		return nil, found.Hand(ctx, sharing, email, telegram, body.Password)
+	})
+}
+
+// guestOf finds Compartment id and checks the Guest's email.
+func (vault *Vault) guestOf(id string, body guestBody) (*compartment.Compartment, string, error) {
+	email := strings.TrimSpace(body.Email)
+	if !strings.Contains(email, "@") {
+		return nil, "", ErrBadRequest
+	}
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	for _, listed := range vault.compartments {
+		if listed.ID == id {
+			return listed, email, nil
+		}
+	}
+	return nil, "", ErrNotFound
+}

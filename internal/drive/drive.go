@@ -46,9 +46,17 @@ func Open(ctx context.Context, backend storage.Backend, key keys.MasterKey, stag
 	if err != nil {
 		return nil, err
 	}
+	built := index.New()
+	return OpenStores(ctx, contentStore, journalStore, key.JournalKey(), built, built, staged)
+}
 
-	drive := &Drive{Index: index.New(), Content: contentStore}
-	if drive.Journal, err = journal.Open(ctx, journalStore, key.JournalKey(), drive.Index); err != nil {
+// OpenStores opens a drive from its two Stores, as a Compartment does
+// (ADR-0010). state is what replaying the Journal rebuilds: built itself,
+// or a State that keeps built in step along with more of its own.
+func OpenStores(ctx context.Context, contentStore, journalStore storage.Store, journalKey []byte, built *index.Index, state journal.State, staged []content.Version) (*Drive, error) {
+	drive := &Drive{Index: built, Content: contentStore}
+	var err error
+	if drive.Journal, err = journal.Open(ctx, journalStore, journalKey, state); err != nil {
 		return nil, err
 	}
 	if drive.Damaged, err = content.Cleanup(ctx, contentStore, append(drive.Index.Versions(), uploaded(staged)...), time.Now()); err != nil {

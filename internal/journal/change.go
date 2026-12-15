@@ -24,6 +24,10 @@ const (
 	Purge      Kind = "purge"    // removes an Entry for good
 	Mirror     Kind = "mirror"   // marks a Mirrored Folder
 	Unmirror   Kind = "unmirror" // unmarks a Mirrored Folder
+
+	// Only in a Compartment's Journal (ADR-0010):
+	Guest  Kind = "guest"  // lets Email into the Compartment
+	Handed Kind = "handed" // Store was handed to the Guest Email, as Telegram user To
 )
 
 // Change is one alteration to the drive. Its JSON form is part of the stored
@@ -40,6 +44,9 @@ type Change struct {
 	Folder    bool             `json:"folder,omitempty"`     // Create
 	Version   *content.Version `json:"version,omitempty"`    // NewVersion
 	VersionID string           `json:"version_id,omitempty"` // Expire
+	Email     string           `json:"email,omitempty"`      // Guest, Handed
+	Store     string           `json:"store,omitempty"`      // Handed: the Store's ID
+	To        string           `json:"to,omitempty"`         // Handed
 }
 
 // Record is the plaintext of one Journal Record.

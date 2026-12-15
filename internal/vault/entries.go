@@ -83,6 +83,11 @@ type entryBody struct {
 // sealed body into in (unless in is nil), and seals what do returns. It
 // returns nil when do has nothing to say.
 func (vault *Vault) answer(request Request, in any, do func(*files.Files) (any, error)) ([]byte, error) {
+	return vault.respond(request, in, func(session opened) (any, error) { return do(session.files) })
+}
+
+// respond is answer for any request made in a session.
+func (vault *Vault) respond(request Request, in any, do func(opened) (any, error)) ([]byte, error) {
 	session, err := vault.open(request.Session, request.Email)
 	if err != nil {
 		return nil, err
@@ -93,7 +98,7 @@ func (vault *Vault) answer(request Request, in any, do func(*files.Files) (any, 
 			return nil, err
 		}
 	}
-	out, err := do(session.files)
+	out, err := do(session)
 	switch {
 	case errors.Is(err, files.ErrNotFound), errors.Is(err, files.ErrNotFolder), errors.Is(err, staging.ErrNotFound), errors.Is(err, drive.ErrNotFound):
 		return nil, ErrNotFound

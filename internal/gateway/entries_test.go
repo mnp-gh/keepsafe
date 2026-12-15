@@ -57,6 +57,18 @@ func (f *fakeEntries) RestoreVersion(_ context.Context, _ vault.Request, entry, 
 func (f *fakeEntries) Mirror(_ context.Context, _ vault.Request, entry string, marked bool) ([]byte, error) {
 	return f.did("Mirror", entry+" "+fmt.Sprint(marked))
 }
+func (f *fakeEntries) CreateCompartment(context.Context, vault.Request) ([]byte, error) {
+	return f.did("CreateCompartment")
+}
+func (f *fakeEntries) ListCompartments(vault.Request) ([]byte, error) {
+	return f.did("ListCompartments")
+}
+func (f *fakeEntries) AddGuest(_ context.Context, _ vault.Request, id string) ([]byte, error) {
+	return f.did("AddGuest", id)
+}
+func (f *fakeEntries) HandCompartment(_ context.Context, _ vault.Request, id string) ([]byte, error) {
+	return f.did("HandCompartment", id)
+}
 
 func TestEachRouteReachesItsOperation(t *testing.T) {
 	for route, want := range map[string]string{
@@ -73,6 +85,10 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"POST /entries/e/versions/v/restore": "RestoreVersion e v",
 		"PUT /entries/e/mirror":              "Mirror e true",
 		"DELETE /entries/e/mirror":           "Mirror e false",
+		"POST /compartments":                 "CreateCompartment",
+		"POST /compartments/list":            "ListCompartments",
+		"POST /compartments/c/guests":        "AddGuest c",
+		"POST /compartments/c/owner":         "HandCompartment c",
 	} {
 		v := &fakeVault{}
 		method, path, _ := strings.Cut(route, " ")
@@ -92,5 +108,13 @@ func TestSealedAnswersAndRefusals(t *testing.T) {
 	v = &fakeVault{fakeEntries: fakeEntries{err: vault.ErrRefused}}
 	if rec := serve(Handler(v, app), uploadRequest("POST", "/entries/e/move", "", nil)); rec.Code != http.StatusConflict {
 		t.Errorf("refused move = %d", rec.Code)
+	}
+	v = &fakeVault{fakeEntries: fakeEntries{err: fmt.Errorf("%w: PASSWORD_HASH_INVALID", vault.ErrHandRefused)}}
+	if rec := serve(Handler(v, app), uploadRequest("POST", "/compartments/c/owner", "", nil)); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "PASSWORD_HASH_INVALID") {
+		t.Errorf("refused Hand = %d %q", rec.Code, rec.Body)
+	}
+	v = &fakeVault{fakeEntries: fakeEntries{err: vault.ErrOwned}}
+	if rec := serve(Handler(v, app), uploadRequest("POST", "/compartments/c/owner", "", nil)); rec.Code != http.StatusConflict {
+		t.Errorf("owned Hand = %d", rec.Code)
 	}
 }
