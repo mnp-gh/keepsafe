@@ -1,6 +1,7 @@
 package journal
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"log"
@@ -9,6 +10,7 @@ import (
 
 	"keepsafe/internal/keys"
 	"keepsafe/internal/seal"
+	"keepsafe/internal/storage"
 )
 
 const (
@@ -62,13 +64,7 @@ func (journal *Journal) snapshotIfDue(ctx context.Context) {
 // snapshot saves state as of the newest record, then trims everything older
 // than the Snapshot before it. Callers hold writeMu.
 func (journal *Journal) snapshot(ctx context.Context) error {
-	state, err := journal.state.Snapshot()
-	if err != nil {
-		return err
-	}
-	plaintext := binary.BigEndian.AppendUint64(nil, journal.sequence)
-	plaintext = append(plaintext, journal.lastHash[:]...)
-	sealed, err := seal.Seal(journal.key, keys.Epoch, snapshotContext, append(plaintext, state...))
+	sealed, err := journal.sealSnapshot()
 	if err != nil {
 		return err
 	}
@@ -78,6 +74,31 @@ func (journal *Journal) snapshot(ctx context.Context) error {
 	previous := journal.snapshotAt
 	journal.snapshotAt, journal.uncovered = journal.sequence, 0
 	return journal.trimBefore(ctx, previous)
+}
+
+// sealSnapshot seals state as of the newest record. Callers hold writeMu.
+func (journal *Journal) sealSnapshot() ([]byte, error) {
+	state, err := journal.state.Snapshot()
+	if err != nil {
+		return nil, err
+	}
+	plaintext := binary.BigEndian.AppendUint64(nil, journal.sequence)
+	plaintext = append(plaintext, journal.lastHash[:]...)
+	return seal.Seal(journal.key, keys.Epoch, snapshotContext, append(plaintext, state...))
+}
+
+// SnapshotTo saves state as of the newest record into another, empty
+// Journal Store, which then continues this Journal's chain. `keepsafe
+// restore` uses it to move the drive to a new Storage Backend.
+func (journal *Journal) SnapshotTo(ctx context.Context, store storage.Store) error {
+	journal.writeMu.Lock()
+	defer journal.writeMu.Unlock()
+	sealed, err := journal.sealSnapshot()
+	if err != nil {
+		return err
+	}
+	_, err = store.Put(ctx, snapshotName(journal.sequence), bytes.NewReader(sealed), int64(len(sealed)))
+	return err
 }
 
 // trimBefore deletes the records the Snapshot at sequence covers, and the

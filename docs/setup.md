@@ -133,6 +133,16 @@ After Unlock the Gateway connects to Telegram, and `GET /status` shows `"storage
 
 Once connected, the Gateway rebuilds the Index from the Storage Backend (ADR-0001, ADR-0007, ADR-0009). On the first Unlock it creates the drive's two Stores, the Content Store and the Journal Store (in Telegram, two private channels); their names look random and are derived from the Recovery Phrase, so don't rename them. `/status` shows `"index":"rebuilding"`, then `"ready"`. `"ready, N damaged Versions"` means Chunks are missing from the Storage Backend (the Gateway log names the Versions; nothing is deleted for them). An `"error: ..."` about a missing, reordered or altered Journal Record means the Journal Store was tampered with, and the Gateway refuses to trust any of it. After each rebuild, Chunks that no Journal Record refers to and that are more than a day old (left by an interrupted upload) are deleted.
 
+## Restore from the Mirror
+
+If the Storage Account is banned or lost, the Mirror (ADR-0011) still holds the Journal and every Mirrored Folder. With the Gateway stopped:
+
+1. Create a new Storage Account and log it in: `keepsafe login /path/to/config.json`. The Stores it gets have the same names, derived from the Recovery Phrase.
+2. Run `keepsafe restore /path/to/config.json`. It asks for the Recovery Phrase, rebuilds the Index from the Mirror's Journal, uploads the Mirror's Chunks to the new account, and starts its Journal with a Snapshot recording where they are now. It refuses if the new account already holds a Journal. If it stops part-way, run it again: Chunks already uploaded are reused.
+3. Start the Gateway and Unlock. Files outside Mirrored Folders show as damaged, since their Chunks were only in the lost account. The Mirror then follows the new Journal.
+
+Until you restore, a Gateway Unlocked on the new account sees an empty drive, and leaves the Mirror untouched rather than emptying it to match.
+
 ## Unlock and Lock
 
 After every start the Gateway is Locked. There are two ways to Unlock:

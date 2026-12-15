@@ -4,6 +4,7 @@
 //	keepsafe serve <config.json>
 //	keepsafe login <config.json>
 //	keepsafe login mirror <config.json>
+//	keepsafe restore <config.json>
 //	keepsafe unlock <config.json>
 //	keepsafe lock  <config.json>
 //	keepsafe fingerprint <config.json>
@@ -33,6 +34,7 @@ import (
 	"keepsafe/internal/gateway"
 	"keepsafe/internal/guard"
 	"keepsafe/internal/keys"
+	"keepsafe/internal/mirror"
 	"keepsafe/internal/staging"
 	"keepsafe/internal/storage"
 	"keepsafe/internal/storage/r2"
@@ -46,6 +48,7 @@ const usage = `usage:
   keepsafe serve <config.json>
   keepsafe login <config.json>
   keepsafe login mirror <config.json>
+  keepsafe restore <config.json>
   keepsafe unlock <config.json>
   keepsafe lock  <config.json>
   keepsafe fingerprint <config.json>
@@ -84,6 +87,8 @@ func main() {
 		err = login(cfg, newStorage)
 	case "login mirror":
 		err = login(cfg, newMirror)
+	case "restore":
+		err = restore(cfg)
 	case "unlock":
 		err = unlock(cfg)
 	case "lock":
@@ -329,24 +334,7 @@ func login(cfg config.Config, configure func(config.Config) (func(keys.MasterKey
 	if err != nil {
 		return err
 	}
-	keyCheck, err := os.ReadFile(cfg.KeyCheckPath())
-	if err != nil {
-		return fmt.Errorf("run `keepsafe init` first: %w", err)
-	}
-	readSecret := func() (string, error) {
-		secret, err := term.ReadPassword(int(os.Stdin.Fd()))
-		return string(secret), err
-	}
-	fmt.Print("Recovery Phrase: ")
-	phrase, err := readSecret()
-	fmt.Println()
-	if err != nil {
-		return err
-	}
-	key, err := keys.ParseRecoveryPhrase(phrase)
-	if err == nil {
-		err = keys.VerifyKeyCheck(key, keyCheck)
-	}
+	key, err := askRecoveryPhrase(cfg)
 	if err != nil {
 		return err
 	}
@@ -359,6 +347,97 @@ func login(cfg config.Config, configure func(config.Config) (func(keys.MasterKey
 		return errors.New("this backend needs no login")
 	}
 	return interactive.Login(context.Background(), os.Stdin, os.Stdout, readSecret)
+}
+
+func readSecret() (string, error) {
+	secret, err := term.ReadPassword(int(os.Stdin.Fd()))
+	return string(secret), err
+}
+
+// askRecoveryPhrase reads the Recovery Phrase at the terminal and checks it
+// against the drive's key check.
+func askRecoveryPhrase(cfg config.Config) (keys.MasterKey, error) {
+	keyCheck, err := os.ReadFile(cfg.KeyCheckPath())
+	if err != nil {
+		return keys.MasterKey{}, fmt.Errorf("run `keepsafe init` first: %w", err)
+	}
+	fmt.Print("Recovery Phrase: ")
+	phrase, err := readSecret()
+	fmt.Println()
+	if err != nil {
+		return keys.MasterKey{}, err
+	}
+	key, err := keys.ParseRecoveryPhrase(phrase)
+	if err == nil {
+		err = keys.VerifyKeyCheck(key, keyCheck)
+	}
+	return key, err
+}
+
+// restore moves the drive from the Mirror into the Storage Backend, a new
+// Storage Account logged in with `keepsafe login` (ADR-0011). Run it with
+// the Gateway stopped.
+func restore(cfg config.Config) error {
+	newBackend, err := newStorage(cfg)
+	if err != nil {
+		return err
+	}
+	newMirrorBackend, err := newMirror(cfg)
+	if err != nil {
+		return err
+	}
+	key, err := askRecoveryPhrase(cfg)
+	if err != nil {
+		return err
+	}
+	backend, err := newBackend(key)
+	if err != nil {
+		return err
+	}
+	mirrored, err := newMirrorBackend(key)
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ran := false
+	var restoreErr error
+	err = backend.Run(ctx, func(string) {
+		err := mirrored.Run(ctx, func(string) {
+			ran = true
+			restoreErr = restoreStores(ctx, key, backend, mirrored)
+			cancel()
+		})
+		if !ran {
+			restoreErr = fmt.Errorf("Mirror: %w", err)
+			cancel()
+		}
+	})
+	if !ran && restoreErr == nil {
+		return err
+	}
+	return restoreErr
+}
+
+func restoreStores(ctx context.Context, key keys.MasterKey, backend, mirrored storage.Backend) error {
+	var stores [4]storage.Store
+	for i, open := range []struct {
+		backend storage.Backend
+		name    string
+	}{{mirrored, key.ContentStoreName()}, {mirrored, key.JournalStoreName()}, {backend, key.ContentStoreName()}, {backend, key.JournalStoreName()}} {
+		var err error
+		if stores[i], err = open.backend.Store(ctx, open.name); err != nil {
+			return err
+		}
+	}
+	fmt.Println("Restoring from the Mirror...")
+	damaged, err := mirror.Restore(ctx, key, stores[0], stores[1], stores[2], stores[3])
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Restored. %d Versions outside Mirrored Folders are damaged; start the Gateway and Unlock.\n", damaged)
+	return nil
 }
 
 // controlClient talks to the running Gateway over its local control socket.
