@@ -1,5 +1,6 @@
 // The full-screen player: video or audio played through the worker, which
-// asks this page for each range it needs. Back closes it.
+// asks this page for each range it needs, or an image read whole into memory.
+// Back closes it.
 import { useEffect, useRef, useState } from "react";
 import type { Source } from "./crypto/keepsafe";
 import { play } from "./download";
@@ -14,7 +15,13 @@ export function Player({ name, type, source, onClose }: { name: string; type: st
 
   useEffect(() => {
     let stop = () => {};
-    play(source, type).then((playing) => ((stop = playing.stop), setURL(playing.url)), (err) => setError(explain(err)));
+    const opened = type.startsWith("image")
+      ? source.slice(0, source.size).arrayBuffer().then((bytes) => {
+          const url = URL.createObjectURL(new Blob([bytes], { type }));
+          return { url, stop: () => URL.revokeObjectURL(url) };
+        })
+      : play(source, type);
+    opened.then((playing) => ((stop = playing.stop), setURL(playing.url)), (err) => setError(explain(err)));
     return () => stop();
   }, [source, type]);
 
@@ -27,6 +34,7 @@ export function Player({ name, type, source, onClose }: { name: string; type: st
     return () => removeEventListener("popstate", back);
   }, []);
 
+  const image = type.startsWith("image");
   const Media = type.startsWith("video") ? "video" : "audio";
   return (
     <div className="player" role="dialog" aria-modal="true" aria-label={name}>
@@ -37,7 +45,8 @@ export function Player({ name, type, source, onClose }: { name: string; type: st
         </button>
       </div>
       <div className="player-stage">
-        {url && <Media className="player-media" src={url} controls {...{ controlsList: "nodownload" }} autoPlay playsInline onError={() => setError("This browser can't play this file.")} />}
+        {url && image && <img className="player-media" src={url} alt={name} onError={() => setError("This browser can't show this file.")} />}
+        {url && !image && <Media className="player-media" src={url} controls {...{ controlsList: "nodownload" }} autoPlay playsInline onError={() => setError("This browser can't play this file.")} />}
         {!url && !error && <p className="quiet">Opening…</p>}
         {error && (
           <p className="error" role="alert">
