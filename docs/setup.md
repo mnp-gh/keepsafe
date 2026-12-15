@@ -15,6 +15,8 @@ Every key and secret involved is listed in [`keys.md`](./keys.md).
 
 The Gateway ships as a static Linux ARM64 binary on a distroless base, running as a non-root user. Its only volume is `/data`.
 
+CI publishes it to `ghcr.io/mnp-gh/keepsafe` after every merge to main that passes the checks, tagged `:main` and with the commit SHA (pin a SHA to roll back). The first time, make the package public under the repo's Packages settings so hosts pull without logging in. To build it yourself instead:
+
 ```sh
 docker buildx build --platform linux/arm64 -t keepsafe .
 docker volume create keepsafe-data
