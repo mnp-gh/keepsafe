@@ -831,6 +831,7 @@ textarea[aria-invalid="true"] {
   flex: 1;
   min-height: 0;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr); /* a definite cell, so media's max-height: 100% holds */
   place-items: center;
   padding: 0 16px;
   text-align: center;
