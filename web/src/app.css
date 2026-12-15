@@ -700,6 +700,36 @@ textarea[aria-invalid="true"] {
 .sheet-item:active {
   background: var(--pressed);
 }
+/* Add: the File Password switch, then three printed icons on one hairline-ruled strip. */
+.add-protect {
+  margin-bottom: 8px;
+}
+.add-protect .icon {
+  color: var(--muted);
+}
+.add-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 0 -16px;
+  border-top: 1px solid var(--hair);
+  border-bottom: 1px solid var(--hair);
+}
+.add-action {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 8px;
+  min-height: 96px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.add-action + .add-action {
+  border-left: 1px solid var(--hair);
+}
+.add-action:active {
+  background: var(--pressed);
+}
 /* Destructive actions stand apart from their neighbours. */
 .sheet-item.danger {
   margin-top: 16px;
