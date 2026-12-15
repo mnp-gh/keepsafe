@@ -125,6 +125,8 @@ It asks for the Recovery Phrase (hidden), then the Storage Account's phone numbe
 
 With a `mirror` section, also run `keepsafe login mirror /path/to/config.json`. It asks for the Recovery Phrase and an R2 access key (create one in the Cloudflare dashboard with Object Read & Write on the one bucket), checks it reaches the bucket, and keeps it sealed in `data_dir/r2-access-key` under the `r2` backend key.
 
+Once the Index is ready, the Gateway keeps the Mirror in step (ADR-0011): at once, after every change, and every 5 minutes. It copies the Journal, its Snapshots and the Chunks of every Version under a Mirrored Folder (Trash and older Versions too), reading them through the read cache, and deletes from the bucket what the drive no longer keeps. `GET /status` shows it as `"mirror"`: `"off"` with no `mirror` section, `"connecting"`, `"up to date"`, `"N behind"` while copying or after a failed pass (with the error, which the log repeats; it is retried every 5 minutes), or `"disconnected"` while Locked. A Chunk missing from the Storage Backend stays behind for good, like the damaged Version it belongs to.
+
 All Telegram traffic goes through the SOCKS5 `proxy`. Without one the Gateway refuses to start, unless `insecure_direct` is set for local development.
 
 After Unlock the Gateway connects to Telegram, and `GET /status` shows `"storage":"connected as <username>"`. If login hasn't been done it shows an error telling you to run `keepsafe login`. Lock disconnects, so a Locked Gateway has no Telegram connection at all.

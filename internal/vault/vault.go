@@ -20,13 +20,19 @@ import (
 	"keepsafe/internal/files"
 	"keepsafe/internal/guard"
 	"keepsafe/internal/keys"
+	"keepsafe/internal/mirror"
 	"keepsafe/internal/session"
 	"keepsafe/internal/staging"
 	"keepsafe/internal/storage"
 	"keepsafe/internal/upload"
 )
 
-const tidyInterval = 24 * time.Hour
+const (
+	tidyInterval = 24 * time.Hour
+	// mirrorInterval is how often the Mirror is reconciled, or reconnected,
+	// besides after each alteration.
+	mirrorInterval = 5 * time.Minute
+)
 
 // ErrLocked means the operation needs an Unlocked Vault.
 var ErrLocked = errors.New("vault: Locked")
@@ -37,7 +43,8 @@ type Vault struct {
 	unlockKey  func() (hpke.PrivateKey, error)
 	newBackend func(keys.MasterKey) storage.Backend
 	newStaging func(keys.MasterKey) (*staging.Staging, error)
-	cache      *cache.Cache // nil for none
+	newMirror  func(keys.MasterKey) storage.Backend // nil for no Mirror
+	cache      *cache.Cache                         // nil for none
 	now        func() time.Time
 
 	mu        sync.Mutex
@@ -52,6 +59,7 @@ type Vault struct {
 	files      *files.Files  // the drive with its Staged Versions, nil with drive
 	uploads    *upload.Table // the uploads in progress, nil with drive
 	index      string        // "not loaded", "rebuilding", "ready ..." or an error
+	mirror     string        // "off", "disconnected", "connecting", "up to date", "N behind" or an error
 }
 
 // Config is what a Vault is made from.
@@ -65,6 +73,9 @@ type Config struct {
 	NewBackend func(keys.MasterKey) storage.Backend
 	// NewStaging opens Staging alongside the drive.
 	NewStaging func(keys.MasterKey) (*staging.Staging, error)
+	// NewMirror makes the Mirror's backend connection opened once the drive
+	// is open, or is nil for no Mirror (ADR-0011).
+	NewMirror func(keys.MasterKey) storage.Backend
 	// Cache is the read cache, or nil for none.
 	Cache *cache.Cache
 }
@@ -76,12 +87,21 @@ func New(config Config) *Vault {
 		unlockKey:  config.UnlockKey,
 		newBackend: config.NewBackend,
 		newStaging: config.NewStaging,
+		newMirror:  config.NewMirror,
 		cache:      config.Cache,
 		now:        time.Now,
 		failures:   map[string]*failure{},
 		connection: "disconnected",
 		index:      "not loaded",
+		mirror:     mirrorOff(config.NewMirror),
 	}
+}
+
+func mirrorOff(newMirror func(keys.MasterKey) storage.Backend) string {
+	if newMirror == nil {
+		return "off"
+	}
+	return "disconnected"
 }
 
 // Status is what /status reports.
@@ -89,12 +109,13 @@ type Status struct {
 	Locked  bool
 	Storage string // the Storage Backend connection
 	Index   string
+	Mirror  string
 }
 
 func (vault *Vault) Status() Status {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
-	return Status{Locked: vault.key == nil, Storage: vault.connection, Index: vault.index}
+	return Status{Locked: vault.key == nil, Storage: vault.connection, Index: vault.index, Mirror: vault.mirror}
 }
 
 // TransportPublicKey is the key browsers wrap their Session Secret to
@@ -129,6 +150,7 @@ func (vault *Vault) Lock() {
 	vault.connection = "disconnected"
 	vault.drive, vault.files, vault.uploads = nil, nil, nil
 	vault.index = "not loaded"
+	vault.mirror = mirrorOff(vault.newMirror)
 }
 
 // connect opens the Storage Backend connection for this Unlocked period,
@@ -207,6 +229,22 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	if len(opened.Damaged) > 0 {
 		state = fmt.Sprintf("ready, %d damaged Versions", len(opened.Damaged))
 	}
+	if vault.newMirror != nil {
+		wake := make(chan struct{}, 1)
+		opened.Recorded = func() {
+			select {
+			case wake <- struct{}{}:
+			default: // a pass is already due
+			}
+		}
+		journal, err := backend.Store(ctx, key.JournalStoreName())
+		if err != nil {
+			log.Printf("Mirror: %v", err)
+			vault.setMirror(ctx, "error: "+err.Error())
+		} else {
+			go vault.keepMirror(ctx, vault.newMirror(key), key.ContentStoreName(), key.JournalStoreName(), opened, journal, wake)
+		}
+	}
 	withStaging, uploads := files.New(opened, staged), upload.New()
 	vault.setDrive(ctx, state, opened, withStaging, uploads)
 	go vault.tidyDaily(ctx, opened)
@@ -226,6 +264,78 @@ func (vault *Vault) tidyDaily(ctx context.Context, opened *drive.Drive) {
 			return
 		case <-time.After(tidyInterval):
 		}
+	}
+}
+
+// keepMirror connects to the Mirror and reconciles it with the drive
+// (ADR-0011): at once, after each alteration, and every few minutes, until
+// this Unlocked period ends. A failed pass or connection is retried as often.
+func (vault *Vault) keepMirror(ctx context.Context, backend storage.Backend, contentName, journalName string, opened *drive.Drive, journal storage.Store, wake <-chan struct{}) {
+	for ctx.Err() == nil {
+		vault.setMirror(ctx, "connecting")
+		connected, stop := context.WithCancel(ctx)
+		err := backend.Run(connected, func(string) {
+			go func() {
+				for {
+					behind, err := reconcile(connected, backend, contentName, journalName, opened, journal)
+					switch {
+					case err != nil:
+						log.Printf("Mirror: %v", err)
+						vault.setMirror(connected, fmt.Sprintf("%d behind, error: %v", behind, err))
+					case behind > 0:
+						vault.setMirror(connected, fmt.Sprintf("%d behind", behind))
+					default:
+						vault.setMirror(connected, "up to date")
+					}
+					select {
+					case <-connected.Done():
+						return
+					case <-wake:
+					case <-time.After(mirrorInterval):
+					}
+				}
+			}()
+		})
+		stop()
+		if err != nil && ctx.Err() == nil {
+			log.Printf("Mirror: %v", err)
+			vault.setMirror(ctx, "error: "+err.Error())
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(mirrorInterval):
+		}
+	}
+}
+
+// reconcile is one pass: Chunks first, so a Journal Record in the Mirror
+// never refers to a Chunk that was skipped for want of time.
+func reconcile(ctx context.Context, backend storage.Backend, contentName, journalName string, opened *drive.Drive, journal storage.Store) (int, error) {
+	toContent, err := backend.Store(ctx, contentName)
+	if err != nil {
+		return 0, err
+	}
+	toJournal, err := backend.Store(ctx, journalName)
+	if err != nil {
+		return 0, err
+	}
+	behind, err := mirror.Reconcile(ctx, opened.Content, toContent, mirror.Chunks(opened.Index.MirroredVersions()))
+	if err != nil && !errors.Is(err, storage.ErrNotFound) {
+		return behind, err
+	}
+	listed, listErr := journal.List(ctx)
+	if listErr != nil {
+		return behind, listErr
+	}
+	journalBehind, journalErr := mirror.Reconcile(ctx, journal, toJournal, mirror.All(listed))
+	return behind + journalBehind, errors.Join(err, journalErr)
+}
+
+func (vault *Vault) setMirror(ctx context.Context, state string) {
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	if ctx.Err() == nil {
+		vault.mirror = state
 	}
 }
 

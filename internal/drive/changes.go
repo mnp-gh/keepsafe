@@ -40,6 +40,9 @@ func (drive *Drive) record(ctx context.Context, changes []journal.Change) error 
 	if err := drive.Journal.Append(ctx, changes...); err != nil {
 		return err
 	}
+	if drive.Recorded != nil {
+		defer drive.Recorded()
+	}
 	after := drive.referencedChunks()
 	var unused []string
 	for ref := range before {
