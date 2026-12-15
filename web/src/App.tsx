@@ -11,6 +11,7 @@ type State =
   | { name: "loading" }
   | { name: "failed"; message: string }
   | { name: "logged-out" }
+  | { name: "ask-owner"; locked: boolean } // signed in as someone with nothing to open (ADR-0010)
   | { name: "confirm-pin"; key: PinnedKey; fingerprint: string; keyBytes: Uint8Array<ArrayBuffer> }
   | { name: "pin-changed"; key: PinnedKey; pinned: string; fingerprint: string }
   | { name: "locked"; unlockKey: Uint8Array<ArrayBuffer> }
@@ -27,6 +28,8 @@ export function App() {
     setState({ name: "loading" });
     try {
       const locked = (await gateway.status()).state === "locked";
+      // Only the Owner Unlocks, and while Locked nobody is a Guest yet.
+      if (basics.role === "none" || (locked && basics.role !== "owner")) return setState({ name: "ask-owner", locked });
       const key: PinnedKey = locked ? "unlock" : "transport";
       const keyBytes = await (locked ? gateway.unlockKey() : gateway.transportKey());
       const fingerprint = basics.crypto.fingerprint(keyBytes);
@@ -40,7 +43,7 @@ export function App() {
       setState({ name: "unlocked", session });
     } catch (err) {
       if (err instanceof gateway.GatewayError && err.locked) return start(basics);
-      setState({ name: "failed", message: err instanceof gateway.GatewayError && err.status === 403 ? "This browser isn't signed in as the Owner." : String((err as Error).message ?? err) });
+      setState({ name: "failed", message: err instanceof gateway.GatewayError && err.status === 403 ? "This browser isn't signed in as the Owner or a Guest." : String((err as Error).message ?? err) });
     }
   }, []);
 
@@ -50,7 +53,7 @@ export function App() {
 
   const restart = useCallback(() => basics && start(basics), [basics, start]);
   const loggedOut = useCallback(() => setState({ name: "logged-out" }), []);
-  const locked = state.name === "locked" || (state.name === "confirm-pin" && state.key === "unlock");
+  const locked = state.name === "locked" || (state.name === "confirm-pin" && state.key === "unlock") || (state.name === "ask-owner" && state.locked);
   return (
     <div className={locked ? "app locked" : "app"}>
       {state.name === "loading" && <Splash />}
@@ -79,6 +82,16 @@ export function App() {
           This browser's session has ended. The Gateway is still Unlocked.
         </Notice>
       )}
+      {state.name === "ask-owner" &&
+        (state.locked ? (
+          <Notice title="Keepsafe is locked" locked action={{ label: "Reload", run: () => location.reload() }}>
+            Ask the Owner to unlock it, then reload this page.
+          </Notice>
+        ) : (
+          <Notice title="Nothing is shared with you yet" action={{ label: "Reload", run: () => location.reload() }}>
+            Nothing is shared with {basics!.identity} yet. Ask the Owner to share a Compartment with this address.
+          </Notice>
+        ))}
       {state.name === "unlocked" && <Unlocked session={state.session} onLocked={restart} onLoggedOut={loggedOut} />}
     </div>
   );
@@ -118,10 +131,10 @@ function Splash() {
   );
 }
 
-function Notice({ title, children, action }: { title: string; children: React.ReactNode; action?: { label: string; run: () => void } }) {
+function Notice({ title, children, action, locked }: { title: string; children: React.ReactNode; action?: { label: string; run: () => void }; locked?: boolean }) {
   return (
     <>
-      <Header />
+      <Header locked={locked} />
       <main className="page form">
         <h1>{title}</h1>
         <p>{children}</p>

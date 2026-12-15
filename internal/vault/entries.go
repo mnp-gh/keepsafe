@@ -49,8 +49,9 @@ type item struct {
 	Modified  time.Time       `json:"modified,omitzero"`
 	Mirror    bool            `json:"mirror"` // marked for the Mirror
 	Trashed   time.Time       `json:"trashed,omitzero"`
-	Protected bool            `json:"protected"` // the newest Version has a File Password
-	Thumbnail bool            `json:"thumbnail"` // the newest Version has a thumbnail
+	Protected bool            `json:"protected"`          // the newest Version has a File Password
+	Thumbnail bool            `json:"thumbnail"`          // the newest Version has a thumbnail
+	AddedBy   string          `json:"added_by,omitempty"` // the Guest who may change it; empty for the Owner
 }
 
 type versionItem struct {
@@ -154,7 +155,7 @@ func page(f *files.Files, entries []files.Entry, body listBody) pageBody {
 }
 
 func listItem(f *files.Files, entry files.Entry) item {
-	listed := item{ID: entry.ID, Name: entry.Name, Folder: entry.Folder, State: "stored", Mirror: f.Marked(entry), Trashed: entry.Trashed}
+	listed := item{ID: entry.ID, Name: entry.Name, Folder: entry.Folder, State: "stored", Mirror: f.Marked(entry), Trashed: entry.Trashed, AddedBy: entry.Adder()}
 	if staged := len(entry.Staged); staged > 0 {
 		newest := entry.Staged[staged-1]
 		listed.State, listed.Version, listed.Size, listed.Modified = "staged", newest.ID, newest.Size, newest.Staged

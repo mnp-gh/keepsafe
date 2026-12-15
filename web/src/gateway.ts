@@ -88,6 +88,20 @@ export interface Entry {
   trashed?: string;
   protected: boolean; // the newest Version has a File Password
   thumbnail: boolean; // the newest Version has a thumbnail
+  added_by?: string; // the Guest who may change it; absent for the Owner
+}
+// Compartments (internal/vault/compartments.go, ADR-0010).
+export interface Guest {
+  email: string;
+  telegram?: string; // set only for the Keeper
+}
+export interface Compartment {
+  id: string;
+  name: string;
+  guests: Guest[];
+}
+export interface Copied extends Placed {
+  left_out: string[]; // files skipped for having nothing Stored yet
 }
 export interface Cursor {
   folder: boolean;
@@ -141,17 +155,34 @@ export interface Protection {
  */
 export class Session {
   private readonly secret: Uint8Array;
-  private id = "";
+  private readonly shared: { id: string }; // the session ID, shared with every space's view of the session
 
+  /** prefix scopes the Files API to a space: "" for the drive, or a Compartment's routes. */
   constructor(
     private readonly basics: Basics,
     private readonly transportKey: Uint8Array,
+    private readonly prefix = "",
+    from?: Session,
   ) {
-    this.secret = basics.crypto.newSessionSecret();
+    this.secret = from?.secret ?? basics.crypto.newSessionSecret();
+    this.shared = from?.shared ?? { id: "" };
+  }
+
+  /** The same session, its Files API calls going to a Compartment, or to the drive with none. */
+  in(compartment?: string): Session {
+    return new Session(this.basics, this.transportKey, compartment ? `/compartments/${compartment}` : "", this);
+  }
+
+  get role(): Basics["role"] {
+    return this.basics.role;
+  }
+
+  get identity(): string {
+    return this.basics.identity;
   }
 
   private headers(extra: Record<string, string> = {}): Record<string, string> {
-    return { "X-CSRF-Token": this.basics.csrf, "X-Keepsafe-Session": this.id, ...extra };
+    return { "X-CSRF-Token": this.basics.csrf, "X-Keepsafe-Session": this.shared.id, ...extra };
   }
 
   get crypto(): KeepsafeCrypto {
@@ -161,7 +192,7 @@ export class Session {
   async open(): Promise<void> {
     const { crypto, identity } = this.basics;
     const wrapped = crypto.wrapSessionSecret(this.transportKey, this.secret, identity);
-    this.id = await (await check(await fetch("/session", { method: "POST", headers: this.headers(), body: wrapped }))).text();
+    this.shared.id = await (await check(await fetch("/session", { method: "POST", headers: this.headers(), body: wrapped }))).text();
   }
 
   /** Logs out: ends this session; the Gateway stays Unlocked. */
@@ -185,8 +216,9 @@ export class Session {
   }
 
   /** A Files API call: the body sealed for this request, the answer opened. */
-  async call<T>(method: string, path: string, body?: unknown): Promise<T | null> {
+  async call<T>(method: string, route: string, body?: unknown): Promise<T | null> {
     const { crypto } = this.basics;
+    const path = this.prefix + route;
     let requestID = "";
     const response = await this.send(() => {
       requestID = crypto.newRequestID();
@@ -202,14 +234,14 @@ export class Session {
     return JSON.parse(new TextDecoder().decode(crypto.openResponse(this.secret, requestID, method, path, sealed)));
   }
 
-  /** Every page of a listing: a folder's children ("root" is the drive's root), or the Trash. */
   /** A Version's thumbnail, as a JPEG. */
   async thumbnail(entry: string, version: string): Promise<Uint8Array<ArrayBuffer>> {
-    const path = `/entries/${entry}/versions/${version}/thumbnail`;
+    const path = `${this.prefix}/entries/${entry}/versions/${version}/thumbnail`;
     const sealed = new Uint8Array(await (await this.send(() => fetch(path, { headers: this.headers() }))).arrayBuffer());
     return this.basics.crypto.openDownload(this.secret, path, version, 0, sealed);
   }
 
+  /** Every page of a listing: a folder's children ("root" is the space's root), or the Trash. */
   async list(path: string): Promise<Entry[]> {
     const entries: Entry[] = [];
     let cursor: Cursor | null = null;
@@ -229,7 +261,7 @@ export class Session {
   async upload(file: Source, create: NewUpload, onProgress: (sent: number) => void, protection?: Protection): Promise<Created> {
     const created = (await this.call<Created>("POST", "/uploads", create))!;
     if (!created.upload) return created;
-    const path = `/uploads/${created.upload}`;
+    const path = `${this.prefix}/uploads/${created.upload}`;
     let offset = 0;
     for (let failures = 0; ; ) {
       try {
@@ -257,7 +289,7 @@ export class Session {
    * read and the Version's size.
    */
   async read(entry: string, version: string, start: number, end?: number): Promise<{ data: Uint8Array<ArrayBuffer>; size: number }> {
-    const path = `/entries/${entry}/versions/${version}`;
+    const path = `${this.prefix}/entries/${entry}/versions/${version}`;
     const range = end === undefined ? `bytes=${start}-` : `bytes=${start}-${end - 1}`;
     const response = await this.send(() => fetch(path, { headers: this.headers({ Range: range }) }));
     const size = Number(response.headers.get("X-Keepsafe-Range")?.split("/")[1] ?? 0);
@@ -265,3 +297,11 @@ export class Session {
     return { data: this.basics.crypto.openDownload(this.secret, path, version, start, sealed), size };
   }
 }
+
+/** The Compartments this session may see: every one for the Owner, a Guest's own for a Guest. */
+export async function compartments(session: Session): Promise<Compartment[]> {
+  return (await session.in().call<{ compartments: Compartment[] }>("POST", "/compartments/list"))!.compartments;
+}
+
+/** The Guest the Compartment's Stores were handed to, if any. */
+export const keeper = (compartment: Compartment) => compartment.guests.find((guest) => guest.telegram);

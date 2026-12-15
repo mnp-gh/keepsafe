@@ -48,7 +48,7 @@ func compartmentRoutes(owner, guests func(string, http.HandlerFunc), v Compartme
 	owner("POST /compartments/{id}/guests", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.AddGuest(r.Context(), q, r.PathValue("id"))
 	}))
-	owner("POST /compartments/{id}/owner", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
+	owner("POST /compartments/{id}/keeper", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.HandCompartment(r.Context(), q, r.PathValue("id"))
 	}))
 	// The Vault lets only the Owner and the Keeper through.
