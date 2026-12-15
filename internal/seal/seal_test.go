@@ -101,6 +101,11 @@ func TestReadAtRanges(t *testing.T) {
 }
 
 func TestEveryByteIsAuthenticated(t *testing.T) {
+	// 25x slower under -race, with nothing concurrent for it to check; CI
+	// runs it without -race under WebAssembly.
+	if raceDetector {
+		t.Skip("slow under -race")
+	}
 	sealed := mustSeal(t, testKey, testContext, pattern(SegmentSize+10))
 	for position := range sealed {
 		tampered := bytes.Clone(sealed)
