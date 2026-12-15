@@ -308,27 +308,58 @@ func (files *Files) deleteUploaded(ctx context.Context, versions ...staging.Vers
 	}
 }
 
-// Thumbnail returns the thumbnail of a Version of a file, Staged or Stored.
-func (files *Files) Thumbnail(ctx context.Context, masterKey keys.MasterKey, id journal.EntryID, versionID string) ([]byte, error) {
+// Version finds a Version of a file, Staged or Stored, as it is now.
+func (files *Files) Version(id journal.EntryID, versionID string) (content.Version, bool) {
 	entry, ok := files.Entry(id)
-	if !ok {
-		return nil, ErrNotFound
-	}
-	var version *content.Version
 	for _, stored := range entry.Versions {
-		if stored.ID == versionID {
-			version = &stored.Version
+		if ok && stored.ID == versionID {
+			return stored.Version, true
 		}
 	}
 	for _, staged := range entry.Staged {
-		if staged.ID == versionID {
-			version = &staged.Version
+		if ok && staged.ID == versionID {
+			return staged.Version, true
 		}
 	}
-	if version == nil {
+	return content.Version{}, false
+}
+
+// Chunks reads a Version's Chunks from the Content Store once uploaded,
+// and from Staging's disk before that.
+func (files *Files) Chunks(ctx context.Context, versionID string) func(number int, chunk content.Chunk) io.ReaderAt {
+	stored := content.FromStore(ctx, files.drive.Content)
+	return func(number int, chunk content.Chunk) io.ReaderAt {
+		if chunk.Ref != "" {
+			return stored(number, chunk)
+		}
+		return stagedChunk{files.staging, versionID, number}
+	}
+}
+
+// stagedChunk reads a Staged Chunk from disk, opening it for each read so
+// nothing is left open if Storing removes it meanwhile.
+type stagedChunk struct {
+	staging   *staging.Staging
+	versionID string
+	number    int
+}
+
+func (chunk stagedChunk) ReadAt(buffer []byte, offset int64) (int, error) {
+	file, err := chunk.staging.Chunk(chunk.versionID, chunk.number)
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+	return file.ReadAt(buffer, offset)
+}
+
+// Thumbnail returns the thumbnail of a Version of a file, Staged or Stored.
+func (files *Files) Thumbnail(ctx context.Context, masterKey keys.MasterKey, id journal.EntryID, versionID string) ([]byte, error) {
+	version, ok := files.Version(id, versionID)
+	if !ok {
 		return nil, ErrNotFound
 	}
-	return content.ReadThumbnail(masterKey, *version, func(thumbnail content.Chunk) ([]byte, error) {
+	return content.ReadThumbnail(masterKey, version, func(thumbnail content.Chunk) ([]byte, error) {
 		if thumbnail.Ref != "" {
 			return files.drive.Content.Get(ctx, thumbnail.Ref, 0, thumbnail.Size)
 		}

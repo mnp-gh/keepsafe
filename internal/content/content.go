@@ -312,6 +312,17 @@ func chunkContext(versionID string, number int) []byte {
 // shortcut: the whole range is held in memory; stream it once M4 serves
 // large HTTP ranges.
 func Read(ctx context.Context, store storage.Store, masterKey keys.MasterKey, version Version, offset, length int64) ([]byte, error) {
+	return ReadFrom(FromStore(ctx, store), masterKey, version, offset, length)
+}
+
+// FromStore reads each Chunk's sealed bytes from the Content Store.
+func FromStore(ctx context.Context, store storage.Store) func(number int, chunk Chunk) io.ReaderAt {
+	return func(_ int, chunk Chunk) io.ReaderAt { return chunkReader{ctx, store, chunk.Ref} }
+}
+
+// ReadFrom is Read with each Chunk's sealed bytes read from source, such as
+// Staging's disk for a Version not yet Stored.
+func ReadFrom(source func(number int, chunk Chunk) io.ReaderAt, masterKey keys.MasterKey, version Version, offset, length int64) ([]byte, error) {
 	if offset < 0 || length < 0 || offset+length > version.Size {
 		return nil, fmt.Errorf("content: range %d+%d outside a %d-byte Version", offset, length, version.Size)
 	}
@@ -330,7 +341,7 @@ func Read(ctx context.Context, store storage.Store, masterKey keys.MasterKey, ve
 		}
 		chunk := version.Chunks[number]
 
-		object, err := seal.Open(chunkReader{ctx, store, chunk.Ref}, chunk.Size, dataKey[:], chunkContext(version.sealedID(), number))
+		object, err := seal.Open(source(number, chunk), chunk.Size, dataKey[:], chunkContext(version.sealedID(), number))
 		if err != nil {
 			return nil, err
 		}

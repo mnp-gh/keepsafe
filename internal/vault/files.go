@@ -5,12 +5,10 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"slices"
 	"time"
 
 	"keepsafe/internal/content"
 	"keepsafe/internal/files"
-	"keepsafe/internal/index"
 	"keepsafe/internal/journal"
 	"keepsafe/internal/seal"
 	"keepsafe/internal/session"
@@ -89,7 +87,7 @@ type Download struct {
 // can be downloaded too, so it can be previewed.
 func (vault *Vault) Download(ctx context.Context, request DownloadRequest) (Download, error) {
 	vault.mu.Lock()
-	sessions, opened := vault.sessions, vault.drive
+	sessions, opened, withStaging := vault.sessions, vault.drive, vault.files
 	vault.mu.Unlock()
 	if sessions == nil {
 		return Download{}, ErrLocked
@@ -103,12 +101,10 @@ func (vault *Vault) Download(ctx context.Context, request DownloadRequest) (Down
 		return Download{}, ErrNotReady
 	}
 
-	entry, _ := opened.Index.Entry(journal.EntryID(request.Entry))
-	at := slices.IndexFunc(entry.Versions, func(version index.Version) bool { return version.ID == request.Version })
-	if at < 0 {
+	version, found := withStaging.Version(journal.EntryID(request.Entry), request.Version)
+	if !found {
 		return Download{}, ErrNotFound
 	}
-	version := entry.Versions[at].Version
 	start, length, ok := clamp(request.Range, version.Size)
 	if !ok {
 		return Download{}, ErrRange
@@ -117,14 +113,20 @@ func (vault *Vault) Download(ctx context.Context, request DownloadRequest) (Down
 	vault.mu.Lock()
 	masterKey := vault.masterKey()
 	vault.mu.Unlock()
-	plaintext, err := content.Read(ctx, opened.Content, masterKey, version, start, length)
+	plaintext, err := content.ReadFrom(withStaging.Chunks(ctx, version.ID), masterKey, version, start, length)
+	if errors.Is(err, fs.ErrNotExist) {
+		// Stored and removed from Staging while we read: read it from where it is now.
+		if version, found = withStaging.Version(journal.EntryID(request.Entry), request.Version); found {
+			plaintext, err = content.ReadFrom(withStaging.Chunks(ctx, version.ID), masterKey, version, start, length)
+		}
+	}
 	if (errors.Is(err, seal.ErrAuth) || errors.Is(err, seal.ErrMalformed) || errors.Is(err, seal.ErrUnsupported)) && vault.cache != nil {
 		// A cached block may be bad: drop the Version's Chunks from the
 		// cache and read once more from the Storage Backend.
 		for _, chunk := range version.Chunks {
 			vault.cache.Forget(chunk.Ref)
 		}
-		plaintext, err = content.Read(ctx, opened.Content, masterKey, version, start, length)
+		plaintext, err = content.ReadFrom(withStaging.Chunks(ctx, version.ID), masterKey, version, start, length)
 	}
 	clear(masterKey[:])
 	if err != nil {
