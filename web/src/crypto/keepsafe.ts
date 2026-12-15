@@ -59,6 +59,21 @@ export function protectedRange(start: number, end: number, size: number) {
   };
 }
 
+/**
+ * Bytes to upload or read by range: a Blob, or anything else that reads a
+ * range of itself, such as a Version being re-encrypted.
+ */
+export interface Source {
+  size: number;
+  slice(start: number, end: number): { arrayBuffer(): Promise<ArrayBuffer> };
+}
+
+/** How much plaintext a protected file of protectedBytes holds. */
+export function plaintextSize(protectedBytes: number): number {
+  const body = protectedBytes - PROTECT_HEADER_SIZE;
+  return body - Math.max(1, Math.ceil(body / SEALED_SEGMENT_SIZE)) * 32;
+}
+
 export interface UploadPart {
   offset: number; // where the Part's plaintext starts in the file
   sealed: Uint8Array<ArrayBuffer>;
@@ -103,7 +118,7 @@ export class KeepsafeCrypto {
    * and offset. One Part is in memory at a time. Pass the offset the Gateway
    * last accepted to resume, even in a new session.
    */
-  async *sealUploadParts(sessionSecret: Uint8Array, uploadID: string, file: Blob, fromOffset = 0): AsyncGenerator<UploadPart> {
+  async *sealUploadParts(sessionSecret: Uint8Array, uploadID: string, file: Source, fromOffset = 0): AsyncGenerator<UploadPart> {
     for (let offset = fromOffset; offset < file.size; offset += UPLOAD_PART_SIZE) {
       const plaintext = new Uint8Array(await file.slice(offset, offset + UPLOAD_PART_SIZE).arrayBuffer());
       yield { offset, sealed: check(this.wasm.sealUploadPart(sessionSecret, uploadID, offset, plaintext)) };
@@ -126,7 +141,7 @@ export class KeepsafeCrypto {
    * plaintext sealed under key. fromOffset is in protected bytes, as the
    * Gateway reports it.
    */
-  async *sealProtectedParts(sessionSecret: Uint8Array, uploadID: string, file: Blob, key: Uint8Array, header: Uint8Array, fromOffset = 0): AsyncGenerator<UploadPart> {
+  async *sealProtectedParts(sessionSecret: Uint8Array, uploadID: string, file: Source, key: Uint8Array, header: Uint8Array, fromOffset = 0): AsyncGenerator<UploadPart> {
     const blocks = Math.max(1, Math.ceil(file.size / UPLOAD_PART_SIZE));
     const firstBlock = fromOffset === 0 ? 0 : (fromOffset - PROTECT_HEADER_SIZE) / PROTECTED_BLOCK_SIZE;
     if (!Number.isInteger(firstBlock)) throw new Error("keepsafe: an offset between protected Parts");

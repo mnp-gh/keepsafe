@@ -13,6 +13,7 @@ const paths = {
   back: <path d="M15 5l-7 7 7 7" />,
   chevron: <path d="M9 5l7 7-7 7" />,
   mirror: <path d="M9 12a4.5 4.5 0 1 1 0 .01M15 12a4.5 4.5 0 1 1 0 .01" />,
+  flip: <path d="M4 9a8 8 0 0 1 14-3l2 2M20 15a8 8 0 0 1-14 3l-2-2M20 4v4h-4M4 20v-4h4" />,
 };
 
 export function Icon({ name, size = 24 }: { name: keyof typeof paths; size?: number }) {

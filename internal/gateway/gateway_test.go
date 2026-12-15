@@ -134,7 +134,7 @@ func TestAppFilesServedLockedOrNot(t *testing.T) {
 		if rec.Code != 200 || rec.Header().Get("Cache-Control") != cache {
 			t.Errorf("%s = %d, Cache-Control %q", path, rec.Code, rec.Header().Get("Cache-Control"))
 		}
-		if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") || !strings.Contains(csp, "script-src 'self' 'wasm-unsafe-eval';") || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
 			t.Errorf("%s headers %v", path, rec.Header())
 		}
 	}

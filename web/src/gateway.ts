@@ -1,6 +1,6 @@
 // The Gateway's HTTP API as the browser uses it (ADR-0006, ADR-0008): plain
 // calls while Locked, and once Unlocked a session whose every body is sealed.
-import { KeepsafeCrypto } from "./crypto/keepsafe";
+import { KeepsafeCrypto, type Source } from "./crypto/keepsafe";
 
 /** A Gateway answer that isn't a success. */
 export class GatewayError extends Error {
@@ -82,6 +82,8 @@ export interface Entry {
   modified?: string;
   mirror: boolean;
   trashed?: string;
+  protected: boolean; // the newest Version has a File Password
+  thumbnail: boolean; // the newest Version has a thumbnail
 }
 export interface Cursor {
   folder: boolean;
@@ -97,6 +99,7 @@ export interface Version {
   size: number;
   added: string;
   state: "stored" | "staged";
+  protected: boolean;
 }
 /** A name clash's resolution. Replace is for uploads only. */
 export type OnClash = "" | "replace" | "keep_both" | "skip";
@@ -118,6 +121,14 @@ export interface NewUpload {
   entry?: string; // a new Version of this file, based on base
   base?: string;
   on_clash: OnClash;
+  protected?: boolean;
+  thumbnail?: string; // a JPEG, base64
+}
+
+/** A protected file's header and the key its File Password gives. */
+export interface Protection {
+  header: Uint8Array;
+  key: Uint8Array;
 }
 
 /**
@@ -137,6 +148,10 @@ export class Session {
 
   private headers(extra: Record<string, string> = {}): Record<string, string> {
     return { "X-CSRF-Token": this.basics.csrf, "X-Keepsafe-Session": this.id, ...extra };
+  }
+
+  get crypto(): KeepsafeCrypto {
+    return this.basics.crypto;
   }
 
   async open(): Promise<void> {
@@ -184,6 +199,13 @@ export class Session {
   }
 
   /** Every page of a listing: a folder's children ("root" is the drive's root), or the Trash. */
+  /** A Version's thumbnail, as a JPEG. */
+  async thumbnail(entry: string, version: string): Promise<Uint8Array<ArrayBuffer>> {
+    const path = `/entries/${entry}/versions/${version}/thumbnail`;
+    const sealed = new Uint8Array(await (await this.send(() => fetch(path, { headers: this.headers() }))).arrayBuffer());
+    return this.basics.crypto.openDownload(this.secret, path, version, 0, sealed);
+  }
+
   async list(path: string): Promise<Entry[]> {
     const entries: Entry[] = [];
     let cursor: Cursor | null = null;
@@ -196,17 +218,21 @@ export class Session {
   }
 
   /**
-   * Uploads file, sealing each Upload Part in the browser. A Part that fails
-   * is retried from the offset the Gateway reports, a few times.
+   * Uploads file, sealing each Upload Part in the browser, and protecting it
+   * first if protection is given. A Part that fails is retried from the
+   * offset the Gateway reports, a few times.
    */
-  async upload(file: Blob, create: NewUpload, onProgress: (sent: number) => void): Promise<Created> {
+  async upload(file: Source, create: NewUpload, onProgress: (sent: number) => void, protection?: Protection): Promise<Created> {
     const created = (await this.call<Created>("POST", "/uploads", create))!;
     if (!created.upload) return created;
     const path = `/uploads/${created.upload}`;
     let offset = 0;
     for (let failures = 0; ; ) {
       try {
-        for await (const part of this.basics.crypto.sealUploadParts(this.secret, created.upload, file, offset)) {
+        const parts = protection
+          ? this.basics.crypto.sealProtectedParts(this.secret, created.upload, file, protection.key, protection.header, offset)
+          : this.basics.crypto.sealUploadParts(this.secret, created.upload, file, offset);
+        for await (const part of parts) {
           const response = await this.send(() =>
             fetch(path, { method: "PATCH", headers: this.headers({ "Upload-Offset": String(part.offset) }), body: part.sealed }),
           );
@@ -222,12 +248,14 @@ export class Session {
   }
 
   /**
-   * Reads a Version from start, at most 8 MiB per response, opening each in
-   * the browser. It returns the plaintext range and the Version's size.
+   * Reads a Version from start up to end (exclusive, or its end), at most
+   * 8 MiB per response, opening it in the browser. It returns the range
+   * read and the Version's size.
    */
-  async read(entry: string, version: string, start: number): Promise<{ data: Uint8Array; size: number }> {
+  async read(entry: string, version: string, start: number, end?: number): Promise<{ data: Uint8Array<ArrayBuffer>; size: number }> {
     const path = `/entries/${entry}/versions/${version}`;
-    const response = await this.send(() => fetch(path, { headers: this.headers({ Range: `bytes=${start}-` }) }));
+    const range = end === undefined ? `bytes=${start}-` : `bytes=${start}-${end - 1}`;
+    const response = await this.send(() => fetch(path, { headers: this.headers({ Range: range }) }));
     const size = Number(response.headers.get("X-Keepsafe-Range")?.split("/")[1] ?? 0);
     const sealed = new Uint8Array(await response.arrayBuffer());
     return { data: this.basics.crypto.openDownload(this.secret, path, version, start, sealed), size };
