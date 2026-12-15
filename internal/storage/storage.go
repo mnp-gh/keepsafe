@@ -32,6 +32,32 @@ type Interactive interface {
 // was deleted.
 var ErrNotFound = errors.New("storage: object not found")
 
+// ErrStoreGone means a Store opened by ID no longer exists, for example
+// because its owner deleted it.
+var ErrStoreGone = errors.New("storage: Store gone")
+
+// StoreInfo names a Store for Sharing.
+type StoreInfo struct {
+	ID    string // opaque and stable, even if the Store is renamed
+	Title string // visible to the Storage Backend and whoever owns the Store
+}
+
+// Sharing is a Backend whose Stores can be handed to another account, which
+// then owns them while this one keeps posting and deleting (ADR-0010).
+type Sharing interface {
+	// Stores lists every Store this account can post to and delete from,
+	// the drive's own included.
+	Stores(ctx context.Context) ([]StoreInfo, error)
+	// Open finds a Store by ID, never creating one; a missing Store gives
+	// ErrStoreGone.
+	Open(ctx context.Context, id string) (Store, error)
+	// Create makes a new Store, even if another has the same title.
+	Create(ctx context.Context, title string) (StoreInfo, Store, error)
+	// Hand makes the account named to the Store's owner. password is this
+	// account's own, needed by the backend to confirm; it is not kept.
+	Hand(ctx context.Context, id, to, password string) error
+}
+
 // Object is one stored object.
 type Object struct {
 	Ref     string // where the backend keeps it; opaque to everyone else

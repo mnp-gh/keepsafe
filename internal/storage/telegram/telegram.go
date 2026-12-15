@@ -72,6 +72,7 @@ type Backend struct {
 var (
 	_ storage.Backend     = (*Backend)(nil)
 	_ storage.Interactive = (*Backend)(nil)
+	_ storage.Sharing     = (*Backend)(nil)
 )
 
 // New prepares a connection whose session on disk is sealed under
