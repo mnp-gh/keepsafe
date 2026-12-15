@@ -1,0 +1,3 @@
+# Install no version younger than 7 days, in minutes: most hijacked releases
+# are caught and pulled by then.
+minimumReleaseAge: 10080

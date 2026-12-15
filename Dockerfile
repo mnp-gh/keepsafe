@@ -9,8 +9,9 @@ RUN GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o web/public/keepsa
 
 FROM --platform=$BUILDPLATFORM node:24-slim AS web
 WORKDIR /web
-RUN corepack enable
-COPY web/package.json web/pnpm-lock.yaml ./
+# Node's bundled corepack can't run pnpm 12; it checks pnpm against the hash in package.json.
+RUN npm install -g corepack@0.37.0 && corepack enable
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY --from=source /src/web ./
 RUN pnpm exec vite build
