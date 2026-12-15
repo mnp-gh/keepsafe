@@ -3,16 +3,23 @@
 const MAX_BYTES = 64 << 10;
 const EDGE = 240; // longest side in pixels: a 40px row square at up to 6x
 
-/** Whether the browser can play a file with this name, and its media type. */
+/** Whether the browser can show or play a file with this name, and its media type. */
 export function mediaType(name: string): string | null {
   const extension = name.toLowerCase().split(".").pop() ?? "";
   const type = mediaTypes[extension];
   if (!type) return null;
+  if (type.startsWith("image")) return type;
   const element = document.createElement(type.startsWith("video") ? "video" : "audio");
   return element.canPlayType(type) ? type : null;
 }
 
 const mediaTypes: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  gif: "image/gif",
+  webp: "image/webp",
+  avif: "image/avif",
   mp4: "video/mp4",
   m4v: "video/mp4",
   mov: "video/quicktime",
