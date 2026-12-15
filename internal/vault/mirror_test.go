@@ -84,3 +84,31 @@ func TestMirrorFollowsMirroredFolders(t *testing.T) {
 		t.Errorf("Locked Mirror status = %q", status.Mirror)
 	}
 }
+
+func TestAMirrorAheadOfTheDriveIsLeftAlone(t *testing.T) {
+	v := newVault(t)
+	fake := newFakeBackend()
+	mirror := &storagetest.Backend{}
+	toContent, toJournal := mirror.Named(v.master.ContentStoreName()), mirror.Named(v.master.JournalStoreName())
+	put := func(store *storagetest.Store, name string) {
+		if _, err := store.Put(t.Context(), name, strings.NewReader("sealed"), 6); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(toJournal, "s-00000000000000000042") // the lost Storage Account's Journal
+	put(toContent, "chunk")
+	v.newBackend = func(keys.MasterKey) storage.Backend { return fake }
+	v.newMirror = func(keys.MasterKey) storage.Backend { return mirror }
+	if err := v.unlock(v.master.RecoveryPhrase(), "a"); err != nil {
+		t.Fatal(err)
+	}
+	<-fake.connected
+
+	eventually(t, "the Mirror to report it is ahead", func() bool { return strings.Contains(v.Status().Mirror, "keepsafe restore") })
+	if got := mirrored(t, toContent); !slices.Equal(got, []string{"chunk"}) {
+		t.Errorf("Mirror's Content Store now holds %v", got)
+	}
+	if got := mirrored(t, toJournal); len(got) != 1 {
+		t.Errorf("Mirror's Journal Store now holds %v", got)
+	}
+}

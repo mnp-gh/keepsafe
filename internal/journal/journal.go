@@ -271,3 +271,13 @@ func (journal *Journal) put(ctx context.Context, name string, sealed []byte) err
 	_, err = journal.store.Put(ctx, name, bytes.NewReader(sealed), int64(len(sealed)))
 	return err
 }
+
+// Newest is the sequence number of the newest record or Snapshot among a
+// Journal Store's objects, 0 for none.
+func Newest(objects []storage.Object) uint64 {
+	parsed := parseNames(objects)
+	if len(parsed) == 0 {
+		return 0
+	}
+	return parsed[len(parsed)-1].sequence
+}

@@ -19,6 +19,7 @@ import (
 	"keepsafe/internal/drive"
 	"keepsafe/internal/files"
 	"keepsafe/internal/guard"
+	"keepsafe/internal/journal"
 	"keepsafe/internal/keys"
 	"keepsafe/internal/mirror"
 	"keepsafe/internal/session"
@@ -34,8 +35,13 @@ const (
 	mirrorInterval = 5 * time.Minute
 )
 
-// ErrLocked means the operation needs an Unlocked Vault.
-var ErrLocked = errors.New("vault: Locked")
+var (
+	// ErrLocked means the operation needs an Unlocked Vault.
+	ErrLocked = errors.New("vault: Locked")
+	// ErrMirrorAhead means the Mirror holds Journal Records the drive
+	// doesn't, so it is left alone until `keepsafe restore` (ADR-0011).
+	ErrMirrorAhead = errors.New("the Mirror's Journal is ahead of the Storage Backend's; it is left untouched (run `keepsafe restore` if the Storage Account was lost)")
+)
 
 // Vault holds the Locked/Unlocked state and, while Unlocked, the Master Key.
 type Vault struct {
@@ -279,6 +285,9 @@ func (vault *Vault) keepMirror(ctx context.Context, backend storage.Backend, con
 				for {
 					behind, err := reconcile(connected, backend, contentName, journalName, opened, journal)
 					switch {
+					case err != nil && behind == 0:
+						log.Printf("Mirror: %v", err)
+						vault.setMirror(connected, "error: "+err.Error())
 					case err != nil:
 						log.Printf("Mirror: %v", err)
 						vault.setMirror(connected, fmt.Sprintf("%d behind, error: %v", behind, err))
@@ -310,7 +319,7 @@ func (vault *Vault) keepMirror(ctx context.Context, backend storage.Backend, con
 
 // reconcile is one pass: Chunks first, so a Journal Record in the Mirror
 // never refers to a Chunk that was skipped for want of time.
-func reconcile(ctx context.Context, backend storage.Backend, contentName, journalName string, opened *drive.Drive, journal storage.Store) (int, error) {
+func reconcile(ctx context.Context, backend storage.Backend, contentName, journalName string, opened *drive.Drive, journalStore storage.Store) (int, error) {
 	toContent, err := backend.Store(ctx, contentName)
 	if err != nil {
 		return 0, err
@@ -319,15 +328,25 @@ func reconcile(ctx context.Context, backend storage.Backend, contentName, journa
 	if err != nil {
 		return 0, err
 	}
+	// A Mirror ahead of the drive means the drive's Journal is missing or
+	// was replaced, as on a new Storage Account: reconciling would delete
+	// the Mirror, which may be all that's left of the drive.
+	listed, err := journalStore.List(ctx)
+	if err != nil {
+		return 0, err
+	}
+	mirroredJournal, err := toJournal.List(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if journal.Newest(mirroredJournal) > journal.Newest(listed) {
+		return 0, ErrMirrorAhead
+	}
 	behind, err := mirror.Reconcile(ctx, opened.Content, toContent, mirror.Chunks(opened.Index.MirroredVersions()))
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return behind, err
 	}
-	listed, listErr := journal.List(ctx)
-	if listErr != nil {
-		return behind, listErr
-	}
-	journalBehind, journalErr := mirror.Reconcile(ctx, journal, toJournal, mirror.All(listed))
+	journalBehind, journalErr := mirror.Reconcile(ctx, journalStore, toJournal, mirror.All(listed))
 	return behind + journalBehind, errors.Join(err, journalErr)
 }
 
