@@ -1,6 +1,6 @@
 // The Unlocked app: the Drive, Trash and More tabs, and every action on
 // an Entry.
-import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Camera } from "./Camera";
 import { plaintextSize, protectedSize, type Source } from "./crypto/keepsafe";
@@ -55,7 +55,6 @@ export function Drive({ session, onLocked, onLoggedOut }: { session: Session; on
 function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked: () => void; onLoggedOut: () => void }) {
   const owner = session.role === "owner";
   const [tab, setTab] = useState<Tab>(owner ? "drive" : "shared");
-  const [browsed, setBrowsed] = useState<"drive" | "shared">(owner ? "drive" : "shared"); // the space Trash follows
   const [driveTrail, setDriveTrail] = useState<Crumb[]>([{ id: "root", name: "Drive" }]);
   const [sharedTrail, setSharedTrail] = useState<Crumb[]>([sharedCrumb]);
   const [selected, setSelected] = useState<Set<string> | null>(null); // null outside Select mode
@@ -75,7 +74,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const notice = useNotice();
   const tabRef = useRef(tab);
   tabRef.current = tab;
-  const browsing = tab === "drive" || tab === "shared" ? tab : browsed;
+  const browsing = tab === "shared" ? "shared" : "drive";
   const trail = browsing === "shared" ? sharedTrail : driveTrail;
   const setTrail = browsing === "shared" ? setSharedTrail : setDriveTrail;
   const folder = trail[trail.length - 1];
@@ -119,11 +118,9 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   function openCompartment(compartment: Compartment) {
     history.pushState(null, "", `#/c/${compartment.id}`);
     setSharedTrail([sharedCrumb, { id: "root", name: compartment.name, space: compartment.id }]);
-    setBrowsed("shared");
   }
 
   function switchTab(next: Tab) {
-    if (next === "drive" || next === "shared") setBrowsed(next);
     setSelected(null);
     setTab(next);
   }
@@ -369,7 +366,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
             )}
           />
         )}
-        {tab === "trash" && <Trash session={here} spaceKey={spaceKey} title={space ? `Trash · ${space.name}` : "Trash"} />}
+        {tab === "trash" && <Trash session={session} />}
         {tab === "more" && <More session={session} onLocked={onLocked} onLoggedOut={onLoggedOut} />}
       </main>
 
@@ -933,20 +930,58 @@ function ClashPrompt({ question }: { question: ClashQuestion }) {
   );
 }
 
-function Trash({ session, spaceKey, title }: { session: Session; spaceKey: string; title: string }) {
+/** Every space's Trash on one page: the drive's first (the Owner's only), then each Compartment's that holds anything. */
+function Trash({ session }: { session: Session }) {
+  const compartments = useCompartments(session);
+  const spaces = [
+    ...(session.role === "owner" ? [{ key: "drive", name: "Drive", session: session.in() }] : []),
+    ...(compartments.data ?? []).map((compartment) => ({ key: compartment.id, name: compartment.name, session: session.in(compartment.id) })),
+  ];
+  const trashes = useQueries({ queries: spaces.map((space) => ({ queryKey: ["trash", space.key], queryFn: () => space.session.list("/trash") })) });
+  const loading = compartments.isPending || trashes.some((trash) => trash.isPending);
+  const shown = spaces.map((space, i) => ({ space, trash: trashes[i] })).filter(({ trash }) => trash.isError || !!trash.data?.length);
+
+  if (!shown.length)
+    return (
+      <>
+        <h1 className="section">Trash</h1>
+        {loading ? (
+          <ul className="rows" aria-busy="true" aria-label="Loading">
+            {[0, 1].map((i) => (
+              <li key={i} className="row skeleton" />
+            ))}
+          </ul>
+        ) : (
+          <p className="quiet empty">Trash is empty. Deleted files wait here for 30 days before they are gone for good.</p>
+        )}
+      </>
+    );
+  return (
+    <>
+      {shown.map(({ space, trash }) => (
+        <TrashSection key={space.key} session={space.session} name={space.name} trash={trash} />
+      ))}
+      <p className="quiet">
+        {session.role === "owner" ? "Tap an item to restore it." : "Tap something you added to restore it. Only the Owner can delete permanently."} Items are kept for 30 days.
+      </p>
+    </>
+  );
+}
+
+/** One space's Trash, with its own Empty Trash for the Owner. */
+function TrashSection({ session, name, trash }: { session: Session; name: string; trash: UseQueryResult<Entry[]> }) {
   const client = useQueryClient();
   const notice = useNotice();
   const [confirm, setConfirm] = useState<{ title: string; body: string; action: string; run: () => Promise<unknown> } | null>(null);
-  const trash = useQuery({ queryKey: ["trash", spaceKey], queryFn: () => session.list("/trash") });
   const owner = session.role === "owner";
   const act = (run: () => Promise<unknown>) => run().catch((err) => notice({ text: explain(err) })).finally(() => client.invalidateQueries());
 
   return (
     <>
       <Listing
-        title={title}
+        title={name}
         query={trash}
-        empty="Trash is empty. Deleted files wait here for 30 days before they are gone for good."
+        empty=""
         row={(entry) => (
           <Row
             session={session}
@@ -955,43 +990,39 @@ function Trash({ session, spaceKey, title }: { session: Session; spaceKey: strin
             onOpen={() => act(() => session.call("POST", `/entries/${entry.id}/restore`).then(() => notice({ text: `${entry.name} restored` })))}
             actions={
               owner && (
-              <button
-                className="row-more"
-                aria-label={`Delete ${entry.name} permanently`}
-                onClick={() =>
-                  setConfirm({
-                    title: `Delete ${entry.name} permanently?`,
-                    body: "It can't be restored afterwards, not even with the Recovery Phrase.",
-                    action: "Delete permanently",
-                    run: () => session.call("POST", `/entries/${entry.id}/purge`),
-                  })
-                }
-              >
-                <Icon name="trash" />
-              </button>
+                <button
+                  className="row-more"
+                  aria-label={`Delete ${entry.name} permanently`}
+                  onClick={() =>
+                    setConfirm({
+                      title: `Delete ${entry.name} permanently?`,
+                      body: "It can't be restored afterwards, not even with the Recovery Phrase.",
+                      action: "Delete permanently",
+                      run: () => session.call("POST", `/entries/${entry.id}/purge`),
+                    })
+                  }
+                >
+                  <Icon name="trash" />
+                </button>
               )
             }
           />
         )}
       />
-      {!!trash.data?.length && !owner && <p className="quiet">Tap something you added to restore it. Only the Owner can delete permanently. Items are kept for 30 days.</p>}
-      {!!trash.data?.length && owner && (
-        <>
-          <p className="quiet">Tap an item to restore it. Items are kept for 30 days.</p>
-          <button
-            className="button danger wide"
-            onClick={() =>
-              setConfirm({
-                title: "Empty the Trash?",
-                body: `${trash.data.length} items will be deleted permanently. They can't be restored afterwards.`,
-                action: "Empty Trash",
-                run: () => session.call("DELETE", "/trash"),
-              })
-            }
-          >
-            Empty Trash
-          </button>
-        </>
+      {owner && !!trash.data?.length && (
+        <button
+          className="button danger wide trash-empty"
+          onClick={() =>
+            setConfirm({
+              title: `Empty ${name}'s Trash?`,
+              body: `${trash.data!.length === 1 ? "1 item" : `${trash.data!.length} items`} will be deleted permanently. They can't be restored afterwards.`,
+              action: "Empty Trash",
+              run: () => session.call("DELETE", "/trash"),
+            })
+          }
+        >
+          Empty {name}'s Trash
+        </button>
       )}
       {confirm && <Confirm {...confirm} danger onConfirm={() => act(confirm.run)} onClose={() => setConfirm(null)} />}
     </>
