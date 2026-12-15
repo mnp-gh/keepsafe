@@ -93,7 +93,7 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"POST /compartments":                 "CreateCompartment",
 		"POST /compartments/list":            "ListCompartments",
 		"POST /compartments/c/guests":        "AddGuest c",
-		"POST /compartments/c/owner":         "HandCompartment c",
+		"POST /compartments/c/keeper":        "HandCompartment c",
 		"POST /copies":                       "Copy",
 		"DELETE /compartments/c":             "ShredCompartment c",
 	} {
@@ -121,11 +121,11 @@ func TestSealedAnswersAndRefusals(t *testing.T) {
 		t.Errorf("refused move = %d", rec.Code)
 	}
 	v = &fakeVault{fakeEntries: fakeEntries{err: fmt.Errorf("%w: PASSWORD_HASH_INVALID", vault.ErrHandRefused)}}
-	if rec := serve(Handler(v, app), uploadRequest("POST", "/compartments/c/owner", "", nil)); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "PASSWORD_HASH_INVALID") {
+	if rec := serve(Handler(v, app), uploadRequest("POST", "/compartments/c/keeper", "", nil)); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "PASSWORD_HASH_INVALID") {
 		t.Errorf("refused Hand = %d %q", rec.Code, rec.Body)
 	}
 	v = &fakeVault{fakeEntries: fakeEntries{err: vault.ErrOwned}}
-	if rec := serve(Handler(v, app), uploadRequest("POST", "/compartments/c/owner", "", nil)); rec.Code != http.StatusConflict {
+	if rec := serve(Handler(v, app), uploadRequest("POST", "/compartments/c/keeper", "", nil)); rec.Code != http.StatusConflict {
 		t.Errorf("owned Hand = %d", rec.Code)
 	}
 }

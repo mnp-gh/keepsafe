@@ -40,7 +40,7 @@ func TestCompartmentsAreCreatedSharedAndHanded(t *testing.T) {
 		t.Errorf("unknown Compartment = %v", err)
 	}
 
-	owner := "/compartments/" + created.ID + "/owner"
+	owner := "/compartments/" + created.ID + "/keeper"
 	hand := func(password string) error {
 		body := map[string]any{"email": "guest@example.com", "telegram": "@guest", "password": password}
 		return b.call(t, "POST", owner, body, func(r Request) ([]byte, error) { return v.HandCompartment(t.Context(), r, created.ID) }, nil)
@@ -165,6 +165,13 @@ func TestGuestsChangeOnlyWhatTheyAdded(t *testing.T) {
 		t.Errorf("Mirroring inside a Compartment = %v", err)
 	}
 
+	page := g.list(t, "root", nil, 10)
+	for _, listed := range page.Entries {
+		if want := map[string]string{"Owner can": "guest@example.com", "Owner's": ""}[listed.Name]; listed.AddedBy != want {
+			t.Errorf("%s added by %q, want %q", listed.Name, listed.AddedBy, want)
+		}
+	}
+
 	// The drive never shows the Compartment's Entries, and a stranger can't open it.
 	if page := v.browser(t).list(t, "root", nil, 10); len(page.Entries) != 0 {
 		t.Errorf("the drive lists %+v", page.Entries)
@@ -264,7 +271,7 @@ func TestShredFromTheApp(t *testing.T) {
 	// The Keeper may Shred too; the channels they own stay, emptied.
 	kept := shareWith(t, v, "Kept", "keeper@example.com")
 	o.in = kept
-	err := o.call(t, "POST", "/compartments/"+kept+"/owner", map[string]any{"email": "keeper@example.com", "telegram": "@keeper", "password": "2fa"}, func(r Request) ([]byte, error) {
+	err := o.call(t, "POST", "/compartments/"+kept+"/keeper", map[string]any{"email": "keeper@example.com", "telegram": "@keeper", "password": "2fa"}, func(r Request) ([]byte, error) {
 		return v.HandCompartment(t.Context(), r, kept)
 	}, nil)
 	if err != nil {

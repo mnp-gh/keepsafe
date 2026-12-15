@@ -325,6 +325,8 @@ Files-app rows. 64px, 16px gap between icon, text and seal; name in Body Text wi
 
 **Thumbnail.** A 40px square image (object-fit cover) in the icon column, square corners, a 1px Hairline frame and Pressed behind it while loading. The file icon stands in until it loads, if it fails, and always for protected files, which carry no thumbnail.
 
+**Compartment row.** A Compartment (ADR-0010) lists like a folder, with the strongbox mark (a box, its lid rule and a keyhole, same 1.5 stroke) in the icon column, "Compartment" as its meta line and, where a file's seal sits, its sharing word in Meta Muted: "Only you", "Shared with N" (N in tabular figures), or "Kept by <email>" ("Kept by you" for the Keeper), truncating at 40 percent of the row. Never a pill or a count badge.
+
 ### Seal (signature)
 The guilloche rosette and its word. One drawing, a rim plus six loops at a 0.7 stroke with an open centre. Stored draws it solid in Intaglio Ink; Staged draws it dashed (1.4 1.1) in Staged. The word always follows in Meta Muted.
 
@@ -335,10 +337,10 @@ Quiet ink-on-paper controls. 48px tall, 8px radius, 20px side padding, Label wei
 48px minimum, 12px padding, 1px Muted border, 8px radius, Sheet fill, 16px Body. Invalid swaps the border to Danger with Quiet error text below. Checkboxes are 20px with Intaglio Ink accent inside a 44px label row.
 
 ### Tabs and FAB
-Tab bar on Paper with a Hairline top rule; tabs are 56px, icon over 12px label, Muted when idle, Intaglio Ink and 650 when current. In selection mode the bar swaps to Move and Delete as inline icon-plus-label actions (Delete in Danger). The FAB is a 56px Intaglio Ink circle with a plus.
+Tab bar on Paper with a Hairline top rule; tabs are 56px, icon over 12px label, Muted when idle, Intaglio Ink and 650 when current. The Owner has Drive / Shared / Trash / More; a Guest has Files / Trash / More, with no Lock. Trash shows the open space's Trash, its section titled "Trash · <Compartment>". In selection mode the bar swaps to Move, Copy (the Owner's only) and Delete as inline icon-plus-label actions (Delete in Danger). The FAB is a 56px Intaglio Ink circle with a plus.
 
 ### Action sheet
-Rises from the bottom on a phone (16px top radius, 85dvh cap), centres at 720px and up. Sheet fill, Sheet title, then a full-bleed list of 52px sheet items in Intaglio Ink on Hairline rules. A destructive item stands 16px apart with its own top rule, in Danger. Confirms end in a right-aligned Cancel plus a button that names its action. The name-clash prompt (Replace / Keep Both / Skip, with "Apply to the remaining N") makes only the non-destructive Keep Both primary; Replace and Skip stay default.
+Rises from the bottom on a phone (16px top radius, 85dvh cap), centres at 720px and up. Sheet fill, Sheet title, then a full-bleed list of 52px sheet items in Intaglio Ink on Hairline rules. A destructive item stands 16px apart with its own top rule, in Danger. **Barred item:** an action the viewer may not take stays in the list, label and reason both in Muted, the reason in 13px on its own line beneath ("Only asha@… or the Owner can change this."), and pressing it does nothing; a barred destructive item is Muted too, never Danger. Typed-name confirms (Shred) keep the Danger button disabled until the name matches as file names compare. Confirms end in a right-aligned Cancel plus a button that names its action. The name-clash prompt (Replace / Keep Both / Skip, with "Apply to the remaining N") makes only the non-destructive Keep Both primary; Replace and Skip stay default.
 
 ### Notice
 One at a time, above the stack: Intaglio Ink ground, On Ink text, no shadow, 8px radius, 48px tall, optional underlined action (Undo) at 44px. Rises in 200ms and leaves after 6 seconds.

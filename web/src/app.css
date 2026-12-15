@@ -94,6 +94,7 @@ body {
 }
 button,
 input,
+select,
 textarea {
   font: inherit;
   color: inherit;
@@ -438,6 +439,7 @@ code {
 }
 
 input:not([type="checkbox"]),
+select,
 textarea {
   width: 100%;
   min-height: 48px;
@@ -455,6 +457,11 @@ textarea {
 label {
   font-weight: 600;
   font-size: 14px;
+}
+select {
+  appearance: none;
+  padding-right: 40px;
+  background: var(--sheet) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke='%237d8a85' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 12px center;
 }
 input[aria-invalid="true"],
 textarea[aria-invalid="true"] {
@@ -695,6 +702,38 @@ textarea[aria-invalid="true"] {
 }
 .sheet-item:active {
   background: var(--pressed);
+}
+/* An action the viewer may not take: still listed, in Muted, with why underneath. */
+.sheet-item[aria-disabled="true"],
+.sheet-item.danger[aria-disabled="true"] {
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  padding-block: 8px;
+  color: var(--muted);
+  cursor: default;
+}
+.sheet-item[aria-disabled="true"]:active {
+  background: none;
+}
+.sheet-reason {
+  font-size: 13px;
+  line-height: 16px;
+}
+/* Who a Compartment is shared with: printed words in Muted, like a seal's. */
+.sharing {
+  flex-shrink: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--muted);
+}
+.guests .row {
+  min-height: 56px;
+  padding: 8px 16px;
 }
 /* Add: the File Password switch, then three printed icons on one hairline-ruled strip. */
 .add-protect {

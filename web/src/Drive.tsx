@@ -1,23 +1,28 @@
 // The Unlocked app: the Drive, Trash and More tabs, and every action on
 // an Entry.
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Camera } from "./Camera";
 import { plaintextSize, protectedSize, type Source } from "./crypto/keepsafe";
 import { download } from "./download";
-import { GatewayError, type Entry, type OnClash, type Protection, type Session, type Version } from "./gateway";
+import { GatewayError, type Compartment, type Copied, type Entry, type OnClash, type Protection, type Session, type Version } from "./gateway";
 import { More } from "./More";
 import { PasswordSheet, type PasswordQuestion } from "./Password";
 import { Player } from "./Player";
+import { Barred, NewCompartment, SharedList, sameEmail, useCompartments } from "./Shared";
 import { plaintext, protect, unlockFile, type Stored } from "./protection";
 import { makeThumbnail, mediaType, thumbnailURL } from "./thumbnails";
 import { Confirm, Header, Icon, Notices, Seal, Sheet, explain, formatDate, formatSize, useNotice } from "./ui";
 
-type Tab = "drive" | "trash" | "more";
+type Tab = "drive" | "shared" | "trash" | "more";
 interface Crumb {
-  id: string; // "root" for the drive's root
+  id: string; // "root" for a space's root
   name: string;
+  space?: string; // on a Compartment's root: its ID
 }
+
+/** The first crumb of the Shared tab: its list of Compartments. */
+const sharedCrumb: Crumb = { id: "shared", name: "Shared" };
 
 /** A clash prompt waiting for the Owner's answer. */
 interface ClashQuestion {
@@ -48,12 +53,17 @@ export function Drive({ session, onLocked, onLoggedOut }: { session: Session; on
 }
 
 function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked: () => void; onLoggedOut: () => void }) {
-  const [tab, setTab] = useState<Tab>("drive");
-  const [trail, setTrail] = useState<Crumb[]>([{ id: "root", name: "Drive" }]);
+  const owner = session.role === "owner";
+  const [tab, setTab] = useState<Tab>(owner ? "drive" : "shared");
+  const [browsed, setBrowsed] = useState<"drive" | "shared">(owner ? "drive" : "shared"); // the space Trash follows
+  const [driveTrail, setDriveTrail] = useState<Crumb[]>([{ id: "root", name: "Drive" }]);
+  const [sharedTrail, setSharedTrail] = useState<Crumb[]>([sharedCrumb]);
   const [selected, setSelected] = useState<Set<string> | null>(null); // null outside Select mode
   const [clash, setClash] = useState<ClashQuestion | null>(null);
   const [full, setFull] = useState(false); // the Gateway answered 507 and nothing has saved since
   const [moving, setMoving] = useState<Entry[] | null>(null);
+  const [copying, setCopying] = useState<Entry[] | null>(null);
+  const [making, setMaking] = useState(false); // naming a new Compartment
   const [adding, setAdding] = useState(false);
   const [upload, setUpload] = useState<{ name: string; sent: number; size: number; left: number } | null>(null);
   const [password, setPassword] = useState<PasswordQuestion | null>(null);
@@ -63,17 +73,37 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const pickedPassword = useRef<string>(undefined); // the File Password for the files being picked, if any
   const client = useQueryClient();
   const notice = useNotice();
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  const browsing = tab === "drive" || tab === "shared" ? tab : browsed;
+  const trail = browsing === "shared" ? sharedTrail : driveTrail;
+  const setTrail = browsing === "shared" ? setSharedTrail : setDriveTrail;
   const folder = trail[trail.length - 1];
+  const space = trail.find((crumb) => crumb.space); // the open Compartment's root, if any
+  const spaceKey = space?.space ?? "drive";
+  const here = useMemo(() => session.in(space?.space), [session, space?.space]); // the Files API of the open space
+  const atList = browsing === "shared" && !space; // the Shared tab's list of Compartments
+  const spaces = useCompartments(session);
+
+  // A Guest with one Compartment goes straight into it.
+  const enteredOnly = useRef(false);
+  useEffect(() => {
+    if (owner || enteredOnly.current || spaces.data?.length !== 1) return;
+    enteredOnly.current = true;
+    openCompartment(spaces.data[0]);
+  }, [owner, spaces.data]);
 
   // Folders are history entries carrying only their ID; names stay in memory, so a reload starts at the root.
   useEffect(() => {
     if (location.hash) history.replaceState(null, "", location.pathname);
     const back = () => {
-      const id = location.hash.match(/^#\/f\/(.+)$/)?.[1] ?? "root";
-      setTrail((trail) => {
-        const at = trail.findIndex((crumb) => crumb.id === id);
+      const folderID = location.hash.match(/^#\/f\/(.+)$/)?.[1];
+      const compartmentID = location.hash.match(/^#\/c\/(.+)$/)?.[1];
+      const cut = (trail: Crumb[]) => {
+        const at = trail.findIndex((crumb) => (folderID ? crumb.id === folderID : crumb.space === compartmentID));
         return at >= 0 ? trail.slice(0, at + 1) : trail.slice(0, 1);
-      });
+      };
+      (tabRef.current === "shared" ? setSharedTrail : setDriveTrail)(cut);
       setSelected(null);
     };
     addEventListener("popstate", back);
@@ -83,7 +113,18 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   function open(entry: Entry) {
     history.pushState(null, "", `#/f/${entry.id}`);
     setTrail((trail) => [...trail, { id: entry.id, name: entry.name }]);
-    setTab("drive");
+  }
+
+  function openCompartment(compartment: Compartment) {
+    history.pushState(null, "", `#/c/${compartment.id}`);
+    setSharedTrail([sharedCrumb, { id: "root", name: compartment.name, space: compartment.id }]);
+    setBrowsed("shared");
+  }
+
+  function switchTab(next: Tab) {
+    if (next === "drive" || next === "shared") setBrowsed(next);
+    setSelected(null);
+    setTab(next);
   }
 
   const refresh = () => client.invalidateQueries();
@@ -145,9 +186,9 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
 
   /** A Version's plaintext, asking for its File Password if it has one; null if cancelled. */
   async function readable(stored: Stored, isProtected: boolean, name: string): Promise<Source | null> {
-    if (!isProtected) return plaintext(session, stored);
-    const protection = await unlockFile(session, stored, (wrong) => askPassword("open", name, wrong));
-    return protection && plaintext(session, stored, protection);
+    if (!isProtected) return plaintext(here, stored);
+    const protection = await unlockFile(here, stored, (wrong) => askPassword("open", name, wrong));
+    return protection && plaintext(here, stored, protection);
   }
 
   const ops: FileOps = {
@@ -177,7 +218,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
         const size = protection ? protectedSize(source.size) : source.size;
         await each([entry], [], async () => {
           setUpload({ name: entry.name, sent: 0, size, left: 1 });
-          const created = await session.upload(
+          const created = await here.upload(
             source,
             { parent: "", name: entry.name, size, entry: entry.id, base: entry.version, on_clash: "", protected: !!protection },
             (sent) => setUpload((upload) => upload && { ...upload, sent }),
@@ -207,7 +248,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
       const size = protection ? protectedSize(file.size) : file.size;
       setUpload({ name: file.name, sent: 0, size, left: files.length - done });
       const thumbnail = protection ? undefined : await makeThumbnail(file);
-      const created = await session.upload(
+      const created = await here.upload(
         file,
         { parent, name: file.name, size, on_clash: onClash, protected: !!protection, thumbnail },
         (sent) => setUpload((upload) => upload && { ...upload, sent }),
@@ -220,22 +261,43 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   }
 
   async function remove(entries: Entry[]) {
-    for (const entry of entries) await session.call("DELETE", `/entries/${entry.id}`).catch((err) => notice({ text: `${entry.name}: ${explain(err)}` }));
+    for (const entry of entries) await here.call("DELETE", `/entries/${entry.id}`).catch((err) => notice({ text: `${entry.name}: ${explain(err)}` }));
     refresh();
     notice({
       text: entries.length === 1 ? `${entries[0].name} moved to Trash` : `${entries.length} items moved to Trash`,
       action: {
         label: "Undo",
         run: () =>
-          Promise.all(entries.map((entry) => session.call("POST", `/entries/${entry.id}/restore`)))
+          Promise.all(entries.map((entry) => here.call("POST", `/entries/${entry.id}/restore`)))
             .catch((err) => notice({ text: explain(err) }))
             .finally(refresh),
       },
     });
   }
 
-  const listing = useQuery({ queryKey: ["children", folder.id], queryFn: () => session.list(`/entries/${folder.id}/children`), enabled: tab === "drive" });
-  const selecting = selected !== null && tab === "drive";
+  /** Copies entries into a folder of another space, in the background. */
+  async function copyTo(entries: Entry[], target: { space?: string; name: string; folder: string }) {
+    let started = 0;
+    const leftOut: string[] = [];
+    await each(entries, ["keep_both", "skip"], async (entry, onClash) => {
+      const copied = (await session.in().call<Copied>("POST", "/copies", {
+        from: { compartment: space?.space ?? "", entry: entry.id },
+        to: { compartment: target.space ?? "", parent: parentID(target.folder) },
+        on_clash: onClash,
+      }))!;
+      leftOut.push(...copied.left_out);
+      if (!copied.skipped) started++;
+    });
+    if (!started) return;
+    const what = entries.length === 1 ? entries[0].name : `${started} items`;
+    notice({
+      text: `Copying ${what} to ${target.name} in the background.${leftOut.length ? ` ${leftOut.length === 1 ? "1 file was" : `${leftOut.length} files were`} left out: not Stored yet.` : ""}`,
+    });
+  }
+
+  const browsingFiles = (tab === "drive" || tab === "shared") && !atList;
+  const listing = useQuery({ queryKey: ["children", spaceKey, folder.id], queryFn: () => here.list(`/entries/${folder.id}/children`), enabled: browsingFiles });
+  const selecting = selected !== null && browsingFiles;
   const chosen = (listing.data ?? []).filter((entry) => selected?.has(entry.id));
 
   return (
@@ -243,14 +305,14 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
       <Header
         locked={false}
         actions={
-          tab === "drive" && (
+          browsingFiles && (
             <button className="band-action" onClick={() => setSelected(selecting ? null : new Set())}>
               {selecting ? "Done" : "Select"}
             </button>
           )
         }
       >
-        {tab === "drive" && (
+        {(tab === "drive" || tab === "shared") && (
           <nav className="crumbs" aria-label="Folders">
             {trail.map((crumb, i) =>
               i === trail.length - 1 ? (
@@ -271,11 +333,12 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
       </Header>
 
       <main className="page">
-        {tab === "drive" && (
+        {atList && tab === "shared" && <SharedList session={session} onOpen={openCompartment} />}
+        {browsingFiles && (
           <Listing
             title={folder.name}
             query={listing}
-            empty="Nothing here yet. Upload files or make a folder with the + button."
+            empty={space ? "Nothing here yet. Upload files or make a folder with the + button; every Guest sees what you add." : "Nothing here yet. Upload files or make a folder with the + button."}
             row={(entry) => (
               <Row
                 key={entry.id}
@@ -286,18 +349,36 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
                   if (entry.folder) return open(entry);
                   ops.open({ entry: entry.id, version: entry.version!, size: entry.size }, entry.protected, entry.name);
                 }}
-                session={session}
-                actions={selecting ? undefined : <EntryActions session={session} entry={entry} each={each} ops={ops} onMove={() => setMoving([entry])} onDelete={() => remove([entry])} />}
+                session={here}
+                actions={
+                  selecting ? undefined : (
+                    <EntryActions
+                      session={here}
+                      entry={entry}
+                      inCompartment={!!space}
+                      each={each}
+                      ops={ops}
+                      onMove={() => setMoving([entry])}
+                      onCopy={() => setCopying([entry])}
+                      onDelete={() => remove([entry])}
+                    />
+                  )
+                }
               />
             )}
           />
         )}
-        {tab === "trash" && <Trash session={session} />}
+        {tab === "trash" && <Trash session={here} spaceKey={spaceKey} title={space ? `Trash · ${space.name}` : "Trash"} />}
         {tab === "more" && <More session={session} onLocked={onLocked} onLoggedOut={onLoggedOut} />}
       </main>
 
-      {tab === "drive" && !selecting && (
+      {browsingFiles && !selecting && (
         <button className="fab" aria-label="Upload or make a folder" onClick={() => setAdding(true)}>
+          <Icon name="plus" />
+        </button>
+      )}
+      {atList && tab === "shared" && owner && (
+        <button className="fab" aria-label="New Compartment" onClick={() => setMaking(true)}>
           <Icon name="plus" />
         </button>
       )}
@@ -324,6 +405,11 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           <button className="tab" disabled={!chosen.length} onClick={() => setMoving(chosen)}>
             Move <span className="number">{chosen.length || ""}</span>
           </button>
+          {owner && (
+            <button className="tab" disabled={!chosen.length} onClick={() => setCopying(chosen)}>
+              Copy <span className="number">{chosen.length || ""}</span>
+            </button>
+          )}
           <button className="tab danger" disabled={!chosen.length} onClick={() => (remove(chosen), setSelected(new Set()))}>
             <Icon name="trash" />
             Delete <span className="number">{chosen.length || ""}</span>
@@ -331,14 +417,20 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
         </nav>
       ) : (
         <nav className="tabs" aria-label="Main">
-          {(
-            [
-              ["drive", "folder", "Drive"],
-              ["trash", "trash", "Trash"],
-              ["more", "more", "More"],
-            ] as const
+          {(owner
+            ? ([
+                ["drive", "folder", "Drive"],
+                ["shared", "compartment", "Shared"],
+                ["trash", "trash", "Trash"],
+                ["more", "more", "More"],
+              ] as const)
+            : ([
+                ["shared", "compartment", "Files"],
+                ["trash", "trash", "Trash"],
+                ["more", "more", "More"],
+              ] as const)
           ).map(([name, icon, label]) => (
-            <button key={name} className="tab" aria-current={tab === name ? "page" : undefined} onClick={() => setTab(name)}>
+            <button key={name} className="tab" aria-current={tab === name ? "page" : undefined} onClick={() => switchTab(name)}>
               <Icon name={icon} />
               {label}
             </button>
@@ -366,23 +458,41 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
             askPassword("set", "what you take").then((given) => given && setCamera({ password: given }));
           }}
           onFolder={(name) =>
-            each([{ name }], ["keep_both", "skip"], (item, onClash) => session.call("POST", `/entries/${folder.id}/folders`, { name: item.name, on_clash: onClash }))
+            each([{ name }], ["keep_both", "skip"], (item, onClash) => here.call("POST", `/entries/${folder.id}/folders`, { name: item.name, on_clash: onClash }))
           }
         />
       )}
       {moving && (
-        <MovePicker
-          session={session}
-          count={moving.length}
+        <FolderPicker
+          session={here}
+          spaceKey={spaceKey}
+          root={space?.name ?? "Drive"}
+          title={`Move ${moving.length === 1 ? "1 item" : `${moving.length} items`} to…`}
+          action="Move here"
           onClose={() => setMoving(null)}
           onPick={(target) => {
             const entries = moving;
             setMoving(null);
             setSelected(null);
-            each(entries, ["keep_both", "skip"], (entry, onClash) => session.call("POST", `/entries/${entry.id}/move`, { parent: parentID(target), on_clash: onClash }));
+            each(entries, ["keep_both", "skip"], (entry, onClash) => here.call("POST", `/entries/${entry.id}/move`, { parent: parentID(target), on_clash: onClash }));
           }}
         />
       )}
+      {copying && (
+        <CopyPicker
+          session={session}
+          from={space?.space}
+          count={copying.length}
+          onClose={() => setCopying(null)}
+          onPick={(target) => {
+            const entries = copying;
+            setCopying(null);
+            setSelected(null);
+            copyTo(entries, target);
+          }}
+        />
+      )}
+      {making && <NewCompartment session={session} onClose={() => setMaking(false)} />}
       {clash && <ClashPrompt question={clash} />}
       {password && <PasswordSheet question={password} />}
       {playing && <Player {...playing} onClose={() => setPlaying(null)} />}
@@ -476,8 +586,34 @@ function Thumbnail({ session, entry }: { session: Session; entry: Entry }) {
 
 type Each = <T extends { name: string }>(items: T[], choices: OnClash[], run: (item: T, onClash: OnClash) => Promise<unknown>) => Promise<void>;
 
-function EntryActions({ session, entry, each, ops, onMove, onDelete }: { session: Session; entry: Entry; each: Each; ops: FileOps; onMove: () => void; onDelete: () => void }) {
+/** Why a Guest can't change an Entry, or "" if they can. */
+function barred(session: Session, entry: Entry): string {
+  if (session.role === "owner" || sameEmail(entry.added_by, session.identity)) return "";
+  return entry.added_by ? `Only ${entry.added_by} or the Owner can change this.` : "Only the Owner can change this.";
+}
+
+function EntryActions(props: {
+  session: Session;
+  entry: Entry;
+  inCompartment: boolean;
+  each: Each;
+  ops: FileOps;
+  onMove: () => void;
+  onCopy: () => void;
+  onDelete: () => void;
+}) {
+  const { session, entry, inCompartment, each, ops, onMove, onCopy, onDelete } = props;
   const [sheet, setSheet] = useState<"menu" | "rename" | "versions" | null>(null);
+  const reason = barred(session, entry);
+  // An action only whoever added the Entry, or the Owner, may take.
+  const theirs = (label: string, run: () => void, danger?: boolean) =>
+    reason ? (
+      <Barred key={label} label={label} reason={reason} danger={danger} />
+    ) : (
+      <button key={label} className={danger ? "sheet-item danger" : "sheet-item"} onClick={run}>
+        {label}
+      </button>
+    );
   const client = useQueryClient();
   const notice = useNotice();
   const close = () => setSheet(null);
@@ -503,12 +639,15 @@ function EntryActions({ session, entry, each, ops, onMove, onDelete }: { session
                 Download
               </button>
             )}
-            <button className="sheet-item" onClick={() => setSheet("rename")}>
-              Rename
-            </button>
-            <button className="sheet-item" onClick={() => (close(), onMove())}>
-              Move
-            </button>
+            {theirs("Rename", () => setSheet("rename"))}
+            {theirs("Move", () => (close(), onMove()))}
+            {session.role === "owner" ? (
+              <button className="sheet-item" onClick={() => (close(), onCopy())}>
+                Copy to…
+              </button>
+            ) : (
+              <Barred label="Copy to…" reason="Only the Owner copies between the drive and Compartments." />
+            )}
             {!entry.folder && (
               <button className="sheet-item" onClick={() => setSheet("versions")}>
                 Versions
@@ -517,26 +656,18 @@ function EntryActions({ session, entry, each, ops, onMove, onDelete }: { session
             {!entry.folder &&
               (entry.protected ? (
                 <>
-                  <button className="sheet-item" onClick={() => (close(), ops.password(entry, "change"))}>
-                    Change File Password
-                  </button>
-                  <button className="sheet-item" onClick={() => (close(), ops.password(entry, "remove"))}>
-                    Remove File Password
-                  </button>
+                  {theirs("Change File Password", () => (close(), ops.password(entry, "change")))}
+                  {theirs("Remove File Password", () => (close(), ops.password(entry, "remove")))}
                 </>
               ) : (
-                <button className="sheet-item" onClick={() => (close(), ops.password(entry, "add"))}>
-                  Add File Password
-                </button>
+                theirs("Add File Password", () => (close(), ops.password(entry, "add")))
               ))}
-            {entry.folder && (
+            {entry.folder && !inCompartment && (
               <button className="sheet-item" onClick={mirror}>
                 {entry.mirror ? "Stop mirroring" : "Mirror this folder"}
               </button>
             )}
-            <button className="sheet-item danger" onClick={() => (close(), onDelete())}>
-              Move to Trash
-            </button>
+            {theirs("Move to Trash", () => (close(), onDelete()), true)}
           </div>
         </Sheet>
       )}
@@ -656,7 +787,7 @@ function Versions({ session, entry, ops, onClose }: { session: Session; entry: E
               <button className="button small" onClick={() => ops.open({ entry: entry.id, version: version.id, size: version.size }, version.protected, entry.name, true)}>
                 Download
               </button>
-              {i > 0 && (
+              {i > 0 && session.role === "owner" && (
                 <button
                   className="button small"
                   onClick={() =>
@@ -673,20 +804,32 @@ function Versions({ session, entry, ops, onClose }: { session: Session; entry: E
           </li>
         ))}
       </ul>
-      <p className="quiet">Versions are kept for 30 days.</p>
+      <p className="quiet">Versions are kept for 30 days.{session.role !== "owner" && " Only the Owner can restore an earlier one."}</p>
     </Sheet>
   );
 }
 
-function MovePicker({ session, count, onPick, onClose }: { session: Session; count: number; onPick: (folder: string) => void; onClose: () => void }) {
-  const [trail, setTrail] = useState<Crumb[]>([{ id: "root", name: "Drive" }]);
+/** Picks a folder of one space: Move's and Copy's destination. onUp leaves the space's root. */
+function FolderPicker(props: {
+  session: Session;
+  spaceKey: string;
+  root: string;
+  title: string;
+  action: string;
+  onPick: (folder: string) => void;
+  onClose: () => void;
+  onUp?: () => void;
+}) {
+  const { session, spaceKey, root, title, action, onPick, onClose, onUp } = props;
+  const [trail, setTrail] = useState<Crumb[]>([{ id: "root", name: root }]);
   const here = trail[trail.length - 1];
-  const folders = useQuery({ queryKey: ["children", here.id], queryFn: () => session.list(`/entries/${here.id}/children`) });
+  const folders = useQuery({ queryKey: ["children", spaceKey, here.id], queryFn: () => session.list(`/entries/${here.id}/children`) });
+  const up = trail.length > 1 ? () => setTrail(trail.slice(0, -1)) : onUp;
   return (
-    <Sheet title={`Move ${count === 1 ? "1 item" : `${count} items`} to…`} onClose={onClose}>
+    <Sheet title={title} onClose={onClose}>
       <div className="picker-head">
-        {trail.length > 1 && (
-          <button className="icon-button" aria-label="Up one folder" onClick={() => setTrail(trail.slice(0, -1))}>
+        {up && (
+          <button className="icon-button" aria-label={trail.length > 1 ? "Up one folder" : "Back to the spaces"} onClick={up}>
             <Icon name="back" />
           </button>
         )}
@@ -712,7 +855,61 @@ function MovePicker({ session, count, onPick, onClose }: { session: Session; cou
           Cancel
         </button>
         <button className="button primary" onClick={() => onPick(here.id)}>
-          Move here
+          {action}
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
+/** Picks where a copy goes: another space first (the drive or a Compartment), then a folder in it. */
+function CopyPicker(props: {
+  session: Session;
+  from?: string; // the Compartment copied from; none for the drive
+  count: number;
+  onPick: (target: { space?: string; name: string; folder: string }) => void;
+  onClose: () => void;
+}) {
+  const { session, from, count, onPick, onClose } = props;
+  const spaces = useCompartments(session);
+  const [target, setTarget] = useState<{ space?: string; name: string } | null>(null);
+  const title = `Copy ${count === 1 ? "1 item" : `${count} items`} to…`;
+  if (target)
+    return (
+      <FolderPicker
+        session={session.in(target.space)}
+        spaceKey={target.space ?? "drive"}
+        root={target.name}
+        title={title}
+        action="Copy here"
+        onUp={() => setTarget(null)}
+        onPick={(folder) => onPick({ ...target, folder })}
+        onClose={onClose}
+      />
+    );
+  const choices = [...(from ? [{ space: undefined, name: "Drive" }] : []), ...(spaces.data ?? []).filter((c) => c.id !== from).map((c) => ({ space: c.id, name: c.name }))];
+  return (
+    <Sheet title={title} onClose={onClose}>
+      {spaces.isPending && <p className="quiet">Loading…</p>}
+      {spaces.isError && <p className="error">{explain(spaces.error)}</p>}
+      {spaces.data && !choices.length && <p className="sheet-body quiet">There is nowhere else to copy to yet. Make a Compartment on the Shared tab first.</p>}
+      <ul className="rows picker">
+        {choices.map((choice) => (
+          <li key={choice.space ?? "drive"} className="row">
+            <button className="row-main" onClick={() => setTarget(choice)}>
+              <Icon name={choice.space ? "compartment" : "folder"} />
+              <span className="row-text">
+                <span className="row-name">{choice.name}</span>
+              </span>
+              <Icon name="chevron" size={20} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="quiet">Copies are made in the background, without decrypting anything. Files still uploading are left out.</p>
+      <div className="sheet-actions">
+        <button className="button" onClick={onClose}>
+          Cancel
         </button>
       </div>
     </Sheet>
@@ -746,17 +943,18 @@ function ClashPrompt({ question }: { question: ClashQuestion }) {
   );
 }
 
-function Trash({ session }: { session: Session }) {
+function Trash({ session, spaceKey, title }: { session: Session; spaceKey: string; title: string }) {
   const client = useQueryClient();
   const notice = useNotice();
   const [confirm, setConfirm] = useState<{ title: string; body: string; action: string; run: () => Promise<unknown> } | null>(null);
-  const trash = useQuery({ queryKey: ["trash"], queryFn: () => session.list("/trash") });
+  const trash = useQuery({ queryKey: ["trash", spaceKey], queryFn: () => session.list("/trash") });
+  const owner = session.role === "owner";
   const act = (run: () => Promise<unknown>) => run().catch((err) => notice({ text: explain(err) })).finally(() => client.invalidateQueries());
 
   return (
     <>
       <Listing
-        title="Trash"
+        title={title}
         query={trash}
         empty="Trash is empty. Deleted files wait here for 30 days before they are gone for good."
         row={(entry) => (
@@ -766,6 +964,7 @@ function Trash({ session }: { session: Session }) {
             entry={entry}
             onOpen={() => act(() => session.call("POST", `/entries/${entry.id}/restore`).then(() => notice({ text: `${entry.name} restored` })))}
             actions={
+              owner && (
               <button
                 className="row-more"
                 aria-label={`Delete ${entry.name} permanently`}
@@ -780,11 +979,13 @@ function Trash({ session }: { session: Session }) {
               >
                 <Icon name="trash" />
               </button>
+              )
             }
           />
         )}
       />
-      {!!trash.data?.length && (
+      {!!trash.data?.length && !owner && <p className="quiet">Tap something you added to restore it. Only the Owner can delete permanently. Items are kept for 30 days.</p>}
+      {!!trash.data?.length && owner && (
         <>
           <p className="quiet">Tap an item to restore it. Items are kept for 30 days.</p>
           <button

@@ -72,6 +72,15 @@ describe("Session", () => {
     expect(fake.calls).toEqual(["POST /session", "POST /entries/root/children", "POST /session", "POST /entries/root/children"]);
   });
 
+  it("scopes calls to a Compartment while sharing one session", async () => {
+    const fake = gateway(() => ({ entries: [], cursor: null }));
+    const session = newSession();
+    await session.open();
+    await session.in("c1").list("/entries/root/children");
+    await session.in().list("/entries/root/children");
+    expect(fake.calls).toEqual(["POST /session", "POST /compartments/c1/entries/root/children", "POST /entries/root/children"]);
+  });
+
   it("resumes an upload from the Gateway's offset after a Part fails", async () => {
     const file = new Uint8Array(UPLOAD_PART_SIZE + 10).map((_, i) => i % 251);
     const received: Uint8Array[] = [];

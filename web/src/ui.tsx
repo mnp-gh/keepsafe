@@ -17,6 +17,8 @@ const paths = {
   upload: <path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M4 14v6h16v-6" />,
   camera: <path d="M3 8h4l2-3h6l2 3h4v11H3zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" />,
   newFolder: <path d="M3 6.5h6l2 2h10v10H3zM12 11v5M9.5 13.5h5" />,
+  // A strongbox: a Compartment, the part of the drive the Owner shares.
+  compartment: <path d="M4 5.5h16v14H4zM4 9.5h16M12 16a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM12 16v1.5" />,
 };
 
 export function Icon({ name, size = 24 }: { name: keyof typeof paths; size?: number }) {
@@ -147,6 +149,8 @@ export function explain(err: unknown): string {
       return "The Gateway is still loading the drive. Try again in a moment.";
     case 400:
       return message.includes("name") ? "That name can't be used: it must not be empty, . or .., contain /, or run past 255 bytes." : message;
+    case 403:
+      return "Only the Owner, or the Guest who added it, can do that.";
     case 404:
       return "That item is gone. It may have been moved or deleted elsewhere.";
     case 409:

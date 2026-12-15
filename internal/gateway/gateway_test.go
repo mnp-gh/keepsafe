@@ -167,7 +167,7 @@ func TestRoutesByRole(t *testing.T) {
 		"POST /compartments/c/entries/root/children", "POST /compartments/c/uploads", "HEAD /compartments/c/uploads/u",
 		"GET /compartments/c/entries/e/versions/v", "DELETE /compartments/c/entries/e", "DELETE /compartments/c"}
 	ownerOnly := []string{"POST /unlock", "GET /unlock-key", "POST /lock", "POST /entries/root/children", "POST /uploads",
-		"GET /entries/e/versions/v", "POST /compartments", "POST /compartments/c/guests", "POST /compartments/c/owner", "POST /copies", "DELETE /nowhere"}
+		"GET /entries/e/versions/v", "POST /compartments", "POST /compartments/c/guests", "POST /compartments/c/keeper", "POST /copies", "DELETE /nowhere"}
 	reaches := func(email, route string) bool {
 		method, path, _ := strings.Cut(route, " ")
 		return serveAs(email, Handler(&fakeVault{}, app), httptest.NewRequest(method, path, nil)).Code != http.StatusForbidden

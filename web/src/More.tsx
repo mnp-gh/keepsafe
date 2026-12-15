@@ -1,4 +1,5 @@
-// The More tab: the Gateway's state, the pinned fingerprints, Log out and Lock.
+// The More tab: the Gateway's state, the pinned fingerprints, Log out and,
+// for the Owner, Lock.
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { status, type Session } from "./gateway";
@@ -10,6 +11,7 @@ export function More({ session, onLocked, onLoggedOut }: { session: Session; onL
   const notice = useNotice();
   const gateway = useQuery({ queryKey: ["status"], queryFn: status, refetchInterval: 10_000 });
   const waiting = <span className="quiet">{gateway.isError ? `Can't ask: ${explain(gateway.error)}` : "Checking…"}</span>;
+  const owner = session.role === "owner";
 
   return (
     <>
@@ -32,20 +34,34 @@ export function More({ session, onLocked, onLoggedOut }: { session: Session; onL
       <dl className="facts">
         <dt>Transport key</dt>
         <dd>{pinned("transport") ? <Fingerprint value={pinned("transport")!} /> : "Not pinned yet"}</dd>
-        <dt>Unlock Key</dt>
-        <dd>{pinned("unlock") ? <Fingerprint value={pinned("unlock")!} /> : "Pinned the next time you Unlock"}</dd>
+        {owner && (
+          <>
+            <dt>Unlock Key</dt>
+            <dd>{pinned("unlock") ? <Fingerprint value={pinned("unlock")!} /> : "Pinned the next time you Unlock"}</dd>
+          </>
+        )}
       </dl>
 
       <h2 className="section">This browser</h2>
+      <dl className="facts">
+        <dt>Signed in as</dt>
+        <dd>
+          {session.identity} <span className="quiet">· {owner ? "Owner" : "Guest"}</span>
+        </dd>
+      </dl>
       <div className="stack">
         <button className="button wide" onClick={() => session.end().then(onLoggedOut)}>
           Log out
         </button>
         <p className="quiet">Ends this browser's session. The Gateway stays Unlocked.</p>
-        <button className="button danger wide" onClick={() => setLocking(true)}>
-          Lock the Gateway
-        </button>
-        <p className="quiet">Ends every session and wipes the keys from the Gateway.</p>
+        {owner && (
+          <>
+            <button className="button danger wide" onClick={() => setLocking(true)}>
+              Lock the Gateway
+            </button>
+            <p className="quiet">Ends every session and wipes the keys from the Gateway.</p>
+          </>
+        )}
       </div>
       {locking && (
         <Confirm
