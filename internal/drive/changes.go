@@ -55,13 +55,13 @@ func (drive *Drive) record(ctx context.Context, changes []journal.Change) error 
 	return nil
 }
 
-// referencedChunks is the refs of every Chunk a Version in the Index refers
-// to. Restored Versions share Chunks, so a Chunk goes only when no Version
+// referencedChunks is the refs of every Chunk and thumbnail a Version in
+// the Index refers to. Restored Versions share Chunks, so a Chunk goes only when no Version
 // is left that uses it.
 func (drive *Drive) referencedChunks() map[string]bool {
 	referenced := map[string]bool{}
 	for _, version := range drive.Index.Versions() {
-		for _, chunk := range version.Chunks {
+		for _, chunk := range version.Objects() {
 			referenced[chunk.Ref] = true
 		}
 	}

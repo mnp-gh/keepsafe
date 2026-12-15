@@ -23,7 +23,7 @@ func open(t *testing.T, dir string, key keys.MasterKey) *Staging {
 
 func stage(t *testing.T, staging *Staging, key keys.MasterKey, version Version, plaintext []byte) Version {
 	t.Helper()
-	upload, err := staging.Begin(key, version, int64(len(plaintext)))
+	upload, err := staging.Begin(key, version, int64(len(plaintext)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestManifestIsSealedUnderTheStagingKey(t *testing.T) {
 
 func TestUncommittedUploadsAreDeletedOnOpen(t *testing.T) {
 	dir, key := t.TempDir(), keys.NewMasterKey()
-	upload, err := open(t, dir, key).Begin(key, Version{Entry: "f", New: true}, 10)
+	upload, err := open(t, dir, key).Begin(key, Version{Entry: "f", New: true}, 10, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,17 +100,17 @@ func TestBeginRefusesOverTheCapCountingUploadsInProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := staging.Begin(key, Version{Entry: "a", New: true}, size)
+	first, err := staging.Begin(key, Version{Entry: "a", New: true}, size, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	stage(t, staging, key, Version{Entry: "b", New: true}, make([]byte, size))
-	if _, err := staging.Begin(key, Version{Entry: "c", New: true}, 1); !errors.Is(err, ErrFull) {
+	if _, err := staging.Begin(key, Version{Entry: "c", New: true}, 1, nil); !errors.Is(err, ErrFull) {
 		t.Fatalf("over the cap: %v, want ErrFull", err)
 	}
 
 	first.Abort() // frees its reservation
-	if _, err := staging.Begin(key, Version{Entry: "c", New: true}, size); err != nil {
+	if _, err := staging.Begin(key, Version{Entry: "c", New: true}, size, nil); err != nil {
 		t.Errorf("after an Abort: %v", err)
 	}
 }
@@ -150,13 +150,13 @@ func TestRenameMoveAndDiscardEditOnlyStagedFiles(t *testing.T) {
 func TestClosedStagingTakesNothing(t *testing.T) {
 	dir, key := t.TempDir(), keys.NewMasterKey()
 	staging := open(t, dir, key)
-	upload, _ := staging.Begin(key, Version{Entry: "f", New: true}, 1)
+	upload, _ := staging.Begin(key, Version{Entry: "f", New: true}, 1, nil)
 	upload.Write([]byte("x"))
 	staging.Close()
 	if err := upload.Commit(); !errors.Is(err, ErrClosed) {
 		t.Errorf("Commit after Close: %v", err)
 	}
-	if _, err := staging.Begin(key, Version{Entry: "g", New: true}, 1); !errors.Is(err, ErrClosed) {
+	if _, err := staging.Begin(key, Version{Entry: "g", New: true}, 1, nil); !errors.Is(err, ErrClosed) {
 		t.Errorf("Begin after Close: %v", err)
 	}
 }

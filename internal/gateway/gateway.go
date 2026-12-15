@@ -41,6 +41,7 @@ type Sessions interface {
 // Files is what the file handlers need.
 type Files interface {
 	Download(ctx context.Context, request vault.DownloadRequest) (vault.Download, error)
+	Thumbnail(ctx context.Context, request vault.DownloadRequest) ([]byte, error)
 }
 
 // Vault is everything the Gateway asks of; *vault.Vault implements it.
@@ -66,6 +67,7 @@ func Handler(v Vault, app fs.FS) http.Handler {
 	mux.HandleFunc("POST /session", sessions.open)
 	mux.HandleFunc("DELETE /session", sessions.end)
 	mux.HandleFunc("GET /entries/{entry}/versions/{version}", files.download)
+	mux.HandleFunc("GET /entries/{entry}/versions/{version}/thumbnail", files.thumbnail)
 	mux.HandleFunc("POST /uploads", uploads.create)
 	mux.HandleFunc("HEAD /uploads/{upload}", uploads.offset)
 	mux.HandleFunc("PATCH /uploads/{upload}", uploads.part)

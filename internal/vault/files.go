@@ -4,14 +4,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"slices"
 	"time"
 
 	"keepsafe/internal/content"
+	"keepsafe/internal/files"
 	"keepsafe/internal/index"
 	"keepsafe/internal/journal"
 	"keepsafe/internal/seal"
 	"keepsafe/internal/session"
+	"keepsafe/internal/storage"
 	"keepsafe/internal/transport"
 )
 
@@ -138,6 +141,36 @@ func (vault *Vault) Download(ctx context.Context, request DownloadRequest) (Down
 		err = sealing.Close()
 	}
 	return Download{Start: start, Length: length, Size: version.Size, Sealed: sealed.Bytes()}, err
+}
+
+// Thumbnail answers a Version's thumbnail, Staged or Stored, sealed for the
+// session and the request like a download of its first byte.
+func (vault *Vault) Thumbnail(ctx context.Context, request DownloadRequest) ([]byte, error) {
+	session, err := vault.open(request.Session, request.Email)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(session.secret)
+	vault.mu.Lock()
+	masterKey := vault.masterKey()
+	vault.mu.Unlock()
+	thumbnail, err := session.files.Thumbnail(ctx, masterKey, journal.EntryID(request.Entry), request.Version)
+	clear(masterKey[:])
+	if errors.Is(err, files.ErrNotFound) || errors.Is(err, content.ErrNoThumbnail) || errors.Is(err, storage.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	var sealed bytes.Buffer
+	sealing, err := transport.SealDownload(&sealed, session.secret, request.Path, request.Version, 0)
+	if err == nil {
+		_, err = sealing.Write(thumbnail)
+	}
+	if err == nil {
+		err = sealing.Close()
+	}
+	return sealed.Bytes(), err
 }
 
 // clamp fits a range to a Version of size bytes and to MaxDownload. An

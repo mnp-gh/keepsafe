@@ -13,6 +13,7 @@ import (
 	"syscall/js"
 
 	"keepsafe/internal/keys"
+	"keepsafe/internal/protect"
 	"keepsafe/internal/transport"
 )
 
@@ -26,6 +27,26 @@ func main() {
 		}),
 		"wrapRecoveryPhrase": fn(func(args []js.Value) (any, error) {
 			return transport.WrapRecoveryPhrase(bytes(args[0]), args[1].String(), args[2].String())
+		}),
+		"protectHeader": fn(func(args []js.Value) (any, error) {
+			return protect.NewHeader(), nil
+		}),
+		"protectKey": fn(func(args []js.Value) (any, error) {
+			return protect.Key(args[0].String(), bytes(args[1]))
+		}),
+		"protectSeal": fn(func(args []js.Value) (any, error) {
+			segments, err := protect.Segments(bytes(args[0]), bytes(args[1]))
+			if err != nil {
+				return nil, err
+			}
+			return segments.Seal(uint64(args[2].Float()), bytes(args[3]), args[4].Bool())
+		}),
+		"protectOpen": fn(func(args []js.Value) (any, error) {
+			segments, err := protect.Segments(bytes(args[0]), bytes(args[1]))
+			if err != nil {
+				return nil, err
+			}
+			return segments.Open(uint64(args[2].Float()), bytes(args[3]), args[4].Bool())
 		}),
 		"sealUploadPart": fn(func(args []js.Value) (any, error) {
 			return transport.SealUploadPart(bytes(args[0]), args[1].String(), int64(args[2].Float()), bytes(args[3]))

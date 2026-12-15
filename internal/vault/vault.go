@@ -194,7 +194,7 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	if vault.cache != nil { // a crash between a Purge and its cache removal leaves nothing behind
 		referenced := map[string]bool{}
 		for _, version := range append(opened.Index.Versions(), stagedVersions...) {
-			for _, chunk := range version.Chunks {
+			for _, chunk := range version.Objects() {
 				referenced[chunk.Ref] = true
 			}
 		}

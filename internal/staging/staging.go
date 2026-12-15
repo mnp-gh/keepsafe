@@ -8,6 +8,7 @@
 //
 //	manifest                 the sealed Staging Manifest
 //	<version ID>/<number>    each sealed Chunk
+//	<version ID>/thumbnail   its sealed thumbnail, if it has one
 package staging
 
 import (
@@ -54,7 +55,7 @@ type Version struct {
 
 func (version Version) sealedSize() int64 {
 	var size int64
-	for _, chunk := range version.Chunks {
+	for _, chunk := range version.Objects() {
 		size += chunk.Size
 	}
 	return size
@@ -145,6 +146,25 @@ func (staging *Staging) Chunk(versionID string, number int) (*os.File, error) {
 
 func (staging *Staging) chunkPath(versionID string, number int) string {
 	return filepath.Join(staging.dir, versionID, strconv.Itoa(number))
+}
+
+// Thumbnail opens a Staged Version's sealed thumbnail.
+func (staging *Staging) Thumbnail(versionID string) (*os.File, error) {
+	return os.Open(filepath.Join(staging.dir, versionID, "thumbnail"))
+}
+
+// UploadedThumbnail records where a thumbnail was uploaded.
+func (staging *Staging) UploadedThumbnail(versionID string, ref string) error {
+	return staging.edit(func(versions []Version) ([]Version, error) {
+		at := slices.IndexFunc(versions, func(version Version) bool { return version.ID == versionID })
+		if at < 0 {
+			return nil, ErrNotFound
+		}
+		thumbnail := *versions[at].Thumbnail
+		thumbnail.Ref = ref
+		versions[at].Thumbnail = &thumbnail
+		return versions, nil
+	})
 }
 
 // Uploaded records where a Chunk was uploaded, so a restart does not upload
@@ -286,21 +306,25 @@ func writeFile(path string, data []byte) error {
 	return os.Rename(file.Name(), path)
 }
 
-// Begin starts Staging a Version of size bytes. Its content is sealed as it
-// is written; Commit adds it to the Staging Manifest. version says what it
-// is; its content fields are filled in here. Begin refuses with ErrFull if
-// the Version would take Staging over its cap, counting uploads in progress.
-func (staging *Staging) Begin(masterKey keys.MasterKey, version Version, size int64) (*Upload, error) {
-	upload := &Upload{staging: staging}
+// Begin starts Staging a Version of size bytes, with thumbnail unless it is
+// empty. Its content is sealed as it is written; Commit adds it to the
+// Staging Manifest. version says what it is; its content fields other than
+// Protected are filled in here. Begin refuses with ErrFull if the Version
+// would take Staging over its cap, counting uploads in progress.
+func (staging *Staging) Begin(masterKey keys.MasterKey, version Version, size int64, thumbnail []byte) (*Upload, error) {
+	if len(thumbnail) > content.MaxThumbnail {
+		return nil, content.ErrThumbnailTooLarge
+	}
+	upload := &Upload{staging: staging, protected: version.Protected}
 	writer, err := content.NewWriter(masterKey, size, upload.create)
 	if err != nil {
 		return nil, err
 	}
 	version.Version = writer.Version()
+	version.Protected = upload.protected
 	upload.version, upload.writer = version, writer
 
 	staging.mu.Lock()
-	defer staging.mu.Unlock()
 	switch {
 	case staging.key == nil:
 		err = ErrClosed
@@ -309,19 +333,38 @@ func (staging *Staging) Begin(masterKey keys.MasterKey, version Version, size in
 	default:
 		err = os.Mkdir(filepath.Join(staging.dir, version.ID), 0o700)
 	}
+	if err == nil {
+		staging.reserved += version.sealedSize()
+	}
+	staging.mu.Unlock()
 	if err != nil {
 		writer.Close() // wipes the Data Key
 		return nil, err
 	}
-	staging.reserved += version.sealedSize()
+	if len(thumbnail) > 0 {
+		file, err := upload.createFile("thumbnail")
+		if err == nil {
+			err = writer.SealThumbnail(thumbnail, file)
+		}
+		if err != nil {
+			upload.Abort()
+			return nil, err
+		}
+		staging.mu.Lock()
+		staging.reserved += writer.Version().Thumbnail.Size
+		staging.mu.Unlock()
+		upload.version.Version = writer.Version()
+		upload.version.Protected = upload.protected
+	}
 	return upload, nil
 }
 
 // Upload is a Version being Staged.
 type Upload struct {
-	staging *Staging
-	version Version
-	writer  *content.Writer
+	staging   *Staging
+	version   Version
+	writer    *content.Writer
+	protected bool
 }
 
 // Entry is the Entry the Version is of.
@@ -337,6 +380,7 @@ func (upload *Upload) Commit() error {
 	err := upload.writer.Close()
 	if err == nil {
 		upload.version.Version = upload.writer.Version() // now with its hash
+		upload.version.Protected = upload.protected
 		upload.version.Staged = time.Now()
 		err = upload.staging.edit(func(versions []Version) ([]Version, error) {
 			return append(versions, upload.version), nil
@@ -361,7 +405,11 @@ func (upload *Upload) Abort() {
 
 // create opens the file a Chunk is sealed into.
 func (upload *Upload) create(number int) (io.WriteCloser, error) {
-	file, err := os.OpenFile(upload.staging.chunkPath(upload.version.ID, number), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	return upload.createFile(strconv.Itoa(number))
+}
+
+func (upload *Upload) createFile(name string) (io.WriteCloser, error) {
+	file, err := os.OpenFile(filepath.Join(upload.staging.dir, upload.version.ID, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return nil, err
 	}

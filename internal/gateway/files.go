@@ -83,6 +83,24 @@ func (h fileHandlers) download(w http.ResponseWriter, r *http.Request) {
 	w.Write(download.Sealed)
 }
 
+// thumbnail sends a Version's thumbnail, sealed like a download from 0.
+func (h fileHandlers) thumbnail(w http.ResponseWriter, r *http.Request) {
+	sealed, err := h.vault.Thumbnail(r.Context(), vault.DownloadRequest{
+		Session: r.Header.Get(sessionHeader),
+		Email:   auth.Owner(r).Email,
+		Entry:   r.PathValue("entry"),
+		Version: r.PathValue("version"),
+		Path:    r.URL.Path,
+	})
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(sealed)
+}
+
 // fail answers with the status for a Vault error.
 func fail(w http.ResponseWriter, err error) {
 	status := http.StatusBadGateway // reading from or writing to the Storage Backend

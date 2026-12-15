@@ -72,6 +72,11 @@ func (f *fakeVault) Download(_ context.Context, request vault.DownloadRequest) (
 	return f.download, f.downloadErr
 }
 
+func (f *fakeVault) Thumbnail(_ context.Context, request vault.DownloadRequest) ([]byte, error) {
+	f.requested = request
+	return f.download.Sealed, f.downloadErr
+}
+
 func (f *fakeVault) CreateUpload(request vault.Request) (vault.Created, error) {
 	f.request = request
 	return f.created, f.uploadErr
@@ -244,6 +249,21 @@ func TestDownloadStatuses(t *testing.T) {
 		if want == http.StatusServiceUnavailable && rec.Header().Get("Retry-After") == "" {
 			t.Error("no Retry-After while the Index rebuilds")
 		}
+	}
+}
+
+func TestThumbnailAsksTheVault(t *testing.T) {
+	v := &fakeVault{download: vault.Download{Sealed: []byte("sealed jpeg")}}
+	request := httptest.NewRequest("GET", "/entries/e/versions/v/thumbnail", nil)
+	request.Header.Set(sessionHeader, "abc")
+	rec := serve(Handler(v, app), request)
+	want := vault.DownloadRequest{Session: "abc", Email: owner, Entry: "e", Version: "v", Path: "/entries/e/versions/v/thumbnail"}
+	if rec.Code != http.StatusOK || rec.Body.String() != "sealed jpeg" || v.requested != want {
+		t.Fatalf("= %d %q, asked %+v", rec.Code, rec.Body, v.requested)
+	}
+	v.downloadErr = vault.ErrNotFound
+	if rec := serve(Handler(v, app), httptest.NewRequest("GET", "/entries/e/versions/v/thumbnail", nil)); rec.Code != http.StatusNotFound {
+		t.Errorf("no thumbnail = %d, want 404", rec.Code)
 	}
 }
 
