@@ -33,6 +33,7 @@ type Compartments interface {
 	// IsGuest says whether email is a Guest of any Compartment.
 	IsGuest(email string) bool
 	Copy(ctx context.Context, request vault.Request) ([]byte, error)
+	ShredCompartment(ctx context.Context, request vault.Request, id string) ([]byte, error)
 }
 
 // compartmentRoutes adds the Compartment routes: listing through guests,
@@ -49,6 +50,10 @@ func compartmentRoutes(owner, guests func(string, http.HandlerFunc), v Compartme
 	}))
 	owner("POST /compartments/{id}/owner", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.HandCompartment(r.Context(), q, r.PathValue("id"))
+	}))
+	// The Vault lets only the Owner and the Keeper through.
+	guests("DELETE /compartments/{id}", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.ShredCompartment(r.Context(), q, r.PathValue("id"))
 	}))
 	// A copy is Stored in the background, so it answers 202.
 	owner("POST /copies", sealedWith(http.StatusAccepted, func(r *http.Request, q vault.Request) ([]byte, error) {

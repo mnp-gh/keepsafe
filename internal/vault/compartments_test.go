@@ -2,11 +2,15 @@ package vault
 
 import (
 	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"keepsafe/internal/journal"
+	"keepsafe/internal/storage"
 	"keepsafe/internal/transport"
 )
 
@@ -228,4 +232,87 @@ func TestWhoeverSavedLastMayChangeAFile(t *testing.T) {
 	if err := g.call(t, "POST", "/entries/root/children", map[string]any{}, func(r Request) ([]byte, error) { return v.ListChildren(r, "root") }, &page); err != nil || len(page.Entries) != 1 || !strings.HasSuffix(page.Entries[0].Name, ".txt") {
 		t.Errorf("Guest's listing = %+v, %v", page, err)
 	}
+}
+
+func TestShredFromTheApp(t *testing.T) {
+	v, fake := unlockWithDrive(t)
+	fake.Password = "2fa"
+	id := shareWith(t, v, "Album", "guest@example.com")
+	shred := func(b browser, typed string) error {
+		return b.call(t, "DELETE", "/compartments/"+id, map[string]any{"name": typed}, func(r Request) ([]byte, error) {
+			return v.ShredCompartment(t.Context(), r, id)
+		}, nil)
+	}
+	o, g := v.browser(t), v.browserAs(t, "guest@example.com")
+	o.in, g.in = id, id
+	if err := shred(g, "Album"); !errors.Is(err, ErrForbidden) {
+		t.Errorf("a Guest who isn't the Keeper = %v", err)
+	}
+	if err := shred(o, "Albun"); !errors.Is(err, ErrConflict) {
+		t.Errorf("a mistyped name = %v", err)
+	}
+	if err := shred(o, "album"); err != nil {
+		t.Fatal(err)
+	}
+	if v.IsGuest("guest@example.com") || len(fake.Names()) != 2 { // only the drive's own Stores
+		t.Errorf("after the Shred: Guest %v, Stores %q", v.IsGuest("guest@example.com"), fake.Names())
+	}
+	if _, err := os.Stat(filepath.Join(v.compartmentsDir, id)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("local directory left: %v", err)
+	}
+
+	// The Keeper may Shred too; the channels they own stay, emptied.
+	kept := shareWith(t, v, "Kept", "keeper@example.com")
+	o.in = kept
+	err := o.call(t, "POST", "/compartments/"+kept+"/owner", map[string]any{"email": "keeper@example.com", "telegram": "@keeper", "password": "2fa"}, func(r Request) ([]byte, error) {
+		return v.HandCompartment(t.Context(), r, kept)
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := v.browserAs(t, "keeper@example.com")
+	k.in = kept
+	err = k.call(t, "DELETE", "/compartments/"+kept, map[string]any{"name": "Kept"}, func(r Request) ([]byte, error) {
+		return v.ShredCompartment(t.Context(), r, kept)
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if objects, _ := fake.Named("Kept · Journal").List(t.Context()); len(objects) != 0 {
+		t.Errorf("the Keeper's Journal channel holds %d objects", len(objects))
+	}
+}
+
+func TestAShredInTelegramIsNoticed(t *testing.T) {
+	v, fake := unlockWithDrive(t)
+	id := shareWith(t, v, "Album", "guest@example.com")
+	for _, info := range mustStores(t, fake) {
+		if info.Title == "Album · Journal" {
+			fake.Remove(info.ID) // the Keeper deletes the Journal channel
+		}
+	}
+	// The next write fails, which sets off the check.
+	b := v.browser(t)
+	b.call(t, "POST", "/compartments/"+id+"/guests", map[string]any{"email": "late@example.com"}, func(r Request) ([]byte, error) {
+		return v.AddGuest(t.Context(), r, id)
+	}, nil)
+	for deadline := time.Now().Add(5 * time.Second); v.IsGuest("guest@example.com"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the Shred was never noticed")
+		}
+	}
+	for deadline := time.Now().Add(5 * time.Second); len(fake.Names()) != 2; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("Stores left: %q", fake.Names())
+		}
+	}
+}
+
+func mustStores(t *testing.T, fake *fakeBackend) []storage.StoreInfo {
+	t.Helper()
+	infos, err := fake.Stores(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return infos
 }

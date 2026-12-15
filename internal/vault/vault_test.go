@@ -42,16 +42,17 @@ func newVault(t *testing.T) *testVault {
 		t.Fatal(err)
 	}
 	dir := stagingDir(t)
-	v := &testVault{master: key, unlockKey: unlockKey, clock: time.Unix(1_000_000, 0), staging: dir}
+	v := &testVault{master: key, unlockKey: unlockKey, clock: time.Unix(1_000_000, 0), staging: filepath.Join(dir, "staging")}
 	v.Vault = New(Config{
 		KeyCheck:  keyCheck,
 		UnlockKey: func() (hpke.PrivateKey, error) { return v.unlockKey, nil },
 		NewStaging: func(key keys.MasterKey, compartment string) (*staging.Staging, error) {
 			if compartment != "" {
-				return staging.Open(filepath.Join(dir+"-compartments", compartment), 1<<30, key)
+				return staging.Open(filepath.Join(dir, "compartments", compartment, "staging"), 1<<30, key)
 			}
-			return staging.Open(dir, 1<<30, key)
+			return staging.Open(filepath.Join(dir, "staging"), 1<<30, key)
 		},
+		CompartmentsDir: filepath.Join(dir, "compartments"),
 	})
 	v.now = func() time.Time { return v.clock }
 	t.Cleanup(v.Lock)

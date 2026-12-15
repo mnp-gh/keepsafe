@@ -17,7 +17,7 @@ func TestSharing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, _, _ := backend.Create(ctx, "Photos")
+	second, secondStore, _ := backend.Create(ctx, "Photos")
 	if first.ID == second.ID {
 		t.Fatal("two Stores with one title share an ID")
 	}
@@ -39,11 +39,23 @@ func TestSharing(t *testing.T) {
 		t.Fatalf("second Hand = %v, want ErrRefused", err)
 	}
 
-	backend.Drop(first.ID)
+	if err := backend.Drop(ctx, first.ID); !errors.Is(err, storage.ErrRefused) {
+		t.Fatalf("Drop of a handed Store = %v, want ErrRefused", err)
+	}
+	if err := backend.Drop(ctx, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backend.Open(ctx, second.ID); !errors.Is(err, storage.ErrStoreGone) {
+		t.Fatalf("Open after Drop = %v", err)
+	}
+	if _, err := secondStore.List(ctx); !errors.Is(err, storage.ErrStoreGone) {
+		t.Fatalf("List of a removed Store = %v", err)
+	}
+	backend.Remove(first.ID)
 	if _, err := backend.Open(ctx, first.ID); !errors.Is(err, storage.ErrStoreGone) {
-		t.Fatalf("Open after Drop = %v, want ErrStoreGone", err)
+		t.Fatalf("Open after Remove = %v, want ErrStoreGone", err)
 	}
 	if err := backend.Hand(ctx, first.ID, "@other", "2fa"); !errors.Is(err, storage.ErrStoreGone) {
-		t.Fatalf("Hand after Drop = %v, want ErrStoreGone", err)
+		t.Fatalf("Hand after Remove = %v, want ErrStoreGone", err)
 	}
 }

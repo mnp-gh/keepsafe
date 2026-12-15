@@ -62,6 +62,10 @@ type Sharing interface {
 	// account's own, needed by the backend to confirm; it is not kept. A
 	// refusal wraps ErrRefused.
 	Hand(ctx context.Context, id, to, password string) error
+	// Drop deletes a Store this account still owns, with everything in it.
+	// One handed to another account gives ErrRefused; a missing one
+	// ErrStoreGone.
+	Drop(ctx context.Context, id string) error
 }
 
 // Object is one stored object.

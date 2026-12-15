@@ -20,6 +20,7 @@ type Store struct {
 	Now func() time.Time
 
 	mu        sync.Mutex
+	gone      bool     // its Backend removed it
 	objects   []object // oldest first
 	lastRef   int
 	bytesRead int64
@@ -47,6 +48,9 @@ func (store *Store) Put(_ context.Context, name string, data io.Reader, size int
 
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	if store.gone {
+		return "", storage.ErrStoreGone
+	}
 	store.lastRef++
 	ref := strconv.Itoa(store.lastRef)
 	store.objects = append(store.objects, object{ref, name, body, now()})
@@ -56,6 +60,9 @@ func (store *Store) Put(_ context.Context, name string, data io.Reader, size int
 func (store *Store) Get(_ context.Context, ref string, offset, length int64) ([]byte, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	if store.gone {
+		return nil, storage.ErrStoreGone
+	}
 	position := store.find(ref)
 	if position < 0 {
 		return nil, storage.ErrNotFound
@@ -71,6 +78,9 @@ func (store *Store) Get(_ context.Context, ref string, offset, length int64) ([]
 func (store *Store) Delete(_ context.Context, refs ...string) error {
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	if store.gone {
+		return storage.ErrStoreGone
+	}
 	store.objects = slices.DeleteFunc(store.objects, func(o object) bool {
 		return slices.Contains(refs, o.ref)
 	})
@@ -80,11 +90,20 @@ func (store *Store) Delete(_ context.Context, refs ...string) error {
 func (store *Store) List(context.Context) ([]storage.Object, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	if store.gone {
+		return nil, storage.ErrStoreGone
+	}
 	var list []storage.Object
 	for _, o := range store.objects {
 		list = append(list, storage.Object{Ref: o.ref, Name: o.name, Size: int64(len(o.data)), Created: o.created})
 	}
 	return list, nil
+}
+
+func (store *Store) vanish() {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	store.gone, store.objects = true, nil
 }
 
 // Data returns an object's stored bytes, or nil if it is gone.

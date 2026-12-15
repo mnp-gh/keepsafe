@@ -163,3 +163,36 @@ func (vault *Vault) guestOf(id string, body guestBody) (*space, string, error) {
 	}
 	return nil, "", ErrNotFound
 }
+
+// ShredCompartment destroys a Compartment, for the Owner or its Keeper, once
+// they have typed its name (ADR-0010): its Journal Store first, then its
+// Content Store, and everything this Gateway keeps of it. Channels the
+// Storage Account still owns are deleted; handed ones are emptied.
+func (vault *Vault) ShredCompartment(ctx context.Context, request Request, id string) ([]byte, error) {
+	var body compartmentBody
+	return vault.respond(request, &body, func(opened) (any, error) {
+		vault.mu.Lock()
+		sharing := vault.sharing
+		var found *space
+		for _, listed := range vault.compartments {
+			if listed.ID == id {
+				found = listed
+			}
+		}
+		vault.mu.Unlock()
+		if found == nil {
+			return nil, ErrNotFound
+		}
+		if !request.Owner {
+			keeper, kept := found.Keeper()
+			if !kept || !strings.EqualFold(keeper.Email, request.Email) {
+				return nil, ErrForbidden
+			}
+		}
+		if !name.Same(body.Name, found.Name()) {
+			return nil, ErrConflict
+		}
+		vault.dropSpace(found)
+		return nil, found.Shred(ctx, sharing, vault.compartmentsDir)
+	})
+}

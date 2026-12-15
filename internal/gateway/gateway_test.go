@@ -165,7 +165,7 @@ func TestRoutesByRole(t *testing.T) {
 	everyone := []string{"GET /status", "GET /identity", "GET /keepsafe.wasm"}
 	guests := []string{"GET /transport-key", "POST /session", "DELETE /session", "POST /compartments/list",
 		"POST /compartments/c/entries/root/children", "POST /compartments/c/uploads", "HEAD /compartments/c/uploads/u",
-		"GET /compartments/c/entries/e/versions/v", "DELETE /compartments/c/entries/e"}
+		"GET /compartments/c/entries/e/versions/v", "DELETE /compartments/c/entries/e", "DELETE /compartments/c"}
 	ownerOnly := []string{"POST /unlock", "GET /unlock-key", "POST /lock", "POST /entries/root/children", "POST /uploads",
 		"GET /entries/e/versions/v", "POST /compartments", "POST /compartments/c/guests", "POST /compartments/c/owner", "POST /copies", "DELETE /nowhere"}
 	reaches := func(email, route string) bool {

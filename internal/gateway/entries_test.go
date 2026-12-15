@@ -68,6 +68,9 @@ func (f *fakeEntries) AddGuest(_ context.Context, _ vault.Request, id string) ([
 }
 func (f *fakeEntries) IsGuest(email string) bool                           { return email == guest }
 func (f *fakeEntries) Copy(context.Context, vault.Request) ([]byte, error) { return f.did("Copy") }
+func (f *fakeEntries) ShredCompartment(_ context.Context, _ vault.Request, id string) ([]byte, error) {
+	return f.did("ShredCompartment", id)
+}
 func (f *fakeEntries) HandCompartment(_ context.Context, _ vault.Request, id string) ([]byte, error) {
 	return f.did("HandCompartment", id)
 }
@@ -92,6 +95,7 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"POST /compartments/c/guests":        "AddGuest c",
 		"POST /compartments/c/owner":         "HandCompartment c",
 		"POST /copies":                       "Copy",
+		"DELETE /compartments/c":             "ShredCompartment c",
 	} {
 		v := &fakeVault{}
 		method, path, _ := strings.Cut(route, " ")
