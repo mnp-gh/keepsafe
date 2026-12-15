@@ -522,6 +522,37 @@ textarea[aria-invalid="true"] {
   padding-left: 0;
   min-width: 0;
 }
+/* File Passwords set this session: a name and its Copy, hairline between. */
+.kept {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--hair);
+}
+.sheet .kept {
+  margin: 0 -16px;
+}
+.kept li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--hair);
+}
+.kept-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kept-actions {
+  padding: 16px;
+}
+.sheet .kept-actions {
+  padding: 16px 0 8px;
+}
 .page:not(.form) > .quiet {
   padding: 8px 16px 16px;
 }

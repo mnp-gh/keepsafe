@@ -7,7 +7,7 @@ import { plaintextSize, protectedSize, type Source } from "./crypto/keepsafe";
 import { download } from "./download";
 import { GatewayError, asking, type Compartment, type Copied, type Entry, type OnClash, type Protection, type Session, type Version } from "./gateway";
 import { More } from "./More";
-import { PasswordSheet, UploadSheet, type PasswordQuestion } from "./Password";
+import { KeptPasswords, PasswordSheet, UploadSheet, type Kept, type PasswordQuestion } from "./Password";
 import { Player } from "./Player";
 import { Barred, NewCompartment, SharedList, sameEmail, useCompartments } from "./Shared";
 import { plaintext, protect, unlockFile, type Stored } from "./protection";
@@ -66,6 +66,8 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const [adding, setAdding] = useState(false);
   const [upload, setUpload] = useState<{ name: string; sent: number; size: number; left: number } | null>(null);
   const [password, setPassword] = useState<PasswordQuestion | null>(null);
+  const [kept, setKept] = useState<Kept[]>([]); // File Passwords set this session, newest first; gone on Lock or reload
+  const [seeingKept, setSeeingKept] = useState(false);
   const [playing, setPlaying] = useState<{ name: string; type: string; source: Source } | null>(null);
   const [camera, setCamera] = useState(false);
   const [pending, setPending] = useState<File[] | null>(null); // picked or captured, waiting for the File Password choice
@@ -164,6 +166,16 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
     refresh();
   }
 
+  /** Lists a File Password just set for names, and says whether it reached the clipboard. */
+  function keep(names: string[], given: string, copied: Promise<void>) {
+    setKept((earlier) => [...names.map((name) => ({ name, password: given })), ...earlier]);
+    const action = { label: "See list", run: () => setSeeingKept(true) };
+    copied.then(
+      () => notice({ text: "Your File Password is in the clipboard. Save it somewhere safe.", action }),
+      () => notice({ text: "Couldn't copy your File Password. Write it down now: it can't be recovered.", action }),
+    );
+  }
+
   /** Asks for a File Password to set or to open a file with; null means cancelled. */
   const askPassword = (kind: PasswordQuestion["kind"], name: string, wrong = false) =>
     new Promise<string | null>((resolve) =>
@@ -173,10 +185,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
         wrong,
         answer: (given, copied) => {
           setPassword(null);
-          copied?.then(
-            () => notice({ text: "Your File Password is in the clipboard. Save it somewhere safe." }),
-            () => notice({ text: "Couldn't copy your File Password. Write it down now: it can't be recovered." }),
-          );
+          if (given && copied) keep([name], given, copied);
           resolve(given);
         },
       }),
@@ -367,7 +376,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           />
         )}
         {tab === "trash" && <Trash session={session} />}
-        {tab === "more" && <More session={session} onLocked={onLocked} onLoggedOut={onLoggedOut} />}
+        {tab === "more" && <More session={session} onLocked={onLocked} onLoggedOut={onLoggedOut} kept={kept} onClearKept={() => setKept([])} />}
       </main>
 
       {browsingFiles && !selecting && (
@@ -480,6 +489,11 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
       {making && <NewCompartment session={session} onClose={() => setMaking(false)} />}
       {clash && <ClashPrompt question={clash} />}
       {password && <PasswordSheet question={password} />}
+      {seeingKept && (
+        <Sheet title="This session's File Passwords" onClose={() => setSeeingKept(false)}>
+          <KeptPasswords kept={kept} onClear={() => (setKept([]), setSeeingKept(false))} />
+        </Sheet>
+      )}
       {playing && <Player {...playing} onClose={() => setPlaying(null)} />}
       {camera && <Camera onDone={(files) => (setCamera(false), setPending(files))} onClose={() => setCamera(false)} />}
       {pending && (
@@ -491,10 +505,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           onUpload={(given, copied) => {
             const files = pending;
             setPending(null);
-            copied?.then(
-              () => notice({ text: "Your File Password is in the clipboard. Save it somewhere safe." }),
-              () => notice({ text: "Couldn't copy your File Password. Write it down now: it can't be recovered." }),
-            );
+            if (given && copied) keep(files.map((file) => file.name), given, copied);
             uploadFiles(files, given ?? undefined);
           }}
         />

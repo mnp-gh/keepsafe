@@ -1,13 +1,15 @@
-// The More tab: the Gateway's state, the pinned fingerprints, Log out and,
-// for the Owner, Lock.
+// The More tab: the Gateway's state, the File Passwords set this session, the
+// pinned fingerprints, Log out and, for the Owner, Lock.
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { status, type Session } from "./gateway";
+import { KeptPasswords, type Kept } from "./Password";
 import { useAsking } from "./Shared";
 import { pinned } from "./pins";
 import { Confirm, Fingerprint, explain, useNotice } from "./ui";
 
-export function More({ session, onLocked, onLoggedOut }: { session: Session; onLocked: () => void; onLoggedOut: () => void }) {
+export function More(props: { session: Session; onLocked: () => void; onLoggedOut: () => void; kept: Kept[]; onClearKept: () => void }) {
+  const { session, onLocked, onLoggedOut } = props;
   const [locking, setLocking] = useState(false);
   const notice = useNotice();
   const gateway = useQuery({ queryKey: ["status"], queryFn: status, refetchInterval: 10_000 });
@@ -39,6 +41,14 @@ export function More({ session, onLocked, onLoggedOut }: { session: Session; onL
             </label>
             <p className="quiet">{uploads.always ? "Skipping it takes a second tap." : "A File Password is offered, not asked for."} Each Compartment has its own setting, in its ⋯ menu.</p>
           </div>
+        </>
+      )}
+
+      {props.kept.length > 0 && (
+        <>
+          <h2 className="section">This session's File Passwords</h2>
+          <p className="quiet">Kept in this tab until you Lock, log out or close it.</p>
+          <KeptPasswords kept={props.kept} onClear={props.onClearKept} />
         </>
       )}
 
