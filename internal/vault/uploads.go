@@ -54,6 +54,7 @@ type opened struct {
 	uploads     *upload.Table
 	by          string // the Guest asking, or empty for the Owner
 	compartment bool   // files is a Compartment's
+	store       string // its Content Store's ID for the read cache; empty for the drive's
 }
 
 // open checks the session and returns what its request works with: the
@@ -86,7 +87,7 @@ func (vault *Vault) open(request Request) (opened, error) {
 			if !request.Owner && !space.HasGuest(request.Email) {
 				break
 			}
-			session.files, session.uploads, session.compartment = space.files, space.uploads, true
+			session.files, session.uploads, session.compartment, session.store = space.files, space.uploads, true, space.ContentStore()
 			return session, nil
 		}
 	}

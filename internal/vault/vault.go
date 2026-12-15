@@ -270,16 +270,18 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	vault.mu.Unlock()
 	if vault.cache != nil { // a crash between a Purge and its cache removal leaves nothing behind
 		referenced := map[string]bool{}
-		kept := append(opened.Index.Versions(), stagedVersions...)
-		for _, each := range found {
-			kept = append(kept, each.Drive.Index.Versions()...)
-			for _, version := range each.Staging.Versions() {
-				kept = append(kept, version.Version)
+		keep := func(store string, versions []content.Version) {
+			for _, version := range versions {
+				for _, chunk := range version.Objects() {
+					referenced[cache.Key(store, chunk.Ref)] = true
+				}
 			}
 		}
-		for _, version := range kept {
-			for _, chunk := range version.Objects() {
-				referenced[chunk.Ref] = true
+		keep(key.ContentStoreName(), append(opened.Index.Versions(), stagedVersions...))
+		for _, each := range found {
+			keep(each.ContentStore(), each.Drive.Index.Versions())
+			for _, version := range each.Staging.Versions() {
+				keep(each.ContentStore(), []content.Version{version.Version})
 			}
 		}
 		vault.cache.Keep(referenced)
@@ -390,13 +392,13 @@ func (vault *Vault) dropSpace(each *space) {
 	each.stop()
 	each.Staging.Close()
 	if vault.cache != nil {
-		var refs []string
+		var keys []string
 		for _, version := range each.Drive.Index.Versions() {
 			for _, chunk := range version.Objects() {
-				refs = append(refs, chunk.Ref)
+				keys = append(keys, cache.Key(each.ContentStore(), chunk.Ref))
 			}
 		}
-		vault.cache.Forget(refs...)
+		vault.cache.Forget(keys...)
 	}
 }
 

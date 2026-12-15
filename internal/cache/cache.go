@@ -5,10 +5,14 @@
 // recently read Chunk, whole, when full. An empty or wiped cache changes
 // nothing but speed.
 //
-// On disk, for each cached Chunk, named by the hex of its ref:
+// A Chunk is known by its key: its Store and its ref (Key), since a ref is
+// only unique within a Store. Telegram numbers messages per channel, so the
+// drive's Content Store and a Compartment's hand out the same refs.
 //
-//	<ref>.data     the Chunk's sealed bytes, sparse; its mtime is when it was last read
-//	<ref>.blocks   the Chunk's size (8 bytes, big-endian), then one bit per block
+// On disk, for each cached Chunk, named by the hex of its key:
+//
+//	<key>.data     the Chunk's sealed bytes, sparse; its mtime is when it was last read
+//	<key>.blocks   the Chunk's size (8 bytes, big-endian), then one bit per block
 package cache
 
 import (
@@ -36,8 +40,8 @@ type Cache struct {
 	cap int64
 
 	mu     sync.Mutex
-	chunks map[string]*chunk // by ref
-	sizes  map[string]int64  // every object size seen, cached or not
+	chunks map[string]*chunk // by key
+	sizes  map[string]int64  // every object size seen, cached or not, by key
 	used   int64             // bytes of cached blocks
 }
 
@@ -151,37 +155,42 @@ func (cache *Cache) evict(keep string) {
 	}
 }
 
-// Forget drops Chunks from the cache, for example because one of their
-// blocks failed to open.
-func (cache *Cache) Forget(refs ...string) {
+// Key is how the cache knows the Chunk ref names in the Store with ID store.
+func Key(store, ref string) string { return store + "/" + ref }
+
+// Forget drops Chunks, by Key, from the cache, for example because one of
+// their blocks failed to open.
+func (cache *Cache) Forget(keys ...string) {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	for _, ref := range refs {
-		cache.remove(ref)
+	for _, key := range keys {
+		cache.remove(key)
 	}
 }
 
-// Keep drops every cached Chunk not in refs: after each Unlock, those no
-// Version refers to.
-func (cache *Cache) Keep(refs map[string]bool) {
+// Keep drops every cached Chunk whose Key is not in keys: after each Unlock,
+// those no Version refers to.
+func (cache *Cache) Keep(keys map[string]bool) {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	for ref := range cache.chunks {
-		if !refs[ref] {
-			cache.remove(ref)
+	for key := range cache.chunks {
+		if !keys[key] {
+			cache.remove(key)
 		}
 	}
 }
 
 // Backend returns backend with its Store named storeName read through the
-// cache.
+// cache, with storeName as its ID for Key.
 func (cache *Cache) Backend(backend storage.Backend, storeName string) storage.Backend {
 	return cachedBackend{backend, storeName, cache}
 }
 
-// Store returns store read through the cache, for a Store not found by
-// name, such as a Compartment's.
-func (cache *Cache) Store(store storage.Store) storage.Store { return cachedStore{store, cache} }
+// Store returns store, whose ID for Key is id, read through the cache: for a
+// Store not found by name, such as a Compartment's.
+func (cache *Cache) Store(store storage.Store, id string) storage.Store {
+	return cachedStore{store, cache, id}
+}
 
 type cachedBackend struct {
 	storage.Backend
@@ -194,7 +203,7 @@ func (backend cachedBackend) Store(ctx context.Context, name string) (storage.St
 	if err != nil || name != backend.storeName {
 		return store, err
 	}
-	return cachedStore{store, backend.cache}, nil
+	return cachedStore{store, backend.cache, name}, nil
 }
 
 // cachedStore reads through the cache. Put and List learn object sizes,
@@ -203,12 +212,13 @@ func (backend cachedBackend) Store(ctx context.Context, name string) (storage.St
 type cachedStore struct {
 	storage.Store
 	cache *Cache
+	id    string // for Key
 }
 
 func (store cachedStore) Put(ctx context.Context, name string, data io.Reader, size int64) (string, error) {
 	ref, err := store.Store.Put(ctx, name, data, size)
 	if err == nil {
-		store.cache.learn(ref, size)
+		store.cache.learn(Key(store.id, ref), size)
 	}
 	return ref, err
 }
@@ -216,28 +226,31 @@ func (store cachedStore) Put(ctx context.Context, name string, data io.Reader, s
 func (store cachedStore) List(ctx context.Context) ([]storage.Object, error) {
 	objects, err := store.Store.List(ctx)
 	for _, object := range objects {
-		store.cache.learn(object.Ref, object.Size)
+		store.cache.learn(Key(store.id, object.Ref), object.Size)
 	}
 	return objects, err
 }
 
 func (store cachedStore) Delete(ctx context.Context, refs ...string) error {
 	err := store.Store.Delete(ctx, refs...)
-	store.cache.Forget(refs...)
+	for _, ref := range refs {
+		store.cache.Forget(Key(store.id, ref))
+	}
 	return err
 }
 
-func (cache *Cache) learn(ref string, size int64) {
+func (cache *Cache) learn(key string, size int64) {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	cache.sizes[ref] = size
+	cache.sizes[key] = size
 }
 
 // Get reads from the cached blocks, fetching and keeping the ones missing.
 // A Chunk of unknown size is read straight from the Storage Backend.
 func (store cachedStore) Get(ctx context.Context, ref string, offset, length int64) ([]byte, error) {
+	key := Key(store.id, ref)
 	store.cache.mu.Lock()
-	size, known := store.cache.sizes[ref]
+	size, known := store.cache.sizes[key]
 	store.cache.mu.Unlock()
 	if !known || offset < 0 || length < 0 || offset+length > size {
 		return store.Store.Get(ctx, ref, offset, length)
@@ -245,7 +258,7 @@ func (store cachedStore) Get(ctx context.Context, ref string, offset, length int
 
 	out := make([]byte, 0, length)
 	for block := offset / BlockSize; int64(len(out)) < length; block++ {
-		data, err := store.block(ctx, ref, size, block)
+		data, err := store.block(ctx, ref, key, size, block)
 		if err != nil {
 			return nil, err
 		}
@@ -253,35 +266,35 @@ func (store cachedStore) Get(ctx context.Context, ref string, offset, length int
 		to := min(int64(len(data)), offset+length-block*BlockSize)
 		out = append(out, data[from:to]...)
 	}
-	store.cache.touch(ref)
+	store.cache.touch(key)
 	return out, nil
 }
 
 // block returns one block of a Chunk, from disk if cached, otherwise from
 // the Storage Backend, keeping it.
-func (store cachedStore) block(ctx context.Context, ref string, size, block int64) ([]byte, error) {
+func (store cachedStore) block(ctx context.Context, ref, key string, size, block int64) ([]byte, error) {
 	cache := store.cache
 	data := make([]byte, blockLength(size, block))
 	cache.mu.Lock()
-	cached := cache.chunks[ref]
+	cached := cache.chunks[key]
 	have := cached != nil && cached.has(block)
 	cache.mu.Unlock()
 	if have {
-		if file, err := os.Open(cache.path(ref, ".data")); err == nil {
+		if file, err := os.Open(cache.path(key, ".data")); err == nil {
 			_, err = file.ReadAt(data, block*BlockSize)
 			file.Close()
 			if err == nil {
 				return data, nil
 			}
 		}
-		cache.Forget(ref) // unreadable: start this Chunk again
+		cache.Forget(key) // unreadable: start this Chunk again
 	}
 
 	fetched, err := store.Store.Get(ctx, ref, block*BlockSize, int64(len(data)))
 	if err != nil {
 		return nil, err
 	}
-	cache.keep(ref, size, block, fetched)
+	cache.keep(key, size, block, fetched)
 	return fetched, nil
 }
 

@@ -62,8 +62,9 @@ type Local struct {
 	// Staging opens a Compartment's Staging. It is closed with the
 	// Unlocked period.
 	Staging func(id string) (*staging.Staging, error)
-	// Cache, if set, makes a Content Store read through the read cache.
-	Cache func(storage.Store) storage.Store
+	// Cache, if set, makes a Content Store, with its ID, read through the
+	// read cache.
+	Cache func(store storage.Store, id string) storage.Store
 }
 
 // Compartment is an opened Compartment.
@@ -78,6 +79,9 @@ type Compartment struct {
 	state     *state
 	failed    chan struct{} // signalled on any Store error
 }
+
+// ContentStore is its Content Store's ID.
+func (compartment *Compartment) ContentStore() string { return compartment.content }
 
 // Name is the Compartment's name: its Content Store's title, which the
 // Storage Backend can read.
@@ -182,7 +186,7 @@ func open(ctx context.Context, key keys.MasterKey, local Local, h header, conten
 		stagedVersions = append(stagedVersions, version.Version)
 	}
 	if local.Cache != nil {
-		contentStore = local.Cache(contentStore)
+		contentStore = local.Cache(contentStore, contentInfo.ID)
 	}
 	failed := make(chan struct{}, 1)
 	contentStore, journalStore = watched{contentStore, failed}, watched{journalStore, failed}
