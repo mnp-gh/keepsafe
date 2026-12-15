@@ -3,6 +3,7 @@
 //	keepsafe init  <config.json>
 //	keepsafe serve <config.json>
 //	keepsafe login <config.json>
+//	keepsafe login mirror <config.json>
 //	keepsafe unlock <config.json>
 //	keepsafe lock  <config.json>
 //	keepsafe fingerprint <config.json>
@@ -34,6 +35,7 @@ import (
 	"keepsafe/internal/keys"
 	"keepsafe/internal/staging"
 	"keepsafe/internal/storage"
+	"keepsafe/internal/storage/r2"
 	"keepsafe/internal/storage/telegram"
 	"keepsafe/internal/vault"
 	"keepsafe/web"
@@ -43,6 +45,7 @@ const usage = `usage:
   keepsafe init  <config.json>
   keepsafe serve <config.json>
   keepsafe login <config.json>
+  keepsafe login mirror <config.json>
   keepsafe unlock <config.json>
   keepsafe lock  <config.json>
   keepsafe fingerprint <config.json>
@@ -56,6 +59,9 @@ func main() {
 	command, args := os.Args[1], os.Args[2:]
 	if command == "unlock-key" && len(args) > 0 && args[0] == "rotate" {
 		command, args = "unlock-key rotate", args[1:]
+	}
+	if command == "login" && len(args) > 0 && args[0] == "mirror" {
+		command, args = "login mirror", args[1:]
 	}
 	if len(args) != 1 {
 		fmt.Fprintln(os.Stderr, usage)
@@ -75,7 +81,9 @@ func main() {
 	case "serve":
 		err = serve(cfg)
 	case "login":
-		err = login(cfg)
+		err = login(cfg, newStorage)
+	case "login mirror":
+		err = login(cfg, newMirror)
 	case "unlock":
 		err = unlock(cfg)
 	case "lock":
@@ -274,6 +282,22 @@ func newStorage(cfg config.Config) (func(keys.MasterKey) (storage.Backend, error
 	return nil, fmt.Errorf("config: unknown Storage Backend %q", name)
 }
 
+// newMirror is newStorage for the Mirror's backend (ADR-0011).
+func newMirror(cfg config.Config) (func(keys.MasterKey) (storage.Backend, error), error) {
+	name, section := cfg.Mirror.Only()
+	switch name {
+	case "":
+		return nil, errors.New("config: no mirror section")
+	case "r2":
+		settings, err := r2.Configure(cfg.DataDir, section)
+		if err != nil {
+			return nil, err
+		}
+		return func(key keys.MasterKey) (storage.Backend, error) { return settings.New(key.BackendKey(name)) }, nil
+	}
+	return nil, fmt.Errorf("config: unknown Mirror backend %q", name)
+}
+
 // failedBackend reports why a Storage Backend could not be set up.
 type failedBackend struct{ err error }
 
@@ -282,11 +306,11 @@ func (backend failedBackend) Store(context.Context, string) (storage.Store, erro
 	return nil, backend.err
 }
 
-// login does the one-time Storage Account login, for a Storage Backend that
-// needs one. It asks for the Recovery Phrase itself, so the credentials can
-// be sealed without the Gateway running.
-func login(cfg config.Config) error {
-	newBackend, err := newStorage(cfg)
+// login does the one-time login for the Storage Backend, or the Mirror's,
+// when it needs one. It asks for the Recovery Phrase itself, so the
+// credentials can be sealed without the Gateway running.
+func login(cfg config.Config, configure func(config.Config) (func(keys.MasterKey) (storage.Backend, error), error)) error {
+	newBackend, err := configure(cfg)
 	if err != nil {
 		return err
 	}
@@ -317,7 +341,7 @@ func login(cfg config.Config) error {
 	}
 	interactive, ok := backend.(storage.Interactive)
 	if !ok {
-		return errors.New("this Storage Backend needs no login")
+		return errors.New("this backend needs no login")
 	}
 	return interactive.Login(context.Background(), os.Stdin, os.Stdout, readSecret)
 }
