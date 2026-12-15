@@ -10,7 +10,9 @@ export function mediaType(name: string): string | null {
   if (!type) return null;
   if (type.startsWith("image")) return type;
   const element = document.createElement(type.startsWith("video") ? "video" : "audio");
-  return element.canPlayType(type) ? type : null;
+  if (element.canPlayType(type)) return type;
+  // A .mov is the MP4 container: browsers that won't say so for QuickTime (Chrome) play it as MP4.
+  return type === "video/quicktime" && element.canPlayType("video/mp4") ? "video/mp4" : null;
 }
 
 const mediaTypes: Record<string, string> = {
