@@ -1,6 +1,6 @@
 // The full-screen player: video or audio played through the worker, which
 // asks this page for each range it needs. Back closes it.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Source } from "./crypto/keepsafe";
 import { play } from "./download";
 import { explain } from "./ui";
@@ -9,17 +9,23 @@ export function Player({ name, type, source, onClose }: { name: string; type: st
   const [url, setURL] = useState<string>();
   const [error, setError] = useState("");
 
+  const close = useRef(onClose);
+  close.current = onClose;
+
   useEffect(() => {
     let stop = () => {};
     play(source, type).then((playing) => ((stop = playing.stop), setURL(playing.url)), (err) => setError(explain(err)));
-    // An entry of its own in history, so Back closes the player and not the folder.
+    return () => stop();
+  }, [source, type]);
+
+  // An entry of its own in history, so Back closes the player and not the folder. Pushed once:
+  // a push on a later render would cancel a Back already on its way.
+  useEffect(() => {
     history.pushState(null, "", location.href);
-    addEventListener("popstate", onClose);
-    return () => {
-      stop();
-      removeEventListener("popstate", onClose);
-    };
-  }, [source, type, onClose]);
+    const back = () => close.current();
+    addEventListener("popstate", back);
+    return () => removeEventListener("popstate", back);
+  }, []);
 
   const Media = type.startsWith("video") ? "video" : "audio";
   return (
