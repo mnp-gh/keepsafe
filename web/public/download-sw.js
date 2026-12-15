@@ -28,14 +28,18 @@ self.addEventListener("fetch", (event) => {
 
 function streamed({ name, size, port }) {
   const stream = new ReadableStream({
-    start(controller) {
-      port.onmessage = ({ data }) => {
-        if (data.chunk) controller.enqueue(data.chunk);
-        if (data.done) controller.close();
-        if (data.error) controller.error(new Error(data.error));
-      };
-    },
-    pull: () => port.postMessage({ pull: true }),
+    // One request at a time: pull settles only once the page answers, so the
+    // stream never asks again while the page is still reading the last range.
+    pull: (controller) =>
+      new Promise((answered) => {
+        port.onmessage = ({ data }) => {
+          if (data.chunk) controller.enqueue(new Uint8Array(data.chunk)); // a body stream takes only Uint8Array
+          if (data.done) controller.close();
+          if (data.error) controller.error(new Error(data.error));
+          answered();
+        };
+        port.postMessage({ pull: true });
+      }),
     cancel: () => port.postMessage({ cancel: true }),
   }, { highWaterMark: 1 });
   return new Response(stream, {
