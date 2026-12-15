@@ -33,7 +33,7 @@ func (h sessionHandlers) open(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	login := auth.Owner(r)
+	login := auth.Verified(r)
 	id, err := h.vault.OpenSession(wrapped, login.Email, login.Expires)
 	switch {
 	case errors.Is(err, vault.ErrLocked):
@@ -65,7 +65,7 @@ func (h fileHandlers) download(w http.ResponseWriter, r *http.Request) {
 	}
 	download, err := h.vault.Download(r.Context(), vault.DownloadRequest{
 		Session: r.Header.Get(sessionHeader),
-		Email:   auth.Owner(r).Email,
+		Email:   auth.Verified(r).Email,
 		Entry:   r.PathValue("entry"),
 		Version: r.PathValue("version"),
 		Path:    r.URL.Path,
@@ -87,7 +87,7 @@ func (h fileHandlers) download(w http.ResponseWriter, r *http.Request) {
 func (h fileHandlers) thumbnail(w http.ResponseWriter, r *http.Request) {
 	sealed, err := h.vault.Thumbnail(r.Context(), vault.DownloadRequest{
 		Session: r.Header.Get(sessionHeader),
-		Email:   auth.Owner(r).Email,
+		Email:   auth.Verified(r).Email,
 		Entry:   r.PathValue("entry"),
 		Version: r.PathValue("version"),
 		Path:    r.URL.Path,

@@ -184,10 +184,14 @@ func TestFetchKeys(t *testing.T) {
 	}
 }
 
-func TestRequireOwnerWithRealVerifier(t *testing.T) {
+func TestRequireLoginWithRealVerifier(t *testing.T) {
 	key := newKey(t)
 	v := newVerifier(map[string]*rsa.PublicKey{testKid: &key.PublicKey}, nil)
-	handler := auth.RequireOwner(owner, v.Login, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	handler := auth.RequireLogin(owner, v.Login, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !auth.IsOwner(r) {
+			w.WriteHeader(http.StatusForbidden)
+		}
+	}))
 
 	for token, want := range map[string]int{
 		mint(t, key, "RS256", testKid, nil):                                          200,

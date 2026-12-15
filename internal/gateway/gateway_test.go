@@ -89,14 +89,21 @@ func (f *fakeVault) UploadPart(request vault.Request, uploadID string, offset in
 	return offset + int64(len(request.Body)), f.uploadErr
 }
 
-// serve sends request through RequireOwner as the Owner, from 100.64.0.1.
+// guest is the fake's only Guest.
+const guest = "guest@example.com"
+
+// serve sends request through RequireLogin as the Owner, from 100.64.0.1.
 func serve(handler http.Handler, request *http.Request) *httptest.ResponseRecorder {
+	return serveAs(owner, handler, request)
+}
+
+func serveAs(email string, handler http.Handler, request *http.Request) *httptest.ResponseRecorder {
 	request.RemoteAddr = "100.64.0.1:5555"
 	who := func(*http.Request) (auth.Login, error) {
-		return auth.Login{Email: owner, Expires: time.Now().Add(time.Hour)}, nil
+		return auth.Login{Email: email, Expires: time.Now().Add(time.Hour)}, nil
 	}
 	rec := httptest.NewRecorder()
-	auth.RequireOwner(owner, who, handler).ServeHTTP(rec, request)
+	auth.RequireLogin(owner, who, handler).ServeHTTP(rec, request)
 	return rec
 }
 
@@ -143,10 +150,44 @@ func TestAppFilesServedLockedOrNot(t *testing.T) {
 	}
 }
 
-func TestIdentityAnswersOwnerEmail(t *testing.T) {
-	rec := do(&fakeVault{status: vault.Status{Locked: true}}, "GET", "/identity", "")
-	if rec.Code != 200 || rec.Body.String() != owner {
-		t.Errorf("/identity = %d %q", rec.Code, rec.Body)
+func TestIdentityAnswersEmailAndRole(t *testing.T) {
+	for email, role := range map[string]string{owner: "owner", guest: "guest", "stranger@example.com": "none"} {
+		rec := serveAs(email, Handler(&fakeVault{}, app), httptest.NewRequest("GET", "/identity", nil))
+		want := fmt.Sprintf(`{"email":%q,"role":%q}`+"\n", email, role)
+		if rec.Code != 200 || rec.Body.String() != want {
+			t.Errorf("/identity as %s = %d %q, want %q", email, rec.Code, rec.Body, want)
+		}
+	}
+}
+
+func TestRoutesByRole(t *testing.T) {
+	everyone := []string{"GET /status", "GET /identity", "GET /keepsafe.wasm"}
+	guests := []string{"GET /transport-key", "POST /session", "DELETE /session", "POST /compartments/list"}
+	ownerOnly := []string{"POST /unlock", "GET /unlock-key", "POST /lock", "POST /entries/root/children", "POST /uploads",
+		"GET /entries/e/versions/v", "POST /compartments", "POST /compartments/c/guests", "POST /compartments/c/owner", "DELETE /nowhere"}
+	reaches := func(email, route string) bool {
+		method, path, _ := strings.Cut(route, " ")
+		return serveAs(email, Handler(&fakeVault{}, app), httptest.NewRequest(method, path, nil)).Code != http.StatusForbidden
+	}
+	for _, route := range append(append(everyone, guests...), ownerOnly...) {
+		if !reaches(owner, route) {
+			t.Errorf("the Owner can't reach %s", route)
+		}
+	}
+	for _, route := range everyone {
+		if !reaches("stranger@example.com", route) || !reaches(guest, route) {
+			t.Errorf("%s isn't open to everyone", route)
+		}
+	}
+	for _, route := range guests {
+		if !reaches(guest, route) || reaches("stranger@example.com", route) {
+			t.Errorf("%s: a Guest can't reach it, or a stranger can", route)
+		}
+	}
+	for _, route := range ownerOnly {
+		if reaches(guest, route) {
+			t.Errorf("a Guest reaches %s", route)
+		}
 	}
 }
 

@@ -2,7 +2,10 @@
 // state and no keys: each handler group asks the Vault, through the small
 // interface it needs, and turns the answer into HTTP. While Locked it
 // answers 423 to everything except /status, /unlock, /unlock-key, /identity
-// and the web app's files.
+// and the web app's files. Only the Owner reaches most routes; Guests of a
+// Compartment reach the few that #109's Compartment files build on, and
+// anyone else Access lets in gets only the app, /status and /identity
+// (ADR-0010).
 package gateway
 
 import (
@@ -55,35 +58,71 @@ type Vault interface {
 }
 
 // Handler serves the Gateway's HTTP API and the web app's files, app. Put it
-// behind auth.RequireOwner.
+// behind auth.RequireLogin.
 func Handler(v Vault, app fs.FS) http.Handler {
 	locking, sessions, files, uploads := lockingHandlers{v}, sessionHandlers{v}, fileHandlers{v}, uploadHandlers{v}
 	mux := http.NewServeMux()
+	owner := func(pattern string, handler http.HandlerFunc) { mux.HandleFunc(pattern, onlyOwner(handler)) }
+	guests := func(pattern string, handler http.HandlerFunc) { mux.HandleFunc(pattern, onlyGuests(v, handler)) }
 	mux.HandleFunc("GET /status", locking.status)
-	mux.HandleFunc("POST /unlock", locking.unlock)
-	mux.HandleFunc("GET /unlock-key", locking.unlockPublicKey)
-	mux.HandleFunc("POST /lock", locking.lock)
-	mux.HandleFunc("GET /transport-key", locking.transportKey)
-	mux.HandleFunc("GET /identity", identity)
-	mux.HandleFunc("POST /session", sessions.open)
-	mux.HandleFunc("DELETE /session", sessions.end)
-	mux.HandleFunc("GET /entries/{entry}/versions/{version}", files.download)
-	mux.HandleFunc("GET /entries/{entry}/versions/{version}/thumbnail", files.thumbnail)
-	mux.HandleFunc("POST /uploads", uploads.create)
-	mux.HandleFunc("HEAD /uploads/{upload}", uploads.offset)
-	mux.HandleFunc("PATCH /uploads/{upload}", uploads.part)
-	entryRoutes(mux, v)
-	compartmentRoutes(mux, v)
-	mux.HandleFunc("/", appFiles(app, locking.notFound))
+	mux.HandleFunc("GET /identity", identity(v))
+	owner("POST /unlock", locking.unlock)
+	owner("GET /unlock-key", locking.unlockPublicKey)
+	owner("POST /lock", locking.lock)
+	guests("GET /transport-key", locking.transportKey)
+	guests("POST /session", sessions.open)
+	guests("DELETE /session", sessions.end)
+	owner("GET /entries/{entry}/versions/{version}", files.download)
+	owner("GET /entries/{entry}/versions/{version}/thumbnail", files.thumbnail)
+	owner("POST /uploads", uploads.create)
+	owner("HEAD /uploads/{upload}", uploads.offset)
+	owner("PATCH /uploads/{upload}", uploads.part)
+	entryRoutes(owner, v)
+	compartmentRoutes(owner, guests, v)
+	mux.HandleFunc("/", appFiles(app, onlyOwner(locking.notFound)))
 	return mux
 }
 
-// identity answers the Owner's verified Access email, which the browser
-// binds when it wraps the Session Secret or the Recovery Phrase.
-func identity(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	io.WriteString(w, auth.Owner(r).Email)
+// onlyOwner lets only the Owner reach next; anyone else gets 403.
+func onlyOwner(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !auth.IsOwner(r) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// onlyGuests lets the Owner and the Guests of any Compartment reach next;
+// anyone else gets 403. While Locked nobody is a Guest.
+func onlyGuests(v Compartments, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !auth.IsOwner(r) && !v.IsGuest(auth.Verified(r).Email) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// identity answers the caller's verified Access email, which the browser
+// binds when it wraps the Session Secret or the Recovery Phrase, and their
+// role: "owner", "guest", or "none" for anyone else, as is everyone but the
+// Owner while Locked.
+func identity(v Compartments) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		email, role := auth.Verified(r).Email, "none"
+		switch {
+		case auth.IsOwner(r):
+			role = "owner"
+		case v.IsGuest(email):
+			role = "guest"
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		json.NewEncoder(w).Encode(map[string]string{"email": email, "role": role})
+	}
 }
 
 // appCSP keeps any script but the app's own from running beside the Session
@@ -150,7 +189,7 @@ func (h lockingHandlers) unlock(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	h.unlocked(w, h.vault.UnlockWrapped(wrapped, auth.Owner(r).Email, caller(r)))
+	h.unlocked(w, h.vault.UnlockWrapped(wrapped, auth.Verified(r).Email, caller(r)))
 }
 
 // localUnlock takes the Recovery Phrase as plain text, from `keepsafe unlock`

@@ -30,30 +30,32 @@ type Compartments interface {
 	ListCompartments(request vault.Request) ([]byte, error)
 	AddGuest(ctx context.Context, request vault.Request, id string) ([]byte, error)
 	HandCompartment(ctx context.Context, request vault.Request, id string) ([]byte, error)
+	// IsGuest says whether email is a Guest of any Compartment.
+	IsGuest(email string) bool
 }
 
-// compartmentRoutes adds the Compartment routes. URLs carry only
-// Compartment IDs.
-func compartmentRoutes(mux *http.ServeMux, v Compartments) {
-	mux.HandleFunc("POST /compartments", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
+// compartmentRoutes adds the Compartment routes: listing through guests,
+// the rest through owner. URLs carry only Compartment IDs.
+func compartmentRoutes(owner, guests func(string, http.HandlerFunc), v Compartments) {
+	owner("POST /compartments", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.CreateCompartment(r.Context(), q)
 	}))
-	mux.HandleFunc("POST /compartments/list", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
+	guests("POST /compartments/list", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.ListCompartments(q)
 	}))
-	mux.HandleFunc("POST /compartments/{id}/guests", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
+	owner("POST /compartments/{id}/guests", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.AddGuest(r.Context(), q, r.PathValue("id"))
 	}))
-	mux.HandleFunc("POST /compartments/{id}/owner", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
+	owner("POST /compartments/{id}/owner", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.HandCompartment(r.Context(), q, r.PathValue("id"))
 	}))
 }
 
 // entryRoutes adds the Files API, one route per operation. URLs carry only
 // Entry and Version IDs; "root" is the drive's root.
-func entryRoutes(mux *http.ServeMux, v Entries) {
+func entryRoutes(handle func(string, http.HandlerFunc), v Entries) {
 	route := func(pattern string, do func(r *http.Request, request vault.Request) ([]byte, error)) {
-		mux.HandleFunc(pattern, sealed(do))
+		handle(pattern, sealed(do))
 	}
 	route("POST /entries/{entry}/children", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.ListChildren(q, r.PathValue("entry"))

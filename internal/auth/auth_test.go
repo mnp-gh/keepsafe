@@ -10,30 +10,31 @@ import (
 
 const owner = "me@example.com"
 
-func TestRequireOwner(t *testing.T) {
-	reached, seen := false, Login{}
-	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached, seen = true, Owner(r) })
+func TestRequireLogin(t *testing.T) {
+	reached, seen, wasOwner := false, Login{}, false
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached, seen, wasOwner = true, Verified(r), IsOwner(r) })
 
 	tests := []struct {
-		name string
-		who  Identity
-		want int
+		name  string
+		who   Identity
+		want  int
+		owner bool
 	}{
-		{"owner", func(*http.Request) (Login, error) { return Login{Email: owner}, nil }, 200},
-		{"owner, different case", func(*http.Request) (Login, error) { return Login{Email: "Me@Example.com"}, nil }, 200},
-		{"someone else", func(*http.Request) (Login, error) { return Login{Email: "other@example.com"}, nil }, 403},
-		{"failed check", func(*http.Request) (Login, error) { return Login{}, errors.New("bad token") }, 403},
+		{"owner", func(*http.Request) (Login, error) { return Login{Email: owner}, nil }, 200, true},
+		{"owner, different case", func(*http.Request) (Login, error) { return Login{Email: "Me@Example.com"}, nil }, 200, true},
+		{"someone else", func(*http.Request) (Login, error) { return Login{Email: "other@example.com"}, nil }, 200, false},
+		{"failed check", func(*http.Request) (Login, error) { return Login{}, errors.New("bad token") }, 403, false},
 	}
 	for _, test := range tests {
-		reached = false
+		reached, wasOwner = false, false
 		rec := httptest.NewRecorder()
-		RequireOwner(owner, test.who, next).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
-		if rec.Code != test.want || reached != (test.want == 200) {
-			t.Errorf("%s: code %d reached %v, want code %d", test.name, rec.Code, reached, test.want)
+		RequireLogin(owner, test.who, next).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+		if rec.Code != test.want || reached != (test.want == 200) || wasOwner != test.owner {
+			t.Errorf("%s: code %d reached %v owner %v, want code %d owner %v", test.name, rec.Code, reached, wasOwner, test.want, test.owner)
 		}
 	}
-	if seen.Email != "Me@Example.com" {
-		t.Errorf("Owner = %q, want the email as the provider gave it", seen.Email)
+	if seen.Email != "other@example.com" {
+		t.Errorf("Verified = %q, want the email as the provider gave it", seen.Email)
 	}
 }
 
@@ -45,7 +46,7 @@ func TestProtectCSRF(t *testing.T) {
 		expires, err := time.Parse(time.RFC3339, r.Header.Get("Test-Expires"))
 		return Login{Email: owner, Expires: expires}, err
 	}
-	handler := RequireOwner(owner, who, ProtectCSRF(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached++ })))
+	handler := RequireLogin(owner, who, ProtectCSRF(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached++ })))
 	do := func(method, path, session, csrf string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, nil)
 		r.Header.Set("Test-Expires", session)
