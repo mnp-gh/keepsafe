@@ -47,8 +47,8 @@ func TestPagesGoFoldersFirstByFoldedNFCName(t *testing.T) {
 func TestChildrenAndTrash(t *testing.T) {
 	f := newFiles(t)
 	ctx := t.Context()
-	docs, _ := f.MakeFolder(ctx, "", "Docs")
-	old, _ := f.MakeFolder(ctx, "", "Old")
+	docs, _ := f.MakeFolder(ctx, "", "Docs", "")
+	old, _ := f.MakeFolder(ctx, "", "Old", "")
 	f.newFile(t, docs, "staged.txt", "x")
 	f.drive.Record(ctx,
 		journal.Change{Kind: journal.Create, Entry: "kept", Parent: old, Name: "kept.txt"},
@@ -76,8 +76,8 @@ func TestChildrenAndTrash(t *testing.T) {
 func TestMarkedCoversWhatIsInsideAMirroredFolder(t *testing.T) {
 	f := newFiles(t)
 	ctx := t.Context()
-	photos, _ := f.MakeFolder(ctx, "", "Photos")
-	inner, _ := f.MakeFolder(ctx, photos, "2026")
+	photos, _ := f.MakeFolder(ctx, "", "Photos", "")
+	inner, _ := f.MakeFolder(ctx, photos, "2026", "")
 	if err := f.Mirror(ctx, photos, true); err != nil {
 		t.Fatal(err)
 	}

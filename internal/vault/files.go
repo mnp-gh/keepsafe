@@ -70,6 +70,8 @@ type Range struct{ Start, End int64 }
 // DownloadRequest names what to download and for whom.
 type DownloadRequest struct {
 	Session, Email string
+	Owner          bool
+	Compartment    string // empty for the drive
 	Entry, Version string
 	Path           string // the request path, which the sealed response is bound to
 	Range          Range
@@ -86,20 +88,12 @@ type Download struct {
 // Download reads the range and seals it (ADR-0006). A Version in the Trash
 // can be downloaded too, so it can be previewed.
 func (vault *Vault) Download(ctx context.Context, request DownloadRequest) (Download, error) {
-	vault.mu.Lock()
-	sessions, opened, withStaging := vault.sessions, vault.drive, vault.files
-	vault.mu.Unlock()
-	if sessions == nil {
-		return Download{}, ErrLocked
-	}
-	sessionSecret, err := sessions.Secret(request.Session, request.Email)
+	session, err := vault.open(request.asked())
 	if err != nil {
 		return Download{}, err
 	}
+	sessionSecret, withStaging := session.secret, session.files
 	defer clear(sessionSecret)
-	if opened == nil {
-		return Download{}, ErrNotReady
-	}
 
 	version, found := withStaging.Version(journal.EntryID(request.Entry), request.Version)
 	if !found {
@@ -148,7 +142,7 @@ func (vault *Vault) Download(ctx context.Context, request DownloadRequest) (Down
 // Thumbnail answers a Version's thumbnail, Staged or Stored, sealed for the
 // session and the request like a download of its first byte.
 func (vault *Vault) Thumbnail(ctx context.Context, request DownloadRequest) ([]byte, error) {
-	session, err := vault.open(request.Session, request.Email)
+	session, err := vault.open(request.asked())
 	if err != nil {
 		return nil, err
 	}
@@ -173,6 +167,11 @@ func (vault *Vault) Thumbnail(ctx context.Context, request DownloadRequest) ([]b
 		err = sealing.Close()
 	}
 	return sealed.Bytes(), err
+}
+
+// asked is who asks for the download, as open needs it.
+func (request DownloadRequest) asked() Request {
+	return Request{Session: request.Session, Email: request.Email, Owner: request.Owner, Compartment: request.Compartment}
 }
 
 // clamp fits a range to a Version of size bytes and to MaxDownload. An

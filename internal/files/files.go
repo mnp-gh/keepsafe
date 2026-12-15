@@ -56,6 +56,19 @@ type Entry struct {
 	Staged []staging.Version // oldest first, all newer than the Stored ones
 }
 
+// Adder is who added the Entry, as far as changing it goes: whoever saved
+// a file's newest Version, Staged or Stored, or created a folder. Empty is
+// the Owner.
+func (entry Entry) Adder() string {
+	if staged := len(entry.Staged); staged > 0 {
+		return entry.Staged[staged-1].By
+	}
+	if stored := len(entry.Versions); stored > 0 {
+		return entry.Versions[stored-1].By
+	}
+	return entry.By
+}
+
 // Entries lists every Entry, Stored or only Staged.
 func (files *Files) Entries() []Entry {
 	var entries []Entry
@@ -67,7 +80,7 @@ func (files *Files) Entries() []Entry {
 	for _, version := range files.staging.Versions() {
 		if version.New {
 			at[version.Entry] = len(entries)
-			entries = append(entries, Entry{Entry: index.Entry{ID: version.Entry, Parent: version.Parent, Name: version.Name}})
+			entries = append(entries, Entry{Entry: index.Entry{ID: version.Entry, Parent: version.Parent, Name: version.Name, By: version.By}})
 		}
 		if i, ok := at[version.Entry]; ok {
 			entries[i].Staged = append(entries[i].Staged, version)
@@ -78,25 +91,25 @@ func (files *Files) Entries() []Entry {
 
 // NewFile starts Staging a new file of size bytes in parent, with an
 // optional thumbnail. protected says the browser sealed it under a File
-// Password.
-func (files *Files) NewFile(masterKey keys.MasterKey, parent journal.EntryID, name string, size int64, thumbnail []byte, protected bool) (*staging.Upload, error) {
+// Password; by is the Guest saving it, or empty for the Owner.
+func (files *Files) NewFile(masterKey keys.MasterKey, parent journal.EntryID, name string, size int64, thumbnail []byte, protected bool, by string) (*staging.Upload, error) {
 	if !files.isFolder(parent) {
 		return nil, ErrNotFolder
 	}
 	id := journal.EntryID(rand.Text())
-	version := staging.Version{Entry: id, New: true, Parent: parent, Name: name}
+	version := staging.Version{Entry: id, New: true, Parent: parent, Name: name, By: by}
 	version.Protected = protected
 	return files.staging.Begin(masterKey, version, size, thumbnail)
 }
 
 // NewVersion starts Staging a new Version of size bytes of a file, saved
 // from its Version starting, as NewFile does.
-func (files *Files) NewVersion(masterKey keys.MasterKey, entry journal.EntryID, starting string, size int64, thumbnail []byte, protected bool) (*staging.Upload, error) {
+func (files *Files) NewVersion(masterKey keys.MasterKey, entry journal.EntryID, starting string, size int64, thumbnail []byte, protected bool, by string) (*staging.Upload, error) {
 	stored, ok := files.drive.Index.Entry(entry)
 	if ok && stored.Folder || !ok && !files.onlyStaged(entry) {
 		return nil, ErrNotFound
 	}
-	version := staging.Version{Entry: entry, Starting: starting}
+	version := staging.Version{Entry: entry, Starting: starting, By: by}
 	version.Protected = protected
 	return files.staging.Begin(masterKey, version, size, thumbnail)
 }
@@ -253,7 +266,7 @@ func (files *Files) store(ctx context.Context, version staging.Version) error {
 		})
 	}
 	if version.New {
-		changes = append(changes, journal.Change{Kind: journal.Create, Entry: version.Entry, Parent: version.Parent, Name: version.Name})
+		changes = append(changes, journal.Change{Kind: journal.Create, Entry: version.Entry, Parent: version.Parent, Name: version.Name, By: version.By})
 	}
 	stored := version.Version
 	match, duplicate := files.duplicate(version.Version)
@@ -262,7 +275,7 @@ func (files *Files) store(ctx context.Context, version staging.Version) error {
 	} else if slices.ContainsFunc(stored.Objects(), func(chunk content.Chunk) bool { return chunk.Ref == "" }) {
 		return errors.New("files: the identical Version is gone; uploading this one after all")
 	}
-	changes = append(changes, journal.Change{Kind: journal.NewVersion, Entry: version.Entry, Version: &stored})
+	changes = append(changes, journal.Change{Kind: journal.NewVersion, Entry: version.Entry, Version: &stored, By: version.By})
 	if err := files.drive.Record(ctx, changes...); err != nil {
 		return err
 	}
@@ -433,14 +446,15 @@ func (files *Files) newestStored(id journal.EntryID) string {
 	return ""
 }
 
-// MakeFolder makes a folder named name in parent and returns its ID.
-// Folders are journaled at once, so a Staged file's folder is always Stored.
-func (files *Files) MakeFolder(ctx context.Context, parent journal.EntryID, name string) (journal.EntryID, error) {
+// MakeFolder makes a folder named name in parent for by (empty for the
+// Owner) and returns its ID. Folders are journaled at once, so a Staged
+// file's folder is always Stored.
+func (files *Files) MakeFolder(ctx context.Context, parent journal.EntryID, name, by string) (journal.EntryID, error) {
 	if !files.isFolder(parent) {
 		return "", ErrNotFolder
 	}
 	id := journal.EntryID(rand.Text())
-	return id, files.drive.Record(ctx, journal.Change{Kind: journal.Create, Entry: id, Parent: parent, Name: name, Folder: true})
+	return id, files.drive.Record(ctx, journal.Change{Kind: journal.Create, Entry: id, Parent: parent, Name: name, Folder: true, By: by})
 }
 
 // Restore brings a Stored file or folder back from the Trash.

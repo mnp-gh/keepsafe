@@ -81,7 +81,8 @@ func (f *fakeVault) CreateUpload(request vault.Request) (vault.Created, error) {
 	f.request = request
 	return f.created, f.uploadErr
 }
-func (f *fakeVault) UploadOffset(session, email, uploadID string) (int64, error) {
+func (f *fakeVault) UploadOffset(request vault.Request, uploadID string) (int64, error) {
+	f.request = request
 	return f.offset, f.uploadErr
 }
 func (f *fakeVault) UploadPart(request vault.Request, uploadID string, offset int64) (int64, error) {
@@ -162,7 +163,9 @@ func TestIdentityAnswersEmailAndRole(t *testing.T) {
 
 func TestRoutesByRole(t *testing.T) {
 	everyone := []string{"GET /status", "GET /identity", "GET /keepsafe.wasm"}
-	guests := []string{"GET /transport-key", "POST /session", "DELETE /session", "POST /compartments/list"}
+	guests := []string{"GET /transport-key", "POST /session", "DELETE /session", "POST /compartments/list",
+		"POST /compartments/c/entries/root/children", "POST /compartments/c/uploads", "HEAD /compartments/c/uploads/u",
+		"GET /compartments/c/entries/e/versions/v", "DELETE /compartments/c/entries/e"}
 	ownerOnly := []string{"POST /unlock", "GET /unlock-key", "POST /lock", "POST /entries/root/children", "POST /uploads",
 		"GET /entries/e/versions/v", "POST /compartments", "POST /compartments/c/guests", "POST /compartments/c/owner", "DELETE /nowhere"}
 	reaches := func(email, route string) bool {
@@ -262,7 +265,7 @@ func TestDownloadAsksTheVaultAndSendsWhatItSealed(t *testing.T) {
 	if rec.Code != http.StatusOK || rec.Body.String() != "sealed" || rec.Header().Get(rangeHeader) != "7-15/22" {
 		t.Fatalf("= %d %q, range %q", rec.Code, rec.Body, rec.Header().Get(rangeHeader))
 	}
-	want := vault.DownloadRequest{Session: "abc", Email: owner, Entry: "e", Version: "v", Path: "/entries/e/versions/v", Range: vault.Range{Start: 7, End: 15}}
+	want := vault.DownloadRequest{Session: "abc", Email: owner, Owner: true, Entry: "e", Version: "v", Path: "/entries/e/versions/v", Range: vault.Range{Start: 7, End: 15}}
 	if v.requested != want {
 		t.Errorf("asked %+v, want %+v", v.requested, want)
 	}
@@ -298,7 +301,7 @@ func TestThumbnailAsksTheVault(t *testing.T) {
 	request := httptest.NewRequest("GET", "/entries/e/versions/v/thumbnail", nil)
 	request.Header.Set(sessionHeader, "abc")
 	rec := serve(Handler(v, app), request)
-	want := vault.DownloadRequest{Session: "abc", Email: owner, Entry: "e", Version: "v", Path: "/entries/e/versions/v/thumbnail"}
+	want := vault.DownloadRequest{Session: "abc", Email: owner, Owner: true, Entry: "e", Version: "v", Path: "/entries/e/versions/v/thumbnail"}
 	if rec.Code != http.StatusOK || rec.Body.String() != "sealed jpeg" || v.requested != want {
 		t.Fatalf("= %d %q, asked %+v", rec.Code, rec.Body, v.requested)
 	}
@@ -340,5 +343,22 @@ func TestEndToEnd(t *testing.T) {
 	}
 	if rec := do(real, "POST", "/session", string(wrappedSecret)); rec.Code != http.StatusCreated || rec.Body.Len() == 0 {
 		t.Errorf("session = %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestCompartmentRoutesNameTheirCompartment(t *testing.T) {
+	v := &fakeVault{}
+	serveAs(guest, Handler(v, app), uploadRequest("POST", "/compartments/c1/uploads", "sealed", nil))
+	if v.request.Compartment != "c1" || v.request.Owner || v.request.Email != guest {
+		t.Errorf("upload asked %+v", v.request)
+	}
+	serve(Handler(v, app), uploadRequest("POST", "/uploads", "sealed", nil))
+	if v.request.Compartment != "" || !v.request.Owner {
+		t.Errorf("drive upload asked %+v", v.request)
+	}
+	v.requested = vault.DownloadRequest{}
+	serveAs(guest, Handler(v, app), httptest.NewRequest("GET", "/compartments/c1/entries/e/versions/v", nil))
+	if v.requested.Compartment != "c1" || v.requested.Path != "/compartments/c1/entries/e/versions/v" {
+		t.Errorf("download asked %+v", v.requested)
 	}
 }

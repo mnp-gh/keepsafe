@@ -64,12 +64,14 @@ func (h fileHandlers) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	download, err := h.vault.Download(r.Context(), vault.DownloadRequest{
-		Session: r.Header.Get(sessionHeader),
-		Email:   auth.Verified(r).Email,
-		Entry:   r.PathValue("entry"),
-		Version: r.PathValue("version"),
-		Path:    r.URL.Path,
-		Range:   want,
+		Session:     r.Header.Get(sessionHeader),
+		Email:       auth.Verified(r).Email,
+		Owner:       auth.IsOwner(r),
+		Compartment: r.PathValue("id"),
+		Entry:       r.PathValue("entry"),
+		Version:     r.PathValue("version"),
+		Path:        r.URL.Path,
+		Range:       want,
 	})
 	if err != nil {
 		fail(w, err)
@@ -86,11 +88,13 @@ func (h fileHandlers) download(w http.ResponseWriter, r *http.Request) {
 // thumbnail sends a Version's thumbnail, sealed like a download from 0.
 func (h fileHandlers) thumbnail(w http.ResponseWriter, r *http.Request) {
 	sealed, err := h.vault.Thumbnail(r.Context(), vault.DownloadRequest{
-		Session: r.Header.Get(sessionHeader),
-		Email:   auth.Verified(r).Email,
-		Entry:   r.PathValue("entry"),
-		Version: r.PathValue("version"),
-		Path:    r.URL.Path,
+		Session:     r.Header.Get(sessionHeader),
+		Email:       auth.Verified(r).Email,
+		Owner:       auth.IsOwner(r),
+		Compartment: r.PathValue("id"),
+		Entry:       r.PathValue("entry"),
+		Version:     r.PathValue("version"),
+		Path:        r.URL.Path,
 	})
 	if err != nil {
 		fail(w, err)
@@ -109,6 +113,8 @@ func fail(w http.ResponseWriter, err error) {
 		status = http.StatusLocked
 	case errors.Is(err, vault.ErrNoSession):
 		status = http.StatusUnauthorized
+	case errors.Is(err, vault.ErrForbidden):
+		status = http.StatusForbidden
 	case errors.Is(err, vault.ErrNotReady):
 		w.Header().Set("Retry-After", notReadyRetry)
 		status = http.StatusServiceUnavailable

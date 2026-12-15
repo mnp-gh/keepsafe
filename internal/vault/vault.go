@@ -49,7 +49,7 @@ type Vault struct {
 	keyCheck   []byte // nil until `keepsafe init` has run
 	unlockKey  func() (hpke.PrivateKey, error)
 	newBackend func(keys.MasterKey) storage.Backend
-	newStaging func(keys.MasterKey) (*staging.Staging, error)
+	newStaging func(key keys.MasterKey, compartment string) (*staging.Staging, error)
 	newMirror  func(keys.MasterKey) storage.Backend // nil for no Mirror
 	cache      *cache.Cache                         // nil for none
 	now        func() time.Time
@@ -68,8 +68,16 @@ type Vault struct {
 	index      string        // "not loaded", "rebuilding", "ready ..." or an error
 	mirror     string        // "off", "disconnected", "connecting", "up to date", "N behind" or an error
 
-	sharing      storage.Sharing            // nil while Locked, or if the Storage Backend can't share
-	compartments []*compartment.Compartment // opened with drive
+	period       context.Context // this Unlocked period, nil while Locked
+	sharing      storage.Sharing // nil while Locked, or if the Storage Backend can't share
+	compartments []*space        // opened with drive
+}
+
+// space is an opened Compartment with its Staging on top and its uploads.
+type space struct {
+	*compartment.Compartment
+	files   *files.Files
+	uploads *upload.Table
 }
 
 // Config is what a Vault is made from.
@@ -81,8 +89,9 @@ type Config struct {
 	UnlockKey func() (hpke.PrivateKey, error)
 	// NewBackend makes the Storage Backend connection opened on each Unlock.
 	NewBackend func(keys.MasterKey) storage.Backend
-	// NewStaging opens Staging alongside the drive.
-	NewStaging func(keys.MasterKey) (*staging.Staging, error)
+	// NewStaging opens Staging alongside the drive, or alongside a
+	// Compartment when compartment is its ID.
+	NewStaging func(key keys.MasterKey, compartment string) (*staging.Staging, error)
 	// NewMirror makes the Mirror's backend connection opened once the drive
 	// is open, or is nil for no Mirror (ADR-0011).
 	NewMirror func(keys.MasterKey) storage.Backend
@@ -159,7 +168,7 @@ func (vault *Vault) Lock() {
 	}
 	vault.connection = "disconnected"
 	vault.drive, vault.files, vault.uploads = nil, nil, nil
-	vault.sharing, vault.compartments = nil, nil
+	vault.period, vault.sharing, vault.compartments = nil, nil, nil
 	vault.index = "not loaded"
 	vault.mirror = mirrorOff(vault.newMirror)
 }
@@ -172,7 +181,7 @@ func (vault *Vault) connect(key keys.MasterKey) {
 	}
 	backend := vault.newBackend(key)
 	ctx, cancel := context.WithCancel(context.Background())
-	vault.disconnect = cancel
+	vault.disconnect, vault.period = cancel, ctx
 	vault.connection = "connecting"
 	go func() {
 		defer func() { key = keys.MasterKey{} }() // this copy only lives until the drive is open
@@ -204,7 +213,7 @@ func (vault *Vault) setConnection(ctx context.Context, state string) {
 // when this Unlocked period ends.
 func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key keys.MasterKey) {
 	vault.setDrive(ctx, "rebuilding", nil, nil, nil)
-	staged, err := vault.newStaging(key)
+	staged, err := vault.newStaging(key, "")
 	if err != nil {
 		log.Printf("Staging: %v", err)
 		vault.setDrive(ctx, "error: Staging: "+err.Error(), nil, nil, nil)
@@ -222,21 +231,32 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	opened, err := drive.Open(ctx, backend, key, stagedVersions)
 	var found []*compartment.Compartment
 	if err == nil && sharing != nil {
-		found, err = compartment.Find(ctx, sharing, key)
+		found, err = compartment.Find(ctx, sharing, key, vault.local(key))
 	}
 	if err != nil {
 		log.Printf("Index: %v", err)
 		vault.setDrive(ctx, "error: "+err.Error(), nil, nil, nil)
 		return
 	}
+	var spaces []*space
+	for _, each := range found {
+		spaces = append(spaces, vault.openSpace(ctx, each))
+	}
 	vault.mu.Lock()
 	if ctx.Err() == nil {
-		vault.sharing, vault.compartments = sharing, found
+		vault.sharing, vault.compartments = sharing, spaces
 	}
 	vault.mu.Unlock()
 	if vault.cache != nil { // a crash between a Purge and its cache removal leaves nothing behind
 		referenced := map[string]bool{}
-		for _, version := range append(opened.Index.Versions(), stagedVersions...) {
+		kept := append(opened.Index.Versions(), stagedVersions...)
+		for _, each := range found {
+			kept = append(kept, each.Drive.Index.Versions()...)
+			for _, version := range each.Staging.Versions() {
+				kept = append(kept, version.Version)
+			}
+		}
+		for _, version := range kept {
 			for _, chunk := range version.Objects() {
 				referenced[chunk.Ref] = true
 			}
@@ -271,6 +291,26 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	go vault.tidyDaily(ctx, opened)
 	go withStaging.Run(ctx)
 	go uploads.Run(ctx)
+}
+
+// local is where Compartments keep what they hold on the Gateway's disk.
+func (vault *Vault) local(key keys.MasterKey) compartment.Local {
+	local := compartment.Local{Staging: func(id string) (*staging.Staging, error) { return vault.newStaging(key, id) }}
+	if vault.cache != nil {
+		local.Cache = vault.cache.Store
+	}
+	return local
+}
+
+// openSpace starts a Compartment's Storing, daily Tidy and deletion of idle
+// uploads, as openDrive does for the drive, until this Unlocked period ends.
+func (vault *Vault) openSpace(ctx context.Context, opened *compartment.Compartment) *space {
+	context.AfterFunc(ctx, opened.Staging.Close)
+	each := &space{Compartment: opened, files: files.New(opened.Drive, opened.Staging), uploads: upload.New()}
+	go vault.tidyDaily(ctx, opened.Drive)
+	go each.files.Run(ctx)
+	go each.uploads.Run(ctx)
+	return each
 }
 
 // tidyDaily Expires and Purges what is due: at once, to catch up on the time

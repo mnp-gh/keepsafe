@@ -18,13 +18,14 @@ type browser struct {
 	id     string
 	secret []byte
 	as     string // the email signed in with
+	in     string // the Compartment its calls are about; empty for the drive
 }
 
 func (v *testVault) browser(t *testing.T) browser { return v.browserAs(t, owner) }
 
 func (v *testVault) browserAs(t *testing.T, email string) browser {
 	id, secret := v.openSessionAs(t, email)
-	return browser{v, id, secret, email}
+	return browser{v, id, secret, email, ""}
 }
 
 // create sends POST /uploads with body sealed, and opens the response.
@@ -99,7 +100,7 @@ func TestAnUploadResumesInANewSessionAndIsStored(t *testing.T) {
 	}
 
 	second := v.browser(t) // a reload: a new session
-	offset, err := v.UploadOffset(second.id, owner, created.Upload)
+	offset, err := v.UploadOffset(Request{Session: second.id, Email: owner, Owner: true}, created.Upload)
 	if err != nil || offset != 5 {
 		t.Fatalf("offset in a new session: %d, %v", offset, err)
 	}
@@ -132,7 +133,7 @@ func TestAPartThatDoesNotOpenReachesNothing(t *testing.T) {
 	if _, err := b.part(created.Upload, 1, "ello"); !errors.Is(err, ErrOffset) {
 		t.Errorf("Part past the upload's offset: %v", err)
 	}
-	if offset, _ := v.UploadOffset(b.id, owner, created.Upload); offset != 0 {
+	if offset, _ := v.UploadOffset(Request{Session: b.id, Email: owner, Owner: true}, created.Upload); offset != 0 {
 		t.Errorf("offset after refused Parts: %d", offset)
 	}
 }

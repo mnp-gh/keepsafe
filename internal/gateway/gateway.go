@@ -72,12 +72,21 @@ func Handler(v Vault, app fs.FS) http.Handler {
 	guests("GET /transport-key", locking.transportKey)
 	guests("POST /session", sessions.open)
 	guests("DELETE /session", sessions.end)
-	owner("GET /entries/{entry}/versions/{version}", files.download)
-	owner("GET /entries/{entry}/versions/{version}/thumbnail", files.thumbnail)
-	owner("POST /uploads", uploads.create)
-	owner("HEAD /uploads/{upload}", uploads.offset)
-	owner("PATCH /uploads/{upload}", uploads.part)
-	entryRoutes(owner, v)
+	fileRoutes := func(handle func(string, http.HandlerFunc)) {
+		handle("GET /entries/{entry}/versions/{version}", files.download)
+		handle("GET /entries/{entry}/versions/{version}/thumbnail", files.thumbnail)
+		handle("POST /uploads", uploads.create)
+		handle("HEAD /uploads/{upload}", uploads.offset)
+		handle("PATCH /uploads/{upload}", uploads.part)
+		entryRoutes(handle, v)
+	}
+	fileRoutes(owner)
+	// The same routes inside a Compartment; the Vault checks the caller is
+	// one of its Guests, and what a Guest may change.
+	fileRoutes(func(pattern string, handler http.HandlerFunc) {
+		method, path, _ := strings.Cut(pattern, " ")
+		guests(method+" /compartments/{id}"+path, handler)
+	})
 	compartmentRoutes(owner, guests, v)
 	mux.HandleFunc("/", appFiles(app, onlyOwner(locking.notFound)))
 	return mux

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -45,7 +46,10 @@ func newVault(t *testing.T) *testVault {
 	v.Vault = New(Config{
 		KeyCheck:  keyCheck,
 		UnlockKey: func() (hpke.PrivateKey, error) { return v.unlockKey, nil },
-		NewStaging: func(key keys.MasterKey) (*staging.Staging, error) {
+		NewStaging: func(key keys.MasterKey, compartment string) (*staging.Staging, error) {
+			if compartment != "" {
+				return staging.Open(filepath.Join(dir+"-compartments", compartment), 1<<30, key)
+			}
 			return staging.Open(dir, 1<<30, key)
 		},
 	})
@@ -278,10 +282,10 @@ func TestStagedVersionsAreStoredAfterTheNextUnlock(t *testing.T) {
 	withStaging := v.files
 	v.Lock()
 	<-stopped
-	if _, err := withStaging.NewFile(v.master, "", "a.txt", 1, nil, false); !errors.Is(err, staging.ErrClosed) {
+	if _, err := withStaging.NewFile(v.master, "", "a.txt", 1, nil, false, ""); !errors.Is(err, staging.ErrClosed) {
 		t.Fatalf("Staging after Lock: %v, want ErrClosed", err)
 	}
-	offline, err := v.newStaging(v.master)
+	offline, err := v.newStaging(v.master, "")
 	if err != nil {
 		t.Fatal(err)
 	}

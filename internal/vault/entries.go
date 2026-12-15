@@ -88,7 +88,7 @@ func (vault *Vault) answer(request Request, in any, do func(*files.Files) (any, 
 
 // respond is answer for any request made in a session.
 func (vault *Vault) respond(request Request, in any, do func(opened) (any, error)) ([]byte, error) {
-	session, err := vault.open(request.Session, request.Email)
+	session, err := vault.open(request)
 	if err != nil {
 		return nil, err
 	}
@@ -170,13 +170,13 @@ func listItem(f *files.Files, entry files.Entry) item {
 // MakeFolder makes a folder in parent.
 func (vault *Vault) MakeFolder(ctx context.Context, request Request, parent string) ([]byte, error) {
 	var body nameBody
-	return vault.answer(request, &body, func(f *files.Files) (any, error) {
-		in := entryID(parent)
+	return vault.respond(request, &body, func(session opened) (any, error) {
+		f, in := session.files, entryID(parent)
 		folderName, skipped, err := place(f, in, body.Name, true, "", body.OnClash)
 		if err != nil || skipped != nil {
 			return skipped, err
 		}
-		id, err := f.MakeFolder(ctx, in, folderName)
+		id, err := f.MakeFolder(ctx, in, folderName, session.by)
 		return entryBody{Entry: id, Name: folderName}, err
 	})
 }
@@ -184,8 +184,11 @@ func (vault *Vault) MakeFolder(ctx context.Context, request Request, parent stri
 // Rename renames a file or folder.
 func (vault *Vault) Rename(ctx context.Context, request Request, entry string) ([]byte, error) {
 	var body nameBody
-	return vault.answer(request, &body, func(f *files.Files) (any, error) {
-		id := journal.EntryID(entry)
+	return vault.respond(request, &body, func(session opened) (any, error) {
+		f, id := session.files, journal.EntryID(entry)
+		if err := session.mayChange(id); err != nil {
+			return nil, err
+		}
 		renamed, ok := f.Entry(id)
 		if !ok {
 			return nil, files.ErrNotFound
@@ -202,8 +205,11 @@ func (vault *Vault) Rename(ctx context.Context, request Request, entry string) (
 // there, Keep Both renames it in the same step.
 func (vault *Vault) Move(ctx context.Context, request Request, entry string) ([]byte, error) {
 	var body parentBody
-	return vault.answer(request, &body, func(f *files.Files) (any, error) {
-		id := journal.EntryID(entry)
+	return vault.respond(request, &body, func(session opened) (any, error) {
+		f, id := session.files, journal.EntryID(entry)
+		if err := session.mayChange(id); err != nil {
+			return nil, err
+		}
 		moved, ok := f.Entry(id)
 		if !ok {
 			return nil, files.ErrNotFound
@@ -244,29 +250,41 @@ func place(f *files.Files, parent journal.EntryID, childName string, folder bool
 // Delete moves a file or folder to the Trash, or discards a file that is
 // only Staged.
 func (vault *Vault) Delete(ctx context.Context, request Request, entry string) ([]byte, error) {
-	return vault.answer(request, nil, func(f *files.Files) (any, error) {
-		return nil, f.Delete(ctx, journal.EntryID(entry))
+	return vault.respond(request, nil, func(session opened) (any, error) {
+		if err := session.mayChange(journal.EntryID(entry)); err != nil {
+			return nil, err
+		}
+		return nil, session.files.Delete(ctx, journal.EntryID(entry))
 	})
 }
 
 // Restore brings a file or folder back from the Trash.
 func (vault *Vault) Restore(ctx context.Context, request Request, entry string) ([]byte, error) {
-	return vault.answer(request, nil, func(f *files.Files) (any, error) {
-		return nil, f.Restore(ctx, journal.EntryID(entry))
+	return vault.respond(request, nil, func(session opened) (any, error) {
+		if err := session.mayChange(journal.EntryID(entry)); err != nil {
+			return nil, err
+		}
+		return nil, session.files.Restore(ctx, journal.EntryID(entry))
 	})
 }
 
 // Purge is Delete Permanently.
 func (vault *Vault) Purge(ctx context.Context, request Request, entry string) ([]byte, error) {
-	return vault.answer(request, nil, func(f *files.Files) (any, error) {
-		return nil, f.Purge(ctx, journal.EntryID(entry))
+	return vault.respond(request, nil, func(session opened) (any, error) {
+		if session.by != "" {
+			return nil, ErrForbidden
+		}
+		return nil, session.files.Purge(ctx, journal.EntryID(entry))
 	})
 }
 
 // EmptyTrash Purges everything in the Trash.
 func (vault *Vault) EmptyTrash(ctx context.Context, request Request) ([]byte, error) {
-	return vault.answer(request, nil, func(f *files.Files) (any, error) {
-		return nil, f.EmptyTrash(ctx)
+	return vault.respond(request, nil, func(session opened) (any, error) {
+		if session.by != "" {
+			return nil, ErrForbidden
+		}
+		return nil, session.files.EmptyTrash(ctx)
 	})
 }
 
@@ -294,14 +312,23 @@ func (vault *Vault) ListVersions(request Request, entry string) ([]byte, error) 
 
 // RestoreVersion makes an earlier Version of a file its newest.
 func (vault *Vault) RestoreVersion(ctx context.Context, request Request, entry, version string) ([]byte, error) {
-	return vault.answer(request, nil, func(f *files.Files) (any, error) {
-		return nil, f.RestoreVersion(ctx, journal.EntryID(entry), version)
+	return vault.respond(request, nil, func(session opened) (any, error) {
+		if session.by != "" {
+			return nil, ErrForbidden
+		}
+		return nil, session.files.RestoreVersion(ctx, journal.EntryID(entry), version)
 	})
 }
 
 // Mirror marks a folder as a Mirrored Folder, or unmarks it.
 func (vault *Vault) Mirror(ctx context.Context, request Request, entry string, marked bool) ([]byte, error) {
-	return vault.answer(request, nil, func(f *files.Files) (any, error) {
-		return nil, f.Mirror(ctx, journal.EntryID(entry), marked)
+	return vault.respond(request, nil, func(session opened) (any, error) {
+		switch {
+		case session.by != "":
+			return nil, ErrForbidden
+		case session.compartment:
+			return nil, ErrRefused // Compartments are never Mirrored (ADR-0010)
+		}
+		return nil, session.files.Mirror(ctx, journal.EntryID(entry), marked)
 	})
 }

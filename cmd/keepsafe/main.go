@@ -239,8 +239,12 @@ func serve(cfg config.Config) error {
 			}
 			return backend
 		},
-		NewStaging: func(key keys.MasterKey) (*staging.Staging, error) {
-			return staging.Open(cfg.StagingDir(), cfg.StagingCap(), key)
+		NewStaging: func(key keys.MasterKey, compartment string) (*staging.Staging, error) {
+			dir := cfg.StagingDir()
+			if compartment != "" {
+				dir = cfg.CompartmentStagingDir(compartment)
+			}
+			return staging.Open(dir, cfg.StagingCap(), key)
 		},
 		NewMirror: newMirrorBackend,
 		Cache:     readCache,
