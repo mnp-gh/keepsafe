@@ -6,8 +6,11 @@ import (
 	"crypto/hpke"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -293,6 +296,17 @@ func TestDownloadStatuses(t *testing.T) {
 		if want == http.StatusServiceUnavailable && rec.Header().Get("Retry-After") == "" {
 			t.Error("no Retry-After while the Index rebuilds")
 		}
+	}
+}
+
+func TestA5xxIsLoggedWithItsRouteNotItsPath(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	download(&fakeVault{downloadErr: io.ErrUnexpectedEOF}, "")
+	if line := logged.String(); !strings.Contains(line, "gateway: 502 GET /entries/{entry}/versions/{version}: unexpected EOF") {
+		t.Errorf("logged %q", line)
 	}
 }
 

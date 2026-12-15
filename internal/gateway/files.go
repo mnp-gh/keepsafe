@@ -75,7 +75,7 @@ func (h fileHandlers) download(w http.ResponseWriter, r *http.Request) {
 		Range:       want,
 	})
 	if err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 
@@ -98,7 +98,7 @@ func (h fileHandlers) thumbnail(w http.ResponseWriter, r *http.Request) {
 		Path:        r.URL.Path,
 	})
 	if err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
@@ -106,8 +106,8 @@ func (h fileHandlers) thumbnail(w http.ResponseWriter, r *http.Request) {
 	w.Write(sealed)
 }
 
-// fail answers with the status for a Vault error.
-func fail(w http.ResponseWriter, err error) {
+// fail answers r with the status for a Vault error.
+func fail(w http.ResponseWriter, r *http.Request, err error) {
 	status := http.StatusBadGateway // reading from or writing to the Storage Backend
 	switch {
 	case errors.Is(err, vault.ErrLocked):
@@ -138,7 +138,8 @@ func fail(w http.ResponseWriter, err error) {
 	}
 	if status >= 500 {
 		// Cloudflare swaps a 5xx body for its own page, so this is the only trace.
-		log.Printf("gateway: %d: %v", status, err)
+		// The route's pattern, not its path, so no IDs reach the log.
+		log.Printf("gateway: %d %s: %v", status, r.Pattern, err)
 	}
 	http.Error(w, err.Error(), status)
 }

@@ -68,7 +68,7 @@ func (h uploadHandlers) create(w http.ResponseWriter, r *http.Request) {
 	}
 	created, err := h.vault.CreateUpload(request)
 	if err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
@@ -84,7 +84,7 @@ func (h uploadHandlers) offset(w http.ResponseWriter, r *http.Request) {
 	asked := vault.Request{Session: r.Header.Get(sessionHeader), Email: auth.Verified(r).Email, Owner: auth.IsOwner(r), Compartment: r.PathValue("id")}
 	offset, err := h.vault.UploadOffset(asked, r.PathValue("upload"))
 	if err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -105,7 +105,7 @@ func (h uploadHandlers) part(w http.ResponseWriter, r *http.Request) {
 	}
 	offset, err = h.vault.UploadPart(request, r.PathValue("upload"), offset)
 	if err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 	w.Header().Set(offsetHeader, strconv.FormatInt(offset, 10))

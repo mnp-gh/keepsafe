@@ -131,7 +131,7 @@ func sealedWith(status int, do func(r *http.Request, request vault.Request) ([]b
 		}
 		answer, err := do(r, request)
 		if err != nil {
-			fail(w, err)
+			fail(w, r, err)
 			return
 		}
 		if answer == nil {
