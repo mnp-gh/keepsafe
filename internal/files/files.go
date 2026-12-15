@@ -8,11 +8,13 @@
 package files
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
 	"io"
 	"log"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -24,6 +26,7 @@ import (
 	"keepsafe/internal/keys"
 	"keepsafe/internal/name"
 	"keepsafe/internal/staging"
+	"keepsafe/internal/storage"
 )
 
 const (
@@ -40,6 +43,10 @@ var (
 
 // Files is the opened drive and Staging, for one Unlocked period.
 type Files struct {
+	// Source finds the Content Store a Staged copy comes from: the drive's
+	// for "", or a Compartment's. Set it before Run if there can be copies.
+	Source func(space string) (storage.Store, error)
+
 	mu      sync.Mutex // a Staged file is not edited while Storing records it
 	drive   *drive.Drive
 	staging *staging.Staging
@@ -205,33 +212,13 @@ func (files *Files) store(ctx context.Context, version staging.Version) error {
 		if chunk.Ref != "" || duplicate {
 			continue
 		}
-		file, err := files.staging.Chunk(version.ID, number)
-		if err != nil {
-			return files.unlessDiscarded(version.ID, err)
-		}
-		ref, err := files.drive.Content.Put(ctx, chunk.ID, file, chunk.Size)
-		file.Close()
-		if err != nil {
+		if err := files.upload(ctx, version, number, chunk); err != nil {
 			return err
-		}
-		if err := files.staging.Uploaded(version.ID, number, ref); err != nil {
-			files.drive.Content.Delete(ctx, ref) // if this fails too, Cleanup deletes it later
-			return files.unlessDiscarded(version.ID, err)
 		}
 	}
 	if thumbnail := version.Thumbnail; thumbnail != nil && thumbnail.Ref == "" && !duplicate {
-		file, err := files.staging.Thumbnail(version.ID)
-		if err != nil {
-			return files.unlessDiscarded(version.ID, err)
-		}
-		ref, err := files.drive.Content.Put(ctx, thumbnail.ID, file, thumbnail.Size)
-		file.Close()
-		if err != nil {
+		if err := files.upload(ctx, version, -1, *thumbnail); err != nil {
 			return err
-		}
-		if err := files.staging.UploadedThumbnail(version.ID, ref); err != nil {
-			files.drive.Content.Delete(ctx, ref)
-			return files.unlessDiscarded(version.ID, err)
 		}
 	}
 
@@ -283,6 +270,70 @@ func (files *Files) store(ctx context.Context, version staging.Version) error {
 		files.deleteUploaded(ctx, version) // what it uploaded before a restart, now unused
 	}
 	return files.staging.Remove(version.ID)
+}
+
+// upload puts one object of a Staged Version, number -1 being its
+// thumbnail, into the Content Store and saves its ref. A copy whose source
+// is gone is discarded.
+func (files *Files) upload(ctx context.Context, version staging.Version, number int, chunk content.Chunk) error {
+	data, done, err := files.open(ctx, version, number)
+	if version.Copy != nil && (errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrStoreGone)) {
+		log.Printf("files: the source of copy %s is gone: %v", version.ID, err)
+		files.mu.Lock()
+		defer files.mu.Unlock()
+		if discarded, err := files.staging.Discard(version.Entry); err == nil {
+			files.deleteUploaded(ctx, discarded...)
+		}
+		return files.unlessDiscarded(version.ID, err)
+	}
+	if err != nil {
+		return files.unlessDiscarded(version.ID, err)
+	}
+	ref, err := files.drive.Content.Put(ctx, chunk.ID, data, chunk.Size)
+	done()
+	if err != nil {
+		return err
+	}
+	if number < 0 {
+		err = files.staging.UploadedThumbnail(version.ID, ref)
+	} else {
+		err = files.staging.Uploaded(version.ID, number, ref)
+	}
+	if err != nil {
+		files.drive.Content.Delete(ctx, ref) // if this fails too, Cleanup deletes it later
+		return files.unlessDiscarded(version.ID, err)
+	}
+	return nil
+}
+
+// open reads one object of a Staged Version, -1 being its thumbnail: from
+// Staging's disk, or for a copy from the Store it is copied from. Call done
+// when finished with it.
+func (files *Files) open(ctx context.Context, version staging.Version, number int) (data io.Reader, done func(), err error) {
+	if version.Copy != nil {
+		source, err := files.Source(version.Copy.From)
+		if err != nil {
+			return nil, nil, err
+		}
+		var size int64 // shortcut: a whole object in memory, up to 128 MB; stream it if copies crowd memory
+		if number < 0 {
+			size = version.Thumbnail.Size
+		} else {
+			size = version.Chunks[number].Size
+		}
+		object, err := source.Get(ctx, version.Copy.Source(number), 0, size)
+		return bytes.NewReader(object), func() {}, err
+	}
+	var file *os.File
+	if number < 0 {
+		file, err = files.staging.Thumbnail(version.ID)
+	} else {
+		file, err = files.staging.Chunk(version.ID, number)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return file, func() { file.Close() }, nil
 }
 
 // duplicate finds a Stored Version, not Damaged, holding the same
@@ -338,15 +389,48 @@ func (files *Files) Version(id journal.EntryID, versionID string) (content.Versi
 }
 
 // Chunks reads a Version's Chunks from the Content Store once uploaded,
-// and from Staging's disk before that.
+// and before that from Staging's disk, or for a copy from its source.
 func (files *Files) Chunks(ctx context.Context, versionID string) func(number int, chunk content.Chunk) io.ReaderAt {
 	stored := content.FromStore(ctx, files.drive.Content)
+	copied := files.copied(versionID)
 	return func(number int, chunk content.Chunk) io.ReaderAt {
-		if chunk.Ref != "" {
+		switch {
+		case chunk.Ref != "":
 			return stored(number, chunk)
+		case copied != nil:
+			return sourceChunk{ctx, files, copied, number, chunk}
 		}
 		return stagedChunk{files.staging, versionID, number}
 	}
+}
+
+// copied is the Staged copy with this Version ID, or nil.
+func (files *Files) copied(versionID string) *staging.Copy {
+	for _, version := range files.staging.Versions() {
+		if version.ID == versionID {
+			return version.Copy
+		}
+	}
+	return nil
+}
+
+// sourceChunk reads a Staged copy's Chunk from the Store it is copied from.
+type sourceChunk struct {
+	ctx    context.Context
+	files  *Files
+	copied *staging.Copy
+	number int
+	chunk  content.Chunk
+}
+
+func (chunk sourceChunk) ReadAt(buffer []byte, offset int64) (int, error) {
+	source, err := chunk.files.Source(chunk.copied.From)
+	if err != nil {
+		return 0, err
+	}
+	at := chunk.chunk
+	at.Ref = chunk.copied.Source(chunk.number)
+	return content.FromStore(chunk.ctx, source)(chunk.number, at).ReadAt(buffer, offset)
 }
 
 // stagedChunk reads a Staged Chunk from disk, opening it for each read so
@@ -375,6 +459,13 @@ func (files *Files) Thumbnail(ctx context.Context, masterKey keys.MasterKey, id 
 	return content.ReadThumbnail(masterKey, version, func(thumbnail content.Chunk) ([]byte, error) {
 		if thumbnail.Ref != "" {
 			return files.drive.Content.Get(ctx, thumbnail.Ref, 0, thumbnail.Size)
+		}
+		if copied := files.copied(versionID); copied != nil {
+			source, err := files.Source(copied.From)
+			if err != nil {
+				return nil, err
+			}
+			return source.Get(ctx, copied.Thumbnail, 0, thumbnail.Size)
 		}
 		file, err := files.staging.Thumbnail(versionID)
 		if err != nil {
@@ -499,4 +590,56 @@ func (files *Files) stored(id journal.EntryID, change func() error) error {
 		return ErrNotFound
 	}
 	return change()
+}
+
+// Copy copies Entry id from another space's Files, from, into parent here as
+// name, for the Owner: a folder with everything in it outside the Trash, a
+// file as its newest Stored Version. Folders are made at once; each file is
+// Staged as a copy, which Storing completes without decrypting anything.
+// space names from for Source. It returns the new Entry, or "" if id is a
+// file with nothing Stored yet, and the files left out for that reason.
+func (files *Files) Copy(ctx context.Context, from *Files, space string, id, parent journal.EntryID, name string) (journal.EntryID, []journal.EntryID, error) {
+	entry, ok := from.Entry(id)
+	if !ok || !entry.Trashed.IsZero() {
+		return "", nil, ErrNotFound
+	}
+	if !entry.Folder {
+		if len(entry.Versions) == 0 {
+			return "", []journal.EntryID{id}, nil
+		}
+		if !files.isFolder(parent) {
+			return "", nil, ErrNotFolder
+		}
+		newest := entry.Versions[len(entry.Versions)-1].Version
+		copied := &staging.Copy{From: space}
+		version := staging.Version{Version: newest.Shared(rand.Text()), Entry: journal.EntryID(rand.Text()), New: true, Parent: parent, Name: name, Copy: copied}
+		version.Chunks = slices.Clone(version.Chunks)
+		for i, chunk := range version.Chunks {
+			copied.Chunks = append(copied.Chunks, chunk.Ref)
+			version.Chunks[i].Ref = ""
+		}
+		if version.Thumbnail != nil {
+			thumbnail := *version.Thumbnail
+			copied.Thumbnail, thumbnail.Ref = thumbnail.Ref, ""
+			version.Thumbnail = &thumbnail
+		}
+		return version.Entry, nil, files.staging.AddCopy(version)
+	}
+	folder, err := files.MakeFolder(ctx, parent, name, "")
+	if err != nil {
+		return "", nil, err
+	}
+	children, err := from.Children(id)
+	if err != nil {
+		return "", nil, err
+	}
+	var leftOut []journal.EntryID
+	for _, child := range children {
+		_, left, err := files.Copy(ctx, from, space, child.ID, folder, child.Name)
+		if err != nil {
+			return "", nil, err
+		}
+		leftOut = append(leftOut, left...)
+	}
+	return folder, leftOut, nil
 }

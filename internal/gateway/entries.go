@@ -32,6 +32,7 @@ type Compartments interface {
 	HandCompartment(ctx context.Context, request vault.Request, id string) ([]byte, error)
 	// IsGuest says whether email is a Guest of any Compartment.
 	IsGuest(email string) bool
+	Copy(ctx context.Context, request vault.Request) ([]byte, error)
 }
 
 // compartmentRoutes adds the Compartment routes: listing through guests,
@@ -48,6 +49,10 @@ func compartmentRoutes(owner, guests func(string, http.HandlerFunc), v Compartme
 	}))
 	owner("POST /compartments/{id}/owner", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.HandCompartment(r.Context(), q, r.PathValue("id"))
+	}))
+	// A copy is Stored in the background, so it answers 202.
+	owner("POST /copies", sealedWith(http.StatusAccepted, func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.Copy(r.Context(), q)
 	}))
 }
 
@@ -101,6 +106,11 @@ func entryRoutes(handle func(string, http.HandlerFunc), v Entries) {
 // sealed serves a request whose body and answer are sealed: 200 with the
 // sealed answer, or 204 when there is none.
 func sealed(do func(r *http.Request, request vault.Request) ([]byte, error)) http.HandlerFunc {
+	return sealedWith(http.StatusOK, do)
+}
+
+// sealedWith is sealed answering status instead of 200.
+func sealedWith(status int, do func(r *http.Request, request vault.Request) ([]byte, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		request, ok := sealedRequest(w, r, maxBody)
 		if !ok {
@@ -117,6 +127,7 @@ func sealed(do func(r *http.Request, request vault.Request) ([]byte, error)) htt
 		}
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(status)
 		w.Write(answer)
 	}
 }

@@ -66,7 +66,8 @@ func (f *fakeEntries) ListCompartments(vault.Request) ([]byte, error) {
 func (f *fakeEntries) AddGuest(_ context.Context, _ vault.Request, id string) ([]byte, error) {
 	return f.did("AddGuest", id)
 }
-func (f *fakeEntries) IsGuest(email string) bool { return email == guest }
+func (f *fakeEntries) IsGuest(email string) bool                           { return email == guest }
+func (f *fakeEntries) Copy(context.Context, vault.Request) ([]byte, error) { return f.did("Copy") }
 func (f *fakeEntries) HandCompartment(_ context.Context, _ vault.Request, id string) ([]byte, error) {
 	return f.did("HandCompartment", id)
 }
@@ -90,6 +91,7 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"POST /compartments/list":            "ListCompartments",
 		"POST /compartments/c/guests":        "AddGuest c",
 		"POST /compartments/c/owner":         "HandCompartment c",
+		"POST /copies":                       "Copy",
 	} {
 		v := &fakeVault{}
 		method, path, _ := strings.Cut(route, " ")
@@ -105,6 +107,10 @@ func TestSealedAnswersAndRefusals(t *testing.T) {
 	rec := serve(Handler(v, app), uploadRequest("POST", "/trash", "", nil))
 	if rec.Code != http.StatusOK || rec.Body.String() != "sealed page" || rec.Header().Get("Cache-Control") != "no-store" {
 		t.Errorf("= %d %q", rec.Code, rec.Body)
+	}
+	v = &fakeVault{fakeEntries: fakeEntries{answer: []byte("sealed copy")}}
+	if rec := serve(Handler(v, app), uploadRequest("POST", "/copies", "", nil)); rec.Code != http.StatusAccepted || rec.Body.String() != "sealed copy" {
+		t.Errorf("copy = %d %q", rec.Code, rec.Body)
 	}
 	v = &fakeVault{fakeEntries: fakeEntries{err: vault.ErrRefused}}
 	if rec := serve(Handler(v, app), uploadRequest("POST", "/entries/e/move", "", nil)); rec.Code != http.StatusConflict {
