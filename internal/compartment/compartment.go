@@ -1,0 +1,212 @@
+// Package compartment opens and makes Compartments (ADR-0010): top-level
+// parts of the drive, each with its own Content Store and Journal Store,
+// which the Owner can share with Guests and hand to one of them, the Keeper,
+// in the Storage Backend.
+//
+// A Compartment's Journal Store holds, besides its Journal, a header "h"
+// sealed under the Master Key, naming the Compartment's ID and its Content
+// Store. The drive's own Journal never mentions a Compartment; a rebuild
+// finds them by opening the headers of every Store.
+package compartment
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"strings"
+
+	"keepsafe/internal/drive"
+	"keepsafe/internal/index"
+	"keepsafe/internal/journal"
+	"keepsafe/internal/keys"
+	"keepsafe/internal/seal"
+	"keepsafe/internal/storage"
+)
+
+const (
+	headerName = "h"
+	// JournalSuffix ends the Journal Store's title, so a Guest who owns the
+	// Stores knows which one to delete to Shred.
+	JournalSuffix = " · Journal"
+)
+
+// ErrOwned means the Stores were already handed to another Guest, the
+// Keeper; that happens only once.
+var ErrOwned = errors.New("compartment: already handed to another Guest")
+
+// header is the plaintext of "h". Its JSON form is part of the stored format.
+type header struct {
+	ID      string `json:"id"`
+	Content string `json:"content"` // the Content Store's ID
+}
+
+var headerContext = seal.Context("compartment-header")
+
+// Compartment is an opened Compartment.
+type Compartment struct {
+	ID    string
+	Drive *drive.Drive
+
+	name      string // the Content Store's title
+	content   string // Store IDs
+	journalID string
+	state     *state
+}
+
+// Name is the Compartment's name: its Content Store's title, which the
+// Storage Backend can read.
+func (compartment *Compartment) Name() string { return compartment.name }
+
+// Create makes a Compartment named name, shared with nobody yet.
+func Create(ctx context.Context, sharing storage.Sharing, key keys.MasterKey, name string) (*Compartment, error) {
+	contentInfo, contentStore, err := sharing.Create(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	journalInfo, journalStore, err := sharing.Create(ctx, name+JournalSuffix)
+	if err != nil {
+		return nil, err // the Content Store has no header, so it is never mistaken for a Compartment
+	}
+	h := header{ID: rand.Text(), Content: contentInfo.ID}
+	plaintext, err := json.Marshal(h)
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := seal.Seal(key.CompartmentHeaderKey(), keys.Epoch, headerContext, plaintext)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := journalStore.Put(ctx, headerName, bytes.NewReader(sealed), int64(len(sealed))); err != nil {
+		return nil, err
+	}
+	return open(ctx, key, h, contentInfo, journalInfo, contentStore, journalStore)
+}
+
+// Find opens every Compartment in the Storage Backend, skipping the drive's
+// own Stores. A Compartment that can't be opened is logged and left out.
+func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKey) ([]*Compartment, error) {
+	infos, err := sharing.Stores(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[string]storage.StoreInfo{}
+	for _, info := range infos {
+		byID[info.ID] = info
+	}
+	var found []*Compartment
+	for _, info := range infos {
+		if info.Title == key.ContentStoreName() || info.Title == key.JournalStoreName() {
+			continue
+		}
+		journalStore, err := sharing.Open(ctx, info.ID)
+		if err != nil {
+			return nil, err
+		}
+		h, ok, err := readHeader(ctx, journalStore, key)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue // a Content Store, or not Keepsafe's
+		}
+		contentStore, err := sharing.Open(ctx, h.Content)
+		if err == nil {
+			var opened *Compartment
+			if opened, err = open(ctx, key, h, byID[h.Content], info, contentStore, journalStore); err == nil {
+				found = append(found, opened)
+				continue
+			}
+		}
+		log.Printf("Compartment %q: %v", info.Title, err)
+	}
+	return found, nil
+}
+
+// readHeader finds and opens a Store's header, if it has one that opens
+// under this Master Key.
+func readHeader(ctx context.Context, store storage.Store, key keys.MasterKey) (header, bool, error) {
+	objects, err := store.List(ctx)
+	if err != nil {
+		return header{}, false, err
+	}
+	for _, object := range objects {
+		if object.Name != headerName {
+			continue
+		}
+		sealed, err := store.Get(ctx, object.Ref, 0, object.Size)
+		if err != nil {
+			return header{}, false, err
+		}
+		var h header
+		plaintext, err := seal.OpenBytes(key.CompartmentHeaderKey(), headerContext, sealed)
+		if err == nil && json.Unmarshal(plaintext, &h) == nil {
+			return h, true, nil
+		}
+	}
+	return header{}, false, nil
+}
+
+func open(ctx context.Context, key keys.MasterKey, h header, contentInfo, journalInfo storage.StoreInfo, contentStore, journalStore storage.Store) (*Compartment, error) {
+	built := index.New()
+	s := &state{index: built}
+	// shortcut: no Staged Versions yet, since uploads into a Compartment come with #109.
+	opened, err := drive.OpenStores(ctx, contentStore, journalStore, key.CompartmentJournalKey(h.ID), built, s, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &Compartment{ID: h.ID, Drive: opened, name: contentInfo.Title, content: contentInfo.ID, journalID: journalInfo.ID, state: s}, nil
+}
+
+// Guests lists who the Compartment is shared with.
+func (compartment *Compartment) Guests() []Guest { return compartment.state.list() }
+
+// Keeper is the Guest both Stores were handed to, if any.
+func (compartment *Compartment) Keeper() (Guest, bool) {
+	for _, guest := range compartment.Guests() {
+		if guest.handedAll(compartment.content, compartment.journalID) {
+			return guest, true
+		}
+	}
+	return Guest{}, false
+}
+
+// AddGuest lets email in, with no part in the Storage Backend. Adding a Guest twice does nothing.
+func (compartment *Compartment) AddGuest(ctx context.Context, email string) error {
+	if _, ok := compartment.state.find(email); ok {
+		return nil
+	}
+	return compartment.Drive.Journal.Append(ctx, journal.Change{Kind: journal.Guest, Email: email})
+}
+
+// Hand lets email in if they aren't already, and makes them the Keeper by
+// handing both Stores to them
+// as the Storage Backend's account to, confirmed with the Storage Account's
+// password. The Content Store goes first, so a Hand that fails half-way
+// never leaves the Guest able to Shred without having the files; a retry
+// hands only what is left.
+func (compartment *Compartment) Hand(ctx context.Context, sharing storage.Sharing, email, to, password string) error {
+	for _, guest := range compartment.Guests() {
+		if len(guest.Handed) > 0 && !strings.EqualFold(guest.Email, email) {
+			return ErrOwned
+		}
+	}
+	if err := compartment.AddGuest(ctx, email); err != nil {
+		return err
+	}
+	for _, id := range []string{compartment.content, compartment.journalID} {
+		if guest, _ := compartment.state.find(email); guest.handed(id) {
+			continue
+		}
+		if err := sharing.Hand(ctx, id, to, password); err != nil {
+			return fmt.Errorf("compartment: handing %s: %w", id, err)
+		}
+		if err := compartment.Drive.Journal.Append(ctx, journal.Change{Kind: journal.Handed, Email: email, Store: id, To: to}); err != nil {
+			return err
+		}
+	}
+	return nil
+}

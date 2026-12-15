@@ -51,6 +51,7 @@ type Vault interface {
 	Files
 	Uploads
 	Entries
+	Compartments
 }
 
 // Handler serves the Gateway's HTTP API and the web app's files, app. Put it
@@ -72,6 +73,7 @@ func Handler(v Vault, app fs.FS) http.Handler {
 	mux.HandleFunc("HEAD /uploads/{upload}", uploads.offset)
 	mux.HandleFunc("PATCH /uploads/{upload}", uploads.part)
 	entryRoutes(mux, v)
+	compartmentRoutes(mux, v)
 	mux.HandleFunc("/", appFiles(app, locking.notFound))
 	return mux
 }

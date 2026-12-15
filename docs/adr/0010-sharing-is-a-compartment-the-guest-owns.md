@@ -1,17 +1,18 @@
-# Sharing is a Compartment whose Telegram channels the Guest owns
+# Sharing is a Compartment whose Telegram channels a Guest can own
 
-The Owner shares with a **Guest** (in v1, their fiancée) through a **Compartment**: a top-level part of the drive with its own Content Store and Journal Store, separate from the drive's own. The Guest signs in through Cloudflare Access with their own email and sees only their Compartments. In Telegram, the Storage Account creates the Compartment's two channels, hands ownership to the Guest (`messages.editChatCreator`, which needs the Storage Account's 2FA password, typed by the Owner for each share and never stored), and stays on as an admin that posts and deletes. The Guest can then **Shred** the Compartment from their own Telegram app, without the Owner or the Gateway, by deleting its Journal channel.
+The Owner shares with a **Guest** (in v1, their fiancée) through a **Compartment**: a top-level part of the drive with its own Content Store and Journal Store, separate from the drive's own. The Guest signs in through Cloudflare Access with their own email and sees only their Compartments. In Telegram, the Storage Account creates the Compartment's two channels, titled with its name and its name plus " · Journal". For each Guest, the Owner chooses whether to also make them the Compartment's **Keeper**: then the Storage Account hands ownership of both channels to the Guest's Telegram @username (`messages.editChatCreator`, which needs the Storage Account's 2FA password, typed by the Owner for each hand-over and never stored), and stays on as an admin that posts and deletes. The Keeper can then **Shred** the Compartment from their own Telegram app, without the Owner or the Gateway, by deleting its Journal channel. Other Guests use the Compartment only through the app.
 
-We chose this so the Guest has an exit that doesn't depend on the Owner, and so either of them has an emergency Shred from a phone.
+We chose this so a Guest who wants it has an exit that doesn't depend on the Owner, and so either of them has an emergency Shred from a phone, while the Owner can still share without giving anyone the power to destroy a Compartment.
 
 ## Rules
 
-- The drive's own Journal never mentions a Compartment. A Compartment's existence and Guest list live in its own Journal, under a header sealed under the Master Key; a rebuild finds Compartments by listing the Storage Account's Stores and opening their headers.
+- The drive's own Journal never mentions a Compartment. Its Journal Store holds a header object `h`, sealed under the Master Key, naming the Compartment's random ID and its Content Store's ID; a rebuild finds Compartments by listing the Storage Account's Stores and opening their headers. Guests and hand-overs are Changes in the Compartment's own Journal, which is sealed under a key derived from the Master Key and that ID.
+- A Compartment has at most one Keeper, and only while no one else has been handed a channel. The Content channel is handed first, so a hand-over that fails half-way never gives the Shred without the files; a retry hands only what is left. A Guest can be made the Keeper later.
 - Data Keys exist only inside Journal Records, so deleting the Journal channel alone leaves the Chunks unreadable, even with the Recovery Phrase. When the Gateway notices, it deletes the orphaned Content Store.
 - The Gateway checks for a Shred at Unlock, every 10 minutes and on any failed read or write. On a Shred it deletes everything it holds locally for that Compartment: Staged Versions, read cache, thumbnails and its part of the Index. If only some objects are missing, the affected Versions are reported as damaged, as for the drive's own Stores.
-- A Shred from the web app (by the Owner or a Guest, confirmed by typing the Compartment's name) deletes every object in both Stores and leaves the channels, since the Storage Account doesn't own them.
-- Channel titles are chosen by the Owner so the Guest can recognise them; Telegram can read them, and they are the Compartment's name in the app. They are the only unencrypted names in Keepsafe. The Gateway finds a Compartment's Stores by their channel IDs, not titles, so a Guest renaming a channel only renames the Compartment.
-- Compartments are never Mirrored: a copy in the Owner's bucket would survive the Guest's exit.
+- A Shred from the web app (by the Owner or the Keeper, confirmed by typing the Compartment's name) deletes every object in both Stores and leaves the channels, since the Storage Account doesn't own them.
+- Channel titles are chosen by the Owner so the Guest can recognise them; Telegram can read them, and they are the Compartment's name in the app. They are the only unencrypted names in Keepsafe. The Gateway finds a Compartment's Stores by their channel IDs, not titles, so the Keeper renaming a channel only renames the Compartment.
+- Compartments are never Mirrored: a copy in the Owner's bucket would survive the Keeper's exit.
 - Inside a Compartment a Guest sees everything and adds, and renames, replaces or moves to Trash only what they added. Trash, Versions and File Passwords work as in the drive. Files cross between the drive and a Compartment only by copy, and only the Owner copies.
 - Only the Owner Unlocks. A Locked Gateway can't read Guest lists, so it shows any email Cloudflare Access lets through a "locked, ask the Owner" page; the Access policy is the real gate.
 
@@ -23,8 +24,8 @@ We chose this so the Guest has an exit that doesn't depend on the Owner, and so 
 
 ## Consequences
 
-- The Guest can destroy everything in a Compartment, including what the Owner added. Removing a Guest ends their app access but can't take back their Telegram ownership; only they can transfer it back.
+- The Keeper can destroy everything in a Compartment, including what the Owner added. Removing the Keeper ends their app access but can't take back their Telegram ownership; only they can transfer it back. A Compartment without a Keeper has no exit outside the Gateway.
 - A Storage Account ban loses every Compartment, since none are Mirrored.
-- The Guest's Shred from Telegram exists only on Telegram, departing from [ADR-0009](./0009-storage-backend-is-a-neutral-object-store.md); the Gateway side stays neutral and only sees Stores vanish. Telegram learns that the Guest's account is linked to the Storage Account's channels.
+- The Keeper's Shred from Telegram exists only on Telegram, departing from [ADR-0009](./0009-storage-backend-is-a-neutral-object-store.md); the Gateway side stays neutral and only sees Stores vanish. Telegram learns that the Keeper's account is linked to the Storage Account's channels.
 - Telegram may keep deleted messages server-side, so a Shred guarantees only that what's left is unreadable without the Recovery Phrase and the deleted Journal, not that it is erased.
 - "One Owner, the only person who signs in" no longer holds: `auth` admits Guests as well as the Owner.

@@ -2,7 +2,7 @@ package storagetest
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"strconv"
 	"sync"
 
@@ -103,7 +103,9 @@ func (backend *Backend) Hand(_ context.Context, id, to, password string) error {
 	case h == nil:
 		return storage.ErrStoreGone
 	case password != backend.Password:
-		return errors.New("storagetest: wrong password")
+		return fmt.Errorf("%w: storagetest: wrong password", storage.ErrRefused)
+	case h.owner != "":
+		return fmt.Errorf("%w: storagetest: already handed to %s", storage.ErrRefused, h.owner)
 	}
 	h.owner = to
 	return nil
