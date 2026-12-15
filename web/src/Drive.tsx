@@ -494,7 +494,17 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           <KeptPasswords kept={kept} onClear={() => (setKept([]), setSeeingKept(false))} />
         </Sheet>
       )}
-      {playing && <Player {...playing} onClose={() => setPlaying(null)} />}
+      {playing && (
+        <Player
+          {...playing}
+          onClose={() => setPlaying(null)}
+          onDownload={() => {
+            history.back(); // closes the player, so the download's notice shows
+            notice({ text: `Downloading ${playing.name}…` });
+            download(playing.source, playing.name).catch((err) => notice({ text: `${playing.name}: ${explain(err)}` }));
+          }}
+        />
+      )}
       {camera && <Camera onDone={(files) => (setCamera(false), setPending(files))} onClose={() => setCamera(false)} />}
       {pending && (
         <UploadSheet

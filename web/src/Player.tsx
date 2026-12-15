@@ -1,12 +1,13 @@
 // The full-screen player: video or audio played through the worker, which
 // asks this page for each range it needs, or an image read whole into memory.
-// Back closes it.
+// Back closes it. What it can't play, it offers to download.
 import { useEffect, useRef, useState } from "react";
 import type { Source } from "./crypto/keepsafe";
 import { play } from "./download";
 import { explain } from "./ui";
 
-export function Player({ name, type, source, onClose }: { name: string; type: string; source: Source; onClose: () => void }) {
+export function Player(props: { name: string; type: string; source: Source; onClose: () => void; onDownload: () => void }) {
+  const { name, type, source, onClose } = props;
   const [url, setURL] = useState<string>();
   const [error, setError] = useState("");
 
@@ -45,13 +46,18 @@ export function Player({ name, type, source, onClose }: { name: string; type: st
         </button>
       </div>
       <div className="player-stage">
-        {url && image && <img className="player-media" src={url} alt={name} onError={() => setError("This browser can't show this file.")} />}
-        {url && !image && <Media className="player-media" src={url} controls {...{ controlsList: "nodownload" }} autoPlay playsInline onError={() => setError("This browser can't play this file.")} />}
+        {url && !error && image && <img className="player-media" src={url} alt={name} onError={() => setError("This browser can't show this file.")} />}
+        {url && !error && !image && <Media className="player-media" src={url} controls {...{ controlsList: "nodownload" }} autoPlay playsInline onError={() => setError("This browser can't play this file.")} />}
         {!url && !error && <p className="quiet">Opening…</p>}
         {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
+          <div className="player-failed">
+            <p className="error" role="alert">
+              {error}
+            </p>
+            <button className="button" onClick={props.onDownload}>
+              Download
+            </button>
+          </div>
         )}
       </div>
     </div>

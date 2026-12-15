@@ -980,6 +980,11 @@ textarea[aria-invalid="true"] {
   max-width: 100%;
   max-height: 100%;
 }
+.player-failed {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+}
 audio.player-media {
   width: min(100%, 560px);
 }
