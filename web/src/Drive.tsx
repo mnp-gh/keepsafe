@@ -615,7 +615,7 @@ function AddSheet({
               <Icon name="camera" size={28} />
               Camera
             </button>
-            <button className="add-action" onClick={() => setNaming(true)}>
+            <button className="add-action" disabled={protect} onClick={() => setNaming(true)}>
               <Icon name="newFolder" size={28} />
               Folder
             </button>
