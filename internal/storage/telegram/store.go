@@ -9,9 +9,11 @@ import (
 	"io"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/telegram/downloader"
 	"github.com/gotd/td/telegram/query"
 	"github.com/gotd/td/telegram/query/dialogs"
@@ -51,29 +53,137 @@ func (backend *Backend) Store(ctx context.Context, title string) (storage.Store,
 			return nil, errors.New("telegram: created channel " + title + " but cannot find it")
 		}
 	}
+	return backend.channel(found), nil
+}
+
+func (backend *Backend) channel(found *tg.Channel) *channel {
 	return &channel{
-		api:       api,
+		api:       backend.client.API(),
 		uploader:  backend.client.Uploader(),
 		input:     found.AsInput(),
 		documents: map[int]*tg.Document{},
-	}, nil
+	}
 }
 
 // findChannel returns the channel with this title that the Storage Account
 // created, or nil if there is none.
 func findChannel(ctx context.Context, api *tg.Client, title string) (*tg.Channel, error) {
 	var found *tg.Channel
-	err := query.GetDialogs(api).ForEach(ctx, func(_ context.Context, dialog dialogs.Elem) error {
+	err := eachChannel(ctx, api, func(candidate *tg.Channel) {
+		if candidate.Creator && candidate.Title == title {
+			found = candidate
+		}
+	})
+	return found, err
+}
+
+// eachChannel calls fn with every channel in the Storage Account's dialogs.
+func eachChannel(ctx context.Context, api *tg.Client, fn func(*tg.Channel)) error {
+	return query.GetDialogs(api).ForEach(ctx, func(_ context.Context, dialog dialogs.Elem) error {
 		peer, ok := dialog.Peer.(*tg.InputPeerChannel)
 		if !ok {
 			return nil
 		}
-		if candidate := dialog.Entities.Channels()[peer.ChannelID]; candidate != nil && candidate.Creator && candidate.Title == title {
-			found = candidate
+		if candidate := dialog.Entities.Channels()[peer.ChannelID]; candidate != nil {
+			fn(candidate)
 		}
 		return nil
 	})
+}
+
+// usable says whether the Storage Account can hold a Store in a channel: it
+// created it, or administers it with the rights to post and delete, as after
+// Hand.
+func usable(candidate *tg.Channel) bool {
+	rights, _ := candidate.GetAdminRights()
+	return candidate.Creator || rights.PostMessages && rights.DeleteMessages
+}
+
+func storeInfo(found *tg.Channel) storage.StoreInfo {
+	return storage.StoreInfo{ID: strconv.FormatInt(found.ID, 10), Title: found.Title}
+}
+
+// Stores implements storage.Sharing.
+func (backend *Backend) Stores(ctx context.Context) ([]storage.StoreInfo, error) {
+	var list []storage.StoreInfo
+	err := eachChannel(ctx, backend.client.API(), func(candidate *tg.Channel) {
+		if usable(candidate) {
+			list = append(list, storeInfo(candidate))
+		}
+	})
+	return list, err
+}
+
+// Open implements storage.Sharing. A deleted channel drops out of the
+// dialogs, so it is reported as gone.
+func (backend *Backend) Open(ctx context.Context, id string) (storage.Store, error) {
+	found, err := backend.channelByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return backend.channel(found), nil
+}
+
+func (backend *Backend) channelByID(ctx context.Context, id string) (*tg.Channel, error) {
+	var found *tg.Channel
+	err := eachChannel(ctx, backend.client.API(), func(candidate *tg.Channel) {
+		if usable(candidate) && strconv.FormatInt(candidate.ID, 10) == id {
+			found = candidate
+		}
+	})
+	if err == nil && found == nil {
+		err = storage.ErrStoreGone
+	}
 	return found, err
+}
+
+// Create implements storage.Sharing. It takes the new channel from the
+// reply, since titles need not be unique.
+func (backend *Backend) Create(ctx context.Context, title string) (storage.StoreInfo, storage.Store, error) {
+	updates, err := backend.client.API().ChannelsCreateChannel(ctx, &tg.ChannelsCreateChannelRequest{Broadcast: true, Title: title})
+	if err != nil {
+		return storage.StoreInfo{}, nil, err
+	}
+	if withChats, ok := updates.(interface{ GetChats() []tg.ChatClass }); ok {
+		for _, chat := range withChats.GetChats() {
+			if created, ok := chat.(*tg.Channel); ok {
+				return storeInfo(created), backend.channel(created), nil
+			}
+		}
+	}
+	return storage.StoreInfo{}, nil, errors.New("telegram: created channel " + title + " but the reply doesn't name it")
+}
+
+// Hand implements storage.Sharing: messages.editChatCreator makes the
+// Telegram user @to the channel's owner, confirmed with the Storage
+// Account's 2FA password. Telegram keeps the Storage Account on as an admin.
+func (backend *Backend) Hand(ctx context.Context, id, to, password string) error {
+	api := backend.client.API()
+	found, err := backend.channelByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	resolved, err := api.ContactsResolveUsername(ctx, &tg.ContactsResolveUsernameRequest{Username: strings.TrimPrefix(to, "@")})
+	if err != nil {
+		return err
+	}
+	var user *tg.User
+	if peer, ok := resolved.Peer.(*tg.PeerUser); ok {
+		user = resolved.MapUsers().UserToMap()[peer.UserID]
+	}
+	if user == nil {
+		return errors.New("telegram: " + to + " is not a user")
+	}
+	current, err := api.AccountGetPassword(ctx)
+	if err != nil {
+		return err
+	}
+	check, err := auth.PasswordHash([]byte(password), current.SRPID, current.SRPB, current.SecureRandom, current.CurrentAlgo)
+	if err != nil {
+		return err
+	}
+	_, err = api.MessagesEditChatCreator(ctx, &tg.MessagesEditChatCreatorRequest{Peer: found.AsInputPeer(), UserID: user.AsInput(), Password: check})
+	return err
 }
 
 // channel is one private Telegram channel, holding a Store. Each object is a
