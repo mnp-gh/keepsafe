@@ -82,7 +82,7 @@ func TestTheCacheSurvivesARestart(t *testing.T) {
 	if reopened.used != 2*BlockSize {
 		t.Errorf("rebuilt bookkeeping counts %d bytes", reopened.used)
 	}
-	restarted := cachedStore{inner, reopened}
+	restarted := cachedStore{inner, reopened, "content"}
 	fetched := inner.BytesRead()
 	if got := read(t, restarted, ref, 0, 2*BlockSize); !bytes.Equal(got, data) || inner.BytesRead() != fetched {
 		t.Errorf("after restart: equal %v, fetched %d more", bytes.Equal(got, data), inner.BytesRead()-fetched)
@@ -103,10 +103,10 @@ func TestFullCacheEvictsTheLeastRecentlyReadChunk(t *testing.T) {
 	time.Sleep(10 * time.Millisecond)
 	read(t, store, third, 0, 1)
 
-	if cache.chunks[second] != nil || cache.chunks[first] == nil || cache.chunks[third] == nil || cache.used > 2*BlockSize {
-		t.Errorf("cached first %v, second %v, third %v; used %d", cache.chunks[first] != nil, cache.chunks[second] != nil, cache.chunks[third] != nil, cache.used)
+	if cache.chunks[Key("content", second)] != nil || cache.chunks[Key("content", first)] == nil || cache.chunks[Key("content", third)] == nil || cache.used > 2*BlockSize {
+		t.Errorf("cached first %v, second %v, third %v; used %d", cache.chunks[Key("content", first)] != nil, cache.chunks[Key("content", second)] != nil, cache.chunks[Key("content", third)] != nil, cache.used)
 	}
-	if _, err := os.Stat(cache.path(second, ".data")); !os.IsNotExist(err) {
+	if _, err := os.Stat(cache.path(Key("content", second), ".data")); !os.IsNotExist(err) {
 		t.Error("evicted Chunk left on disk")
 	}
 }
@@ -118,11 +118,11 @@ func TestDeleteAndKeepDropCachedChunks(t *testing.T) {
 	read(t, store, other, 0, 10)
 
 	store.Delete(ctx, ref)
-	if cache.chunks[ref] != nil {
+	if cache.chunks[Key("content", ref)] != nil {
 		t.Error("a deleted Chunk stayed cached")
 	}
 	cache.Keep(map[string]bool{})
-	if cache.chunks[other] != nil || cache.used != 0 {
+	if cache.chunks[Key("content", other)] != nil || cache.used != 0 {
 		t.Errorf("Keep left %d bytes", cache.used)
 	}
 	files, _ := os.ReadDir(cache.dir)
@@ -135,7 +135,7 @@ func TestDamagedBookkeepingIsDroppedAtOpen(t *testing.T) {
 	dir := t.TempDir()
 	store, _, cache, ref, _ := setup(t, dir, 1<<30, BlockSize)
 	read(t, store, ref, 0, 10)
-	os.WriteFile(cache.path(ref, ".blocks"), []byte("bad"), 0o600)
+	os.WriteFile(cache.path(Key("content", ref), ".blocks"), []byte("bad"), 0o600)
 	os.WriteFile(filepath.Join(dir, "zz.data"), []byte("stray"), 0o600)
 
 	reopened, err := Open(dir, 1<<30)
@@ -144,5 +144,24 @@ func TestDamagedBookkeepingIsDroppedAtOpen(t *testing.T) {
 	}
 	if files, _ := os.ReadDir(dir); len(files) != 0 {
 		t.Errorf("files left: %d", len(files))
+	}
+}
+
+// Refs are only unique within a Store: Telegram numbers messages per
+// channel, so the drive's Content Store and a Compartment's share refs.
+func TestStoresSharingARefKeepTheirOwnChunks(t *testing.T) {
+	dir := t.TempDir()
+	backend := &storagetest.Backend{}
+	small := pattern(100)[50:]
+	albumRef, _ := backend.Named("album").Put(ctx, "chunk", bytes.NewReader(small), int64(len(small)))
+	drive, _, cache, driveRef, big := setup(t, dir, 1<<30, 3*BlockSize)
+	if driveRef != albumRef {
+		t.Fatalf("refs %q and %q; the test needs them equal", driveRef, albumRef)
+	}
+	read(t, drive, driveRef, 2*BlockSize, int64(len(big))-2*BlockSize) // only the drive's last block is cached
+
+	album := cache.Store(backend.Named("album"), "album")
+	if got := read(t, album, albumRef, 0, int64(len(small))); !bytes.Equal(got, small) {
+		t.Error("the Compartment's Chunk read back as the drive's")
 	}
 }
