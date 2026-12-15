@@ -419,6 +419,9 @@ code {
   width: calc(100% - 32px);
   margin: 0 16px;
 }
+.button.wide.trash-empty {
+  margin-top: 16px;
+}
 .button:not(:disabled):active {
   transform: translateY(1px);
 }
