@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/hpke"
 	"errors"
+	"io"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -202,6 +204,25 @@ type fakeBackend struct {
 	storagetest.Backend
 	connected chan struct{}
 	stopped   chan struct{}
+	hold      atomic.Pointer[chan struct{}] // if set, uploads wait until it is closed
+}
+
+func (fake *fakeBackend) Store(ctx context.Context, name string) (storage.Store, error) {
+	store, err := fake.Backend.Store(ctx, name)
+	return heldStore{store, fake}, err
+}
+
+// heldStore keeps Versions Staged while the test holds uploads.
+type heldStore struct {
+	storage.Store
+	fake *fakeBackend
+}
+
+func (store heldStore) Put(ctx context.Context, name string, data io.Reader, size int64) (string, error) {
+	if hold := store.fake.hold.Load(); hold != nil {
+		<-*hold
+	}
+	return store.Store.Put(ctx, name, data, size)
 }
 
 func newFakeBackend() *fakeBackend {
