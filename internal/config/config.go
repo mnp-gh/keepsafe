@@ -22,6 +22,9 @@ type Config struct {
 	Auth Auth `json:"auth"`
 	// Storage says which Storage Backend holds the drive.
 	Storage Providers `json:"storage"`
+	// Mirror optionally names the backend holding the Mirror (ADR-0011),
+	// the same way, for example "mirror": {"r2": {...}}.
+	Mirror Providers `json:"mirror"`
 	// Listen is where the Gateway serves plain HTTP for the reverse proxy in
 	// front of it. It defaults to 127.0.0.1:8080.
 	Listen string `json:"listen"`
@@ -100,6 +103,8 @@ func (cfg Config) validate() error {
 		return fmt.Errorf("config: auth needs exactly one identity provider section, found %d", len(cfg.Auth.Providers))
 	case len(cfg.Storage) != 1:
 		return fmt.Errorf("config: storage needs exactly one Storage Backend section, found %d", len(cfg.Storage))
+	case len(cfg.Mirror) > 1:
+		return fmt.Errorf("config: mirror holds at most one backend section, found %d", len(cfg.Mirror))
 	case cfg.StagingCapGB < 0:
 		return errors.New("config: staging_cap_gb must be positive")
 	case cfg.CacheGB < 0:

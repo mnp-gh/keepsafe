@@ -44,12 +44,16 @@ func TestExactlyOneProviderEach(t *testing.T) {
 	if name, section := cfg.Storage.Only(); name != "telegram" || !strings.Contains(string(section), "proxy") {
 		t.Errorf("Storage Backend = %q, %s", name, section)
 	}
+	if name, _ := cfg.Mirror.Only(); name != "" {
+		t.Errorf("Mirror is optional, got %q", name)
+	}
 	storage := `"storage":{"telegram":{}}`
 	for _, body := range []string{
 		`{"data_dir":"/data","auth":{"owner":"me@example.com"},` + storage + `}`,
 		`{"data_dir":"/data","auth":{"owner":"me@example.com","cloudflare":{},"oidc":{}},` + storage + `}`,
 		`{"data_dir":"/data","auth":{"owner":"me@example.com","cloudflare":{}}}`,
 		`{"data_dir":"/data","auth":{"owner":"me@example.com","cloudflare":{}},"storage":{"telegram":{},"b2":{}}}`,
+		`{"data_dir":"/data","auth":{"owner":"me@example.com","cloudflare":{}},` + storage + `,"mirror":{"r2":{},"s3":{}}}`,
 	} {
 		if _, err := Load(writeConfig(t, body)); err == nil {
 			t.Errorf("accepted %s", body)

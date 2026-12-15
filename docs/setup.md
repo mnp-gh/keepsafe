@@ -65,6 +65,7 @@ The Gateway reads one JSON file:
 | `auth.cloudflare.audience` | The Access application's audience (AUD) tag. Tokens for any other application are refused. |
 | `listen` | Where the Gateway serves plain HTTP for `cloudflared`. Defaults to `127.0.0.1:8080`. In a container use `0.0.0.0:8080` and publish the port to no one: put only `cloudflared` on the same Docker network. |
 | `storage.<backend>` | Exactly one Storage Backend's section, named after it. Today that is `telegram`; another backend is a new adapter in `internal/storage/` plus a line in `main.go` (ADR-0009). |
+| `mirror.r2.account_id`, `mirror.r2.bucket` | Optional. The Cloudflare account and R2 bucket holding the Mirror (ADR-0011). Its access key is not here: `keepsafe login mirror` asks for it and seals it. |
 | `storage.telegram.proxy` | SOCKS5 address all Telegram traffic goes through. Required: the Gateway won't start without it. |
 | `staging_cap_gb` | Optional. The most disk Staging may use, in GB, for saved files not yet Stored. Past it, new saves are refused (507) until the Gateway catches up. Defaults to `30`. Staged files live in `data_dir/staging`, sealed. |
 | `cache_gb` | Optional. The most disk the read cache may use, in GB, for Chunks as downloaded (still sealed). Past it, the least recently read Chunk is evicted. Defaults to `20`. It lives in `data_dir/cache`, survives restarts, and can be deleted at any time while the Gateway is stopped. |
@@ -121,6 +122,8 @@ keepsafe login /path/to/config.json
 ```
 
 It asks for the Recovery Phrase (hidden), then the Storage Account's phone number, the code Telegram sends, and the 2FA password if set. Only Telegram's session is kept, sealed under a key derived from the Master Key (ADR-0005); the phone, code and password are not stored. Run it once, with `storage.telegram.proxy` configured.
+
+With a `mirror` section, also run `keepsafe login mirror /path/to/config.json`. It asks for the Recovery Phrase and an R2 access key (create one in the Cloudflare dashboard with Object Read & Write on the one bucket), checks it reaches the bucket, and keeps it sealed in `data_dir/r2-access-key` under the `r2` backend key.
 
 All Telegram traffic goes through the SOCKS5 `proxy`. Without one the Gateway refuses to start, unless `insecure_direct` is set for local development.
 
