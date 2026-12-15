@@ -12,7 +12,6 @@ colors:
   hairline: "#c3cec6"
   guilloche: "#8fa9a0"
   staged: "#5a7570"
-  numbering-red: "#b0301c"
   danger: "#a3261a"
   pressed: "#e2e8e0"
   backdrop: "rgb(10 22 29 / 0.45)"
@@ -28,14 +27,12 @@ colors:
   hairline-night: "#2b4250"
   guilloche-night: "#3e5c66"
   staged-night: "#86a59b"
-  numbering-red-night: "#ff9a82"
   danger-night: "#ff8a7a"
   pressed-night: "#1b3340"
   backdrop-night: "rgb(0 0 0 / 0.6)"
   locked-sheet: "#26475b"
   locked-muted: "#c9d6cf"
   locked-hairline: "#3c5a6b"
-  locked-numbering-red: "#ffb3a1"
   locked-pressed: "#2c5064"
 typography:
   wordmark:
@@ -222,7 +219,7 @@ components:
 
 **Creative North Star: "The Security-Paper Drive"**
 
-Keepsafe's drive is printed, not painted. The ground is pale security paper; the header band, the primary actions and the Stored seals are pulled in one intaglio blue-green ink; figures (counts and percentages) are struck in red numbering ink, the way a banknote's serial is. Safety state is a printed mark you can trust at a glance, a guilloche rosette with its word beside it, never a coloured pill or badge.
+Keepsafe's drive is printed, not painted. The ground is pale security paper; the header band, the primary actions and the Stored seals are pulled in one intaglio blue-green ink; figures (counts and percentages) print quietly in Muted with tabular numerals. Safety state is a printed mark you can trust at a glance, a guilloche rosette with its word beside it, never a coloured pill or badge.
 
 The folder owns the screen. Rows run as one continuous sheet on hairline rules, the shape of the iOS Files app, so the tool disappears into the task. Fine guilloche linework appears in exactly two places, the band and the seals, and that scarcity is what makes it read as a mark of authenticity rather than decoration. At night the paper turns to deep intaglio; when the Gateway is Locked the whole shell prints in negative so the state cannot be missed.
 
@@ -245,7 +242,6 @@ Two inks on a pale green-grey paper, with a night printing and a negative printi
 - **On Ink** (#ffffff) and **On Ink Quiet** (#d3e0d9): wordmark, band actions and notice text; the lock-state mark and the breadcrumb trail.
 
 ### Secondary
-- **Numbering Red** (#b0301c, night #ff9a82): counts (folder totals, selection counts, the Recovery Phrase word tally) and the upload percentage, always with tabular figures. Never a fill, never a status, never a fingerprint.
 - **Danger** (#a3261a, night #ff8a7a): destructive buttons and sheet items, invalid-field borders and error text.
 
 ### Neutral
@@ -261,11 +257,11 @@ Two inks on a pale green-grey paper, with a night printing and a negative printi
 ### Named Rules
 **The Printed Mark Rule.** A state is an unboxed linework mark plus its word: the rosette solid in Intaglio Ink for Stored, the same drawing dashed in Staged for Staged, its word in Muted meta type; the lock glyph plus "Unlocked" or "Locked" in On Ink Quiet; the lock glyph plus "File Password" for a protected file. No pills, badges, boxes or tinted chips.
 
-**The Numbering Ink Rule.** Numbering Red marks counts and percentages and nothing else; if it is not a count or a percentage, it is not red. Fingerprints print in Intaglio Ink. Danger is a separate token for destructive acts.
+**The Quiet Figures Rule.** Counts and percentages (folder totals, selection counts, the Recovery Phrase word tally, the upload percentage) print in Muted with tabular numerals, never in a colour of their own: red reads as an error. Fingerprints print in Intaglio Ink. Danger is the only red, for errors and destructive acts.
 
-**The Negative Shell Rule.** Locked inverts the shell: by day the paper becomes Intaglio Ink and the band becomes paper (Locked Sheet #26475b, Locked Hairline #3c5a6b, Locked Numbering Red #ffb3a1); at night Locked prints in the day palette. Locked must always look unlike Unlocked in the same theme.
+**The Negative Shell Rule.** Locked inverts the shell: by day the paper becomes Intaglio Ink and the band becomes paper (Locked Sheet #26475b, Locked Hairline #3c5a6b); at night Locked prints in the day palette. Locked must always look unlike Unlocked in the same theme.
 
-**The Dark Stage Rule.** The full-screen media stage (player and camera) is the one place Band Night is the ground in the day theme: photos and video read against a dark surround whatever the theme. On the stage the tokens remap to the night printing (text and ink #e6ece6, muted #a7b8b1, hairline #2b4250, sheet #162a35, danger #ff8a7a, numbering #ff9a82). Nothing else in the day theme sits on Band Night but the night band itself.
+**The Dark Stage Rule.** The full-screen media stage (player and camera) is the one place Band Night is the ground in the day theme: photos and video read against a dark surround whatever the theme. On the stage the tokens remap to the night printing (text and ink #e6ece6, muted #a7b8b1, hairline #2b4250, sheet #162a35, danger #ff8a7a). Nothing else in the day theme sits on Band Night but the night band itself.
 
 ## Typography
 
@@ -282,7 +278,7 @@ The platform face keeps the drive native on every phone; hierarchy comes from we
 - **Label** (600, 14px/20px): field labels, buttons' small variant.
 - **Lock state** (400, 13px, 0.02em): the Unlocked/Locked word beside its glyph in the band.
 - **Quiet** (400, 14px/20px): helper text, errors, notices, fact terms.
-- **Section** (650, 13px/16px, 0.06em, uppercase): the list heading that is the page's own h1 or h2 ("Drive", "Gateway"), with its count in Numbering Red at the right.
+- **Section** (650, 13px/16px, 0.06em, uppercase): the list heading that is the page's own h1 or h2 ("Drive", "Gateway"), with its count in Muted at the right.
 - **Meta** (400, 13px/16px, tabular figures): row metadata and the seal's word.
 - **Tab** (500, 12px/16px; 650 when current).
 - **Fingerprint** (mono 500, 15px, 0.04em; 18px/28px on the pin screen) in Intaglio Ink.
@@ -356,7 +352,7 @@ The action sheet in form mode, for setting a File Password or opening a protecte
 Full screen on Band Night in both themes (The Dark Stage Rule). A 56px bar carries the name (600, single line, ellipsis) and a plain "Close" text action in Action type; the camera bar also shows the lock plus "File Password" mark, in Lock state type, when the capture will be protected. Close is disabled while recording. The media sits centred at its own aspect, never cropped; video fills the width and audio caps at 560px. Status lines on the stage use Quiet, errors Danger.
 
 ### Shutter
-A 72px ring, 3px border in the stage's text colour (#e6ece6), around a ::after mark in the same colour: a 56px dot for a photo, a 32px dot for video, and a 26px square with 2px corners while recording. While recording, "Recording" and the elapsed time (m:ss, 15px) sit to the left; the switch-camera icon button sits to the right. There is no red ink anywhere on the camera; the Numbering Ink Rule holds. Above the shutter, Photo and Video are a radio pair in 14px 600 uppercase (0.06em), Muted when idle and Text underlined (6px offset) when current; both lock while recording.
+A 72px ring, 3px border in the stage's text colour (#e6ece6), around a ::after mark in the same colour: a 56px dot for a photo, a 32px dot for video, and a 26px square with 2px corners while recording. While recording, "Recording" and the elapsed time (m:ss, 15px) sit to the left; the switch-camera icon button sits to the right. There is no red ink anywhere on the camera. Above the shutter, Photo and Video are a radio pair in 14px 600 uppercase (0.06em), Muted when idle and Text underlined (6px offset) when current; both lock while recording.
 
 ### Camera review
 After a capture the controls give way to a review block (max 560px, 16px padding, 8px gap): an optional name field whose placeholder is the timestamp name ("Photo 2026-12-15 11.42.03"), then Retake as a default button and Upload as the primary.
@@ -373,7 +369,7 @@ More's facts are a two-column ruled list (9rem term column, terms in Quiet Muted
 - **Do** state safety in words: "Unlocked"/"Locked" in the band, "Stored"/"Staged" beside every file's seal.
 - **Do** keep Intaglio Ink (#1f3b4d) as the only action and band colour; secondary actions are ink text on paper.
 - **Do** make only the non-destructive choice primary when a prompt offers several (Keep Both, not Replace).
-- **Do** reserve Numbering Red (#b0301c) for counts and percentages, with tabular numerals.
+- **Do** print counts and percentages in Muted with tabular numerals.
 - **Do** rule lists with 1px Hairline (#c3cec6) and keep rows 64px with a 44px ⋯ target.
 - **Do** keep every touch target at least 44px and every field at 16px text.
 - **Do** invert the shell when Locked, in both day and night themes.
@@ -385,7 +381,7 @@ More's facts are a two-column ruled list (9rem term column, terms in Quiet Muted
 - **Don't** show state as a coloured pill, badge, box or tinted chip; use the printed mark and its word.
 - **Don't** put guilloche anywhere but the band and the seals.
 - **Don't** wrap rows or groups in cards or add a `box-shadow` anywhere; only the action sheet lifts, over the Backdrop.
-- **Don't** use Numbering Red for errors, destructive actions or fingerprints; errors and destruction are Danger (#a3261a), fingerprints are Intaglio Ink.
+- **Don't** print counts, percentages or fingerprints in red; red is Danger (#a3261a), for errors and destruction only, and fingerprints are Intaglio Ink.
 - **Don't** use red for recording; the shutter changes shape (dot to square), not colour.
 - **Don't** round thumbnails; they are 40px squares framed by a 1px Hairline.
 - **Don't** add a second accent colour, a gradient fill, or a display typeface.

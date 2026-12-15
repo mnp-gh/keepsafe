@@ -15,7 +15,7 @@ Decisions: row tap downloads a file or opens a folder; ⋯ per row opens an acti
 ## Direction contract
 
 THESIS: A drive printed like security paper: state is a printed mark you can trust at a glance, never a coloured pill. It refuses the grey list with one blue accent.
-OWN-WORLD: Pale security-paper ground, intaglio blue-green ink for the header band, primary actions and Stored seals; red numbering ink only for counts and percentages; fine guilloche hairlines only in the header band and the seal glyphs. Hairline rules, no cards, no shadows but the action sheet.
+OWN-WORLD: Pale security-paper ground, intaglio blue-green ink for the header band, primary actions and Stored seals; counts and percentages in Muted; fine guilloche hairlines only in the header band and the seal glyphs. Hairline rules, no cards, no shadows but the action sheet.
 STORY: The Owner sees the folder as one continuous sheet, reads each file's seal and word (Stored or Staged), taps to open or download, ⋯ to act, and always sees Unlocked/Locked and catching-up state in plain words.
 FIRST VIEWPORT: 112px intaglio band with guilloche, Keepsafe left, Select and the Unlocked label right, breadcrumb under it; 64px rows on hairlines, each ending in a 20px rosette plus its word and a 44px ⋯; upload strip above the tab bar; 56px intaglio FAB bottom-right; Drive / Trash / More tabs.
 FORM: assigned, position 7 of the grounded list (security printing), seed:e66061ade0915620. Raises: printed-mark states in three ink values (centre rail); rosette completeness as the one progress ramp (star atlas); the folder owns the screen (zoo map); 8px grid (Crouwel); Locked inverts the shell (Ikeda).
