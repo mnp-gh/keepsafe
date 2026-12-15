@@ -783,6 +783,9 @@ textarea[aria-invalid="true"] {
   flex: 1;
   min-width: 0;
 }
+.generate {
+  justify-self: start;
+}
 .warning {
   font-weight: 600;
 }

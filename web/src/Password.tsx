@@ -1,7 +1,7 @@
 // The File Password sheet: setting one (once, with the warning, then copied
 // to the clipboard) or entering one to open a protected file.
 import { useState } from "react";
-import { MIN_FILE_PASSWORD } from "./crypto/keepsafe";
+import { MIN_FILE_PASSWORD, generateFilePassword } from "./crypto/keepsafe";
 import { Sheet } from "./ui";
 
 export interface PasswordQuestion {
@@ -47,6 +47,11 @@ export function PasswordSheet({ question }: { question: PasswordQuestion }) {
             {shown ? "Hide" : "Show"}
           </button>
         </div>
+        {setting && (
+          <button type="button" className="button small generate" onClick={() => (setPassword(generateFilePassword()), setShown(true))}>
+            Generate
+          </button>
+        )}
         <p id="file-password-note" className={question.wrong ? "error" : "quiet"} role={question.wrong ? "alert" : undefined}>
           {question.wrong
             ? "That File Password doesn't open this file."
