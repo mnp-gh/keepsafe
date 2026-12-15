@@ -77,6 +77,7 @@ type Vault struct {
 	period       context.Context // this Unlocked period, nil while Locked
 	sharing      storage.Sharing // nil while Locked, or if the Storage Backend can't share
 	compartments []*space        // opened with drive
+	closers      []func()        // Staging to close at Lock, so no Staging key outlives it
 }
 
 // space is an opened Compartment with its Staging on top and its uploads.
@@ -178,6 +179,10 @@ func (vault *Vault) Lock() {
 		vault.disconnect = nil
 	}
 	vault.connection = "disconnected"
+	for _, close := range vault.closers {
+		close()
+	}
+	vault.closers = nil
 	vault.drive, vault.files, vault.uploads = nil, nil, nil
 	vault.period, vault.sharing, vault.compartments = nil, nil, nil
 	vault.index = "not loaded"
@@ -230,7 +235,7 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 		vault.setDrive(ctx, "error: Staging: "+err.Error(), nil, nil, nil)
 		return
 	}
-	context.AfterFunc(ctx, staged.Close)
+	vault.closeAtLock(ctx, staged.Close)
 	var stagedVersions []content.Version
 	for _, version := range staged.Versions() {
 		stagedVersions = append(stagedVersions, version.Version)
@@ -310,6 +315,18 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	go uploads.Run(ctx)
 }
 
+// closeAtLock has Lock call close before it returns, or calls it now if the
+// Unlocked period ctx belongs to is already over.
+func (vault *Vault) closeAtLock(ctx context.Context, close func()) {
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	if ctx.Err() != nil {
+		close()
+		return
+	}
+	vault.closers = append(vault.closers, close)
+}
+
 // local is where Compartments keep what they hold on the Gateway's disk.
 func (vault *Vault) local(key keys.MasterKey) compartment.Local {
 	local := compartment.Local{Dir: vault.compartmentsDir, Staging: func(id string) (*staging.Staging, error) { return vault.newStaging(key, id) }}
@@ -322,8 +339,9 @@ func (vault *Vault) local(key keys.MasterKey) compartment.Local {
 // openSpace starts a Compartment's Storing, daily Tidy and deletion of idle
 // uploads, as openDrive does for the drive, until this Unlocked period ends.
 func (vault *Vault) openSpace(ctx context.Context, opened *compartment.Compartment) *space {
+	vault.closeAtLock(ctx, opened.Staging.Close)
 	ctx, stop := context.WithCancel(ctx)
-	context.AfterFunc(ctx, opened.Staging.Close)
+	context.AfterFunc(ctx, opened.Staging.Close) // a Shred stops it before Lock
 	each := &space{Compartment: opened, files: files.New(opened.Drive, opened.Staging), uploads: upload.New(), stop: stop}
 	each.files.Source = vault.source
 	go vault.tidyDaily(ctx, opened.Drive)
