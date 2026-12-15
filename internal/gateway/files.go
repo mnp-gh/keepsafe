@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -134,6 +135,10 @@ func fail(w http.ResponseWriter, err error) {
 		status = http.StatusRequestedRangeNotSatisfiable
 	case errors.Is(err, vault.ErrContentMissing):
 		status = http.StatusGone
+	}
+	if status >= 500 {
+		// Cloudflare swaps a 5xx body for its own page, so this is the only trace.
+		log.Printf("gateway: %d: %v", status, err)
 	}
 	http.Error(w, err.Error(), status)
 }
