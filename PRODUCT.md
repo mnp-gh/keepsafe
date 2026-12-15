@@ -8,7 +8,7 @@ web
 
 ## Users
 
-One Owner, the only person who ever signs in. They use the web app mostly on a phone browser (Android, iPhone), and also on a Mac. Their day-to-day job is organising a drive: browsing folders, uploading, downloading, renaming, moving, making folders and deleting, the way they would in the iOS Files app or iCloud Drive.
+One Owner, the only person who Unlocks and the only one who sees the whole drive, and Guests (in v1, the Owner's fiancée), who sign in with their own Cloudflare Access email and see only the Compartments the Owner shares with them. The Owner uses the web app mostly on a phone browser (Android, iPhone), and also on a Mac. Their day-to-day job is organising a drive: browsing folders, uploading, downloading, renaming, moving, making folders and deleting, the way they would in the iOS Files app or iCloud Drive.
 
 ## Product Purpose
 
@@ -23,16 +23,17 @@ Files and their names are encrypted in the browser before they leave it, and the
 - The Gateway may be Locked after a restart; the Owner Unlocks it from the browser with the Recovery Phrase.
 - Saves are Staged on the Gateway and Stored to Telegram in the background, so a file has a visible Staged/Stored state.
 - Staging can fill up; the Gateway then answers 507 and the app says "Gateway is catching up".
-- Mirrored Folders are also copied to a Backblaze B2 bucket.
+- Mirrored Folders are also copied to a Cloudflare R2 bucket.
+- A Guest owns their Compartment's Telegram channels and can Shred it from the Telegram app, so a Compartment may vanish at any time.
 
 ## Capabilities and Constraints
 
-- Browse, upload, download, rename, move, make folders, delete to Trash, restore from Trash, restore a Version, mark a folder Mirrored.
+- Browse, upload, download, rename, move, make folders, delete to Trash, restore from Trash, restore a Version, mark a folder Mirrored, share a Compartment with a Guest, copy files into and out of it, Shred it.
 - Name clashes ask Replace / Keep Both / Skip; concurrent edits produce Conflict Copies.
 - Versions and Trash are kept for 30 days.
 - The browser pins the transport key's and Unlock Key's fingerprints on first use; a changed fingerprint is a hard error.
 - The Session Secret and File Passwords live in memory only, never in browser storage, so a reload starts a new session.
-- Vocabulary follows GLOSSARY.md (Entry, Version, Staged, Stored, Trash, Mirror, Conflict Copy, Unlock, Lock).
+- Vocabulary follows GLOSSARY.md (Entry, Version, Staged, Stored, Trash, Mirror, Conflict Copy, Unlock, Lock, Compartment, Guest, Shred).
 - Optional File Passwords on single files, set at upload, when capturing, or later from the file's menu. They are entered once, copied to the clipboard, and remembered only for the tab. Protected files have no thumbnails.
 - Thumbnails for images and video, a full-screen player for media the browser can play, and a camera inside the page whose captures never land outside Keepsafe.
 
