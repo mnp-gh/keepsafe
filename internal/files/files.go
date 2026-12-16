@@ -56,6 +56,9 @@ func New(opened *drive.Drive, staged *staging.Staging) *Files {
 	return &Files{drive: opened, staging: staged}
 }
 
+// Totals are a folder's, or the drive's for "": Stored Versions only.
+func (files *Files) Totals(id journal.EntryID) journal.Totals { return files.drive.Index.Totals(id) }
+
 // Entry is an Index Entry with its Staged Versions on top. A file that is
 // only Staged has no Stored Versions.
 type Entry struct {

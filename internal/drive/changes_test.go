@@ -204,3 +204,22 @@ func TestMirrorReplacesMarksInside(t *testing.T) {
 		t.Error("unmarked a folder inside a Mirrored Folder")
 	}
 }
+
+func TestRecordsCarryTheTotalsTheyLeave(t *testing.T) {
+	backend, key := &storagetest.Backend{}, keys.NewMasterKey()
+	drive := mustOpen(t, backend, key)
+	change(t, drive, folder("folder", "", "Docs"), journal.Change{Kind: journal.Create, Entry: "a", Parent: "folder", Name: "a.txt"})
+	forceSnapshot(t, drive)
+	forceSnapshot(t, drive) // trims what came before the first, so openAll starts at a Snapshot
+	addVersion(t, drive, key, "a", "hello")
+
+	records := openAll(t, key, backend.Named(key.JournalStoreName()))
+	newest := string(records[len(records)-1])
+	if !strings.Contains(newest, `"totals":{"":{"size":5,"versions_size":5},"folder":{"size":5,"versions_size":5}}`) {
+		t.Errorf("newest Record: %s", newest)
+	}
+	rebuilt := mustOpen(t, backend, key)
+	if got := rebuilt.Index.Totals("folder"); got != (journal.Totals{Size: 5, VersionsSize: 5}) {
+		t.Errorf("rebuilt docs: %+v", got)
+	}
+}

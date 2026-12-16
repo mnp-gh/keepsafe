@@ -88,6 +88,10 @@ _Avoid_: Content Channel, data channel, bucket
 The Store that holds Journal Records and Snapshots. A rebuild reads only this Store.
 _Avoid_: Journal Channel, metadata store, log channel
 
+**Totals**:
+A folder's sizes, in plaintext bytes with the Trash left out: its files' newest Versions, and every Version they keep. The drive and each Compartment have them too. Each Change carries the new Totals of the folders it altered (ADR-0012).
+_Avoid_: Usage, quota, folder size
+
 **Snapshot**:
 An encrypted copy of the whole Index at one point in the Journal, stored in the Journal Store so a rebuild doesn't have to replay the Journal from the beginning.
 _Avoid_: Checkpoint, backup, dump

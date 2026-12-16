@@ -25,6 +25,23 @@ type Entry struct {
 	Trashed  time.Time       `json:"trashed,omitzero"`   // when it went to the Trash; zero if it isn't there
 	Mirrored bool            `json:"mirrored,omitempty"` // marked as a Mirrored Folder, which covers its whole subtree
 	By       string          `json:"by,omitempty"`       // the Guest who created it; empty for the Owner
+	Totals   journal.Totals  `json:"totals,omitzero"`    // a folder's: what is inside it, the Trash left out
+}
+
+// own is what entry adds to the Totals of the folder holding it, unless it
+// is in the Trash.
+func (entry *Entry) own() journal.Totals {
+	if entry.Folder {
+		return entry.Totals
+	}
+	var totals journal.Totals
+	for _, version := range entry.Versions {
+		totals.VersionsSize += version.Size
+	}
+	if newest := len(entry.Versions); newest > 0 {
+		totals.Size = entry.Versions[newest-1].Size
+	}
+	return totals
 }
 
 // Version is a stored Version and when the Index first applied it. An earlier
@@ -43,14 +60,17 @@ var ErrDoesNotFit = errors.New("index: does not fit")
 type Index struct {
 	mu      sync.RWMutex
 	entries map[journal.EntryID]*Entry
-	asking  string // the last Ask Change's, or "" for journal.AskAlways
+	asking  string         // the last Ask Change's, or "" for journal.AskAlways
+	root    journal.Totals // the drive's, the Trash left out
 }
 
-// withSettings is the Snapshot format once a setting has been changed; until
-// then a Snapshot is the bare map of Entries, as it always was.
+// withSettings is the Snapshot format. Before Totals (ADR-0012) a Snapshot
+// was this without Root, or, until a setting was changed, the bare map of
+// Entries.
 type withSettings struct {
 	Entries map[journal.EntryID]*Entry `json:"entries"`
 	Asking  string                     `json:"asking"`
+	Root    *journal.Totals            `json:"root,omitempty"`
 }
 
 func New() *Index { return &Index{entries: map[journal.EntryID]*Entry{}} }
@@ -76,16 +96,77 @@ func (index *Index) Restore(snapshot []byte) error {
 	index.mu.Lock()
 	defer index.mu.Unlock()
 	index.entries, index.asking = restored.Entries, restored.Asking
+	if restored.Root != nil {
+		index.root = *restored.Root
+	} else {
+		index.total()
+	}
 	return nil
+}
+
+// total works out every folder's Totals from scratch, for a Snapshot from
+// before Totals. Callers hold mu.
+func (index *Index) total() {
+	index.root = journal.Totals{}
+	for _, entry := range index.entries {
+		entry.Totals = journal.Totals{}
+	}
+	for _, entry := range index.entries {
+		if !entry.Folder && entry.Trashed.IsZero() {
+			index.add(entry, entry.own(), nil)
+		}
+	}
 }
 
 func (index *Index) Snapshot() ([]byte, error) {
 	index.mu.RLock()
 	defer index.mu.RUnlock()
-	if index.asking == "" {
-		return json.Marshal(index.entries) // map keys are sorted, so equal Indexes give equal bytes
+	root := index.root
+	return json.Marshal(withSettings{index.entries, index.asking, &root}) // map keys are sorted, so equal Indexes give equal bytes
+}
+
+// Totals returns a folder's Totals, or the drive's for "".
+func (index *Index) Totals(id journal.EntryID) journal.Totals {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	if id == "" {
+		return index.root
 	}
-	return json.Marshal(withSettings{index.entries, index.asking})
+	if entry := index.entries[id]; entry != nil {
+		return entry.Totals
+	}
+	return journal.Totals{}
+}
+
+// add adds delta to the Totals of each folder above entry, up to the root
+// or the first folder in the Trash, and notes each new Totals in changed if
+// it isn't nil. Callers hold mu.
+func (index *Index) add(entry *Entry, delta journal.Totals, changed map[journal.EntryID]journal.Totals) {
+	if delta == (journal.Totals{}) {
+		return
+	}
+	parentID := entry.Parent
+	for range len(index.entries) + 1 { // bounded, so a damaged Index with a cycle can't hang
+		if parentID == "" {
+			index.root = index.root.Plus(delta)
+			if changed != nil {
+				changed[""] = index.root
+			}
+			return
+		}
+		parent := index.entries[parentID]
+		if parent == nil {
+			return
+		}
+		parent.Totals = parent.Totals.Plus(delta)
+		if changed != nil {
+			changed[parent.ID] = parent.Totals
+		}
+		if !parent.Trashed.IsZero() {
+			return
+		}
+		parentID = parent.Parent
+	}
 }
 
 // Asking is how uploads ask for a File Password: journal.AskAlways or
@@ -100,23 +181,31 @@ func (index *Index) Asking() string {
 }
 
 // Fits reports whether changes would all apply, in order, without applying
-// them.
+// them, and returns them with the Totals each one leaves.
 //
 // shortcut: it copies every Entry; keep a log of undoable Changes instead if
 // the Index grows past a few hundred thousand Entries.
-func (index *Index) Fits(changes ...journal.Change) error {
+func (index *Index) Fits(changes ...journal.Change) ([]journal.Change, error) {
 	index.mu.RLock()
-	trial := &Index{entries: make(map[journal.EntryID]*Entry, len(index.entries))}
+	trial := &Index{entries: make(map[journal.EntryID]*Entry, len(index.entries)), root: index.root}
 	for id, entry := range index.entries {
 		copied := *entry
 		copied.Versions = slices.Clip(copied.Versions) // appends in the trial must not reach the real Index
 		trial.entries[id] = &copied
 	}
 	index.mu.RUnlock()
-	if err := trial.Apply(journal.Record{Time: time.Now(), Changes: changes}); err != nil { // a zero time would make Delete a no-op
-		return fmt.Errorf("%w: %w", ErrDoesNotFit, err)
+	totaled := slices.Clone(changes)
+	at := time.Now() // a zero time would make Delete a no-op
+	for i := range totaled {
+		changed := map[journal.EntryID]journal.Totals{}
+		if err := trial.apply(totaled[i], at, changed); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrDoesNotFit, fmt.Errorf("index: %s %s: %w", totaled[i].Kind, totaled[i].Entry, err))
+		}
+		if len(changed) > 0 {
+			totaled[i].Totals = changed
+		}
 	}
-	return nil
+	return totaled, nil
 }
 
 // Apply skips any Change that doesn't fit the Index, and reports it.
@@ -125,14 +214,30 @@ func (index *Index) Apply(record journal.Record) error {
 	defer index.mu.Unlock()
 	var rejected []error
 	for _, change := range record.Changes {
-		if err := index.apply(change, record.Time); err != nil {
+		if err := index.apply(change, record.Time, nil); err != nil {
 			rejected = append(rejected, fmt.Errorf("index: %s %s: %w", change.Kind, change.Entry, err))
 		}
 	}
 	return errors.Join(rejected...)
 }
 
-func (index *Index) apply(change journal.Change, at time.Time) error {
+// apply applies one Change, noting in changed the folders whose Totals it
+// alters. Totals the Change carries are trusted over those worked out here.
+func (index *Index) apply(change journal.Change, at time.Time, changed map[journal.EntryID]journal.Totals) error {
+	if err := index.applyEntries(change, at, changed); err != nil {
+		return err
+	}
+	for id, totals := range change.Totals {
+		if id == "" {
+			index.root = totals
+		} else if folder := index.entries[id]; folder != nil && folder.Folder {
+			folder.Totals = totals
+		}
+	}
+	return nil
+}
+
+func (index *Index) applyEntries(change journal.Change, at time.Time, changed map[journal.EntryID]journal.Totals) error {
 	if change.Kind == journal.Ask {
 		if change.Asking != journal.AskAlways && change.Asking != journal.AskOptional {
 			return errors.New("unknown way of asking")
@@ -157,21 +262,27 @@ func (index *Index) apply(change journal.Change, at time.Time) error {
 		if entry.Folder || change.Version == nil {
 			return errors.New("only a file gets Versions")
 		}
+		before := entry.own()
 		entry.Versions = append(entry.Versions, Version{*change.Version, at, change.By})
+		index.counted(entry, entry.own().Minus(before), changed)
 	case journal.Rename:
 		entry.Name = change.Name
 	case journal.Move:
 		if err := index.checkMove(entry, change.Parent); err != nil {
 			return err
 		}
+		index.counted(entry, journal.Totals{}.Minus(entry.own()), changed)
 		entry.Parent = change.Parent
+		index.counted(entry, entry.own(), changed)
 	case journal.Delete:
+		index.counted(entry, journal.Totals{}.Minus(entry.own()), changed)
 		entry.Trashed = at
 	case journal.Restore:
 		if entry.Trashed.IsZero() {
 			return errors.New("not in the Trash")
 		}
 		entry.Trashed = time.Time{}
+		index.counted(entry, entry.own(), changed)
 		if change.Name != "" {
 			entry.Name = change.Name
 		}
@@ -183,11 +294,14 @@ func (index *Index) apply(change journal.Change, at time.Time) error {
 		if position == len(entry.Versions)-1 {
 			return errors.New("the newest Version never Expires")
 		}
+		before := entry.own()
 		entry.Versions = slices.Delete(slices.Clone(entry.Versions), position, position+1)
+		index.counted(entry, entry.own().Minus(before), changed)
 	case journal.Purge:
 		if !index.inTrash(entry) {
 			return errors.New("only an Entry in the Trash can be Purged")
 		}
+		index.counted(entry, journal.Totals{}.Minus(entry.own()), changed) // inside a trashed folder, it still counts there
 		delete(index.entries, change.Entry)
 	case journal.Mirror:
 		if !entry.Folder {
@@ -211,6 +325,14 @@ func (index *Index) apply(change journal.Change, at time.Time) error {
 		return errors.New("unknown kind of Change")
 	}
 	return nil
+}
+
+// counted adds delta to the folders above entry unless entry itself is in
+// the Trash, where its parent doesn't count it. Callers hold mu.
+func (index *Index) counted(entry *Entry, delta journal.Totals, changed map[journal.EntryID]journal.Totals) {
+	if entry.Trashed.IsZero() {
+		index.add(entry, delta, changed)
+	}
 }
 
 // checkMove refuses a move into a missing folder, a file, the Trash, or the
