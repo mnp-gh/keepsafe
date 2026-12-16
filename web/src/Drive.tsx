@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Camera } from "./Camera";
 import { plaintextSize, protectedSize, type Source } from "./crypto/keepsafe";
 import { download } from "./download";
-import { GatewayError, asking, type Compartment, type Copied, type Entry, type OnClash, type Protection, type Session, type Version } from "./gateway";
+import { GatewayError, asking, type Compartment, type Copied, type Entry, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
 import { More } from "./More";
 import { KeptPasswords, PasswordSheet, UploadSheet, type Kept, type PasswordQuestion } from "./Password";
 import { Player } from "./Player";
@@ -309,7 +309,10 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   }
 
   const browsingFiles = (tab === "drive" || tab === "shared") && !atList;
-  const listing = useQuery({ queryKey: ["children", spaceKey, folder.id], queryFn: () => here.list(`/entries/${folder.id}/children`), enabled: browsingFiles });
+  // Every "children" query holds a Listed, so the folder picker can share its cache.
+  const listed = { queryKey: ["children", spaceKey, folder.id], queryFn: () => here.listing(`/entries/${folder.id}/children`), enabled: browsingFiles };
+  const listing = useQuery({ ...listed, select: (listed: Listed) => listed.entries });
+  const folderSize = useQuery({ ...listed, select: (listed: Listed) => listed.size }).data;
   const selecting = selected !== null && browsingFiles;
   const chosen = (listing.data ?? []).filter((entry) => selected?.has(entry.id));
 
@@ -351,6 +354,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           <Listing
             title={folder.name}
             query={listing}
+            size={folderSize}
             empty={space ? "Nothing here yet. Upload files or make a folder with the + button; every Guest sees what you add." : "Nothing here yet. Upload files or make a folder with the + button."}
             row={(entry) => (
               <Row
@@ -546,12 +550,17 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   );
 }
 
-function Listing({ title, query, empty, row }: { title: string; query: UseQueryResult<Entry[]>; empty: string; row: (entry: Entry) => React.ReactNode }) {
+function Listing({ title, query, size, empty, row }: { title: string; query: UseQueryResult<Entry[]>; size?: number; empty: string; row: (entry: Entry) => React.ReactNode }) {
   return (
     <>
       <h1 className="section">
         {title}
-        {query.data && <span className="number">{query.data.length}</span>}
+        {query.data && (
+          <span className="number">
+            {query.data.length === 1 ? "1 item" : `${query.data.length} items`}
+            {!!size && ` · ${formatSize(size)}`}
+          </span>
+        )}
       </h1>
       {query.isPending && (
         <ul className="rows" aria-busy="true" aria-label="Loading">
@@ -577,7 +586,7 @@ function Listing({ title, query, empty, row }: { title: string; query: UseQueryR
 // facts is an Entry's metadata line, as its row and its ⋯ sheet print it.
 function facts(entry: Entry): string {
   const meta = entry.folder
-    ? [entry.mirror && "Mirrored"]
+    ? ["Folder", entry.size > 0 && formatSize(entry.size), entry.mirror && "Mirrored"]
     : [
         entry.protected && "File Password", // first, so a narrow row cuts the date rather than this
         formatSize(entry.protected ? plaintextSize(entry.size) : entry.size),
@@ -597,7 +606,7 @@ function Row({ entry, session, selected, onOpen, actions }: { entry: Entry; sess
           <span className="row-name">{entry.name}</span>
           <span className="row-meta">
             {entry.protected && <Icon name="lock" size={13} />}
-            {facts(entry) || "Folder"}
+            {facts(entry)}
           </span>
         </span>
         {entry.mirror && (
@@ -676,7 +685,8 @@ function EntryActions(props: {
         <Sheet title={entry.name} onClose={close}>
           <p className="sheet-facts">
             {entry.protected && <Icon name="lock" size={13} />}
-            {entry.folder ? ["Folder", facts(entry)].filter(Boolean).join(" · ") : facts(entry)}
+            {facts(entry)}
+            {entry.folder && !!entry.versions_size && entry.versions_size !== entry.size && ` · ${formatSize(entry.versions_size)} with old Versions`}
           </p>
           <div className="sheet-list">
             {!entry.folder && action("download", "Download", () => (close(), ops.open({ entry: entry.id, version: entry.version!, size: entry.size }, entry.protected, entry.name, true)))}
@@ -848,7 +858,7 @@ function FolderPicker(props: {
   const { session, spaceKey, root, title, action, onPick, onClose, onUp } = props;
   const [trail, setTrail] = useState<Crumb[]>([{ id: "root", name: root }]);
   const here = trail[trail.length - 1];
-  const folders = useQuery({ queryKey: ["children", spaceKey, here.id], queryFn: () => session.list(`/entries/${here.id}/children`) });
+  const folders = useQuery({ queryKey: ["children", spaceKey, here.id], queryFn: () => session.listing(`/entries/${here.id}/children`), select: (listed: Listed) => listed.entries });
   const up = trail.length > 1 ? () => setTrail(trail.slice(0, -1)) : onUp;
   return (
     <Sheet title={title} onClose={onClose}>
