@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { GatewayError, asking, compartments, keeper, setAsking, type Compartment, type Session } from "./gateway";
-import { Icon, Sheet, explain, useNotice, type IconName } from "./ui";
+import { Icon, Sheet, explain, formatSize, useNotice, type IconName } from "./ui";
 
 /** Names are compared as the Gateway compares file names: NFC, case-folded. */
 const same = (a: string, b: string) => a.normalize("NFC").toLowerCase() === b.normalize("NFC").toLowerCase();
@@ -54,7 +54,7 @@ export function SharedList({ session, onOpen }: { session: Session; onOpen: (com
                 <Icon name="compartment" />
                 <span className="row-text">
                   <span className="row-name">{compartment.name}</span>
-                  <span className="row-meta">Compartment</span>
+                  <span className="row-meta">{["Compartment", compartment.size > 0 && formatSize(compartment.size)].filter(Boolean).join(" · ")}</span>
                 </span>
                 <SharingWord compartment={compartment} viewer={session.identity} />
               </button>

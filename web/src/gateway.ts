@@ -93,7 +93,8 @@ export interface Entry {
   folder: boolean;
   state: "stored" | "staged";
   version?: string;
-  size: number;
+  size: number; // a folder's: its files' newest Versions, the Trash left out
+  versions_size?: number; // a folder's: every Version its files keep
   modified?: string;
   mirror: boolean;
   trashed?: string;
@@ -110,6 +111,8 @@ export interface Compartment {
   id: string;
   name: string;
   guests: Guest[];
+  size: number;
+  versions_size: number;
 }
 export interface Copied extends Placed {
   left_out: string[]; // files skipped for having nothing Stored yet
@@ -122,6 +125,14 @@ export interface Cursor {
 export interface Page {
   entries: Entry[];
   cursor: Cursor | null;
+  size?: number; // the listed folder's Totals (ADR-0012); absent for the Trash
+  versions_size?: number;
+}
+/** A whole listing: every page's Entries, and the listed folder's Totals. */
+export interface Listed {
+  entries: Entry[];
+  size?: number;
+  versions_size?: number;
 }
 export interface Version {
   id: string;
@@ -254,14 +265,21 @@ export class Session {
 
   /** Every page of a listing: a folder's children ("root" is the space's root), or the Trash. */
   async list(path: string): Promise<Entry[]> {
-    const entries: Entry[] = [];
+    return (await this.listing(path)).entries;
+  }
+
+  /** list, with the listed folder's Totals. */
+  async listing(path: string): Promise<Listed> {
+    const listed: Listed = { entries: [] };
     let cursor: Cursor | null = null;
     do {
       const page: Page = (await this.call<Page>("POST", path, { cursor, limit: 1000 }))!;
-      entries.push(...page.entries);
+      listed.entries.push(...page.entries);
+      listed.size ??= page.size;
+      listed.versions_size ??= page.versions_size;
       cursor = page.cursor;
     } while (cursor);
-    return entries;
+    return listed;
   }
 
   /**
