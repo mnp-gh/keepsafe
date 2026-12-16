@@ -181,19 +181,36 @@ The Gateway runs on the home-lab VM as its own Compose project, [`deploy/compose
 
 In `config.json`, set `"listen": "0.0.0.0:8080"` and `"storage": {"telegram": {"proxy": "gluetun:1080"}}`. In the tunnel, point the Gateway's public hostname at `http://keepsafe:8080`.
 
-Once, on the VM, with `compose.yml`, `config.json` and an `.env` holding `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` in one directory:
+Once, on the VM, with `compose.yml`, `update.sh`, `config.json` and an `.env` holding `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` in one directory:
 
 ```sh
-docker compose create keepsafe   # creates keepsafe-data with the image's /data permissions
+./update.sh   # verifies the newest image, pins it in image.env and starts the Gateway
+docker compose --env-file .env --env-file image.env stop keepsafe
 docker run --rm -v keepsafe-data:/data -v "$PWD/config.json:/c:ro" busybox install -o 65532 -g 65532 -m 600 /c /data/config.json   # owned by the Gateway's user
-docker compose run --rm keepsafe init /data/config.json
-docker compose run --rm keepsafe login /data/config.json
-docker compose up -d
+docker compose --env-file .env --env-file image.env run --rm keepsafe init /data/config.json
+docker compose --env-file .env --env-file image.env run --rm keepsafe login /data/config.json
+docker compose --env-file .env --env-file image.env up -d
 ```
+
+Until `config.json` is in the volume, the Gateway started by `update.sh` exits and restarts; `stop` ends that.
 
 Turn on 2FA for the Storage Account before `login`, or soon after: sharing a Compartment (ADR-0010) hands channels to the Guest, which Telegram allows only once 2FA has been on for a while.
 
-Watchtower checks GHCR every 5 minutes and replaces only containers labelled `com.centurylinklabs.watchtower.enable=true`, which is just the Gateway. Every new image restarts it, so the drive Locks soon after each merge to main; Unlock it again from the web app. To hold a version, change the image to `ghcr.io/mnp-gh/keepsafe:<sha>` and run `docker compose up -d`.
+### Updates
+
+`update.sh` deploys each new image, but only after checking where it came from. Run it from your own crontab (`crontab -e`, no root needed) every 5 minutes:
+
+```
+*/5 * * * * /path/to/keepsafe/update.sh
+```
+
+Each run resolves `ghcr.io/mnp-gh/keepsafe:main` to a digest. If it isn't the one already pinned, cosign (Sigstore's image, pinned by digest, run through Docker) verifies the build provenance CI attached to it: it must be signed for this repo's `test.yml` workflow on `main`. Only then is the digest written to `image.env` and the Gateway recreated from it, which Dozzle shows as a restart. So the drive Locks soon after each merge to main; Unlock it again from the web app. An image that fails verification is never run: the Gateway keeps its current image, and the next run tries again. `journalctl -t keepsafe-update` shows each deploy and each failure with cosign's reason.
+
+To hold a version, comment out the cron line, put `KEEPSAFE_IMAGE=ghcr.io/mnp-gh/keepsafe:<sha>` in `image.env` and run `docker compose --env-file .env --env-file image.env up -d`.
+
+### Container hardening
+
+The Gateway's container has a read-only root filesystem (it writes only to `/data`), no Linux capabilities, `no-new-privileges`, and a 512 MB memory limit, with `GOMEMLIMIT=450MiB` so Go collects garbage before the kernel would kill it. Pinning the Master Key needs no capability, only the `memlock` limit.
 
 ## Manual checklist
 

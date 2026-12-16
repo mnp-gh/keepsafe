@@ -4,33 +4,27 @@ name: keepsafe
 
 services:
   keepsafe:
-    image: ghcr.io/mnp-gh/keepsafe:main
+    # A verified digest, pinned in image.env by update.sh.
+    image: ${KEEPSAFE_IMAGE:?run ./update.sh first}
     container_name: keepsafe
     restart: unless-stopped
     environment:
       - TELEGRAM_API_ID=${TELEGRAM_API_ID}
       - TELEGRAM_API_HASH=${TELEGRAM_API_HASH}
+      # Below mem_limit, so the Go runtime collects before the kernel kills it.
+      - GOMEMLIMIT=450MiB
     volumes:
       - keepsafe-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
     ulimits:
       # Two pinned pages: the Master Key and the Session Secrets.
       memlock: 65536
-    labels:
-      - com.centurylinklabs.watchtower.enable=true
     networks:
       - homelab-net
-
-  watchtower:
-    # containrrr/watchtower is archived; this is its maintained fork.
-    image: nickfedor/watchtower:latest
-    container_name: watchtower
-    restart: unless-stopped
-    environment:
-      - WATCHTOWER_LABEL_ENABLE=true
-      - WATCHTOWER_POLL_INTERVAL=300
-      - WATCHTOWER_CLEANUP=true
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
 
 volumes:
   keepsafe-data:
