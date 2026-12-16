@@ -5,6 +5,8 @@ import (
 	"errors"
 	"time"
 
+	"keepsafe/internal/cache"
+	"keepsafe/internal/content"
 	"keepsafe/internal/drive"
 	"keepsafe/internal/files"
 	"keepsafe/internal/index"
@@ -52,6 +54,7 @@ type item struct {
 	Protected bool            `json:"protected"`          // the newest Version has a File Password
 	Thumbnail bool            `json:"thumbnail"`          // the newest Version has a thumbnail
 	AddedBy   string          `json:"added_by,omitempty"` // the Guest who may change it; empty for the Owner
+	Cached    *float64        `json:"cached,omitempty"`   // how much of the newest Version opens without a download, 0 to 1; nil for folders
 }
 
 type versionItem struct {
@@ -124,48 +127,81 @@ func entryID(id string) journal.EntryID {
 // ListChildren answers one page of a folder's listing.
 func (vault *Vault) ListChildren(request Request, parent string) ([]byte, error) {
 	var body listBody
-	return vault.answer(request, &body, func(f *files.Files) (any, error) {
-		children, err := f.Children(entryID(parent))
+	return vault.respond(request, &body, func(session opened) (any, error) {
+		children, err := session.files.Children(entryID(parent))
 		if err != nil {
 			return nil, err
 		}
-		return page(f, children, body), nil
+		return vault.page(session, children, body), nil
 	})
 }
 
 // ListTrash answers one page of the Trash.
 func (vault *Vault) ListTrash(request Request) ([]byte, error) {
 	var body listBody
-	return vault.answer(request, &body, func(f *files.Files) (any, error) {
-		return page(f, f.Trash(), body), nil
+	return vault.respond(request, &body, func(session opened) (any, error) {
+		return vault.page(session, session.files.Trash(), body), nil
 	})
 }
 
-func page(f *files.Files, entries []files.Entry, body listBody) pageBody {
+func (vault *Vault) page(session opened, entries []files.Entry, body listBody) pageBody {
 	limit := body.Limit
 	if limit <= 0 {
 		limit = defaultPage
 	}
 	listed, next := files.Page(entries, body.Cursor, min(limit, maxPage))
 	answer := pageBody{Entries: []item{}, Cursor: next}
+	store := vault.cacheStore(session)
 	for _, entry := range listed {
-		answer.Entries = append(answer.Entries, listItem(f, entry))
+		answer.Entries = append(answer.Entries, vault.listItem(session.files, store, entry))
 	}
 	return answer
 }
 
-func listItem(f *files.Files, entry files.Entry) item {
+func (vault *Vault) listItem(f *files.Files, store string, entry files.Entry) item {
 	listed := item{ID: entry.ID, Name: entry.Name, Folder: entry.Folder, State: "stored", Mirror: f.Marked(entry), Trashed: entry.Trashed, AddedBy: entry.Adder()}
 	if staged := len(entry.Staged); staged > 0 {
 		newest := entry.Staged[staged-1]
 		listed.State, listed.Version, listed.Size, listed.Modified = "staged", newest.ID, newest.Size, newest.Staged
 		listed.Protected, listed.Thumbnail = newest.Protected, newest.Thumbnail != nil
+		whole := 1.0 // read from the Gateway's disk
+		listed.Cached = &whole
 	} else if stored := len(entry.Versions); stored > 0 {
 		newest := entry.Versions[stored-1]
 		listed.Version, listed.Size, listed.Modified = newest.ID, newest.Size, newest.Added
 		listed.Protected, listed.Thumbnail = newest.Protected, newest.Thumbnail != nil
+		share := vault.cached(store, newest.Version)
+		listed.Cached = &share
 	}
 	return listed
+}
+
+// cached is how much of a Stored Version's Chunks, in the Content Store with
+// ID store, the read cache holds: 0 to 1, and 1 with no Chunks to fetch.
+func (vault *Vault) cached(store string, version content.Version) float64 {
+	var size, held int64
+	for _, chunk := range version.Chunks {
+		size += chunk.Size
+		if vault.cache != nil {
+			held += vault.cache.Cached(cache.Key(store, chunk.Ref))
+		}
+	}
+	if size == 0 {
+		return 1
+	}
+	return float64(held) / float64(size)
+}
+
+// cacheStore is the ID the read cache knows session's Content Store by.
+func (vault *Vault) cacheStore(session opened) string {
+	if session.store != "" {
+		return session.store
+	}
+	vault.mu.Lock()
+	masterKey := vault.masterKey()
+	vault.mu.Unlock()
+	defer clear(masterKey[:])
+	return masterKey.ContentStoreName()
 }
 
 // MakeFolder makes a folder in parent.

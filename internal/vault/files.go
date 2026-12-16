@@ -118,10 +118,7 @@ func (vault *Vault) Download(ctx context.Context, request DownloadRequest) (Down
 	if (errors.Is(err, seal.ErrAuth) || errors.Is(err, seal.ErrMalformed) || errors.Is(err, seal.ErrUnsupported)) && vault.cache != nil {
 		// A cached block may be bad: drop the Version's Chunks from the
 		// cache and read once more from the Storage Backend.
-		store := session.store
-		if store == "" {
-			store = masterKey.ContentStoreName()
-		}
+		store := vault.cacheStore(session)
 		for _, chunk := range version.Chunks {
 			vault.cache.Forget(cache.Key(store, chunk.Ref))
 		}

@@ -111,6 +111,22 @@ func TestFullCacheEvictsTheLeastRecentlyReadChunk(t *testing.T) {
 	}
 }
 
+func TestCachedCountsTheBlocksHeld(t *testing.T) {
+	store, _, cache, ref, _ := setup(t, t.TempDir(), 1<<30, 2*BlockSize+100)
+	key := Key("content", ref)
+	if got := cache.Cached(key); got != 0 {
+		t.Errorf("before a read: %d", got)
+	}
+	read(t, store, ref, 2*BlockSize, 10)
+	if got := cache.Cached(key); got != 100 {
+		t.Errorf("after the short last block: %d", got)
+	}
+	read(t, store, ref, 0, 10)
+	if got := cache.Cached(key); got != BlockSize+100 {
+		t.Errorf("after the first block: %d", got)
+	}
+}
+
 func TestDeleteAndKeepDropCachedChunks(t *testing.T) {
 	store, _, cache, ref, _ := setup(t, t.TempDir(), 1<<30, BlockSize)
 	other, _ := store.Put(ctx, "b", bytes.NewReader(pattern(10)), 10)
