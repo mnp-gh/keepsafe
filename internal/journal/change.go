@@ -57,6 +57,26 @@ type Change struct {
 	Email     string           `json:"email,omitempty"`      // Guest, Handed
 	Store     string           `json:"store,omitempty"`      // Handed: the Store's ID
 	To        string           `json:"to,omitempty"`         // Handed
+	// Totals are the new Totals of every folder the Change altered, by ID,
+	// with "" for the root (ADR-0012).
+	Totals map[EntryID]Totals `json:"totals,omitempty"`
+}
+
+// Totals are a folder's sizes in plaintext bytes, the Trash left out: its
+// files' newest Versions, and every Version they keep.
+type Totals struct {
+	Size         int64 `json:"size"`
+	VersionsSize int64 `json:"versions_size"`
+}
+
+// Plus is the sum of both Totals.
+func (totals Totals) Plus(other Totals) Totals {
+	return Totals{totals.Size + other.Size, totals.VersionsSize + other.VersionsSize}
+}
+
+// Minus is totals less other.
+func (totals Totals) Minus(other Totals) Totals {
+	return Totals{totals.Size - other.Size, totals.VersionsSize - other.VersionsSize}
 }
 
 // Record is the plaintext of one Journal Record.

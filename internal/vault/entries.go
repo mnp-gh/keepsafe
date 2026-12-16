@@ -37,24 +37,28 @@ type listBody struct {
 type pageBody struct {
 	Entries []item        `json:"entries"`
 	Cursor  *files.Cursor `json:"cursor"` // null after the last page
+	// The listed folder's Totals, or the drive's for the root; absent for the Trash.
+	Size         *int64 `json:"size,omitempty"`
+	VersionsSize *int64 `json:"versions_size,omitempty"`
 }
 
 // item is one listed Entry. Size, Version and Modified are the newest
 // Version's, Staged or Stored.
 type item struct {
-	ID        journal.EntryID `json:"id"`
-	Name      string          `json:"name"`
-	Folder    bool            `json:"folder"`
-	State     string          `json:"state"` // "stored" or "staged"
-	Version   string          `json:"version,omitempty"`
-	Size      int64           `json:"size"`
-	Modified  time.Time       `json:"modified,omitzero"`
-	Mirror    bool            `json:"mirror"` // marked for the Mirror
-	Trashed   time.Time       `json:"trashed,omitzero"`
-	Protected bool            `json:"protected"`          // the newest Version has a File Password
-	Thumbnail bool            `json:"thumbnail"`          // the newest Version has a thumbnail
-	AddedBy   string          `json:"added_by,omitempty"` // the Guest who may change it; empty for the Owner
-	Cached    *float64        `json:"cached,omitempty"`   // how much of the newest Version opens without a download, 0 to 1; nil for folders
+	ID           journal.EntryID `json:"id"`
+	Name         string          `json:"name"`
+	Folder       bool            `json:"folder"`
+	State        string          `json:"state"` // "stored" or "staged"
+	Version      string          `json:"version,omitempty"`
+	Size         int64           `json:"size"`                    // a folder's: its files' newest Versions, the Trash left out
+	VersionsSize *int64          `json:"versions_size,omitempty"` // a folder's: every Version its files keep
+	Modified     time.Time       `json:"modified,omitzero"`
+	Mirror       bool            `json:"mirror"` // marked for the Mirror
+	Trashed      time.Time       `json:"trashed,omitzero"`
+	Protected    bool            `json:"protected"`          // the newest Version has a File Password
+	Thumbnail    bool            `json:"thumbnail"`          // the newest Version has a thumbnail
+	AddedBy      string          `json:"added_by,omitempty"` // the Guest who may change it; empty for the Owner
+	Cached       *float64        `json:"cached,omitempty"`   // how much of the newest Version opens without a download, 0 to 1; nil for folders
 }
 
 type versionItem struct {
@@ -132,7 +136,10 @@ func (vault *Vault) ListChildren(request Request, parent string) ([]byte, error)
 		if err != nil {
 			return nil, err
 		}
-		return vault.page(session, children, body), nil
+		answer := vault.page(session, children, body)
+		totals := session.files.Totals(entryID(parent))
+		answer.Size, answer.VersionsSize = &totals.Size, &totals.VersionsSize
+		return answer, nil
 	})
 }
 
@@ -160,6 +167,9 @@ func (vault *Vault) page(session opened, entries []files.Entry, body listBody) p
 
 func (vault *Vault) listItem(f *files.Files, store string, entry files.Entry) item {
 	listed := item{ID: entry.ID, Name: entry.Name, Folder: entry.Folder, State: "stored", Mirror: f.Marked(entry), Trashed: entry.Trashed, AddedBy: entry.Adder()}
+	if entry.Folder {
+		listed.Size, listed.VersionsSize = entry.Totals.Size, &entry.Totals.VersionsSize
+	}
 	if staged := len(entry.Staged); staged > 0 {
 		newest := entry.Staged[staged-1]
 		listed.State, listed.Version, listed.Size, listed.Modified = "staged", newest.ID, newest.Size, newest.Staged

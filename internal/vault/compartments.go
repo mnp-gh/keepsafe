@@ -32,9 +32,11 @@ type guestBody struct {
 }
 
 type compartmentItem struct {
-	ID     string      `json:"id"`
-	Name   string      `json:"name"`
-	Guests []guestItem `json:"guests"`
+	ID           string      `json:"id"`
+	Name         string      `json:"name"`
+	Guests       []guestItem `json:"guests"`
+	Size         int64       `json:"size"`          // its files' newest Versions, the Trash left out
+	VersionsSize int64       `json:"versions_size"` // every Version its files keep
 }
 
 // guestItem is a listed Guest. Telegram is set only for the Keeper, who owns
@@ -99,7 +101,8 @@ func (vault *Vault) ListCompartments(request Request) ([]byte, error) {
 			if !request.Owner && !listed.HasGuest(request.Email) {
 				continue
 			}
-			item := compartmentItem{ID: listed.ID, Name: listed.Name(), Guests: []guestItem{}}
+			totals := listed.Drive.Index.Totals("")
+			item := compartmentItem{ID: listed.ID, Name: listed.Name(), Guests: []guestItem{}, Size: totals.Size, VersionsSize: totals.VersionsSize}
 			keeper, kept := listed.Keeper()
 			for _, guest := range listed.Guests() {
 				shown := guestItem{Email: guest.Email}

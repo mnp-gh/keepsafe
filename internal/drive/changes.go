@@ -33,7 +33,8 @@ func (drive *Drive) record(ctx context.Context, changes []journal.Change) error 
 	if len(changes) == 0 {
 		return nil
 	}
-	if err := drive.Index.Fits(changes...); err != nil {
+	changes, err := drive.Index.Fits(changes...)
+	if err != nil {
 		return err
 	}
 	before := drive.referencedChunks()

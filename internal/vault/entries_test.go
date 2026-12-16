@@ -4,8 +4,11 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
+	"keepsafe/internal/content"
+	"keepsafe/internal/drive"
 	"keepsafe/internal/journal"
 	"keepsafe/internal/transport"
 )
@@ -185,3 +188,48 @@ func TestVersionsAndMirror(t *testing.T) {
 }
 
 func journalID(id string) journal.EntryID { return journal.EntryID(id) }
+
+func TestListingsCarryFolderAndDriveTotals(t *testing.T) {
+	v, _ := unlockWithDrive(t)
+	b := v.browser(t)
+	docs := b.mkdir(t, "root", "Docs")
+	stored := func(d *drive.Drive, id journal.EntryID, parent string, text string) {
+		t.Helper()
+		version, err := content.Store(t.Context(), d.Content, v.master, strings.NewReader(text), int64(len(text)))
+		if err == nil {
+			err = d.Record(t.Context(),
+				journal.Change{Kind: journal.Create, Entry: id, Parent: journal.EntryID(parent), Name: string(id)},
+				journal.Change{Kind: journal.NewVersion, Entry: id, Version: &version})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	stored(v.drive, "inside", docs, "hello")
+	stored(v.drive, "outside", "", "hi")
+
+	root := b.list(t, "root", nil, 0)
+	if root.Size == nil || *root.Size != 7 || *root.VersionsSize != 7 {
+		t.Errorf("root page: %v / %v", root.Size, root.VersionsSize)
+	}
+	folder := b.listed(t, docs)
+	if folder.Size != 5 || folder.VersionsSize == nil || *folder.VersionsSize != 5 {
+		t.Errorf("Docs: %d / %v", folder.Size, folder.VersionsSize)
+	}
+	if file := b.listed(t, "outside"); file.VersionsSize != nil {
+		t.Errorf("a file got versions_size %d", *file.VersionsSize)
+	}
+
+	id := shareWith(t, v, "Album", "guest@example.com")
+	v.mu.Lock()
+	album := v.compartments[0]
+	v.mu.Unlock()
+	stored(album.Drive, "photo", "", "a photo")
+	var listed struct{ Compartments []compartmentItem }
+	if err := b.call(t, "POST", "/compartments/list", nil, func(r Request) ([]byte, error) { return v.ListCompartments(r) }, &listed); err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Compartments) != 1 || listed.Compartments[0].ID != id || listed.Compartments[0].Size != 7 || listed.Compartments[0].VersionsSize != 7 {
+		t.Errorf("Compartments: %+v", listed.Compartments)
+	}
+}

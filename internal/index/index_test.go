@@ -129,7 +129,7 @@ func TestApplyRefuses(t *testing.T) {
 		if err := index.Apply(journal.Record{Time: time.Now(), Changes: setup}); err != nil {
 			t.Fatal(err)
 		}
-		if err := index.Fits(change); !errors.Is(err, ErrDoesNotFit) {
+		if _, err := index.Fits(change); !errors.Is(err, ErrDoesNotFit) {
 			t.Errorf("%s: %v, want ErrDoesNotFit", name, err)
 		}
 	}
@@ -142,10 +142,10 @@ func TestApplyRefusesMirroringAboveAMark(t *testing.T) {
 		{Kind: journal.Create, Entry: "b", Parent: "a", Folder: true},
 		{Kind: journal.Mirror, Entry: "b"},
 	}})
-	if err := index.Fits(journal.Change{Kind: journal.Mirror, Entry: "a"}); err == nil {
+	if _, err := index.Fits(journal.Change{Kind: journal.Mirror, Entry: "a"}); err == nil {
 		t.Error("nested mark accepted")
 	}
-	if err := index.Fits(journal.Change{Kind: journal.Unmirror, Entry: "b"}, journal.Change{Kind: journal.Mirror, Entry: "a"}); err != nil {
+	if _, err := index.Fits(journal.Change{Kind: journal.Unmirror, Entry: "b"}, journal.Change{Kind: journal.Mirror, Entry: "a"}); err != nil {
 		t.Errorf("unmark then mark: %v", err)
 	}
 }
@@ -158,7 +158,7 @@ func TestFitsLeavesTheIndexAlone(t *testing.T) {
 		{Kind: journal.NewVersion, Entry: "f", Version: &content.Version{ID: "v2"}},
 	}})
 	before, _ := index.Snapshot()
-	if err := index.Fits(
+	if _, err := index.Fits(
 		journal.Change{Kind: journal.NewVersion, Entry: "f", Version: &content.Version{ID: "v3"}},
 		journal.Change{Kind: journal.Expire, Entry: "f", VersionID: "v1"},
 		journal.Change{Kind: journal.Delete, Entry: "f"},
@@ -202,7 +202,7 @@ func TestAskingSurvivesASnapshot(t *testing.T) {
 	built := New()
 	built.Apply(journal.Record{Time: time.Now(), Changes: []journal.Change{{Kind: journal.Create, Entry: "f", Name: "a"}}})
 	before, _ := built.Snapshot()
-	if built.Asking() != journal.AskAlways || !strings.HasPrefix(string(before), `{"f":`) {
+	if built.Asking() != journal.AskAlways || !strings.HasPrefix(string(before), `{"entries":`) {
 		t.Fatalf("untouched: asking %q, Snapshot %s", built.Asking(), before)
 	}
 	if err := built.Apply(journal.Record{Time: time.Now(), Changes: []journal.Change{{Kind: journal.Ask, Asking: "sometimes"}}}); err == nil {
@@ -222,5 +222,115 @@ func TestAskingSurvivesASnapshot(t *testing.T) {
 		if _, ok := restored.Entry("f"); !ok || restored.Asking() != want {
 			t.Errorf("restored %s: asking %q, entry %v", snapshot, restored.Asking(), ok)
 		}
+	}
+}
+
+func TestTotalsFollowChanges(t *testing.T) {
+	index := New()
+	version := func(id string, size int64) *content.Version { return &content.Version{ID: id, Size: size} }
+	apply := func(changes ...journal.Change) {
+		t.Helper()
+		if err := index.Apply(journal.Record{Time: time.Now(), Changes: changes}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := func(id journal.EntryID, size, versions int64) {
+		t.Helper()
+		if got := index.Totals(id); got != (journal.Totals{Size: size, VersionsSize: versions}) {
+			t.Errorf("%q: %+v, want %d/%d", id, got, size, versions)
+		}
+	}
+
+	apply(
+		journal.Change{Kind: journal.Create, Entry: "docs", Name: "Docs", Folder: true},
+		journal.Change{Kind: journal.Create, Entry: "sub", Parent: "docs", Name: "Sub", Folder: true},
+		journal.Change{Kind: journal.Create, Entry: "a", Parent: "sub", Name: "a"},
+		journal.Change{Kind: journal.NewVersion, Entry: "a", Version: version("a1", 10)},
+		journal.Change{Kind: journal.NewVersion, Entry: "a", Version: version("a2", 4)},
+		journal.Change{Kind: journal.Create, Entry: "b", Name: "b"},
+		journal.Change{Kind: journal.NewVersion, Entry: "b", Version: version("b1", 100)},
+	)
+	want("sub", 4, 14)
+	want("docs", 4, 14)
+	want("", 104, 114)
+
+	apply(journal.Change{Kind: journal.Expire, Entry: "a", VersionID: "a1"})
+	want("docs", 4, 4)
+	want("", 104, 104)
+
+	apply(journal.Change{Kind: journal.Move, Entry: "b", Parent: "sub"})
+	want("sub", 104, 104)
+	want("", 104, 104)
+
+	apply(journal.Change{Kind: journal.Delete, Entry: "sub"})
+	want("sub", 104, 104) // a trashed folder keeps its own
+	want("docs", 0, 0)
+	want("", 0, 0)
+
+	apply(journal.Change{Kind: journal.Purge, Entry: "b"}) // inside the trashed folder
+	want("sub", 4, 4)
+	want("", 0, 0)
+
+	apply(journal.Change{Kind: journal.Restore, Entry: "sub"})
+	want("docs", 4, 4)
+	want("", 4, 4)
+}
+
+func TestFitsReturnsTheTotalsEachChangeLeaves(t *testing.T) {
+	index := New()
+	index.Apply(journal.Record{Time: time.Now(), Changes: []journal.Change{
+		{Kind: journal.Create, Entry: "docs", Name: "Docs", Folder: true},
+		{Kind: journal.Create, Entry: "a", Parent: "docs", Name: "a"},
+	}})
+	totaled, err := index.Fits(
+		journal.Change{Kind: journal.NewVersion, Entry: "a", Version: &content.Version{ID: "a1", Size: 7}},
+		journal.Change{Kind: journal.Rename, Entry: "a", Name: "b"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seven := journal.Totals{Size: 7, VersionsSize: 7}
+	if got := totaled[0].Totals; len(got) != 2 || got["docs"] != seven || got[""] != seven {
+		t.Errorf("NewVersion Totals = %v", got)
+	}
+	if totaled[1].Totals != nil {
+		t.Errorf("Rename Totals = %v", totaled[1].Totals)
+	}
+	if index.Totals("") != (journal.Totals{}) {
+		t.Error("Fits changed the Index")
+	}
+}
+
+func TestTotalsInARecordAreTrusted(t *testing.T) {
+	index := New()
+	index.Apply(journal.Record{Time: time.Now(), Changes: []journal.Change{
+		{Kind: journal.Create, Entry: "docs", Name: "Docs", Folder: true},
+		{Kind: journal.Create, Entry: "a", Parent: "docs", Name: "a"},
+		{Kind: journal.NewVersion, Entry: "a", Version: &content.Version{ID: "a1", Size: 7}, Totals: map[journal.EntryID]journal.Totals{
+			"docs": {Size: 70, VersionsSize: 71}, "": {Size: 80, VersionsSize: 81},
+		}},
+	}})
+	if index.Totals("docs") != (journal.Totals{Size: 70, VersionsSize: 71}) || index.Totals("") != (journal.Totals{Size: 80, VersionsSize: 81}) {
+		t.Errorf("docs %+v, root %+v", index.Totals("docs"), index.Totals(""))
+	}
+}
+
+func TestASnapshotFromBeforeTotalsIsTotaled(t *testing.T) {
+	legacy := `{"docs":{"id":"docs","name":"Docs","folder":true},` +
+		`"a":{"id":"a","parent":"docs","name":"a","versions":[{"id":"a1","size":3,"chunks":null,"wrapped_key":null,"added":"2026-01-01T00:00:00Z"},{"id":"a2","size":5,"chunks":null,"wrapped_key":null,"added":"2026-01-02T00:00:00Z"}]},` +
+		`"gone":{"id":"gone","name":"gone","trashed":"2026-01-03T00:00:00Z","versions":[{"id":"g1","size":9,"chunks":null,"wrapped_key":null,"added":"2026-01-01T00:00:00Z"}]}}`
+	restored := New()
+	if err := restored.Restore([]byte(legacy)); err != nil {
+		t.Fatal(err)
+	}
+	if restored.Totals("docs") != (journal.Totals{Size: 5, VersionsSize: 8}) || restored.Totals("") != (journal.Totals{Size: 5, VersionsSize: 8}) {
+		t.Errorf("docs %+v, root %+v", restored.Totals("docs"), restored.Totals(""))
+	}
+
+	again := New()
+	snapshot, _ := restored.Snapshot()
+	again.Restore(snapshot)
+	if again.Totals("docs") != restored.Totals("docs") || again.Totals("") != restored.Totals("") {
+		t.Errorf("after a round trip: docs %+v, root %+v", again.Totals("docs"), again.Totals(""))
 	}
 }
