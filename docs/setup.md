@@ -60,7 +60,7 @@ The Gateway reads one JSON file:
 |---|---|
 | `data_dir` | The Gateway's only volume. Created with mode 700; the Gateway refuses to start if other users can access it. |
 | `auth.owner` | The one email allowed to call the Gateway, as the identity provider reports it. |
-| `auth.<provider>` | Exactly one identity provider's section, named after it. Today that is `cloudflare` (see [Cloudflare](#cloudflare)); another provider is a new adapter in `internal/auth/` plus a line in `main.go`. |
+| `auth.<provider>` | Exactly one identity provider's section, named after it. Today that is `cloudflare` (see [Cloudflare](#cloudflare)), or `local` (`"local": {}`) for a Gateway on your own machine: every request whose Host is `localhost`, `127.0.0.1` or `[::1]` is the Owner, so publish its port on `127.0.0.1` only (see [Run it locally](../README.md#run-it-locally)). Another provider is a new adapter in `internal/auth/` plus a line in `main.go`. |
 | `auth.cloudflare.team_domain` | Your Access team domain, which signs the tokens the Gateway verifies. |
 | `auth.cloudflare.audience` | The Access application's audience (AUD) tag. Tokens for any other application are refused. |
 | `listen` | Where the Gateway serves plain HTTP for `cloudflared`. Defaults to `127.0.0.1:8080`. In a container use `0.0.0.0:8080` and publish the port to no one: put only `cloudflared` on the same Docker network. |

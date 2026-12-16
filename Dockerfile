@@ -17,11 +17,12 @@ COPY --from=source /src/web ./
 RUN pnpm exec vite build
 
 FROM source AS build
+ARG TARGETARCH
 COPY --from=web /web/dist web/dist
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o /keepsafe ./cmd/keepsafe
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /keepsafe ./cmd/keepsafe
 RUN mkdir /data
 
-FROM --platform=linux/arm64 gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 COPY --from=build /keepsafe /keepsafe
 # COPY makes the target 755 whatever the source; the Gateway refuses that.
 COPY --from=build --chown=65532:65532 --chmod=700 /data /data
