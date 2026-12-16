@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { GatewayError, asking, compartments, keeper, setAsking, type Compartment, type Session } from "./gateway";
-import { Icon, Sheet, explain, useNotice } from "./ui";
+import { Icon, Sheet, explain, useNotice, type IconName } from "./ui";
 
 /** Names are compared as the Gateway compares file names: NFC, case-folded. */
 const same = (a: string, b: string) => a.normalize("NFC").toLowerCase() === b.normalize("NFC").toLowerCase();
@@ -111,11 +111,14 @@ export function AskingToggle({ session, spaceKey }: { session: Session; spaceKey
 }
 
 /** A sheet item the viewer may not use: shown, dimmed, with the reason. */
-export function Barred({ label, reason, danger }: { label: string; reason: string; danger?: boolean }) {
+export function Barred({ label, reason, danger, icon }: { label: string; reason: string; danger?: boolean; icon?: IconName }) {
   return (
     <button className={danger ? "sheet-item danger" : "sheet-item"} aria-disabled="true">
-      {label}
-      <span className="sheet-reason">{reason}</span>
+      {icon && <Icon name={icon} size={20} />}
+      <span className="sheet-text">
+        {label}
+        <span className="sheet-reason">{reason}</span>
+      </span>
     </button>
   );
 }

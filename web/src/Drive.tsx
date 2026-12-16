@@ -12,7 +12,7 @@ import { Player } from "./Player";
 import { Barred, NewCompartment, SharedList, sameEmail, useCompartments } from "./Shared";
 import { plaintext, protect, unlockFile, type Stored } from "./protection";
 import { makeThumbnail, mediaType, thumbnailURL } from "./thumbnails";
-import { Confirm, Header, Icon, Notices, Seal, Sheet, explain, formatDate, formatSize, useNotice } from "./ui";
+import { Confirm, Header, Icon, Notices, Seal, Sheet, explain, formatDate, formatSize, useNotice, type IconName } from "./ui";
 
 type Tab = "drive" | "shared" | "trash" | "more";
 interface Crumb {
@@ -572,7 +572,8 @@ function Listing({ title, query, empty, row }: { title: string; query: UseQueryR
   );
 }
 
-function Row({ entry, session, selected, onOpen, actions }: { entry: Entry; session: Session; selected?: boolean; onOpen: () => void; actions?: React.ReactNode }) {
+// facts is an Entry's metadata line, as its row and its ⋯ sheet print it.
+function facts(entry: Entry): string {
   const meta = entry.folder
     ? [entry.mirror && "Mirrored"]
     : [
@@ -581,6 +582,10 @@ function Row({ entry, session, selected, onOpen, actions }: { entry: Entry; sess
         formatDate(entry.trashed ?? entry.modified),
         entry.name.includes("(Conflict Copy") && "Conflict Copy",
       ];
+  return meta.filter(Boolean).join(" · ");
+}
+
+function Row({ entry, session, selected, onOpen, actions }: { entry: Entry; session: Session; selected?: boolean; onOpen: () => void; actions?: React.ReactNode }) {
   return (
     <li className="row" aria-selected={selected}>
       <button className="row-main" onClick={onOpen} aria-pressed={selected}>
@@ -590,7 +595,7 @@ function Row({ entry, session, selected, onOpen, actions }: { entry: Entry; sess
           <span className="row-name">{entry.name}</span>
           <span className="row-meta">
             {entry.protected && <Icon name="lock" size={13} />}
-            {meta.filter(Boolean).join(" · ") || "Folder"}
+            {facts(entry) || "Folder"}
           </span>
         </span>
         {entry.mirror && (
@@ -640,14 +645,14 @@ function EntryActions(props: {
   const [sheet, setSheet] = useState<"menu" | "rename" | "versions" | null>(null);
   const reason = barred(session, entry);
   // An action only whoever added the Entry, or the Owner, may take.
-  const theirs = (label: string, run: () => void, danger?: boolean) =>
-    reason ? (
-      <Barred key={label} label={label} reason={reason} danger={danger} />
-    ) : (
-      <button key={label} className={danger ? "sheet-item danger" : "sheet-item"} onClick={run}>
-        {label}
-      </button>
-    );
+  const action = (icon: IconName, label: string, run: () => void, danger?: boolean) => (
+    <button key={label} className={danger ? "sheet-item danger" : "sheet-item"} onClick={run}>
+      <Icon name={icon} size={20} />
+      {label}
+    </button>
+  );
+  const theirs = (icon: IconName, label: string, run: () => void, danger?: boolean) =>
+    reason ? <Barred key={label} icon={icon} label={label} reason={reason} danger={danger} /> : action(icon, label, run, danger);
   const client = useQueryClient();
   const notice = useNotice();
   const close = () => setSheet(null);
@@ -667,41 +672,31 @@ function EntryActions(props: {
       </button>
       {sheet === "menu" && (
         <Sheet title={entry.name} onClose={close}>
+          <p className="sheet-facts">
+            {entry.protected && <Icon name="lock" size={13} />}
+            {entry.folder ? ["Folder", facts(entry)].filter(Boolean).join(" · ") : facts(entry)}
+          </p>
           <div className="sheet-list">
-            {!entry.folder && (
-              <button className="sheet-item" onClick={() => (close(), ops.open({ entry: entry.id, version: entry.version!, size: entry.size }, entry.protected, entry.name, true))}>
-                Download
-              </button>
-            )}
-            {theirs("Rename", () => setSheet("rename"))}
-            {theirs("Move", () => (close(), onMove()))}
+            {!entry.folder && action("download", "Download", () => (close(), ops.open({ entry: entry.id, version: entry.version!, size: entry.size }, entry.protected, entry.name, true)))}
+            {theirs("rename", "Rename", () => setSheet("rename"))}
+            {theirs("move", "Move", () => (close(), onMove()))}
             {session.role === "owner" ? (
-              <button className="sheet-item" onClick={() => (close(), onCopy())}>
-                Copy to…
-              </button>
+              action("copy", "Copy to…", () => (close(), onCopy()))
             ) : (
-              <Barred label="Copy to…" reason="Only the Owner copies between the drive and Compartments." />
+              <Barred icon="copy" label="Copy to…" reason="Only the Owner copies between the drive and Compartments." />
             )}
-            {!entry.folder && (
-              <button className="sheet-item" onClick={() => setSheet("versions")}>
-                Versions
-              </button>
-            )}
+            {!entry.folder && action("versions", "Versions", () => setSheet("versions"))}
             {!entry.folder &&
               (entry.protected ? (
                 <>
-                  {theirs("Change File Password", () => (close(), ops.password(entry, "change")))}
-                  {theirs("Remove File Password", () => (close(), ops.password(entry, "remove")))}
+                  {theirs("lock", "Change File Password", () => (close(), ops.password(entry, "change")))}
+                  {theirs("unlock", "Remove File Password", () => (close(), ops.password(entry, "remove")))}
                 </>
               ) : (
-                theirs("Add File Password", () => (close(), ops.password(entry, "add")))
+                theirs("lock", "Add File Password", () => (close(), ops.password(entry, "add")))
               ))}
-            {entry.folder && !inCompartment && (
-              <button className="sheet-item" onClick={mirror}>
-                {entry.mirror ? "Stop mirroring" : "Mirror this folder"}
-              </button>
-            )}
-            {theirs("Move to Trash", () => (close(), onDelete()), true)}
+            {entry.folder && !inCompartment && action("mirror", entry.mirror ? "Stop mirroring" : "Mirror this folder", mirror)}
+            {theirs("trash", "Move to Trash", () => (close(), onDelete()), true)}
           </div>
         </Sheet>
       )}

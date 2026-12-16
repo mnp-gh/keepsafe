@@ -15,13 +15,20 @@ const paths = {
   mirror: <path d="M9 12a4.5 4.5 0 1 1 0 .01M15 12a4.5 4.5 0 1 1 0 .01" />,
   flip: <path d="M4 9a8 8 0 0 1 14-3l2 2M20 15a8 8 0 0 1-14 3l-2-2M20 4v4h-4M4 20v-4h4" />,
   upload: <path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M4 14v6h16v-6" />,
+  download: <path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M4 14v6h16v-6" />,
+  rename: <path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" />,
+  move: <path d="M3 6.5h6l2 2h10v10H3zM8.5 13.5h7M13 11l2.5 2.5L13 16" />,
+  copy: <path d="M8 8h11v12H8zM5 16V4h11" />,
+  versions: <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4 4v3.5h3.5M12 8v4l3 2" />,
   camera: <path d="M3 8h4l2-3h6l2 3h4v11H3zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" />,
   newFolder: <path d="M3 6.5h6l2 2h10v10H3zM12 11v5M9.5 13.5h5" />,
   // A strongbox: a Compartment, the part of the drive the Owner shares.
   compartment: <path d="M4 5.5h16v14H4zM4 9.5h16M12 16a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM12 16v1.5" />,
 };
 
-export function Icon({ name, size = 24 }: { name: keyof typeof paths; size?: number }) {
+export type IconName = keyof typeof paths;
+
+export function Icon({ name, size = 24 }: { name: IconName; size?: number }) {
   return (
     <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {paths[name]}
