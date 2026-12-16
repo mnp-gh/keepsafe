@@ -29,6 +29,7 @@ import (
 
 	"keepsafe/internal/auth"
 	"keepsafe/internal/auth/cloudflare"
+	"keepsafe/internal/auth/local"
 	"keepsafe/internal/cache"
 	"keepsafe/internal/config"
 	"keepsafe/internal/gateway"
@@ -287,6 +288,8 @@ func newIdentity(cfg config.Auth) (auth.Identity, error) {
 			return nil, err
 		}
 		return verifier.Login, nil
+	case "local":
+		return local.New(cfg.Owner), nil
 	}
 	return nil, fmt.Errorf("config: unknown identity provider %q", name)
 }

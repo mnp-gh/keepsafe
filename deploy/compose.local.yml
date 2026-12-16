@@ -1,0 +1,23 @@
+# The Gateway on your own machine, with no Cloudflare in front of it. See
+# "Run it locally" in README.md.
+name: keepsafe-local
+
+services:
+  keepsafe:
+    build: ..
+    environment:
+      - TELEGRAM_API_ID=${TELEGRAM_API_ID}
+      - TELEGRAM_API_HASH=${TELEGRAM_API_HASH}
+    command: ["serve", "/config.json"]
+    volumes:
+      - keepsafe-local-data:/data
+      - ./config.local.json:/config.json:ro
+    # This machine only: the local login lets in anyone who reaches the port.
+    ports:
+      - 127.0.0.1:8080:8080
+    ulimits:
+      # Two pinned pages: the Master Key and the Session Secrets.
+      memlock: 65536
+
+volumes:
+  keepsafe-local-data:

@@ -20,6 +20,33 @@ Status: M5 (Deploy + mirror) in progress. See the [milestones](https://github.co
 - [`docs/keys.md`](./docs/keys.md): every key and secret, where it lives and what a leak or loss means.
 - `docs/setup.md`: how to deploy and bring up the Gateway (written in M2).
 
+## Run it locally
+
+You need Docker and a dedicated Telegram account for the drive (never your personal one). No Cloudflare account is needed: the `local` login treats everyone who opens `http://localhost:8080` on this machine as the Owner.
+
+1. Get an `api_id` and `api_hash` for the Telegram account at <https://my.telegram.org>, and put them in `deploy/.env`:
+
+   ```sh
+   TELEGRAM_API_ID=...
+   TELEGRAM_API_HASH=...
+   ```
+
+2. In [`deploy/config.local.json`](./deploy/config.local.json), set `auth.owner` to your email.
+3. Create the drive, write down the 24-word Recovery Phrase it prints, then log in the Telegram account:
+
+   ```sh
+   docker compose -f deploy/compose.local.yml run --rm --build keepsafe init /config.json
+   docker compose -f deploy/compose.local.yml run --rm keepsafe login /config.json
+   ```
+
+4. Start it, open <http://localhost:8080> and Unlock with the Recovery Phrase:
+
+   ```sh
+   docker compose -f deploy/compose.local.yml up -d
+   ```
+
+The example config connects to Telegram directly (`insecure_direct`), so Telegram sees your IP address. To use a SOCKS5 proxy instead, replace it with `"proxy": "host.docker.internal:1080"`. Guests need Cloudflare Access, so sharing Compartments doesn't work locally. To run it for real, see [`docs/setup.md`](./docs/setup.md).
+
 ## v1 in one paragraph
 
 One Owner, who can share Compartments with Guests ([ADR-0010](docs/adr/0010-sharing-is-a-compartment-the-guest-owns.md)). A web app (works on Android, Mac and iPhone browsers) talks to the Gateway through a Cloudflare Tunnel, encrypting uploads in the browser. Saves are Staged on the Gateway and Stored to Telegram in the background as 128 MB-max encrypted Chunks, with every change recorded in an encrypted Journal so the whole drive can be rebuilt from Telegram plus the Owner's 24-word Recovery Phrase. Versions and Trash are kept for 30 days, concurrent edits produce Conflict Copies, and Mirrored Folders are also copied to a Cloudflare R2 bucket ([ADR-0011](docs/adr/0011-the-mirror-is-reconciled-from-the-drive.md)). Native Mac and iOS File Provider apps are phase 2.

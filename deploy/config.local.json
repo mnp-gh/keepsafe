@@ -1,0 +1,13 @@
+{
+  "data_dir": "/data",
+  "auth": {
+    "owner": "you@example.com",
+    "local": {}
+  },
+  "storage": {
+    "telegram": {
+      "insecure_direct": true
+    }
+  },
+  "listen": "0.0.0.0:8080"
+}
