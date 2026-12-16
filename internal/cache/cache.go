@@ -168,6 +168,23 @@ func (cache *Cache) Forget(keys ...string) {
 	}
 }
 
+// Cached is how many bytes of the Chunk with key the cache holds.
+func (cache *Cache) Cached(key string) int64 {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	cached := cache.chunks[key]
+	if cached == nil {
+		return 0
+	}
+	var held int64
+	for block := int64(0); block*BlockSize < cached.size; block++ {
+		if cached.has(block) {
+			held += blockLength(cached.size, block)
+		}
+	}
+	return held
+}
+
 // Keep drops every cached Chunk whose Key is not in keys: after each Unlock,
 // those no Version refers to.
 func (cache *Cache) Keep(keys map[string]bool) {

@@ -77,3 +77,44 @@ func TestUnlockDropsCachedChunksNoVersionRefersTo(t *testing.T) {
 		t.Errorf("after Unlock, %d unreferenced Chunks still cached", len(cached))
 	}
 }
+
+func TestListingSaysHowMuchIsCached(t *testing.T) {
+	v := newVault(t)
+	readCache, err := cache.Open(t.TempDir(), 1<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.cache = readCache
+	fake := newFakeBackend()
+	v.newBackend = func(keys.MasterKey) storage.Backend { return fake }
+	v.unlock(v.master.RecoveryPhrase(), "a")
+	<-fake.connected
+
+	version := v.storeFile(t, "f", "hello, cached world")
+	v.storeFile(t, "empty", "")
+	b := v.browser(t)
+	b.mkdir(t, "root", "Docs")
+	staged := b.upload(t, map[string]any{"name": "s.txt"}, "staged")
+	cached := func(entry string) *float64 { return b.listed(t, entry).Cached }
+
+	if got := cached("f"); got == nil || *got != 0 {
+		t.Errorf("before a read: %v", got)
+	}
+	if _, err := v.download(t, b.id, "f", version, Range{Start: 0, End: -1}); err != nil {
+		t.Fatal(err)
+	}
+	if got := cached("f"); got == nil || *got != 1 {
+		t.Errorf("after a read: %v", got)
+	}
+	if got := cached("empty"); got == nil || *got != 1 {
+		t.Errorf("empty file: %v", got)
+	}
+	if got := cached(string(staged.Entry)); got == nil || *got != 1 {
+		t.Errorf("staged file: %v", got)
+	}
+	for _, listed := range b.list(t, "root", nil, 0).Entries {
+		if listed.Folder && listed.Cached != nil {
+			t.Errorf("folder: %v", *listed.Cached)
+		}
+	}
+}
