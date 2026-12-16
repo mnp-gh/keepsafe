@@ -210,7 +210,7 @@ To hold a version, comment out the cron line, put `KEEPSAFE_IMAGE=ghcr.io/mnp-gh
 
 ### Container hardening
 
-The Gateway's container has a read-only root filesystem (it writes only to `/data`), no Linux capabilities, `no-new-privileges`, and a 512 MB memory limit, with `GOMEMLIMIT=450MiB` so Go collects garbage before the kernel would kill it. Pinning the Master Key needs no capability, only the `memlock` limit.
+The Gateway's container has a read-only root filesystem (it writes only to `/data`), no Linux capabilities, `no-new-privileges`, half a CPU, at most 256 processes and threads, and a 512 MB memory limit, with `GOMEMLIMIT=450MiB` so Go collects garbage before the kernel would kill it. Pinning the Master Key needs no capability, only the `memlock` limit.
 
 ## Manual checklist
 

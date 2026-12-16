@@ -20,6 +20,8 @@ services:
     security_opt:
       - no-new-privileges:true
     mem_limit: 512m
+    cpus: 0.5
+    pids_limit: 256
     ulimits:
       # Two pinned pages: the Master Key and the Session Secrets.
       memlock: 65536
