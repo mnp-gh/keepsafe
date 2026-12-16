@@ -94,6 +94,9 @@ func TestListingSaysHowMuchIsCached(t *testing.T) {
 	v.storeFile(t, "empty", "")
 	b := v.browser(t)
 	b.mkdir(t, "root", "Docs")
+	hold := make(chan struct{})
+	fake.hold.Store(&hold)
+	defer close(hold)
 	staged := b.upload(t, map[string]any{"name": "s.txt"}, "staged")
 	cached := func(entry string) *float64 { return b.listed(t, entry).Cached }
 
