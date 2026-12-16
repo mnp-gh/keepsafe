@@ -737,18 +737,49 @@ textarea[aria-invalid="true"] {
   color: var(--ink);
   border-bottom: 1px solid var(--hair);
 }
+.sheet-item:last-child {
+  border-bottom: 0;
+}
+/* An action's glyph prints in Muted before its label. */
+.sheet-item:has(> .icon) {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.sheet-item > .icon {
+  color: var(--muted);
+}
+/* The Entry's row metadata, in full, under the sheet title. */
+.sheet-title:has(+ .sheet-facts) {
+  padding-bottom: 2px;
+}
+.sheet-facts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-bottom: 12px;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
 .sheet-item:active {
   background: var(--pressed);
 }
 /* An action the viewer may not take: still listed, in Muted, with why underneath. */
 .sheet-item[aria-disabled="true"],
 .sheet-item.danger[aria-disabled="true"] {
-  display: grid;
-  align-content: center;
-  gap: 2px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
   padding-block: 8px;
   color: var(--muted);
   cursor: default;
+}
+.sheet-text {
+  display: grid;
+  gap: 2px;
 }
 .sheet-item[aria-disabled="true"]:active {
   background: none;
@@ -803,10 +834,15 @@ textarea[aria-invalid="true"] {
 .add-action:active {
   background: var(--pressed);
 }
-/* Destructive actions stand apart from their neighbours. */
+/* Destructive actions stand apart from their neighbours, under a heavier rule. */
+.sheet-item:has(+ .danger) {
+  border-bottom: 0;
+}
 .sheet-item.danger {
-  margin-top: 16px;
-  border-top: 1px solid var(--hair);
+  border-top: 2px solid var(--hair);
+  color: var(--danger);
+}
+.sheet-item.danger:not([aria-disabled="true"]) > .icon {
   color: var(--danger);
 }
 .name-form {
