@@ -1,6 +1,7 @@
 // The Gateway's HTTP API as the browser uses it (ADR-0006, ADR-0008): plain
 // calls while Locked, and once Unlocked a session whose every body is sealed.
 import { KeepsafeCrypto, type Source } from "./crypto/keepsafe";
+import type { PasskeyRecord } from "./passkey";
 
 /** A Gateway answer that isn't a success. */
 export class GatewayError extends Error {
@@ -69,10 +70,20 @@ export async function basics(): Promise<Basics> {
 export const unlockKey = () => bytes("/unlock-key");
 export const transportKey = () => bytes("/transport-key");
 
+/** A Recovery Phrase as typed, in the form the Gateway reads: lowercase words, one space apart. */
+export const normalizePhrase = (phrase: string) => phrase.trim().toLowerCase().split(/\s+/).join(" ");
+
 /** Unlocks with the Recovery Phrase, wrapped to the pinned Unlock Key. */
 export async function unlock({ crypto, identity, csrf }: Basics, key: Uint8Array, phrase: string): Promise<void> {
-  const wrapped = crypto.wrapRecoveryPhrase(key, phrase.trim().toLowerCase().split(/\s+/).join(" "), identity);
+  const wrapped = crypto.wrapRecoveryPhrase(key, normalizePhrase(phrase), identity);
   await check(await fetch("/unlock", { method: "POST", headers: { "X-CSRF-Token": csrf }, body: wrapped }));
+}
+
+/** The passkey-sealed Recovery Phrase the Gateway keeps, or null if there is none (ADR-0013). */
+export async function unlockPasskey(): Promise<PasskeyRecord | null> {
+  const response = await fetch("/unlock-passkey", { cache: "no-store" });
+  if (response.status === 404) return null;
+  return (await check(response)).json();
 }
 
 // The Files API's shapes (internal/vault/entries.go, uploads.go).

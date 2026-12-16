@@ -125,7 +125,7 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		status = http.StatusBadRequest
 	case errors.Is(err, vault.ErrConflict), errors.Is(err, vault.ErrOffset), errors.Is(err, vault.ErrRefused), errors.Is(err, vault.ErrOwned):
 		status = http.StatusConflict
-	case errors.Is(err, vault.ErrHandRefused):
+	case errors.Is(err, vault.ErrHandRefused), errors.Is(err, vault.ErrWrongPhrase):
 		status = http.StatusUnprocessableEntity
 	case errors.Is(err, vault.ErrTooLong):
 		status = http.StatusRequestEntityTooLarge

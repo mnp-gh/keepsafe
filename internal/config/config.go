@@ -120,6 +120,10 @@ func (cfg Config) KeyCheckPath() string { return filepath.Join(cfg.DataDir, "key
 // (ADR-0008).
 func (cfg Config) UnlockKeyPath() string { return filepath.Join(cfg.DataDir, "unlock-key") }
 
+// UnlockPasskeyPath is where the Recovery Phrase sealed under a passkey's
+// PRF secret is kept (ADR-0013).
+func (cfg Config) UnlockPasskeyPath() string { return filepath.Join(cfg.DataDir, "unlock-passkey") }
+
 // StagingDir holds Staged Versions until they are Stored.
 func (cfg Config) StagingDir() string { return filepath.Join(cfg.DataDir, "staging") }
 

@@ -52,6 +52,9 @@ type fakeVault struct {
 	uploadErr error
 	request   vault.Request // the last sealed-body request
 	offset    int64
+
+	passkey    []byte // the stored record, nil for none
+	passkeyErr error  // what changing it answers
 }
 
 func (f *fakeVault) Status() vault.Status { return f.status }
@@ -66,6 +69,20 @@ func (f *fakeVault) Unlock(phrase, caller string) error {
 func (f *fakeVault) UnlockPublicKey() ([]byte, error)    { return []byte("unlock key"), nil }
 func (f *fakeVault) TransportPublicKey() ([]byte, error) { return nil, vault.ErrLocked }
 func (f *fakeVault) Lock()                               { f.locks++ }
+func (f *fakeVault) UnlockPasskey() ([]byte, error) {
+	if f.passkey == nil {
+		return nil, vault.ErrNotFound
+	}
+	return f.passkey, nil
+}
+func (f *fakeVault) SetUnlockPasskey(request vault.Request) ([]byte, error) {
+	f.request = request
+	return nil, f.passkeyErr
+}
+func (f *fakeVault) RemoveUnlockPasskey(request vault.Request) ([]byte, error) {
+	f.request, f.passkey = request, nil
+	return nil, f.passkeyErr
+}
 func (f *fakeVault) OpenSession(wrapped []byte, email string, expires time.Time) (string, error) {
 	return f.sessionID, f.sessionErr
 }
@@ -169,7 +186,7 @@ func TestRoutesByRole(t *testing.T) {
 	guests := []string{"GET /transport-key", "POST /session", "DELETE /session", "POST /compartments/list",
 		"POST /compartments/c/entries/root/children", "POST /compartments/c/uploads", "HEAD /compartments/c/uploads/u",
 		"GET /compartments/c/entries/e/versions/v", "DELETE /compartments/c/entries/e", "DELETE /compartments/c"}
-	ownerOnly := []string{"POST /unlock", "GET /unlock-key", "POST /lock", "POST /entries/root/children", "POST /uploads",
+	ownerOnly := []string{"POST /unlock", "GET /unlock-key", "POST /lock", "GET /unlock-passkey", "PUT /unlock-passkey", "DELETE /unlock-passkey", "POST /entries/root/children", "POST /uploads",
 		"GET /entries/e/versions/v", "POST /compartments", "POST /compartments/c/guests", "POST /compartments/c/keeper", "POST /copies", "DELETE /nowhere"}
 	reaches := func(email, route string) bool {
 		method, path, _ := strings.Cut(route, " ")
@@ -374,5 +391,28 @@ func TestCompartmentRoutesNameTheirCompartment(t *testing.T) {
 	serveAs(guest, Handler(v, app), httptest.NewRequest("GET", "/compartments/c1/entries/e/versions/v", nil))
 	if v.requested.Compartment != "c1" || v.requested.Path != "/compartments/c1/entries/e/versions/v" {
 		t.Errorf("download asked %+v", v.requested)
+	}
+}
+
+func TestUnlockPasskeyIsServedLockedAndChangedSealed(t *testing.T) {
+	v := &fakeVault{status: vault.Status{Locked: true}}
+	if rec := do(v, "GET", "/unlock-passkey", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("none = %d", rec.Code)
+	}
+	v.passkey = []byte(`{"credential":"Y3JlZA=="}`)
+	if rec := do(v, "GET", "/unlock-passkey", ""); rec.Code != 200 || rec.Body.String() != string(v.passkey) || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("stored = %d %q", rec.Code, rec.Body)
+	}
+
+	if rec := serve(Handler(v, app), uploadRequest("PUT", "/unlock-passkey", "sealed", nil)); rec.Code != http.StatusNoContent || string(v.request.Body) != "sealed" {
+		t.Errorf("set = %d, body %q", rec.Code, v.request.Body)
+	}
+	v.passkeyErr = vault.ErrWrongPhrase
+	if rec := serve(Handler(v, app), uploadRequest("PUT", "/unlock-passkey", "sealed", nil)); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("wrong phrase = %d", rec.Code)
+	}
+	v.passkeyErr = nil
+	if rec := serve(Handler(v, app), uploadRequest("DELETE", "/unlock-passkey", "", nil)); rec.Code != http.StatusNoContent || v.passkey != nil {
+		t.Errorf("remove = %d", rec.Code)
 	}
 }

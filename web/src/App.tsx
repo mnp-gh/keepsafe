@@ -4,6 +4,8 @@ import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@ta
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Drive } from "./Drive";
 import * as gateway from "./gateway";
+import { NoPRFError, browserSupportsPasskeys, openPhrase, type PasskeyRecord } from "./passkey";
+import { offerWanted } from "./PasskeyUnlock";
 import { checkPin, pin, pinned, type PinnedKey } from "./pins";
 import { Fingerprint, Header } from "./ui";
 
@@ -14,7 +16,7 @@ type State =
   | { name: "ask-owner"; locked: boolean } // signed in as someone with nothing to open (ADR-0010)
   | { name: "confirm-pin"; key: PinnedKey; fingerprint: string; keyBytes: Uint8Array<ArrayBuffer> }
   | { name: "pin-changed"; key: PinnedKey; pinned: string; fingerprint: string }
-  | { name: "locked"; unlockKey: Uint8Array<ArrayBuffer> }
+  | { name: "locked"; unlockKey: Uint8Array<ArrayBuffer>; passkey: PasskeyRecord | null }
   | { name: "unlocked"; session: gateway.Session };
 
 const keyNames: Record<PinnedKey, string> = { transport: "transport key", unlock: "Unlock Key" };
@@ -22,6 +24,7 @@ const keyNames: Record<PinnedKey, string> = { transport: "transport key", unlock
 export function App() {
   const [basics, setBasics] = useState<gateway.Basics>();
   const [state, setState] = useState<State>({ name: "loading" });
+  const [offer, setOffer] = useState<string>(); // the phrase just typed, while Passkey Unlock is offered
 
   // Reads the Gateway's state and checks the key it needs against its pin.
   const start = useCallback(async (basics: gateway.Basics, confirmed?: PinnedKey) => {
@@ -37,7 +40,7 @@ export function App() {
       const check = checkPin(key, fingerprint);
       if (check === "first-use") return setState({ name: "confirm-pin", key, fingerprint, keyBytes });
       if (check === "changed") return setState({ name: "pin-changed", key, fingerprint, pinned: pinned(key) ?? "" });
-      if (locked) return setState({ name: "locked", unlockKey: keyBytes });
+      if (locked) return setState({ name: "locked", unlockKey: keyBytes, passkey: await gateway.unlockPasskey().catch(() => null) });
       const session = new gateway.Session(basics, keyBytes);
       await session.open();
       setState({ name: "unlocked", session });
@@ -76,7 +79,17 @@ export function App() {
           key yourself, clear this site's data to pin the new one; otherwise someone may be between you and the Gateway.
         </Notice>
       )}
-      {state.name === "locked" && <Unlock basics={basics!} unlockKey={state.unlockKey} onUnlocked={() => start(basics!)} />}
+      {state.name === "locked" && (
+        <Unlock
+          basics={basics!}
+          unlockKey={state.unlockKey}
+          passkey={state.passkey}
+          onUnlocked={(typed) => {
+            if (typed && !state.passkey && browserSupportsPasskeys() && offerWanted()) setOffer(typed);
+            start(basics!);
+          }}
+        />
+      )}
       {state.name === "logged-out" && (
         <Notice title="You're logged out" action={{ label: "Open Keepsafe", run: () => start(basics!) }}>
           This browser's session has ended. The Gateway is still Unlocked.
@@ -92,12 +105,13 @@ export function App() {
             Nothing is shared with {basics!.identity} yet. Ask the Owner to share a Compartment with this address.
           </Notice>
         ))}
-      {state.name === "unlocked" && <Unlocked session={state.session} onLocked={restart} onLoggedOut={loggedOut} />}
+      {state.name === "unlocked" && <Unlocked session={state.session} onLocked={restart} onLoggedOut={loggedOut} offer={offer} onOffered={() => setOffer(undefined)} />}
     </div>
   );
 }
 
-function Unlocked({ session, onLocked, onLoggedOut }: { session: gateway.Session; onLocked: () => void; onLoggedOut: () => void }) {
+function Unlocked(props: { session: gateway.Session; onLocked: () => void; onLoggedOut: () => void; offer?: string; onOffered: () => void }) {
+  const { session, onLocked, onLoggedOut } = props;
   // Any 423 means the Gateway Locked under us: back to the Unlock screen.
   const client = useMemo(() => {
     const onError = (err: unknown) => err instanceof gateway.GatewayError && err.locked && onLocked();
@@ -114,7 +128,7 @@ function Unlocked({ session, onLocked, onLoggedOut }: { session: gateway.Session
   }, [onLocked]);
   return (
     <QueryClientProvider client={client}>
-      <Drive session={session} onLocked={onLocked} onLoggedOut={onLoggedOut} />
+      <Drive session={session} onLocked={onLocked} onLoggedOut={onLoggedOut} offer={props.offer} onOffered={props.onOffered} />
     </QueryClientProvider>
   );
 }
@@ -173,34 +187,44 @@ function ConfirmPin({ name, fingerprint, onConfirm, onRefuse }: { name: string; 
   );
 }
 
-function Unlock({ basics, unlockKey, onUnlocked }: { basics: gateway.Basics; unlockKey: Uint8Array<ArrayBuffer>; onUnlocked: () => void }) {
+function Unlock(props: { basics: gateway.Basics; unlockKey: Uint8Array<ArrayBuffer>; passkey: PasskeyRecord | null; onUnlocked: (typed?: string) => void }) {
+  const { basics, unlockKey, passkey, onUnlocked } = props;
+  const [typing, setTyping] = useState(!passkey);
   const [phrase, setPhrase] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const words = phrase.trim() ? phrase.trim().split(/\s+/).length : 0;
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
+  // Unlocks with phrase, typed or opened by the passkey, and says what went wrong.
+  async function unlockWith(phraseFrom: () => Promise<string>, typed: boolean) {
     setBusy(true);
     setError("");
     try {
-      await gateway.unlock(basics, unlockKey, phrase);
+      const opened = gateway.normalizePhrase(await phraseFrom());
+      await gateway.unlock(basics, unlockKey, opened);
       setPhrase("");
-      onUnlocked();
+      onUnlocked(typed ? opened : undefined);
     } catch (err) {
       const status = (err as gateway.GatewayError).status;
+      const name = err instanceof DOMException ? err.name : "";
       setError(
-        status === 401
-          ? "That Recovery Phrase doesn't open this drive."
-          : status === 400
-            ? "That isn't a valid Recovery Phrase. Check each word and their order."
-            : status === 429
-              ? `Too many tries. Wait ${(err as gateway.GatewayError).retryAfter} seconds.`
-              : status === 409
-                ? "The Gateway is already Unlocked."
-                : status === 503
-                  ? "The Gateway isn't set up yet. Run keepsafe init on it first."
-                  : String((err as Error).message),
+        err instanceof NoPRFError
+          ? "This passkey can't unlock Keepsafe: its passkey manager doesn't support it. Use your Recovery Phrase."
+          : name === "NotAllowedError"
+            ? "The passkey wasn't used. Try again, or use your Recovery Phrase."
+            : name === "OperationError" || (status === 401 && !typed)
+              ? "This passkey doesn't open the saved Recovery Phrase. Use your Recovery Phrase, then set up the passkey again in More."
+              : status === 401
+                ? "That Recovery Phrase doesn't open this drive."
+                : status === 400
+                  ? "That isn't a valid Recovery Phrase. Check each word and their order."
+                  : status === 429
+                    ? `Too many tries. Wait ${(err as gateway.GatewayError).retryAfter} seconds.`
+                    : status === 409
+                      ? "The Gateway is already Unlocked."
+                      : status === 503
+                        ? "The Gateway isn't set up yet. Run keepsafe init on it first."
+                        : String((err as Error).message),
       );
       if (status === 409) onUnlocked();
     } finally {
@@ -208,38 +232,62 @@ function Unlock({ basics, unlockKey, onUnlocked }: { basics: gateway.Basics; unl
     }
   }
 
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    unlockWith(async () => phrase, true);
+  }
+
   return (
     <>
       <Header locked />
       <main className="page form">
         <h1>Unlock the Gateway</h1>
-        <p>It restarted, so it holds no keys. Enter your 24-word Recovery Phrase; it is sealed in this browser to the pinned Unlock Key before it is sent.</p>
-        <form onSubmit={submit}>
-          <label htmlFor="phrase">Recovery Phrase</label>
-          <textarea
-            id="phrase"
-            value={phrase}
-            onChange={(event) => setPhrase(event.target.value)}
-            rows={4}
-            autoComplete="off"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            aria-describedby="phrase-count phrase-error"
-            aria-invalid={!!error}
-          />
-          <p id="phrase-count" className="quiet">
-            <span className="number">{words}</span> of 24 words
-          </p>
-          {error && (
-            <p id="phrase-error" className="error" role="alert">
-              {error}
-            </p>
-          )}
-          <button className="button primary" disabled={busy || words !== 24}>
-            {busy ? "Unlocking…" : "Unlock"}
-          </button>
-        </form>
+        {!typing && passkey ? (
+          <>
+            <p>It restarted, so it holds no keys. Your passkey opens your Recovery Phrase in this browser; it is sealed to the pinned Unlock Key before it is sent.</p>
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+            <button className="button primary" disabled={busy} onClick={() => unlockWith(() => openPhrase(passkey), false)}>
+              {busy ? "Unlocking…" : "Unlock with passkey"}
+            </button>
+            <button className="link" onClick={() => (setTyping(true), setError(""))}>
+              Use your Recovery Phrase instead
+            </button>
+          </>
+        ) : (
+          <>
+            <p>It restarted, so it holds no keys. Enter your 24-word Recovery Phrase; it is sealed in this browser to the pinned Unlock Key before it is sent.</p>
+            <form onSubmit={submit}>
+              <label htmlFor="phrase">Recovery Phrase</label>
+              <textarea
+                id="phrase"
+                value={phrase}
+                onChange={(event) => setPhrase(event.target.value)}
+                rows={4}
+                autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                aria-describedby="phrase-count phrase-error"
+                aria-invalid={!!error}
+              />
+              <p id="phrase-count" className="quiet">
+                <span className="number">{words}</span> of 24 words
+              </p>
+              {error && (
+                <p id="phrase-error" className="error" role="alert">
+                  {error}
+                </p>
+              )}
+              <button className="button primary" disabled={busy || words !== 24}>
+                {busy ? "Unlocking…" : "Unlock"}
+              </button>
+            </form>
+          </>
+        )}
       </main>
     </>
   );

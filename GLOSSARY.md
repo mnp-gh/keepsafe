@@ -48,6 +48,10 @@ _Avoid_: Session key, transfer key, Upload Key
 A key pair the Gateway keeps on its disk, not derived from the Master Key, so that a Locked Gateway can receive the Recovery Phrase from a browser without Cloudflare reading it. It protects only the Unlock.
 _Avoid_: Transport key, boot key
 
+**Passkey Unlock**:
+Unlocking with one passkey tap instead of typing the Recovery Phrase. The browser opens the phrase from a record the Gateway keeps, sealed under the passkey's PRF secret, then Unlocks as if it had been typed (ADR-0013).
+_Avoid_: Auto-unlock, biometric unlock, remember me
+
 **Storage Account**:
 The account in the Storage Backend that the drive is stored in: in v1, a dedicated Telegram account, never the Owner's personal one.
 _Avoid_: Telegram user, bot
