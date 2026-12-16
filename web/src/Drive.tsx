@@ -13,6 +13,7 @@ import { Barred, NewCompartment, SharedList, sameEmail, useCompartments } from "
 import { plaintext, protect, unlockFile, type Stored } from "./protection";
 import { makeThumbnail, mediaType, thumbnailURL } from "./thumbnails";
 import { Confirm, Header, Icon, Notices, Seal, Sheet, explain, formatDate, formatSize, useNotice, type IconName } from "./ui";
+import { PasskeyOffer } from "./PasskeyUnlock";
 
 type Tab = "drive" | "shared" | "trash" | "more";
 interface Crumb {
@@ -44,10 +45,11 @@ interface FileOps {
 
 
 
-export function Drive({ session, onLocked, onLoggedOut }: { session: Session; onLocked: () => void; onLoggedOut: () => void }) {
+export function Drive(props: { session: Session; onLocked: () => void; onLoggedOut: () => void; offer?: string; onOffered: () => void }) {
   return (
     <Notices>
-      <Shell session={session} onLocked={onLocked} onLoggedOut={onLoggedOut} />
+      <Shell session={props.session} onLocked={props.onLocked} onLoggedOut={props.onLoggedOut} />
+      {props.offer && props.session.role === "owner" && <PasskeyOffer session={props.session} phrase={props.offer} onDone={props.onOffered} />}
     </Notices>
   );
 }

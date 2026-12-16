@@ -15,13 +15,14 @@ Recovery Phrase (24 words) ──► Master Key (256 bit)
   └─► dedup key        ──► keys the hash of each Version's plaintext
 Data Key (random, one per Version) ──► seals that Version's Chunks, Staged or Stored
 Unlock Key (random, not derived) ──► receives the browser's wrapped Recovery Phrase
+Passkey PRF secret (in the passkey) ──► seals the Recovery Phrase for Passkey Unlock
 ```
 
 Each sealed object also gets two fresh layer keys (AES-256-GCM and XChaCha20-Poly1305), derived from its parent key plus a random 16-byte salt in the object header (ADR-0004). Those are never stored.
 
 | Key | Made from | Lives | Protects | If lost | If leaked | Status |
 |---|---|---|---|---|---|---|
-| Recovery Phrase / Master Key | 256 random bits, encoded as 24 BIP-39 words with a checksum | **Only on paper / in the Owner's head.** In Gateway memory while Unlocked. Never on disk, in Telegram or in the Mirror. | Everything | The drive is gone for good | Whoever holds it plus the Telegram data can read the whole drive | M1 done |
+| Recovery Phrase / Master Key | 256 random bits, encoded as 24 BIP-39 words with a checksum | **Only on paper / in the Owner's head**, plus, with Passkey Unlock on, sealed under one passkey's PRF secret in the Gateway's data directory (ADR-0013). In Gateway memory while Unlocked. Never on disk in the clear, in Telegram or in the Mirror. | Everything | The drive is gone for good | Whoever holds it plus the Telegram data can read the whole drive | M1 done |
 | Journal key | HKDF(Master Key, `keepsafe/v1/journal`) | Memory only | Journal, Snapshots | Re-derivable from the phrase | Journal and Snapshots readable | M1 done |
 | Wrap key | HKDF(Master Key, `keepsafe/v1/data-key-wrap`) | Memory only | Wrapped Data Keys | Re-derivable | Every Data Key can be unwrapped, so all content is readable | M1 done |
 | Data Key | 256 random bits per Version | Wrapped, inside that Version's Journal record | One Version's Chunks | Re-derivable by unwrapping | One Version readable | M1 done |
@@ -34,6 +35,7 @@ Each sealed object also gets two fresh layer keys (AES-256-GCM and XChaCha20-Pol
 | Dedup key | HKDF(Master Key, `keepsafe/v1/dedup`) | Memory only | Keys an HMAC-SHA256 of each Version's whole plaintext, kept only inside sealed Journal Records, so an identical save shares Chunks instead of uploading again | Re-derivable | Nothing: the hashes stay sealed; without the key they can't be used to test guesses of content | M4 |
 | File Password key | Argon2id(File Password, the file's 16-byte salt), 19 MiB, 2 passes, 1 lane; cost and salt in the file's `KSFP` header (`internal/protect`) | Browser memory only, for the session; never sent, never in browser storage | One password-protected file's inner layer, under the Gateway's own sealing | That file is unreadable for good, even with the Recovery Phrase | That file readable by whoever also holds its ciphertext | M4 (#67) |
 | Unlock Key pair | Random HPKE key pair, KEM `MLKEM768X25519`, made by `keepsafe init`. **Not derived from the Master Key.** | Private half: the Gateway's data directory, unsealed (a Locked Gateway must use it). Public half: served while Locked at `GET /unlock-key`; its fingerprint is printed by `init` and pinned by the browser. | The Recovery Phrase on its way to `POST /unlock` (ADR-0008) | Make a new one with `keepsafe unlock-key rotate`; every browser re-pins | Alone, nothing. Together with a recording of an Unlock request, the Master Key. | M4 done |
+| Passkey Unlock record | The browser: HKDF-SHA256 of the passkey's PRF secret (for a random 32-byte salt), info `keepsafe/v1/passkey-unlock`, keys AES-256-GCM over the Recovery Phrase, with the credential ID as associated data | `data_dir/unlock-passkey` (0600 JSON: credential ID, salt, sealed phrase). Served to the Owner while Locked at `GET /unlock-passkey`. The PRF secret never leaves the passkey and the browser. | The Recovery Phrase, so a passkey tap Unlocks (ADR-0013) | Unlock with the typed phrase; set up a passkey again in More | The record alone, nothing. With the passkey (for example the Bitwarden account it syncs in), the Master Key. | #171 |
 
 Rotating the Master Key (a Rekey) is not in v1. The header's Master Key epoch is the hook for it.
 

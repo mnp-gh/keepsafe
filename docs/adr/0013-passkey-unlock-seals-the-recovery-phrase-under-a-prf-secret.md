@@ -1,0 +1,35 @@
+# Passkey Unlock seals the Recovery Phrase under a passkey's PRF secret
+
+Every restart Locks the Gateway, and an image update restarts it, so the Owner typed 24 words several times a day. **Passkey Unlock** turns that into one passkey tap. The Unlock itself doesn't change: the browser still wraps the Recovery Phrase to the pinned Unlock Key and sends `POST /unlock` ([ADR-0008](./0008-unlock-through-cloudflare-with-an-unlock-key.md)). What changes is where the browser gets the phrase.
+
+## Rules
+
+- **Setup:** the browser makes a passkey (discoverable, user verification required) with the WebAuthn PRF extension. It asks for the PRF secret for a random 32-byte salt. HKDF-SHA256 (no salt, info `keepsafe/v1/passkey-unlock`) turns that secret into an AES-256-GCM key, which seals the phrase under a random 12-byte nonce with the credential ID as associated data.
+- **Kept on the Gateway:** the browser sends `{credential, salt, sealed}` with the phrase, through the session's sealed channel, as `PUT /unlock-passkey`. The Gateway checks that the phrase opens this drive (the key check) and stores only the record, 0600, at `data_dir/unlock-passkey`. A phrase that doesn't open the drive gets a 422, and nothing is saved.
+- **Unlock:** a Locked Gateway serves the record to the Owner at `GET /unlock-passkey`. The browser asks the passkey for the PRF secret for that salt, opens the phrase, and Unlocks as if it had been typed. The typed phrase always still works.
+- **One passkey.** Setting up again replaces the record, after a confirm. `DELETE /unlock-passkey` removes it. Changing it needs an Unlocked Owner session; reading it does not.
+- **No PRF, no passkey:** if the passkey's provider gives no PRF secret (Firefox today, or a manager that doesn't pass it through), setup refuses and saves nothing.
+- **Nothing checks the WebAuthn signature.** The challenge is random and thrown away. Only the passkey's PRF secret opens the record, and a signature would add nothing to that.
+
+## What this does not protect against
+
+- **The passkey plus the record.** Whoever can use the passkey (for example by holding the Bitwarden account it syncs in) and can fetch the record (by passing the Owner's Access login, or by reading the Gateway's disk) gets the Master Key. Before this, the Recovery Phrase existed only on paper.
+- **The cases ADR-0008 already lists** (the disk plus a recorded Unlock, and a tampering Cloudflare). They are unchanged.
+
+## Post-quantum
+
+The record is sealed only with symmetric primitives: HMAC-SHA-256 inside the authenticator, then HKDF-SHA256 and AES-256-GCM. A quantum computer at most halves their strength, leaving about 128 bits. The phrase still reaches the Gateway through the hybrid ML-KEM Unlock Key. One exception: a USB or NFC security key protects the PRF secret on its way to the browser with classical ECDH. Platform passkeys and password-manager passkeys don't use that channel.
+
+## Considered Options
+
+- **The Master Key sealed on the Gateway's disk, Unlocking itself after a restart:** no tap at all, but whoever copies the disk reads the drive. That undoes the point of a Locked Gateway ([ADR-0005](./0005-telegram-session-sealed-under-master-key.md)).
+- **The record in each browser (localStorage) instead of on the Gateway:** nothing new on the Gateway, but every device sets up its own, and clearing site data drops it.
+- **Letting the password manager autofill the phrase field:** no code, but still one fill per restart, and the phrase sits in the manager in the clear.
+- **The record sealed again under the Unlock Key:** a Locked Gateway must open it to serve it, so it adds nothing against a disk thief.
+- **Several passkeys:** would let a Bitwarden passkey and a phone passkey coexist. One is simpler to reason about and to remove.
+
+## Consequences
+
+- `docs/keys.md` no longer says the Recovery Phrase exists only on paper.
+- A passkey's relying party is the Gateway's hostname, so a passkey made on one hostname doesn't work on another. An IP address can't be a relying party.
+- Removing the passkey from Bitwarden without removing it in More leaves a record nobody can open. Unlocking falls back to typing, and More can replace it.

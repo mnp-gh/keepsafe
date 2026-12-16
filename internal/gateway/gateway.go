@@ -33,6 +33,9 @@ type Locking interface {
 	UnlockPublicKey() ([]byte, error)
 	TransportPublicKey() ([]byte, error)
 	Lock()
+	UnlockPasskey() ([]byte, error)
+	SetUnlockPasskey(request vault.Request) ([]byte, error)
+	RemoveUnlockPasskey(request vault.Request) ([]byte, error)
 }
 
 // Sessions is what the session handlers need.
@@ -69,6 +72,11 @@ func Handler(v Vault, app fs.FS) http.Handler {
 	owner("POST /unlock", locking.unlock)
 	owner("GET /unlock-key", locking.unlockPublicKey)
 	owner("POST /lock", locking.lock)
+	// The passkey-sealed Recovery Phrase (ADR-0013): read while Locked,
+	// changed only from an Unlocked session.
+	owner("GET /unlock-passkey", locking.unlockPasskey)
+	owner("PUT /unlock-passkey", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.SetUnlockPasskey(q) }))
+	owner("DELETE /unlock-passkey", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.RemoveUnlockPasskey(q) }))
 	guests("GET /transport-key", locking.transportKey)
 	guests("POST /session", sessions.open)
 	guests("DELETE /session", sessions.end)
@@ -254,6 +262,18 @@ func (h lockingHandlers) unlockPublicKey(w http.ResponseWriter, r *http.Request)
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Write(key)
+}
+
+// unlockPasskey serves the passkey-sealed Recovery Phrase, or 404.
+func (h lockingHandlers) unlockPasskey(w http.ResponseWriter, r *http.Request) {
+	record, err := h.vault.UnlockPasskey()
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(record)
 }
 
 // transportKey serves the transport public key, raw.

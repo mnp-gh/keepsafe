@@ -55,6 +55,7 @@ type Vault struct {
 	newBackend      func(keys.MasterKey) storage.Backend
 	newStaging      func(key keys.MasterKey, compartment string) (*staging.Staging, error)
 	compartmentsDir string
+	passkeyPath     string
 	shredInterval   time.Duration
 	newMirror       func(keys.MasterKey) storage.Backend // nil for no Mirror
 	cache           *cache.Cache                         // nil for none
@@ -102,6 +103,9 @@ type Config struct {
 	NewStaging func(key keys.MasterKey, compartment string) (*staging.Staging, error)
 	// CompartmentsDir holds what each Compartment keeps on disk (ADR-0010).
 	CompartmentsDir string
+	// UnlockPasskeyPath is where the passkey-sealed Recovery Phrase is kept
+	// (ADR-0013).
+	UnlockPasskeyPath string
 	// NewMirror makes the Mirror's backend connection opened once the drive
 	// is open, or is nil for no Mirror (ADR-0011).
 	NewMirror func(keys.MasterKey) storage.Backend
@@ -117,6 +121,7 @@ func New(config Config) *Vault {
 		newBackend:      config.NewBackend,
 		newStaging:      config.NewStaging,
 		compartmentsDir: config.CompartmentsDir,
+		passkeyPath:     config.UnlockPasskeyPath,
 		shredInterval:   shredInterval,
 		newMirror:       config.NewMirror,
 		cache:           config.Cache,
