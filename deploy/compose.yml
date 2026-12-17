@@ -8,6 +8,8 @@ services:
     image: ${KEEPSAFE_IMAGE:?run ./update.sh first}
     container_name: keepsafe
     restart: unless-stopped
+    # The Gateway drains requests for 25 s on SIGTERM, then Locks (#197).
+    stop_grace_period: 30s
     environment:
       - TELEGRAM_API_ID=${TELEGRAM_API_ID}
       - TELEGRAM_API_HASH=${TELEGRAM_API_HASH}
