@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -16,23 +18,49 @@ type fakeDestination struct {
 func (fake *fakeDestination) Commit() error { fake.committed = true; return nil }
 func (fake *fakeDestination) Abort()        { fake.aborted = true }
 
+func write(table *Table, id string, offset int64, part string) (int64, error) {
+	return table.Write(id, offset, strings.NewReader(part), int64(len(part)))
+}
+
+// brokenPart yields its bytes and then fails, as a Part that breaks off does.
+type brokenPart struct{ io.Reader }
+
+func (part brokenPart) Read(buffer []byte) (int, error) {
+	n, err := part.Reader.Read(buffer)
+	if errors.Is(err, io.EOF) {
+		err = io.ErrUnexpectedEOF
+	}
+	return n, err
+}
+
+func TestAPartThatBreaksOffKeepsWhatArrived(t *testing.T) {
+	table, destination := New(), &fakeDestination{}
+	id := table.Add(destination, 6)
+	if offset, err := table.Write(id, 0, brokenPart{strings.NewReader("ab")}, 3); !errors.Is(err, ErrBadPart) || offset != 2 {
+		t.Fatalf("broken Part: %d, %v", offset, err)
+	}
+	if offset, err := write(table, id, 2, "cdef"); err != nil || offset != 6 || destination.String() != "abcdef" {
+		t.Errorf("resumed: %d, %v, wrote %q", offset, err, destination.String())
+	}
+}
+
 func TestPartsGoInOrderAndTheLastCommits(t *testing.T) {
 	table, destination := New(), &fakeDestination{}
 	id := table.Add(destination, 6)
 
-	if offset, err := table.Write(id, 3, []byte("def")); !errors.Is(err, ErrOffset) || offset != 0 {
+	if offset, err := write(table, id, 3, "def"); !errors.Is(err, ErrOffset) || offset != 0 {
 		t.Errorf("Part ahead of the offset: %d, %v", offset, err)
 	}
-	if offset, err := table.Write(id, 0, []byte("abc")); err != nil || offset != 3 {
+	if offset, err := write(table, id, 0, "abc"); err != nil || offset != 3 {
 		t.Fatalf("first Part: %d, %v", offset, err)
 	}
 	if offset, _ := table.Offset(id); offset != 3 {
 		t.Errorf("Offset = %d", offset)
 	}
-	if _, err := table.Write(id, 3, []byte("defg")); !errors.Is(err, ErrTooLong) {
+	if _, err := write(table, id, 3, "defg"); !errors.Is(err, ErrTooLong) {
 		t.Errorf("Part past the size: %v", err)
 	}
-	if offset, err := table.Write(id, 3, []byte("def")); err != nil || offset != 6 || !destination.committed {
+	if offset, err := write(table, id, 3, "def"); err != nil || offset != 6 || !destination.committed {
 		t.Fatalf("last Part: %d, %v, committed %v", offset, err, destination.committed)
 	}
 	if destination.String() != "abcdef" {
@@ -50,7 +78,7 @@ func TestIdleUploadsAreDeleted(t *testing.T) {
 	idleID, busyID := table.Add(idle, 10), table.Add(busy, 10)
 
 	clock = clock.Add(Idle / 2)
-	table.Write(busyID, 0, []byte("a"))
+	write(table, busyID, 0, "a")
 	clock = clock.Add(Idle / 2)
 	table.deleteIdle()
 

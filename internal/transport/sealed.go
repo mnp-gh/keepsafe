@@ -28,6 +28,12 @@ func OpenUploadPart(sessionSecret []byte, uploadID string, offset int64, sealed 
 	return seal.OpenBytes(Key(sessionSecret, Upload, []byte(uploadID)), partContext(uploadID, offset), sealed)
 }
 
+// NewUploadPartReader opens a sealed Upload Part of sealedSize bytes as it
+// arrives, one authenticated segment at a time.
+func NewUploadPartReader(sessionSecret []byte, uploadID string, offset int64, sealed io.Reader, sealedSize int64) (*seal.Reader, error) {
+	return seal.NewReader(sealed, sealedSize, Key(sessionSecret, Upload, []byte(uploadID)), partContext(uploadID, offset))
+}
+
 func partContext(uploadID string, offset int64) []byte {
 	return seal.Context("upload-part", []byte(uploadID), binary.BigEndian.AppendUint64(nil, uint64(offset)))
 }

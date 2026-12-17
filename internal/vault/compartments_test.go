@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
 	"os"
@@ -201,8 +202,8 @@ func TestWhoeverSavedLastMayChangeAFile(t *testing.T) {
 			t.Fatal(err)
 		}
 		sealed, _ := transport.SealUploadPart(b.secret, created.Upload, 0, []byte(text))
-		part := Request{Session: b.id, Email: b.as, Owner: b.as == owner, Compartment: id, Body: sealed}
-		if _, err := v.UploadPart(part, created.Upload, 0); err != nil {
+		part := Request{Session: b.id, Email: b.as, Owner: b.as == owner, Compartment: id}
+		if _, err := v.UploadPart(part, created.Upload, 0, bytes.NewReader(sealed), int64(len(sealed))); err != nil {
 			t.Fatal(err)
 		}
 		return created.Entry

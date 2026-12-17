@@ -3,6 +3,8 @@ package vault
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"strings"
 
 	"keepsafe/internal/content"
@@ -261,20 +263,25 @@ func (vault *Vault) UploadOffset(request Request, uploadID string) (int64, error
 	return opened.uploads.Offset(uploadID)
 }
 
-// UploadPart opens an Upload Part sealed for the upload at offset, by any
-// session, and Stages its plaintext. A Part that does not open is refused
-// before anything reaches Staging. It returns the upload's new offset; the
-// upload is committed once it has all its bytes.
-func (vault *Vault) UploadPart(request Request, uploadID string, offset int64) (int64, error) {
+// UploadPart opens an Upload Part of sealedSize bytes sealed for the upload
+// at offset, by any session, and Stages its plaintext segment by segment as
+// it arrives; the session and upload are checked before any of it is read.
+// A Part that breaks off or fails to open partway keeps the segments that
+// opened before it. It returns the upload's new offset; the upload is
+// committed once it has all its bytes.
+func (vault *Vault) UploadPart(request Request, uploadID string, offset int64, sealed io.Reader, sealedSize int64) (int64, error) {
 	opened, err := vault.open(request)
 	if err != nil {
 		return 0, err
 	}
-	plaintext, err := transport.OpenUploadPart(opened.secret, uploadID, offset, request.Body)
+	part, err := transport.NewUploadPartReader(opened.secret, uploadID, offset, sealed, sealedSize)
 	clear(opened.secret)
 	if err != nil {
 		return 0, ErrBadRequest
 	}
-	defer clear(plaintext)
-	return opened.uploads.Write(uploadID, offset, plaintext)
+	offset, err = opened.uploads.Write(uploadID, offset, part, part.Size())
+	if errors.Is(err, upload.ErrBadPart) {
+		return offset, fmt.Errorf("%w: %w", ErrBadRequest, err)
+	}
+	return offset, err
 }

@@ -66,3 +66,12 @@ Cloudflare's proxy ends TLS at its edge, so it can read anything sent in plainte
   - A thumbnail is a small object in the Content Store, sealed under its Version's Data Key and referenced from the Version's Journal Record. Expire, Purge and dedup treat it like a Chunk, but a missing thumbnail doesn't mark a Version Damaged.
   - The browser fetches each one lazily with `GET /entries/{id}/versions/{v}/thumbnail`, sealed like a download from 0, for Staged and Stored Versions. The route answers 404 when there is none.
 - **Media** plays through the Service Worker. A `<video>` or `<audio>` element plays a worker URL, and the worker passes each Range request to the page. The page fetches and decrypts just that range, File Password layer included, so seeking works for any format the browser plays. "No download button" is a UI choice only: whatever plays in a browser can be captured.
+
+## Update (#196, 2026-12-17)
+
+The Gateway no longer reads an Upload Part into memory before checking it:
+
+- **Limit:** a Part may be at most one whole sealed Part as the browser makes it (16 MiB of plaintext), not 100 MB. A `PATCH` without `Content-Length` gets `411`.
+- **Checked first:** the session, the upload and its offset are checked before any of the body is read.
+- **Streamed:** the Part is opened one authenticated 64 KiB segment at a time and written to Staging as it arrives. If it breaks off or a segment fails to open, the segments before it are kept and the offset moves past them. The browser already resumes from the offset `HEAD` reports.
+- **Budget:** across every session, the Gateway takes at most 128 MiB of sealed Part bytes at once, counted from `Content-Length`. Past that it answers `503` with `Retry-After: 5`, and the browser waits and retries without counting it as a failure.

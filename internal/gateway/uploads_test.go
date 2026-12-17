@@ -53,12 +53,37 @@ func TestOffsetAndParts(t *testing.T) {
 	}
 }
 
-func TestPartsOver100MBAreRefused(t *testing.T) {
+func TestPartsOverAWholePartAreRefused(t *testing.T) {
 	v := &fakeVault{}
-	huge := strings.Repeat("x", maxPart+1)
+	huge := strings.Repeat("x", int(maxPart)+1)
 	rec := serve(Handler(v, app), uploadRequest("PATCH", "/uploads/u1", huge, map[string]string{offsetHeader: "0"}))
 	if rec.Code != http.StatusRequestEntityTooLarge || v.request.Body != nil {
 		t.Errorf("= %d, reached the Vault: %v", rec.Code, v.request.Body != nil)
+	}
+}
+
+func TestPartsWithoutALengthAreRefused(t *testing.T) {
+	v := &fakeVault{}
+	request := uploadRequest("PATCH", "/uploads/u1", "part", map[string]string{offsetHeader: "0"})
+	request.ContentLength = -1
+	if rec := serve(Handler(v, app), request); rec.Code != http.StatusLengthRequired || v.request.Body != nil {
+		t.Errorf("= %d, reached the Vault: %v", rec.Code, v.request.Body != nil)
+	}
+}
+
+func TestPartsPastTheBudgetWait(t *testing.T) {
+	v := &fakeVault{}
+	h := uploadHandlers{v, &budget{used: partsInFlight - 3}}
+	rec := httptest.NewRecorder()
+	h.part(rec, uploadRequest("PATCH", "/uploads/u1", "part", map[string]string{offsetHeader: "0"}))
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != partsRetry || v.request.Body != nil {
+		t.Errorf("= %d, Retry-After %q, reached the Vault: %v", rec.Code, rec.Header().Get("Retry-After"), v.request.Body != nil)
+	}
+	h.parts.give(3)
+	rec = httptest.NewRecorder()
+	h.part(rec, uploadRequest("PATCH", "/uploads/u1", "part", map[string]string{offsetHeader: "0"}))
+	if rec.Code != http.StatusNoContent || h.parts.used != partsInFlight-6 {
+		t.Errorf("= %d, %d bytes still taken", rec.Code, h.parts.used)
 	}
 }
 

@@ -105,9 +105,10 @@ func (f *fakeVault) UploadOffset(request vault.Request, uploadID string) (int64,
 	f.request = request
 	return f.offset, f.uploadErr
 }
-func (f *fakeVault) UploadPart(request vault.Request, uploadID string, offset int64) (int64, error) {
+func (f *fakeVault) UploadPart(request vault.Request, uploadID string, offset int64, sealed io.Reader, sealedSize int64) (int64, error) {
+	request.Body, _ = io.ReadAll(sealed)
 	f.request = request
-	return offset + int64(len(request.Body)), f.uploadErr
+	return offset + sealedSize, f.uploadErr
 }
 
 // guest is the fake's only Guest.
