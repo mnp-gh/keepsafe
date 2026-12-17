@@ -14,7 +14,7 @@ Cloudflare's proxy ends TLS at its edge, so it can read anything sent in plainte
 - The Gateway's transport key pair is derived from the Master Key (HPKE `DeriveKeyPair`), so there is no new secret to store and a Locked Gateway cannot receive sessions. `keepsafe init` shows the public key's fingerprint, and the browser pins it the first time it connects.
 - Uploads go in Upload Parts well under Cloudflare's 100 MB request limit. The Gateway cuts its own Chunks for Telegram afterwards, so the two sizes are independent.
 - The Gateway verifies the Cloudflare Access token on every request (signature, audience, expiry, and an email equal to the Owner's login). It does not trust the header alone.
-- An optional File Password, at least 10 characters, is derived in the browser with Argon2id, then scrypt, and never sent. It is an inner layer, so the Gateway cannot read a password-protected file; the browser decrypts it, and remembers the password in memory for the session. A forgotten File Password cannot be recovered, even with the Recovery Phrase. Adding, changing or removing one saves a new Version; earlier Versions keep their old protection until they Expire.
+- An optional File Password, at least 8 characters, is derived in the browser with Argon2id, then scrypt, and never sent. It is an inner layer, so the Gateway cannot read a password-protected file; the browser decrypts it, and remembers the password in memory for the session. A forgotten File Password cannot be recovered, even with the Recovery Phrase. Adding, changing or removing one saves a new Version; earlier Versions keep their old protection until they Expire.
 
 ## What this does not protect against
 
@@ -56,6 +56,7 @@ Cloudflare's proxy ends TLS at its edge, so it can read anything sent in plainte
   - A protected file starts with a 30-byte header: `KSFP`, format `2`, the Argon2id cost (memory in KiB (4 bytes), passes (1), lanes (1)), the scrypt cost (log2 N, r, p, 1 byte each) and a 16-byte salt.
   - A `seal` object follows under the key scrypt(Argon2id(File Password, salt), salt). Each guess pays for both, so a break of either function still leaves the other's cost (#175). Its Context names only the purpose (`file-password`).
   - Argon2id costs 19 MiB and 2 passes with 1 lane; scrypt N=2^14, r=8, p=1. Together about 2 s on an iPhone 16 in the Web Worker, with the page still responsive. A header asking for more than 256 MiB or 16 passes of Argon2id, more than 256 MiB of scrypt memory (128·N·r) or p above 16 is refused.
+  - The browser offers a generated File Password: 12 characters from a 57-symbol alphabet, about 70 bits, beyond guessing at this cost. A typed one needs at least 8 characters; a short typed one is far easier to guess than a generated one.
   - Format 1 files, protected before #175, keep opening: Argon2id alone, with 4-byte passes and no scrypt fields, in the same 30 bytes. Setting or changing a File Password writes format 2.
   - The browser seals and opens runs of segments directly, so an upload resumes from any Upload Part and media reads any range.
   - The Gateway stores only a `protected` flag on the Version, which shows in listings and Versions. It never sees the password or the plaintext.

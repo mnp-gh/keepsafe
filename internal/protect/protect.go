@@ -30,7 +30,7 @@ import (
 
 const (
 	// MinPassword is the shortest File Password, in characters.
-	MinPassword = 10
+	MinPassword = 8
 
 	format     = 2
 	saltSize   = 16
@@ -60,7 +60,7 @@ var (
 	magic   = []byte("KSFP")
 	context = seal.Context("file-password")
 
-	ErrShortPassword = errors.New("protect: a File Password needs at least 10 characters")
+	ErrShortPassword = errors.New("protect: a File Password needs at least 8 characters")
 	ErrNotProtected  = errors.New("protect: not a password-protected file")
 )
 
