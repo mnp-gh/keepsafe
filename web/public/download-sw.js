@@ -47,9 +47,14 @@ function streamed({ name, size, port }) {
       "Content-Type": "application/octet-stream",
       "Content-Length": String(size),
       "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+      ...guarded,
     },
   });
 }
+
+// guarded keeps a decrypted file from being sniffed as another type, or from
+// running script on the app's origin if it is HTML or SVG opened in a tab (#205).
+const guarded = { "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'" };
 
 // ranged asks the page for one range of the file and answers it as 206.
 async function ranged({ size, type, port }, header) {
@@ -64,6 +69,6 @@ async function ranged({ size, type, port }, header) {
   if (error) return new Response(error, { status: 502 });
   return new Response(chunk, {
     status: 206,
-    headers: { "Content-Type": type, "Content-Range": `bytes ${start}-${end - 1}/${size}`, "Content-Length": String(chunk.byteLength), "Accept-Ranges": "bytes" },
+    headers: { "Content-Type": type, "Content-Range": `bytes ${start}-${end - 1}/${size}`, "Content-Length": String(chunk.byteLength), "Accept-Ranges": "bytes", ...guarded },
   });
 }

@@ -145,7 +145,28 @@ func identity(v Compartments) http.HandlerFunc {
 // appCSP keeps any script but the app's own from running beside the Session
 // Secret. blob: images and media are thumbnails and camera captures the page
 // made itself from decrypted bytes.
-const appCSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'"
+const appCSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+
+// apiCSP is for every other response: nothing the API returns should ever
+// run or be framed.
+const apiCSP = "default-src 'none'; frame-ancestors 'none'"
+
+// WithHeaders sets the security headers on every response, the app's
+// files, the API and the login checks' refusals alike (#205). appFiles
+// replaces the CSP with appCSP. HSTS is left to Cloudflare.
+func WithHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		header := w.Header()
+		header.Set("Content-Security-Policy", apiCSP)
+		header.Set("X-Content-Type-Options", "nosniff")
+		header.Set("Referrer-Policy", "no-referrer")
+		// The camera records sound too; nothing else is used.
+		header.Set("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), midi=(), display-capture=()")
+		header.Set("Cross-Origin-Opener-Policy", "same-origin")
+		header.Set("Cross-Origin-Resource-Policy", "same-origin")
+		next.ServeHTTP(w, r)
+	})
+}
 
 // appFiles serves a GET for a file in app, Locked or not, and passes
 // anything else to next. Vite names /assets/ files by their content, so
@@ -163,8 +184,6 @@ func appFiles(app fs.FS, next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		w.Header().Set("Content-Security-Policy", appCSP)
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "no-referrer")
 		if strings.HasPrefix(name, "assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {

@@ -264,7 +264,7 @@ func serve(cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	handler := auth.RequireLogin(cfg.Auth.Owner, identity, auth.ProtectCSRF(gateway.Handler(keeper, web.App)))
+	handler := gateway.WithHeaders(auth.RequireLogin(cfg.Auth.Owner, identity, auth.ProtectCSRF(gateway.Handler(keeper, web.App))))
 	log.Printf("Gateway Locked, listening on %s", listener.Addr())
 	err = gateway.Serve(ctx, listener, handler)
 	keeper.Lock()
