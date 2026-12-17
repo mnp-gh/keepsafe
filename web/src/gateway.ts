@@ -41,12 +41,13 @@ async function text(path: string): Promise<string> {
 
 export interface Status {
   state: "locked" | "unlocked";
-  storage: string;
-  index: string;
+  /** The rest is the Owner's only (#202). */
+  storage?: string;
+  index?: string;
   /** "off", "connecting", "up to date", "N behind" or an error (ADR-0011). */
-  mirror: string;
+  mirror?: string;
   /** Staged Versions that keep failing to Store, set aside so others go first (#199). */
-  stuck: number;
+  stuck?: number;
 }
 
 export const status = async (): Promise<Status> => JSON.parse(await text("/status"));

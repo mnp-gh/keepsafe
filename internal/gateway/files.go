@@ -40,8 +40,11 @@ func (h sessionHandlers) open(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, vault.ErrLocked):
 		http.Error(w, "locked", http.StatusLocked)
 		return
-	case err != nil:
+	case err != nil && auth.IsOwner(r):
 		http.Error(w, "cannot open the session: "+err.Error(), http.StatusBadRequest)
+		return
+	case err != nil:
+		http.Error(w, "cannot open the session", http.StatusBadRequest)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain")
@@ -140,6 +143,11 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		// Cloudflare swaps a 5xx body for its own page, so this is the only trace.
 		// The route's pattern, not its path, so no IDs reach the log.
 		log.Printf("gateway: %d %s: %v", status, r.Pattern, err)
+		if !auth.IsOwner(r) {
+			// Backend errors can name accounts and buckets: only the Owner sees them (#202).
+			http.Error(w, http.StatusText(status), status)
+			return
+		}
 	}
 	http.Error(w, err.Error(), status)
 }
