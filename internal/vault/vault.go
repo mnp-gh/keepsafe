@@ -8,6 +8,7 @@ package vault
 import (
 	"context"
 	"crypto/hpke"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log"
@@ -46,6 +47,10 @@ var (
 	// ErrMirrorAhead means the Mirror holds Journal Records the drive
 	// doesn't, so it is left alone until `keepsafe restore` (ADR-0011).
 	ErrMirrorAhead = errors.New("the Mirror's Journal is ahead of the Storage Backend's; it is left untouched (run `keepsafe restore` if the Storage Account was lost)")
+	// ErrMirrorDiverged means the Mirror's Journal isn't an earlier copy of
+	// the drive's, as after Unlocking on a new Storage Account without
+	// `keepsafe restore`, so it is left alone too.
+	ErrMirrorDiverged = errors.New("the Mirror's Journal doesn't match the Storage Backend's; it is left untouched (run `keepsafe restore` if the Storage Account was lost)")
 )
 
 // Vault holds the Locked/Unlocked state and, while Unlocked, the Master Key.
@@ -524,8 +529,8 @@ func reconcile(ctx context.Context, backend storage.Backend, contentName, journa
 	if err != nil {
 		return 0, err
 	}
-	if journal.Newest(mirroredJournal) > journal.Newest(listed) {
-		return 0, ErrMirrorAhead
+	if err := mirrorFollows(ctx, journalStore, toJournal, listed, mirroredJournal); err != nil {
+		return 0, err
 	}
 	behind, err := mirror.Reconcile(ctx, opened.Content, toContent, mirror.Chunks(opened.Index.MirroredVersions()))
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
@@ -533,6 +538,46 @@ func reconcile(ctx context.Context, backend storage.Backend, contentName, journa
 	}
 	journalBehind, journalErr := mirror.Reconcile(ctx, journalStore, toJournal, mirror.All(listed))
 	return behind + journalBehind, errors.Join(err, journalErr)
+}
+
+// mirrorFollows checks that the Mirror's Journal is an earlier copy of the
+// drive's: not ahead of it, and the newest object both hold by name has the
+// same size and bytes on each side. A Mirror that shares nothing with the
+// drive is treated as diverged too, since a lagging Mirror and another
+// drive's look the same then.
+func mirrorFollows(ctx context.Context, journalStore, toJournal storage.Store, listed, mirroredJournal []storage.Object) error {
+	if _, ok := journal.Last(mirroredJournal); !ok {
+		return nil
+	}
+	if journal.Newest(mirroredJournal) > journal.Newest(listed) {
+		return ErrMirrorAhead
+	}
+	ours := map[string]storage.Object{}
+	for _, object := range listed {
+		ours[object.Name] = object
+	}
+	var shared []storage.Object
+	for _, object := range mirroredJournal {
+		if _, ok := ours[object.Name]; ok {
+			shared = append(shared, object)
+		}
+	}
+	theirs, ok := journal.Last(shared)
+	if !ok || ours[theirs.Name].Size != theirs.Size {
+		return ErrMirrorDiverged
+	}
+	mine, err := journalStore.Get(ctx, ours[theirs.Name].Ref, 0, theirs.Size)
+	if err != nil {
+		return err
+	}
+	mirrored, err := toJournal.Get(ctx, theirs.Ref, 0, theirs.Size)
+	if err != nil {
+		return err
+	}
+	if sha256.Sum256(mine) != sha256.Sum256(mirrored) {
+		return ErrMirrorDiverged
+	}
+	return nil
 }
 
 func (vault *Vault) setMirror(ctx context.Context, state string) {

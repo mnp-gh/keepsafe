@@ -112,3 +112,36 @@ func TestAMirrorAheadOfTheDriveIsLeftAlone(t *testing.T) {
 		t.Errorf("Mirror's Journal Store now holds %v", got)
 	}
 }
+
+func TestAMirrorOfAnotherDriveIsLeftAloneOnceTheJournalCatchesUp(t *testing.T) {
+	v := newVault(t)
+	fake := newFakeBackend()
+	mirror := &storagetest.Backend{}
+	toContent, toJournal := mirror.Named(v.master.ContentStoreName()), mirror.Named(v.master.JournalStoreName())
+	put := func(store *storagetest.Store, name string) {
+		if _, err := store.Put(t.Context(), name, strings.NewReader("sealed"), 6); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(toJournal, "r-00000000000000000001") // the lost Storage Account's Journal
+	put(toContent, "chunk")
+	v.newBackend = func(keys.MasterKey) storage.Backend { return fake }
+	v.newMirror = func(keys.MasterKey) storage.Backend { return mirror }
+	if err := v.unlock(v.master.RecoveryPhrase(), "a"); err != nil {
+		t.Fatal(err)
+	}
+	<-fake.connected
+	eventually(t, "the Mirror to report it is ahead", func() bool { return strings.Contains(v.Status().Mirror, "ahead") })
+
+	if err := v.drive.Record(t.Context(), journal.Change{Kind: journal.Create, Entry: "a", Name: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the Mirror to report it doesn't match", func() bool { return strings.Contains(v.Status().Mirror, "doesn't match") })
+	if got := mirrored(t, toContent); !slices.Equal(got, []string{"chunk"}) {
+		t.Errorf("Mirror's Content Store now holds %v", got)
+	}
+	listed, _ := toJournal.List(t.Context())
+	if len(listed) != 1 || string(toJournal.Data(listed[0].Ref)) != "sealed" {
+		t.Errorf("Mirror's Journal Store now holds %v", listed)
+	}
+}
