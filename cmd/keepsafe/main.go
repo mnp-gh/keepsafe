@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"syscall"
 
 	"golang.org/x/term"
 
@@ -263,7 +264,8 @@ func serve(cfg config.Config) error {
 	}
 	go http.Serve(control, gateway.ControlHandler(keeper))
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	// docker stop sends SIGTERM: finish what's in flight, then Lock.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	listener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
@@ -275,7 +277,9 @@ func serve(cfg config.Config) error {
 	}
 	handler := auth.RequireLogin(cfg.Auth.Owner, identity, auth.ProtectCSRF(gateway.Handler(keeper, web.App)))
 	log.Printf("Gateway Locked, listening on %s", listener.Addr())
-	return gateway.Serve(ctx, listener, handler)
+	err = gateway.Serve(ctx, listener, handler)
+	keeper.Lock()
+	return err
 }
 
 // newIdentity sets up the identity provider config.json names. It and
