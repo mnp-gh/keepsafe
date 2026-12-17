@@ -8,13 +8,17 @@ import (
 )
 
 func TestCleanRefusesWhatCantBeAName(t *testing.T) {
-	for _, bad := range []string{"", ".", "..", "a/b", "a\x00b", strings.Repeat("é", 128), "\xff"} {
+	for _, bad := range []string{"", ".", "..", "a/b", "a\x00b", strings.Repeat("é", 128), "\xff",
+		"a\tb", "a\nb", "\x1b[31m", "a\u007fb", "invoice\u202efdp.exe", "a\u2066b", "a\u200fb", "a\u061cb"} {
 		if _, err := Clean(bad); !errors.Is(err, ErrInvalid) {
 			t.Errorf("Clean(%q) = %v", bad, err)
 		}
 	}
 	if got, err := Clean("éclair.txt"); err != nil || got != "éclair.txt" {
 		t.Errorf("Clean gave %q, %v; want NFC", got, err)
+	}
+	if _, err := Clean("family 👨\u200d👩\u200d👧.jpg"); err != nil {
+		t.Errorf("a zero-width joiner refused: %v", err)
 	}
 	if _, err := Clean(strings.Repeat("a", MaxBytes)); err != nil {
 		t.Errorf("255 bytes refused: %v", err)
@@ -65,5 +69,18 @@ func TestConflictCopyUsesUTCAndNumbersRepeats(t *testing.T) {
 	}
 	if second := ConflictCopy("report.pdf", at, takenOf(first)); second != "report (conflict 2026-12-14 15.30) (2).pdf" {
 		t.Errorf("second = %q", second)
+	}
+}
+
+func TestStripRemovesWhatCleanRefuses(t *testing.T) {
+	for title, want := range map[string]string{
+		"Album":           "Album",
+		"Al\u202ebum\n":   "Album",
+		"\u202e\u2066\t":  Untitled,
+		"👨\u200d👩 photos": "👨\u200d👩 photos",
+	} {
+		if got := Strip(title); got != want {
+			t.Errorf("Strip(%q) = %q, want %q", title, got, want)
+		}
 	}
 }

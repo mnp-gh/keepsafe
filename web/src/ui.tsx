@@ -155,7 +155,7 @@ export function explain(err: unknown): string {
     case 503:
       return "The Gateway is still loading the drive. Try again in a moment.";
     case 400:
-      return message.includes("name") ? "That name can't be used: it must not be empty, . or .., contain /, or run past 255 bytes." : message;
+      return message.includes("name") ? "That name can't be used: it must not be empty, . or .., contain / or hidden control characters, or run past 255 bytes." : message;
     case 403:
       return "Only the Owner, or the Guest who added it, can do that.";
     case 404:

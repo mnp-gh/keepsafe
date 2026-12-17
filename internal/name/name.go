@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
@@ -17,15 +18,42 @@ import (
 const MaxBytes = 255
 
 // ErrInvalid means a name can't be used.
-var ErrInvalid = errors.New("name: empty, \".\" or \"..\", contains \"/\" or NUL, or longer than 255 bytes")
+var ErrInvalid = errors.New("name: empty, \".\" or \"..\", contains \"/\", a control or bidi character, or longer than 255 bytes")
 
 // Clean returns name in NFC, or ErrInvalid if it can't be used.
 func Clean(name string) (string, error) {
 	name = norm.NFC.String(name)
-	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") || len(name) > MaxBytes || !utf8.ValidString(name) {
+	if name == "" || name == "." || name == ".." || strings.Contains(name, "/") || strings.ContainsFunc(name, hidden) || len(name) > MaxBytes || !utf8.ValidString(name) {
 		return "", ErrInvalid
 	}
 	return name, nil
+}
+
+// Untitled stands in for a name with nothing left once Strip is done.
+const Untitled = "Untitled"
+
+// Strip removes the characters Clean refuses to let in from a name that
+// came from elsewhere, such as a channel title the Storage Account can
+// rename, so it can't hide or reorder what is shown (#203).
+func Strip(name string) string {
+	if name = strings.Join(strings.FieldsFunc(name, hidden), ""); name == "" {
+		return Untitled
+	}
+	return name
+}
+
+// hidden says whether r is a control character, NUL included, or one that
+// changes the direction text is shown in: a name like "invoice\u202efdp.exe"
+// shows as "invoiceexe.pdf" (#203). Zero-width joiners stay, for emoji and
+// scripts that need them.
+func hidden(r rune) bool {
+	switch {
+	case unicode.Is(unicode.Cc, r):
+		return true
+	case r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069: // embeddings, overrides, isolates
+		return true
+	}
+	return r == 0x200e || r == 0x200f || r == 0x061c // left-to-right, right-to-left and Arabic letter marks
 }
 
 // Same says whether two names clash: equal once in NFC and case-folded.
