@@ -21,6 +21,6 @@
 // byte changed, if segments were reordered, duplicated or dropped, or if it is
 // presented as a different object than the one it was sealed as.
 //
-// Use Seal and OpenBytes for small objects, NewWriter to seal a stream, and
-// Open to read any byte range of a large object without decrypting all of it.
+// Use Seal and OpenBytes for small objects, NewWriter to seal a stream,
+// NewReader to open one, and Open to read any byte range of a large object without decrypting all of it.
 package seal

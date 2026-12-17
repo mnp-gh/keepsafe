@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 	"time"
@@ -24,6 +25,9 @@ var (
 	ErrOffset = errors.New("upload: Part not at the upload's offset")
 	// ErrTooLong means a Part goes past the upload's size.
 	ErrTooLong = errors.New("upload: Part goes past the upload's size")
+	// ErrBadPart means a Part broke off or failed to open partway. What
+	// opened before that is kept.
+	ErrBadPart = errors.New("upload: Part broke off or did not open")
 )
 
 // Destination is where an upload's plaintext goes, such as a
@@ -78,10 +82,11 @@ func (table *Table) Offset(id string) (int64, error) {
 	return upload.offset, nil
 }
 
-// Write writes a Part's plaintext at offset, which must be where the upload
-// has got to, and commits the upload once it has all its bytes. It returns
-// the new offset. A failed write or commit deletes the upload.
-func (table *Table) Write(id string, offset int64, plaintext []byte) (int64, error) {
+// Write writes a Part's size bytes of plaintext at offset, which must be
+// where the upload has got to, as part yields them, and commits the upload
+// once it has all its bytes. It returns the new offset. A failed write or
+// commit deletes the upload; a Part that fails to read keeps what it yielded.
+func (table *Table) Write(id string, offset int64, part io.Reader, size int64) (int64, error) {
 	upload, err := table.find(id)
 	if err != nil {
 		return 0, err
@@ -93,15 +98,28 @@ func (table *Table) Write(id string, offset int64, plaintext []byte) (int64, err
 		return 0, ErrNotFound
 	case offset != upload.offset:
 		return upload.offset, ErrOffset
-	case int64(len(plaintext)) > upload.size-offset:
+	case size > upload.size-offset:
 		return upload.offset, ErrTooLong
 	}
-	if _, err := upload.destination.Write(plaintext); err != nil {
-		table.delete(id, upload)
-		return 0, err
+	buffer := make([]byte, 64<<10)
+	defer clear(buffer)
+	for {
+		n, readErr := part.Read(buffer)
+		if n > 0 {
+			if _, err := upload.destination.Write(buffer[:n]); err != nil {
+				table.delete(id, upload)
+				return 0, err
+			}
+			upload.offset += int64(n)
+			upload.lastPart = table.now()
+		}
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return upload.offset, fmt.Errorf("%w: %w", ErrBadPart, readErr)
+		}
 	}
-	upload.offset += int64(len(plaintext))
-	upload.lastPart = table.now()
 	if upload.offset == upload.size {
 		err := upload.destination.Commit()
 		table.forget(id)

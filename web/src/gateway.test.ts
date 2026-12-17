@@ -114,6 +114,22 @@ describe("Session", () => {
     expect(progress).toEqual([UPLOAD_PART_SIZE, file.length]);
   });
 
+  it("waits out a busy Gateway as often as it says so", async () => {
+    const file = new Uint8Array(10).map((_, i) => i);
+    let busy = 5;
+    gateway((method, path, body, headers) => {
+      if (method === "POST") return { upload: "u1", entry: "e1" };
+      if (method === "HEAD") return new Response(null, { status: 204, headers: { "Upload-Offset": "0" } });
+      if (busy-- > 0) return new Response("too many Upload Parts at once", { status: 503, headers: { "Retry-After": "0.01" } });
+      return new Response(null, { status: 204, headers: { "Upload-Offset": String(Number(headers.get("Upload-Offset")) + body.length) } });
+    });
+    const session = newSession();
+    await session.open();
+    const progress: number[] = [];
+    await session.upload(new Blob([file]), { parent: "", name: "a.bin", size: file.length, on_clash: "" }, (sent) => progress.push(sent));
+    expect(progress).toEqual([file.length]);
+  });
+
   it("reads back any range of a protected upload, remembering its File Password", async () => {
     const file = new Uint8Array(UPLOAD_PART_SIZE + 100_000).map((_, i) => (i * 13) % 251);
     let stored = new Uint8Array();

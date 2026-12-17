@@ -63,7 +63,7 @@ type Vault interface {
 // Handler serves the Gateway's HTTP API and the web app's files, app. Put it
 // behind auth.RequireLogin.
 func Handler(v Vault, app fs.FS) http.Handler {
-	locking, sessions, files, uploads := lockingHandlers{v}, sessionHandlers{v}, fileHandlers{v}, uploadHandlers{v}
+	locking, sessions, files, uploads := lockingHandlers{v}, sessionHandlers{v}, fileHandlers{v}, uploadHandlers{v, &budget{}}
 	mux := http.NewServeMux()
 	owner := func(pattern string, handler http.HandlerFunc) { mux.HandleFunc(pattern, onlyOwner(handler)) }
 	guests := func(pattern string, handler http.HandlerFunc) { mux.HandleFunc(pattern, onlyGuests(v, handler)) }

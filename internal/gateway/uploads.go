@@ -5,8 +5,11 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"sync"
 
 	"keepsafe/internal/auth"
+	"keepsafe/internal/seal"
+	"keepsafe/internal/transport"
 	"keepsafe/internal/vault"
 )
 
@@ -17,23 +20,54 @@ const (
 	// offsetHeader is tus's Upload-Offset: where a Part starts, or how far
 	// an upload has got.
 	offsetHeader = "Upload-Offset"
-	// maxPart is the largest sealed Upload Part taken, Cloudflare's 100 MB
-	// request limit.
-	maxPart = 100_000_000
+	// partsInFlight is how many sealed Upload Part bytes the Gateway takes at
+	// once, across every session (#196); past it a Part is answered 503.
+	partsInFlight = 128 << 20
+	// partsRetry is the Retry-After, in seconds, when partsInFlight is reached.
+	partsRetry = "5"
 	// maxBody is the largest sealed JSON body taken.
 	maxBody = 1 << 20
 )
+
+// maxPart is the largest sealed Upload Part taken: a whole Part as the
+// browser seals it.
+var maxPart = seal.SealedSize(transport.UploadPartSize)
 
 // Uploads is what the upload handlers need.
 type Uploads interface {
 	CreateUpload(request vault.Request) (vault.Created, error)
 	UploadOffset(request vault.Request, uploadID string) (int64, error)
-	UploadPart(request vault.Request, uploadID string, offset int64) (int64, error)
+	UploadPart(request vault.Request, uploadID string, offset int64, sealed io.Reader, sealedSize int64) (int64, error)
 }
 
 // uploadHandlers serve the small tus subset uploads use (ADR-0006): create,
 // offset and Upload Part. Nothing in a URL or header names the file.
-type uploadHandlers struct{ vault Uploads }
+type uploadHandlers struct {
+	vault Uploads
+	parts *budget
+}
+
+// budget counts the sealed Upload Part bytes being taken at once.
+type budget struct {
+	mu   sync.Mutex
+	used int64
+}
+
+func (b *budget) take(n int64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.used+n > partsInFlight {
+		return false
+	}
+	b.used += n
+	return true
+}
+
+func (b *budget) give(n int64) {
+	b.mu.Lock()
+	b.used -= n
+	b.mu.Unlock()
+}
 
 // sealedRequest reads a request's sealed body, up to limit bytes.
 func sealedRequest(w http.ResponseWriter, r *http.Request, limit int64) (vault.Request, bool) {
@@ -99,11 +133,31 @@ func (h uploadHandlers) part(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Upload-Offset required", http.StatusBadRequest)
 		return
 	}
-	request, ok := sealedRequest(w, r, maxPart)
-	if !ok {
+	// The Part is streamed into Staging, not read up front, so it is
+	// weighed by its Content-Length.
+	size := r.ContentLength
+	switch {
+	case size < 0:
+		http.Error(w, "Content-Length required", http.StatusLengthRequired)
+		return
+	case size > maxPart:
+		http.Error(w, "body too large", http.StatusRequestEntityTooLarge)
+		return
+	case !h.parts.take(size):
+		w.Header().Set("Retry-After", partsRetry)
+		http.Error(w, "too many Upload Parts at once", http.StatusServiceUnavailable)
 		return
 	}
-	offset, err = h.vault.UploadPart(request, r.PathValue("upload"), offset)
+	defer h.parts.give(size)
+	request := vault.Request{
+		Session:     r.Header.Get(sessionHeader),
+		Email:       auth.Verified(r).Email,
+		Owner:       auth.IsOwner(r),
+		Compartment: r.PathValue("id"),
+		Method:      r.Method,
+		Path:        r.URL.Path,
+	}
+	offset, err = h.vault.UploadPart(request, r.PathValue("upload"), offset, r.Body, size)
 	if err != nil {
 		fail(w, r, err)
 		return

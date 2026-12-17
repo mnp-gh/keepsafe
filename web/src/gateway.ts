@@ -285,7 +285,8 @@ export class Session {
   /**
    * Uploads file, sealing each Upload Part in the browser, and protecting it
    * first if protection is given. A Part that fails is retried from the
-   * offset the Gateway reports, a few times.
+   * offset the Gateway reports, a few times; one the Gateway is too busy for
+   * is retried after its Retry-After, however often.
    */
   async upload(file: Source, create: NewUpload, onProgress: (sent: number) => void, protection?: Protection): Promise<Created> {
     const created = (await this.call<Created>("POST", "/uploads", create))!;
@@ -306,7 +307,10 @@ export class Session {
         }
         return created;
       } catch (err) {
-        if ((err instanceof GatewayError && err.status !== 409 && err.status < 500) || ++failures > 3) throw err;
+        // 503: the Gateway is busy (too many Parts at once, #196); wait as told, as often as it takes.
+        const busy = err instanceof GatewayError && err.status === 503;
+        if (busy) await new Promise((resolve) => setTimeout(resolve, (err.retryAfter || 5) * 1000));
+        else if ((err instanceof GatewayError && err.status !== 409 && err.status < 500) || ++failures > 3) throw err;
         offset = Number((await this.send(() => fetch(path, { method: "HEAD", headers: this.headers() }))).headers.get("Upload-Offset"));
       }
     }

@@ -1,0 +1,94 @@
+package seal
+
+import (
+	"bytes"
+	"errors"
+	"io"
+)
+
+// Reader opens a sealed object as it streams in, one segment at a time, so
+// only a segment is ever held in memory. Each segment's plaintext is handed
+// out only once it has authenticated; a stream that ends early or holds a
+// bad segment fails there, after the segments before it.
+type Reader struct {
+	source        io.Reader
+	key, context  []byte // until the header is read
+	ciphers       *segmentCiphers
+	segmentCount  uint64
+	segmentNumber uint64
+	plaintextSize int64
+	sealed        []byte
+	opened        []byte // the current segment's plaintext
+	pending       []byte // what of it is not yet read
+}
+
+// NewReader prepares to open the sealedSize-byte object in source. Nothing
+// is read from source until the first Read.
+func NewReader(source io.Reader, sealedSize int64, key []byte, context []byte) (*Reader, error) {
+	segmentCount, plaintextSize, err := measureSegments(sealedSize - HeaderSize)
+	if err != nil {
+		return nil, err
+	}
+	return &Reader{
+		source:        source,
+		key:           bytes.Clone(key),
+		context:       context,
+		segmentCount:  segmentCount,
+		plaintextSize: plaintextSize,
+	}, nil
+}
+
+// start reads the header and clears the key once the ciphers hold it.
+func (reader *Reader) start() error {
+	headerBytes := make([]byte, HeaderSize)
+	if _, err := io.ReadFull(reader.source, headerBytes); err != nil {
+		return ErrMalformed
+	}
+	header, err := parseHeader(headerBytes)
+	if err != nil {
+		return err
+	}
+	reader.ciphers, err = newSegmentCiphers(reader.key, header, reader.context)
+	clear(reader.key)
+	reader.sealed = make([]byte, sealedSegmentSize)
+	return err
+}
+
+// Size returns the length of the plaintext.
+func (reader *Reader) Size() int64 { return reader.plaintextSize }
+
+// Read implements io.Reader. It clears each segment's plaintext once read.
+func (reader *Reader) Read(buffer []byte) (int, error) {
+	if reader.ciphers == nil {
+		if err := reader.start(); err != nil {
+			return 0, err
+		}
+	}
+	for len(reader.pending) == 0 {
+		clear(reader.opened)
+		if reader.segmentNumber == reader.segmentCount {
+			return 0, io.EOF
+		}
+		isFinal := reader.segmentNumber == reader.segmentCount-1
+		sealedLength := int64(sealedSegmentSize)
+		if isFinal {
+			sealedLength = reader.plaintextSize - int64(reader.segmentNumber)*SegmentSize + SegmentOverhead
+		}
+		sealedSegment := reader.sealed[:sealedLength]
+		if _, err := io.ReadFull(reader.source, sealedSegment); err != nil {
+			if errors.Is(err, io.EOF) {
+				err = io.ErrUnexpectedEOF
+			}
+			return 0, err
+		}
+		opened, err := reader.ciphers.decrypt(sealedSegment, reader.segmentNumber, isFinal)
+		if err != nil {
+			return 0, err
+		}
+		reader.segmentNumber++
+		reader.opened, reader.pending = opened, opened
+	}
+	copied := copy(buffer, reader.pending)
+	reader.pending = reader.pending[copied:]
+	return copied, nil
+}

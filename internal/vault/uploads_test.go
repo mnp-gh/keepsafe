@@ -9,6 +9,7 @@ import (
 
 	"keepsafe/internal/content"
 	"keepsafe/internal/journal"
+	"keepsafe/internal/seal"
 	"keepsafe/internal/transport"
 )
 
@@ -58,7 +59,7 @@ func (b browser) part(uploadID string, offset int64, plaintext string) (int64, e
 	if err != nil {
 		panic(err)
 	}
-	return b.v.UploadPart(Request{Session: b.id, Email: owner, ID: "r-part", Method: "PATCH", Path: "/uploads/" + uploadID, Body: sealed}, uploadID, offset)
+	return b.v.UploadPart(Request{Session: b.id, Email: owner, ID: "r-part", Method: "PATCH", Path: "/uploads/" + uploadID}, uploadID, offset, bytes.NewReader(sealed), int64(len(sealed)))
 }
 
 // waitStored waits until the Index holds count Versions of entry.
@@ -115,6 +116,23 @@ func TestAnUploadResumesInANewSessionAndIsStored(t *testing.T) {
 	}
 }
 
+func TestAPartThatBreaksOffKeepsTheSegmentsThatOpened(t *testing.T) {
+	v, _ := unlockWithDrive(t)
+	b := v.browser(t)
+	plaintext := bytes.Repeat([]byte("x"), 3*seal.SegmentSize)
+	created, _ := b.create(t, map[string]any{"name": "a.bin", "size": len(plaintext)})
+
+	sealed, _ := transport.SealUploadPart(b.secret, created.Upload, 0, plaintext)
+	cut := seal.HeaderSize + 2*(seal.SegmentSize+seal.SegmentOverhead) - 1
+	offset, err := v.UploadPart(Request{Session: b.id, Email: owner}, created.Upload, 0, bytes.NewReader(sealed[:cut]), int64(len(sealed)))
+	if !errors.Is(err, ErrBadRequest) || offset != seal.SegmentSize {
+		t.Fatalf("broken off in the second segment: %d, %v", offset, err)
+	}
+	if offset, err := b.part(created.Upload, seal.SegmentSize, string(plaintext[seal.SegmentSize:])); err != nil || offset != int64(len(plaintext)) {
+		t.Errorf("resumed: %d, %v", offset, err)
+	}
+}
+
 func TestAPartThatDoesNotOpenReachesNothing(t *testing.T) {
 	v, _ := unlockWithDrive(t)
 	b := v.browser(t)
@@ -122,12 +140,12 @@ func TestAPartThatDoesNotOpenReachesNothing(t *testing.T) {
 
 	sealed, _ := transport.SealUploadPart(b.secret, created.Upload, 0, []byte("hello"))
 	sealed[len(sealed)-1] ^= 1
-	_, err := v.UploadPart(Request{Session: b.id, Email: owner, Body: sealed}, created.Upload, 0)
+	_, err := v.UploadPart(Request{Session: b.id, Email: owner}, created.Upload, 0, bytes.NewReader(sealed), int64(len(sealed)))
 	if !errors.Is(err, ErrBadRequest) {
 		t.Errorf("altered Part: %v", err)
 	}
-	moved, _ := transport.SealUploadPart(b.secret, created.Upload, 0, []byte("hello"))
-	if _, err := v.UploadPart(Request{Session: b.id, Email: owner, Body: moved}, created.Upload, 1); !errors.Is(err, ErrBadRequest) {
+	moved, _ := transport.SealUploadPart(b.secret, created.Upload, 1, []byte("hello"))
+	if _, err := v.UploadPart(Request{Session: b.id, Email: owner}, created.Upload, 0, bytes.NewReader(moved), int64(len(moved))); !errors.Is(err, ErrBadRequest) {
 		t.Errorf("Part sent at another offset than sealed for: %v", err)
 	}
 	if _, err := b.part(created.Upload, 1, "ello"); !errors.Is(err, ErrOffset) {
