@@ -231,7 +231,7 @@ CI uses fakes for Cloudflare and Telegram, so run this once against the real ser
 - [ ] A 128 MB Chunk uploads and reads back (whole and a range in its middle), and a burst of uploads that hits FLOOD_WAIT slows down instead of failing (Gateway log).
 - [ ] After recording some Changes, stop the Gateway, delete `data_dir` except the config, key check and Telegram session, start and Unlock: the Index rebuilds to the same state.
 - [ ] Through Access, `POST /session` with a wrapped Session Secret returns `201` and an ID; a download with that ID returns a sealed body that the browser opens, with `X-Keepsafe-Range` intact through Cloudflare; `DELETE /session` makes the next download `401`.
-- [ ] Through Access, an upload of a file over 8 MiB (`POST /uploads`, then `PATCH` Parts) survives a page reload part-way, resumes from `HEAD /uploads/{id}`, and the file is Stored: its Chunks appear in the Content Store and `data_dir/staging` is left with only `manifest`.
+- [ ] Through Access, an upload of a file over 16 MiB (`POST /uploads`, then `PATCH` Parts) survives a page reload part-way, resumes from `HEAD /uploads/{id}`, and the file is Stored: its Chunks appear in the Content Store and `data_dir/staging` is left with only `manifest`.
 - [ ] Lock returns `/status` to `"locked"` and `"storage":"disconnected"`, and a session opened before it gets `401` after the next Unlock.
 - [ ] Restart the container: the Gateway is Locked and the tunnel reconnects by itself.
 - [ ] Signed in as a Guest's email (in the Access policy): while Locked, `/identity` says `"role":"none"`, and `POST /unlock` and `POST /lock` return `403`. Once Unlocked and added to a Compartment, `/identity` says `"role":"guest"`, and `POST /compartments/list` lists only that Compartment.

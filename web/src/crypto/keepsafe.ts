@@ -6,7 +6,7 @@
 import type { Port, Wasm } from "./serve";
 
 /** Plaintext bytes per Upload Part; the same as transport.UploadPartSize. */
-export const UPLOAD_PART_SIZE = 8 << 20;
+export const UPLOAD_PART_SIZE = 16 << 20;
 
 // The File Password layer's layout (internal/protect, internal/seal).
 /** The File Password header and the seal header after it. */
