@@ -29,6 +29,7 @@ import (
 	"keepsafe/internal/index"
 	"keepsafe/internal/journal"
 	"keepsafe/internal/keys"
+	"keepsafe/internal/name"
 	"keepsafe/internal/seal"
 	"keepsafe/internal/staging"
 	"keepsafe/internal/storage"
@@ -84,8 +85,9 @@ type Compartment struct {
 func (compartment *Compartment) ContentStore() string { return compartment.content }
 
 // Name is the Compartment's name: its Content Store's title, which the
-// Storage Backend can read.
-func (compartment *Compartment) Name() string { return compartment.name }
+// Storage Backend can read and whoever holds the Storage Account rename, so it comes
+// back with control and bidi characters stripped.
+func (compartment *Compartment) Name() string { return name.Strip(compartment.name) }
 
 // Create makes a Compartment named name, shared with nobody yet.
 func Create(ctx context.Context, sharing storage.Sharing, key keys.MasterKey, local Local, name string) (*Compartment, error) {
