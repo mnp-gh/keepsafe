@@ -144,5 +144,5 @@ describe("Session", () => {
     for (const [start, end] of [[0, 5], [70_000, 70_010], [UPLOAD_PART_SIZE - 3, file.length]]) {
       expect(new Uint8Array(await source.slice(start, end).arrayBuffer())).toEqual(file.subarray(start, end));
     }
-  });
+  }, 30_000); // seals and opens over 16 MiB through the Go peer: about 5 s on CI (#231)
 });
