@@ -22,7 +22,7 @@ type passkeyRecord struct {
 // can check it opens this drive.
 type setPasskeyBody struct {
 	passkeyRecord
-	Phrase string `json:"phrase"`
+	Phrase secretText `json:"phrase"`
 }
 
 // UnlockPasskey returns the stored record as JSON, Locked or not.
@@ -37,6 +37,7 @@ func (vault *Vault) UnlockPasskey() ([]byte, error) {
 // SetUnlockPasskey replaces the record, if its phrase opens this drive.
 func (vault *Vault) SetUnlockPasskey(request Request) ([]byte, error) {
 	var body setPasskeyBody
+	defer func() { clear(body.Phrase) }()
 	return vault.respond(request, &body, func(session opened) (any, error) {
 		record := body.passkeyRecord
 		switch {

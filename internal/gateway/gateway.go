@@ -29,7 +29,7 @@ import (
 type Locking interface {
 	Status() vault.Status
 	UnlockWrapped(wrapped []byte, identity, caller string) error
-	Unlock(phrase, caller string) error
+	Unlock(phrase []byte, caller string) error
 	UnlockPublicKey() ([]byte, error)
 	TransportPublicKey() ([]byte, error)
 	Lock()
@@ -222,7 +222,8 @@ func (h lockingHandlers) localUnlock(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	h.unlocked(w, h.vault.Unlock(string(phrase), caller(r)))
+	h.unlocked(w, h.vault.Unlock(phrase, caller(r)))
+	clear(phrase)
 }
 
 // unlocked answers an Unlock attempt.

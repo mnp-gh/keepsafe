@@ -61,7 +61,7 @@ type Sharing interface {
 	// Hand makes the account named to the Store's owner. password is this
 	// account's own, needed by the backend to confirm; it is not kept. A
 	// refusal wraps ErrRefused.
-	Hand(ctx context.Context, id, to, password string) error
+	Hand(ctx context.Context, id, to string, password []byte) error
 	// Drop deletes a Store this account still owns, with everything in it.
 	// One handed to another account gives ErrRefused; a missing one
 	// ErrStoreGone.

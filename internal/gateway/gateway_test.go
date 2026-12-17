@@ -62,7 +62,7 @@ func (f *fakeVault) UnlockWrapped(wrapped []byte, identity, caller string) error
 	f.unlocked = append(f.unlocked, fmt.Sprintf("wrapped %s %s", identity, caller))
 	return f.unlockErr
 }
-func (f *fakeVault) Unlock(phrase, caller string) error {
+func (f *fakeVault) Unlock(phrase []byte, caller string) error {
 	f.unlocked = append(f.unlocked, fmt.Sprintf("plain %s %s", phrase, caller))
 	return f.unlockErr
 }

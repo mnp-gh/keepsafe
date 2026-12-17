@@ -173,7 +173,7 @@ func TestFailedUnlocksBackOffPerCaller(t *testing.T) {
 
 func TestUnlockBeforeInit(t *testing.T) {
 	v := New(Config{UnlockKey: func() (hpke.PrivateKey, error) { return nil, os.ErrNotExist }})
-	if err := v.Unlock("x", "a"); !errors.Is(err, ErrNotInitialised) {
+	if err := v.Unlock([]byte("x"), "a"); !errors.Is(err, ErrNotInitialised) {
 		t.Errorf("Unlock = %v", err)
 	}
 	if _, err := v.UnlockPublicKey(); !errors.Is(err, ErrNoUnlockKey) {
@@ -198,7 +198,7 @@ func TestUnlockKeyRotatesAtOnce(t *testing.T) {
 
 func TestUnlockWithAPlainPhrase(t *testing.T) {
 	v := newVault(t)
-	if err := v.Unlock(v.master.RecoveryPhrase(), "local"); err != nil || v.Status().Locked {
+	if err := v.Unlock([]byte(v.master.RecoveryPhrase()), "local"); err != nil || v.Status().Locked {
 		t.Errorf("Unlock = %v", err)
 	}
 }

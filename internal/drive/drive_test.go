@@ -96,7 +96,7 @@ func TestIndexRebuildsOnAnEmptyDisk(t *testing.T) {
 
 func mustParse(t *testing.T, phrase string) keys.MasterKey {
 	t.Helper()
-	key, err := keys.ParseRecoveryPhrase(phrase)
+	key, err := keys.ParseRecoveryPhrase([]byte(phrase))
 	if err != nil {
 		t.Fatal(err)
 	}

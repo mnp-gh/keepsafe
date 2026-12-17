@@ -37,13 +37,13 @@ func TestCreateFindAndHand(t *testing.T) {
 	if err := created.AddGuest(ctx, "member@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	if err := created.Hand(ctx, backend, "Keeper@example.com", "@guest", "wrong"); !errors.Is(err, storage.ErrRefused) {
+	if err := created.Hand(ctx, backend, "Keeper@example.com", "@guest", []byte("wrong")); !errors.Is(err, storage.ErrRefused) {
 		t.Fatalf("Hand with a wrong password = %v", err)
 	}
-	if err := created.Hand(ctx, backend, "keeper@example.com", "@guest", "2fa"); err != nil {
+	if err := created.Hand(ctx, backend, "keeper@example.com", "@guest", []byte("2fa")); err != nil {
 		t.Fatal(err)
 	}
-	if err := created.Hand(ctx, backend, "member@example.com", "@other", "2fa"); !errors.Is(err, ErrOwned) {
+	if err := created.Hand(ctx, backend, "member@example.com", "@other", []byte("2fa")); !errors.Is(err, ErrOwned) {
 		t.Fatalf("second Hand = %v, want ErrOwned", err)
 	}
 
@@ -79,7 +79,7 @@ func TestHandRetriesOnlyWhatIsLeft(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The Content Store was handed but the Journal Store's Hand never ran.
-	if err := backend.Hand(ctx, created.content, "@guest", "2fa"); err != nil {
+	if err := backend.Hand(ctx, created.content, "@guest", []byte("2fa")); err != nil {
 		t.Fatal(err)
 	}
 	if err := created.Drive.Journal.Append(ctx, journal.Change{Kind: journal.Handed, Email: "guest@example.com", Store: created.content, To: "@guest"}); err != nil {
@@ -88,7 +88,7 @@ func TestHandRetriesOnlyWhatIsLeft(t *testing.T) {
 	if _, kept := created.Keeper(); kept {
 		t.Fatal("a Keeper after half a Hand")
 	}
-	if err := created.Hand(ctx, backend, "guest@example.com", "@guest", "2fa"); err != nil { // handing the Content Store again would be refused
+	if err := created.Hand(ctx, backend, "guest@example.com", "@guest", []byte("2fa")); err != nil { // handing the Content Store again would be refused
 		t.Fatal(err)
 	}
 	if _, kept := created.Keeper(); !kept {
@@ -138,7 +138,7 @@ func TestShred(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := kept.Hand(ctx, backend, "keeper@example.com", "@keeper", "2fa"); err != nil {
+	if err := kept.Hand(ctx, backend, "keeper@example.com", "@keeper", []byte("2fa")); err != nil {
 		t.Fatal(err)
 	}
 	if err := kept.Shred(ctx, backend, here.Dir); err != nil {

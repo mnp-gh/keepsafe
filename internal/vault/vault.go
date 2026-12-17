@@ -69,6 +69,7 @@ type Vault struct {
 	mu        sync.Mutex
 	key       *guard.Secret  // the Master Key, nil while Locked
 	transport []byte         // the transport public key, nil while Locked
+	seed      *guard.Secret  // the transport key pair's seed, nil while Locked (#204)
 	sessions  *session.Store // browser sessions, nil while Locked
 	failures  map[string]*failure
 
@@ -188,6 +189,10 @@ func (vault *Vault) Lock() {
 		vault.key = nil
 	}
 	vault.transport = nil
+	if vault.seed != nil {
+		vault.seed.Destroy()
+		vault.seed = nil
+	}
 	if vault.sessions != nil {
 		vault.sessions.Destroy() // every Session Secret is wiped
 		vault.sessions = nil

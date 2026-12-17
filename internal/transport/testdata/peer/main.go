@@ -49,9 +49,8 @@ func main() {
 	case "unwrap-recovery-phrase":
 		key, err := hpke.MLKEM768X25519().NewPrivateKey(unhex(args[1]))
 		check(err)
-		phrase, err := transport.UnwrapRecoveryPhrase(key, stdin, args[2])
+		out, err = transport.UnwrapRecoveryPhrase(key, stdin, args[2])
 		check(err)
-		out = []byte(phrase)
 	case "seal-protected":
 		header := protect.NewHeader()
 		key, err := protect.Key(args[1], header)

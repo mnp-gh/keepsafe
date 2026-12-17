@@ -105,7 +105,17 @@ func (key MasterKey) storeName(label string) string {
 // TransportKey is the Gateway's HPKE key pair (MLKEM768X25519). Browsers wrap
 // their Session Secret to its public half.
 func (key MasterKey) TransportKey() (hpke.PrivateKey, error) {
-	return hpke.MLKEM768X25519().DeriveKeyPair(key.derive(transportLabel))
+	return TransportKeyFrom(key.TransportSeed())
+}
+
+// TransportSeed is what the transport key pair is derived from, for a
+// caller that keeps it in guarded memory rather than the Master Key (#204).
+// Clear it when done with it.
+func (key MasterKey) TransportSeed() []byte { return key.derive(transportLabel) }
+
+// TransportKeyFrom derives the transport key pair from its seed.
+func TransportKeyFrom(seed []byte) (hpke.PrivateKey, error) {
+	return hpke.MLKEM768X25519().DeriveKeyPair(seed)
 }
 
 // NewUnlockKey makes a random Unlock Key (ADR-0008). Unlike every other key

@@ -11,6 +11,7 @@ import (
 	"keepsafe/internal/content"
 	"keepsafe/internal/files"
 	"keepsafe/internal/journal"
+	"keepsafe/internal/keys"
 	"keepsafe/internal/seal"
 	"keepsafe/internal/session"
 	"keepsafe/internal/storage"
@@ -45,13 +46,17 @@ var (
 // provider's session. It returns the session's ID, which is not secret.
 func (vault *Vault) OpenSession(wrapped []byte, email string, owner bool, expires time.Time) (string, error) {
 	vault.mu.Lock()
-	sessions, masterKey := vault.sessions, vault.masterKey()
+	sessions := vault.sessions
+	var seed []byte
+	if vault.seed != nil {
+		seed = bytes.Clone(vault.seed.Bytes())
+	}
 	vault.mu.Unlock()
-	defer clear(masterKey[:])
+	defer clear(seed)
 	if sessions == nil {
 		return "", ErrLocked
 	}
-	transportKey, err := masterKey.TransportKey()
+	transportKey, err := keys.TransportKeyFrom(seed)
 	if err != nil {
 		return "", err
 	}

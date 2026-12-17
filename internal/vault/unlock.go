@@ -62,21 +62,21 @@ func (vault *Vault) UnlockWrapped(wrapped []byte, identity, caller string) error
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrNoUnlockKey, err)
 	}
-	return vault.unlock(caller, func() (string, error) {
+	return vault.unlock(caller, func() ([]byte, error) {
 		return transport.UnwrapRecoveryPhrase(unlockKey, wrapped, identity)
 	})
 }
 
 // Unlock Unlocks with a plain Recovery Phrase, as typed at `keepsafe unlock`
 // on the Gateway host.
-func (vault *Vault) Unlock(phrase, caller string) error {
-	return vault.unlock(caller, func() (string, error) { return phrase, nil })
+func (vault *Vault) Unlock(phrase []byte, caller string) error {
+	return vault.unlock(caller, func() ([]byte, error) { return phrase, nil })
 }
 
 // unlock Unlocks with the phrase phraseFrom gives. A phrase that can't be
 // recovered counts as a wrong guess, like a wrong phrase. After each one the
 // caller waits 1s, then 2s, 4s and so on up to 15 minutes.
-func (vault *Vault) unlock(caller string, phraseFrom func() (string, error)) error {
+func (vault *Vault) unlock(caller string, phraseFrom func() ([]byte, error)) error {
 	if vault.keyCheck == nil {
 		return ErrNotInitialised
 	}
@@ -94,6 +94,7 @@ func (vault *Vault) unlock(caller string, phraseFrom func() (string, error)) err
 	if err == nil {
 		key, err = keys.ParseRecoveryPhrase(phrase)
 	}
+	clear(phrase)
 	if err == nil {
 		err = keys.VerifyKeyCheck(key, vault.keyCheck)
 	}
@@ -105,15 +106,23 @@ func (vault *Vault) unlock(caller string, phraseFrom func() (string, error)) err
 		return fmt.Errorf("%w: %v", ErrMalformedPhrase, err)
 	}
 
-	transportPair, err := key.TransportKey()
-	var secret *guard.Secret
+	seedBytes := key.TransportSeed()
+	transportPair, err := keys.TransportKeyFrom(seedBytes)
+	var secret, seed *guard.Secret
 	var sessions *session.Store
 	if err == nil {
 		secret, err = guard.NewSecret(key[:])
 	}
 	if err == nil {
+		if seed, err = guard.NewSecret(seedBytes); err != nil {
+			secret.Destroy()
+		}
+	}
+	clear(seedBytes)
+	if err == nil {
 		if sessions, err = session.New(); err != nil {
 			secret.Destroy()
+			seed.Destroy()
 		}
 	}
 	if err == nil {
@@ -124,7 +133,7 @@ func (vault *Vault) unlock(caller string, phraseFrom func() (string, error)) err
 		return fmt.Errorf("vault: cannot Unlock: %w", err)
 	}
 	delete(vault.failures, caller)
-	vault.key = secret
+	vault.key, vault.seed = secret, seed
 	vault.transport = transportPair.PublicKey().Bytes()
 	vault.sessions = sessions
 	return nil

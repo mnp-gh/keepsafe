@@ -86,7 +86,7 @@ func TestRecoveryPhraseRoundTripAndLabels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := UnwrapRecoveryPhrase(key, wrapped, "owner@example.com"); err != nil || got != phrase {
+	if got, err := UnwrapRecoveryPhrase(key, wrapped, "owner@example.com"); err != nil || string(got) != phrase {
 		t.Fatalf("UnwrapRecoveryPhrase = %q, %v", got, err)
 	}
 	if _, err := UnwrapRecoveryPhrase(key, wrapped, "someone@example.com"); err == nil {

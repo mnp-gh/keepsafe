@@ -95,14 +95,14 @@ func (backend *Backend) Create(_ context.Context, title string) (storage.StoreIn
 	return h.info, h.store, nil
 }
 
-func (backend *Backend) Hand(_ context.Context, id, to, password string) error {
+func (backend *Backend) Hand(_ context.Context, id, to string, password []byte) error {
 	backend.mu.Lock()
 	defer backend.mu.Unlock()
 	h := backend.find(id)
 	switch {
 	case h == nil:
 		return storage.ErrStoreGone
-	case password != backend.Password:
+	case string(password) != backend.Password:
 		return fmt.Errorf("%w: storagetest: wrong password", storage.ErrRefused)
 	case h.owner != "":
 		return fmt.Errorf("%w: storagetest: already handed to %s", storage.ErrRefused, h.owner)
