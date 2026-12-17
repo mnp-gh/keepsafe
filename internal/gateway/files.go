@@ -35,8 +35,13 @@ func (h sessionHandlers) open(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	login := auth.Verified(r)
-	id, err := h.vault.OpenSession(wrapped, login.Email, login.Expires)
+	id, err := h.vault.OpenSession(wrapped, login.Email, auth.IsOwner(r), login.Expires)
+	var tooMany *vault.TooManySessions
 	switch {
+	case errors.As(err, &tooMany):
+		w.Header().Set("Retry-After", strconv.Itoa(int(tooMany.Wait.Seconds())+1))
+		http.Error(w, "too many sessions opened", http.StatusTooManyRequests)
+		return
 	case errors.Is(err, vault.ErrLocked):
 		http.Error(w, "locked", http.StatusLocked)
 		return

@@ -40,7 +40,7 @@ type Locking interface {
 
 // Sessions is what the session handlers need.
 type Sessions interface {
-	OpenSession(wrapped []byte, email string, expires time.Time) (string, error)
+	OpenSession(wrapped []byte, email string, owner bool, expires time.Time) (string, error)
 	EndSession(id, identity string)
 }
 

@@ -7,6 +7,8 @@ import (
 	"crypto/hpke"
 	"crypto/rand"
 	"errors"
+	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -14,13 +16,31 @@ import (
 	"keepsafe/internal/transport"
 )
 
-// Capacity is how many sessions fit in the pinned page. Opening one more
-// ends the least recently used.
-const Capacity = 128
+const (
+	// Capacity is how many sessions fit in the pinned page.
+	Capacity = 128
+	// OwnerSlots of them are the Owner's alone; Guests share the rest
+	// (#200). When a share is full, opening one more session ends that
+	// share's least recently used.
+	OwnerSlots = 8
+	// PerIdentity is how many sessions one identity holds; opening one more
+	// ends its own least recently used.
+	PerIdentity = 8
+	// OpensPerMinute is how many sessions one identity may open a minute.
+	OpensPerMinute = 10
+)
 
 // ErrNoSession means the session is unknown, expired, evicted or ended, or
 // belongs to another identity. The browser opens a new one.
 var ErrNoSession = errors.New("session: no such session; open a new one")
+
+// TooMany means the identity opened OpensPerMinute sessions in the last
+// minute, and must wait before opening another.
+type TooMany struct{ Wait time.Duration }
+
+func (err *TooMany) Error() string {
+	return fmt.Sprintf("session: too many sessions opened; wait %s", err.Wait.Round(time.Second))
+}
 
 // Store holds the sessions of one Unlocked period.
 type Store struct {
@@ -29,6 +49,7 @@ type Store struct {
 	mu       sync.Mutex
 	page     *guard.Secret // Capacity slots of transport.SecretSize bytes
 	sessions map[string]*session
+	opened   map[string][]time.Time // by identity, in the last minute
 }
 
 type session struct {
@@ -44,13 +65,17 @@ func New() (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{now: time.Now, page: page, sessions: map[string]*session{}}, nil
+	return &Store{now: time.Now, page: page, sessions: map[string]*session{}, opened: map[string][]time.Time{}}, nil
 }
 
 // Open unwraps a Session Secret the browser wrapped to the transport key for
 // identity, and keeps it until expires, the end of the Access session behind
-// it. It returns the new session's ID, which is not secret.
-func (store *Store) Open(transportKey hpke.PrivateKey, wrapped []byte, identity string, expires time.Time) (string, error) {
+// it. owner says identity is the Owner's. It returns the new session's ID,
+// which is not secret, or TooMany.
+func (store *Store) Open(transportKey hpke.PrivateKey, wrapped []byte, identity string, owner bool, expires time.Time) (string, error) {
+	if err := store.count(identity); err != nil {
+		return "", err
+	}
 	secret, err := transport.Unwrap(transportKey, wrapped, identity)
 	if err != nil {
 		return "", err
@@ -63,34 +88,64 @@ func (store *Store) Open(transportKey hpke.PrivateKey, wrapped []byte, identity 
 		return "", ErrNoSession
 	}
 	id := rand.Text()
-	opened := &session{slot: store.freeSlot(), identity: identity, expires: expires, used: store.now()}
+	opened := &session{slot: store.freeSlot(identity, owner), identity: identity, expires: expires, used: store.now()}
 	copy(store.slot(opened.slot), secret)
 	store.sessions[id] = opened
 	return id, nil
 }
 
-// freeSlot returns an unused slot, ending expired sessions first and then
-// the least recently used one if every slot is taken. Callers hold mu.
-func (store *Store) freeSlot() int {
+// count counts an attempt to open a session, or refuses it with TooMany.
+func (store *Store) count(identity string) error {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	now := store.now()
+	recent := slices.DeleteFunc(store.opened[identity], func(at time.Time) bool { return !now.Before(at.Add(time.Minute)) })
+	if len(recent) >= OpensPerMinute {
+		store.opened[identity] = recent
+		return &TooMany{Wait: recent[0].Add(time.Minute).Sub(now)}
+	}
+	store.opened[identity] = append(recent, now)
+	return nil
+}
+
+// freeSlot returns an unused slot in the Owner's share or the Guests',
+// ending expired sessions first. If identity holds PerIdentity sessions it
+// ends its least recently used one; otherwise, if the share is full, the
+// share's least recently used. Callers hold mu.
+func (store *Store) freeSlot(identity string, owner bool) int {
+	first, last := OwnerSlots, Capacity
+	if owner {
+		first, last = 0, OwnerSlots
+	}
 	taken := make([]bool, Capacity)
-	var oldestID string
-	for id, held := range store.sessions {
-		if store.now().After(held.expires) {
+	var oldest, oldestOwn string
+	held := 0
+	for id, each := range store.sessions {
+		if store.now().After(each.expires) {
 			store.end(id)
 			continue
 		}
-		taken[held.slot] = true
-		if oldestID == "" || held.used.Before(store.sessions[oldestID].used) {
-			oldestID = id
+		taken[each.slot] = true
+		if each.slot < first || each.slot >= last {
+			continue
+		}
+		if oldest == "" || each.used.Before(store.sessions[oldest].used) {
+			oldest = id
+		}
+		if each.identity == identity {
+			held++
+			if oldestOwn == "" || each.used.Before(store.sessions[oldestOwn].used) {
+				oldestOwn = id
+			}
 		}
 	}
-	for slot, isTaken := range taken {
-		if !isTaken {
-			return slot
-		}
+	if held >= PerIdentity {
+		oldest = oldestOwn
+	} else if slot := slices.Index(taken[first:last], false); slot >= 0 {
+		return first + slot
 	}
-	slot := store.sessions[oldestID].slot
-	store.end(oldestID)
+	slot := store.sessions[oldest].slot
+	store.end(oldest)
 	return slot
 }
 

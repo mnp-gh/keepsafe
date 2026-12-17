@@ -83,7 +83,7 @@ func (f *fakeVault) RemoveUnlockPasskey(request vault.Request) ([]byte, error) {
 	f.request, f.passkey = request, nil
 	return nil, f.passkeyErr
 }
-func (f *fakeVault) OpenSession(wrapped []byte, email string, expires time.Time) (string, error) {
+func (f *fakeVault) OpenSession(wrapped []byte, email string, owner bool, expires time.Time) (string, error) {
 	return f.sessionID, f.sessionErr
 }
 func (f *fakeVault) EndSession(id, identity string) { f.ended = append(f.ended, id+" "+identity) }
@@ -258,6 +258,10 @@ func TestSessionHandlers(t *testing.T) {
 	v.sessionErr = vault.ErrLocked
 	if rec := do(v, "POST", "/session", "wrapped"); rec.Code != http.StatusLocked {
 		t.Errorf("open while Locked = %d", rec.Code)
+	}
+	v.sessionErr = &vault.TooManySessions{Wait: 9 * time.Second}
+	if rec := do(v, "POST", "/session", "wrapped"); rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "10" {
+		t.Errorf("open too often = %d, Retry-After %q", rec.Code, rec.Header().Get("Retry-After"))
 	}
 	v.sessionErr = errors.New("bad wrap")
 	if rec := do(v, "POST", "/session", "wrapped"); rec.Code != http.StatusBadRequest {

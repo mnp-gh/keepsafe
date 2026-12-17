@@ -75,3 +75,12 @@ The Gateway no longer reads an Upload Part into memory before checking it:
 - **Checked first:** the session, the upload and its offset are checked before any of the body is read.
 - **Streamed:** the Part is opened one authenticated 64 KiB segment at a time and written to Staging as it arrives. If it breaks off or a segment fails to open, the segments before it are kept and the offset moves past them. The browser already resumes from the offset `HEAD` reports.
 - **Budget:** across every session, the Gateway takes at most 128 MiB of sealed Part bytes at once, counted from `Content-Length`. Past that it answers `503` with `Retry-After: 5`, and the browser waits and retries without counting it as a failure.
+
+## Update (#200, 2026-12-17)
+
+The 128 session slots are no longer one shared pool where anyone's new session can end anyone else's:
+
+- **Owner's share:** 8 slots are the Owner's alone. Guests share the other 120.
+- **Cap per identity:** each identity holds at most 8 sessions. Opening a ninth ends that identity's own least recently used session. Only when the Guests' share is full does a Guest's new session end the least recently used Guest session.
+- **Rate limit:** each identity, the Owner included, may open 10 sessions a minute. Past that, `POST /session` answers `429` with `Retry-After`.
+- **Logout (#201):** `DELETE /session` ends a session only if it belongs to the caller's Access email.

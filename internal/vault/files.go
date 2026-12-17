@@ -21,6 +21,10 @@ import (
 // again for the rest.
 const MaxDownload = 8 << 20
 
+// TooManySessions means the identity opened too many sessions in the last
+// minute, and must wait its Wait before opening another.
+type TooManySessions = session.TooMany
+
 var (
 	// ErrNoSession means the session is unknown, expired, evicted, ended or
 	// another identity's. The browser opens a new one.
@@ -39,7 +43,7 @@ var (
 // OpenSession takes a Session Secret the browser wrapped to the transport
 // key for email, and keeps it until expires, the end of the identity
 // provider's session. It returns the session's ID, which is not secret.
-func (vault *Vault) OpenSession(wrapped []byte, email string, expires time.Time) (string, error) {
+func (vault *Vault) OpenSession(wrapped []byte, email string, owner bool, expires time.Time) (string, error) {
 	vault.mu.Lock()
 	sessions, masterKey := vault.sessions, vault.masterKey()
 	vault.mu.Unlock()
@@ -51,7 +55,7 @@ func (vault *Vault) OpenSession(wrapped []byte, email string, expires time.Time)
 	if err != nil {
 		return "", err
 	}
-	return sessions.Open(transportKey, wrapped, email, expires)
+	return sessions.Open(transportKey, wrapped, email, owner, expires)
 }
 
 // EndSession is logout. Ending a session that is already gone, or that

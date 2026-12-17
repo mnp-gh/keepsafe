@@ -61,7 +61,7 @@ func (v *testVault) openSessionAs(t *testing.T, email string) (id string, secret
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err = v.OpenSession(wrapped, email, time.Now().Add(time.Hour))
+	id, err = v.OpenSession(wrapped, email, email == owner, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestSessionsEndOnLogoutAndLock(t *testing.T) {
 
 func TestDownloadBeforeTheIndexIsReady(t *testing.T) {
 	v := newVault(t)
-	if _, err := v.OpenSession(nil, owner, time.Now()); !errors.Is(err, ErrLocked) {
+	if _, err := v.OpenSession(nil, owner, true, time.Now()); !errors.Is(err, ErrLocked) {
 		t.Errorf("OpenSession while Locked: %v", err)
 	}
 	v.unlock(v.master.RecoveryPhrase(), "a") // no Storage Backend, so the Index never gets ready
