@@ -29,17 +29,27 @@ func Reconcile(ctx context.Context, from, to storage.Store, wanted []Object) (be
 	if err != nil {
 		return len(wanted), err
 	}
+	// An object counts as present only once, and only at the wanted size:
+	// a torn copy or a duplicate is deleted after the copies.
+	size := map[string]int64{}
+	for _, object := range wanted {
+		size[object.Name] = object.Size
+	}
 	present := map[string]bool{}
+	var unwanted []string
 	for _, object := range listed {
-		present[object.Name] = true
+		if want, ok := size[object.Name]; ok && want == object.Size && !present[object.Name] {
+			present[object.Name] = true
+		} else {
+			unwanted = append(unwanted, object.Ref)
+		}
 	}
 	var missing []Object
-	keep := map[string]bool{}
 	for _, object := range wanted {
-		if !present[object.Name] && !keep[object.Name] {
+		if !present[object.Name] {
 			missing = append(missing, object)
+			present[object.Name] = true
 		}
-		keep[object.Name] = true
 	}
 	var lost error
 	for i, object := range missing {
@@ -54,12 +64,6 @@ func Reconcile(ctx context.Context, from, to storage.Store, wanted []Object) (be
 		}
 		if err != nil {
 			return behind + len(missing) - i, err
-		}
-	}
-	var unwanted []string
-	for _, object := range listed {
-		if !keep[object.Name] {
-			unwanted = append(unwanted, object.Ref)
 		}
 	}
 	if err := to.Delete(ctx, unwanted...); err != nil {

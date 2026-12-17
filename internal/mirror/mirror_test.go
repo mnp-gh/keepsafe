@@ -79,3 +79,19 @@ func TestReconcileSkipsWhatTheStorageBackendLost(t *testing.T) {
 		t.Errorf("Mirror holds %v", got)
 	}
 }
+
+func TestReconcileReplacesATornCopy(t *testing.T) {
+	ctx := context.Background()
+	from, to := &storagetest.Store{}, &storagetest.Store{}
+	a := put(t, from, "a", "alpha")
+	torn := put(t, to, "a", "al")
+
+	behind, err := Reconcile(ctx, from, to, []Object{a})
+	if err != nil || behind != 0 {
+		t.Fatalf("behind %d, %v", behind, err)
+	}
+	listed, _ := to.List(ctx)
+	if len(listed) != 1 || string(to.Data(listed[0].Ref)) != "alpha" || to.Data(torn.Ref) != nil {
+		t.Errorf("Mirror holds %v", listed)
+	}
+}

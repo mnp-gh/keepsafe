@@ -272,6 +272,16 @@ func (journal *Journal) put(ctx context.Context, name string, sealed []byte) err
 	return err
 }
 
+// Last is the newest record or Snapshot among a Journal Store's objects,
+// and false for none.
+func Last(objects []storage.Object) (storage.Object, bool) {
+	parsed := parseNames(objects)
+	if len(parsed) == 0 {
+		return storage.Object{}, false
+	}
+	return parsed[len(parsed)-1].Object, true
+}
+
 // Newest is the sequence number of the newest record or Snapshot among a
 // Journal Store's objects, 0 for none.
 func Newest(objects []storage.Object) uint64 {
