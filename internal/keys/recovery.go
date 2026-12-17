@@ -1,6 +1,7 @@
 package keys
 
 import (
+	"bytes"
 	"crypto/sha256"
 	_ "embed"
 	"errors"
@@ -66,15 +67,18 @@ func (key MasterKey) RecoveryPhrase() string {
 
 // ParseRecoveryPhrase turns 24 words back into the Master Key. Case and
 // extra whitespace don't matter, so a phrase pasted from anywhere works.
-func ParseRecoveryPhrase(phrase string) (MasterKey, error) {
-	words := strings.Fields(strings.ToLower(phrase))
+// It takes bytes, so callers can clear the phrase after (#204).
+func ParseRecoveryPhrase(phrase []byte) (MasterKey, error) {
+	lower := bytes.ToLower(phrase)
+	defer clear(lower)
+	words := bytes.Fields(lower)
 	if len(words) != phraseLength {
 		return MasterKey{}, fmt.Errorf("keys: a recovery phrase has %d words, got %d", phraseLength, len(words))
 	}
 
 	number := new(big.Int)
 	for wordNumber, word := range words {
-		position, known := wordPosition[word]
+		position, known := wordPosition[string(word)]
 		if !known {
 			return MasterKey{}, fmt.Errorf("keys: word %d (%q) is not in the recovery phrase wordlist", wordNumber+1, word)
 		}

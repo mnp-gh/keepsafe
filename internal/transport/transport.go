@@ -70,9 +70,9 @@ func WrapRecoveryPhrase(unlockPublicKey []byte, phrase, identity string) ([]byte
 }
 
 // UnwrapRecoveryPhrase reverses WrapRecoveryPhrase on the Gateway.
-func UnwrapRecoveryPhrase(unlockKey hpke.PrivateKey, wrapped []byte, identity string) (string, error) {
-	phrase, err := unwrap(unlockKey, phraseLabel, identity, wrapped)
-	return string(phrase), err
+// Clear the phrase when done with it.
+func UnwrapRecoveryPhrase(unlockKey hpke.PrivateKey, wrapped []byte, identity string) ([]byte, error) {
+	return unwrap(unlockKey, phraseLabel, identity, wrapped)
 }
 
 // wrap seals plaintext to publicKey, binding label and the Owner's Access

@@ -116,9 +116,11 @@ func (session opened) mayChange(id journal.EntryID) error {
 	return nil
 }
 
-// openBody opens the request's sealed JSON body into v.
+// openBody opens the request's sealed JSON body into v, and clears the
+// plaintext, which can hold a Recovery Phrase or a password (#204).
 func openBody(secret []byte, request Request, v any) error {
 	plaintext, err := transport.OpenRequest(secret, request.ID, request.Method, request.Path, request.Body)
+	defer clear(plaintext)
 	if err != nil || json.Unmarshal(plaintext, v) != nil {
 		return ErrBadRequest
 	}

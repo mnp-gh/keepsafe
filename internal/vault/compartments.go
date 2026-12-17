@@ -26,9 +26,9 @@ type compartmentBody struct {
 
 // guestBody adds a Guest; Telegram and Password are only for a Hand.
 type guestBody struct {
-	Email    string `json:"email"`
-	Telegram string `json:"telegram"`
-	Password string `json:"password"`
+	Email    string     `json:"email"`
+	Telegram string     `json:"telegram"`
+	Password secretText `json:"password"`
 }
 
 type compartmentItem struct {
@@ -121,6 +121,7 @@ func (vault *Vault) ListCompartments(request Request) ([]byte, error) {
 // Storage Backend unless later made the Keeper.
 func (vault *Vault) AddGuest(ctx context.Context, request Request, id string) ([]byte, error) {
 	var body guestBody
+	defer func() { clear(body.Password) }()
 	return vault.respond(request, &body, func(opened) (any, error) {
 		found, email, err := vault.guestOf(id, body)
 		if err != nil {
@@ -141,7 +142,7 @@ func (vault *Vault) HandCompartment(ctx context.Context, request Request, id str
 			return nil, err
 		}
 		telegram := strings.TrimSpace(body.Telegram)
-		if strings.TrimPrefix(telegram, "@") == "" || body.Password == "" {
+		if strings.TrimPrefix(telegram, "@") == "" || len(body.Password) == 0 {
 			return nil, ErrBadRequest
 		}
 		vault.mu.Lock()

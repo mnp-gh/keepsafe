@@ -348,12 +348,16 @@ func login(cfg config.Config, configure func(config.Config) (func(keys.MasterKey
 	if !ok {
 		return errors.New("this backend needs no login")
 	}
-	return interactive.Login(context.Background(), os.Stdin, os.Stdout, readSecret)
+	// The login flow takes the 2FA password as a string, so it can't be cleared.
+	return interactive.Login(context.Background(), os.Stdin, os.Stdout, func() (string, error) {
+		secret, err := readSecret()
+		defer clear(secret)
+		return string(secret), err
+	})
 }
 
-func readSecret() (string, error) {
-	secret, err := term.ReadPassword(int(os.Stdin.Fd()))
-	return string(secret), err
+func readSecret() ([]byte, error) {
+	return term.ReadPassword(int(os.Stdin.Fd()))
 }
 
 // askRecoveryPhrase reads the Recovery Phrase at the terminal and checks it
@@ -370,6 +374,7 @@ func askRecoveryPhrase(cfg config.Config) (keys.MasterKey, error) {
 		return keys.MasterKey{}, err
 	}
 	key, err := keys.ParseRecoveryPhrase(phrase)
+	clear(phrase)
 	if err == nil {
 		err = keys.VerifyKeyCheck(key, keyCheck)
 	}

@@ -156,6 +156,9 @@ func TestSessionsEndOnLogoutAndLock(t *testing.T) {
 
 	beforeLock, _ := v.openSession(t)
 	v.Lock()
+	if v.seed != nil {
+		t.Error("the transport seed outlived Lock")
+	}
 	if _, err := v.download(t, beforeLock, "f", version, all); !errors.Is(err, ErrLocked) {
 		t.Errorf("while Locked: %v", err)
 	}

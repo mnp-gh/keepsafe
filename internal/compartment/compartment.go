@@ -400,7 +400,7 @@ func (compartment *Compartment) AddGuest(ctx context.Context, email string) erro
 // password. The Content Store goes first, so a Hand that fails half-way
 // never leaves the Guest able to Shred without having the files; a retry
 // hands only what is left.
-func (compartment *Compartment) Hand(ctx context.Context, sharing storage.Sharing, email, to, password string) error {
+func (compartment *Compartment) Hand(ctx context.Context, sharing storage.Sharing, email, to string, password []byte) error {
 	for _, guest := range compartment.Guests() {
 		if len(guest.Handed) > 0 && !strings.EqualFold(guest.Email, email) {
 			return ErrOwned

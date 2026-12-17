@@ -158,7 +158,7 @@ func (backend *Backend) Create(ctx context.Context, title string) (storage.Store
 // Hand implements storage.Sharing: messages.editChatCreator makes the
 // Telegram user @to the channel's owner, confirmed with the Storage
 // Account's 2FA password. Telegram keeps the Storage Account on as an admin.
-func (backend *Backend) Hand(ctx context.Context, id, to, password string) error {
+func (backend *Backend) Hand(ctx context.Context, id, to string, password []byte) error {
 	api := backend.client.API()
 	found, err := backend.channelByID(ctx, id)
 	if err != nil {
@@ -179,7 +179,7 @@ func (backend *Backend) Hand(ctx context.Context, id, to, password string) error
 	if err != nil {
 		return err
 	}
-	check, err := auth.PasswordHash([]byte(password), current.SRPID, current.SRPB, current.SecureRandom, current.CurrentAlgo)
+	check, err := auth.PasswordHash(password, current.SRPID, current.SRPB, current.SecureRandom, current.CurrentAlgo)
 	if err != nil {
 		return fmt.Errorf("%w: telegram: %v", storage.ErrRefused, err) // no 2FA password set
 	}

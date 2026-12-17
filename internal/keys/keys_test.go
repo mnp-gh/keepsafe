@@ -36,7 +36,7 @@ func TestRecoveryPhraseMatchesBIP39Vectors(t *testing.T) {
 		if got := k.RecoveryPhrase(); got != v.phrase {
 			t.Errorf("entropy %s:\n got %s\nwant %s", v.entropy, got, v.phrase)
 		}
-		parsed, err := ParseRecoveryPhrase(v.phrase)
+		parsed, err := ParseRecoveryPhrase([]byte(v.phrase))
 		if err != nil || parsed != k {
 			t.Errorf("parsing phrase for %s: %v", v.entropy, err)
 		}
@@ -46,7 +46,7 @@ func TestRecoveryPhraseMatchesBIP39Vectors(t *testing.T) {
 func TestRecoveryPhraseRoundTrip(t *testing.T) {
 	k := NewMasterKey()
 	messy := "  " + strings.ToUpper(strings.ReplaceAll(k.RecoveryPhrase(), " ", "\n  ")) + "\t"
-	got, err := ParseRecoveryPhrase(messy)
+	got, err := ParseRecoveryPhrase([]byte(messy))
 	if err != nil || got != k {
 		t.Fatalf("round trip through messy input failed: %v", err)
 	}
@@ -57,15 +57,15 @@ func TestRecoveryPhraseRejectsMistakes(t *testing.T) {
 	swapped := append([]string(nil), words...)
 	swapped[0], swapped[1] = swapped[1], swapped[0]
 
-	if _, err := ParseRecoveryPhrase(strings.Join(swapped, " ")); !errors.Is(err, ErrPhraseChecksum) {
+	if _, err := ParseRecoveryPhrase([]byte(strings.Join(swapped, " "))); !errors.Is(err, ErrPhraseChecksum) {
 		t.Errorf("swapped words: got %v, want ErrPhraseChecksum", err)
 	}
-	if _, err := ParseRecoveryPhrase(strings.Join(words[:23], " ")); err == nil {
+	if _, err := ParseRecoveryPhrase([]byte(strings.Join(words[:23], " "))); err == nil {
 		t.Error("23 words accepted")
 	}
 	typo := append([]string(nil), words...)
 	typo[5] = "sausages"
-	if _, err := ParseRecoveryPhrase(strings.Join(typo, " ")); err == nil || !strings.Contains(err.Error(), "word 6") {
+	if _, err := ParseRecoveryPhrase([]byte(strings.Join(typo, " "))); err == nil || !strings.Contains(err.Error(), "word 6") {
 		t.Errorf("unknown word: got %v, want an error naming word 6", err)
 	}
 }
