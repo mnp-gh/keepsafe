@@ -13,9 +13,10 @@ import (
 // passkeyRecord is the Recovery Phrase sealed in the browser under a
 // passkey's PRF secret (ADR-0013). The Gateway can't open it.
 type passkeyRecord struct {
-	Credential []byte `json:"credential"` // the passkey's credential ID
-	Salt       []byte `json:"salt"`       // the PRF input
-	Sealed     []byte `json:"sealed"`     // AES-256-GCM nonce, then ciphertext
+	Version    int    `json:"v,omitempty"` // 2: bound to identity and drive too (#206); 0: credential ID only
+	Credential []byte `json:"credential"`  // the passkey's credential ID
+	Salt       []byte `json:"salt"`        // the PRF input
+	Sealed     []byte `json:"sealed"`      // AES-256-GCM nonce, then ciphertext
 }
 
 // setPasskeyBody is a new record, with the phrase it seals so the Gateway
@@ -43,7 +44,7 @@ func (vault *Vault) SetUnlockPasskey(request Request) ([]byte, error) {
 		switch {
 		case session.by != "" || session.compartment:
 			return nil, ErrForbidden
-		case len(record.Credential) == 0 || len(record.Credential) > 1023 || len(record.Salt) != 32 || len(record.Sealed) < 12+16 || len(record.Sealed) > 1024:
+		case record.Version != 2 || len(record.Credential) == 0 || len(record.Credential) > 1023 || len(record.Salt) != 32 || len(record.Sealed) < 12+16 || len(record.Sealed) > 1024:
 			return nil, ErrBadRequest
 		}
 		key, err := keys.ParseRecoveryPhrase(body.Phrase)

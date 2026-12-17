@@ -4,7 +4,7 @@ import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@ta
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Drive } from "./Drive";
 import * as gateway from "./gateway";
-import { NoPRFError, browserSupportsPasskeys, openPhrase, type PasskeyRecord } from "./passkey";
+import { NoPRFError, browserSupportsPasskeys, finishUpgrade, openPhrase, type PasskeyRecord } from "./passkey";
 import { offerWanted } from "./PasskeyUnlock";
 import { checkPin, pin, pinned, type PinnedKey } from "./pins";
 import { Fingerprint, Header } from "./ui";
@@ -43,6 +43,7 @@ export function App() {
       if (locked) return setState({ name: "locked", unlockKey: keyBytes, passkey: await gateway.unlockPasskey().catch(() => null) });
       const session = new gateway.Session(basics, keyBytes);
       await session.open();
+      finishUpgrade(session).catch(() => {}); // a v1 passkey record opened just now; it opens the old way until this works
       setState({ name: "unlocked", session });
     } catch (err) {
       if (err instanceof gateway.GatewayError && err.locked) return start(basics);
@@ -250,7 +251,7 @@ function Unlock(props: { basics: gateway.Basics; unlockKey: Uint8Array<ArrayBuff
                 {error}
               </p>
             )}
-            <button className="button primary" disabled={busy} onClick={() => unlockWith(() => openPhrase(passkey), false)}>
+            <button className="button primary" disabled={busy} onClick={() => unlockWith(() => openPhrase(passkey, basics.identity, unlockKey), false)}>
               {busy ? "Unlocking…" : "Unlock with passkey"}
             </button>
             <button className="link" onClick={() => (setTyping(true), setError(""))}>
