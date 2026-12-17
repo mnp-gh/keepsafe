@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"keepsafe/internal/atomicfile"
 	"keepsafe/internal/content"
 	"keepsafe/internal/journal"
 	"keepsafe/internal/keys"
@@ -302,31 +303,11 @@ func (staging *Staging) edit(change func([]Version) ([]Version, error)) error {
 	if err != nil {
 		return err
 	}
-	if err := writeFile(filepath.Join(staging.dir, manifestName), sealed); err != nil {
+	if err := atomicfile.Write(filepath.Join(staging.dir, manifestName), sealed); err != nil {
 		return err
 	}
 	staging.versions = versions
 	return nil
-}
-
-// writeFile replaces path with data all at once, even across a crash.
-func writeFile(path string, data []byte) error {
-	file, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+"-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name()) // a no-op once renamed
-	_, err = file.Write(data)
-	if err == nil {
-		err = file.Sync()
-	}
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), path)
 }
 
 // Begin starts Staging a Version of size bytes, with thumbnail unless it is

@@ -19,6 +19,7 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 
+	"keepsafe/internal/atomicfile"
 	"keepsafe/internal/keys"
 	"keepsafe/internal/seal"
 	"keepsafe/internal/storage"
@@ -168,11 +169,7 @@ func (backend *Backend) Login(ctx context.Context, in io.Reader, out io.Writer, 
 	if err != nil {
 		return err
 	}
-	temporary := backend.accessKeyPath() + ".tmp"
-	if err := os.WriteFile(temporary, sealed, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(temporary, backend.accessKeyPath())
+	return atomicfile.Write(backend.accessKeyPath(), sealed)
 }
 
 // Store implements storage.Backend. A Store needs no creating: it is a

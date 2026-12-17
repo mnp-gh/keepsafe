@@ -27,6 +27,7 @@ import (
 
 	"golang.org/x/term"
 
+	"keepsafe/internal/atomicfile"
 	"keepsafe/internal/auth"
 	"keepsafe/internal/auth/cloudflare"
 	"keepsafe/internal/auth/local"
@@ -158,19 +159,7 @@ func writeUnlockKey(cfg config.Config) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	file, err := os.CreateTemp(cfg.DataDir, "unlock-key-*") // created 0600
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(file.Name()) // fails harmlessly once renamed
-	if _, err := file.Write(stored); err != nil {
-		file.Close()
-		return "", err
-	}
-	if err := file.Close(); err != nil {
-		return "", err
-	}
-	if err := os.Rename(file.Name(), cfg.UnlockKeyPath()); err != nil {
+	if err := atomicfile.Write(cfg.UnlockKeyPath(), stored); err != nil {
 		return "", err
 	}
 	return keys.Fingerprint(key.PublicKey().Bytes()), nil

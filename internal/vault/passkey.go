@@ -5,8 +5,8 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
 
+	"keepsafe/internal/atomicfile"
 	"keepsafe/internal/keys"
 )
 
@@ -58,7 +58,7 @@ func (vault *Vault) SetUnlockPasskey(request Request) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		return nil, writeAtomically(vault.passkeyPath, saved)
+		return nil, atomicfile.Write(vault.passkeyPath, saved)
 	})
 }
 
@@ -73,24 +73,4 @@ func (vault *Vault) RemoveUnlockPasskey(request Request) ([]byte, error) {
 		}
 		return nil, nil
 	})
-}
-
-// writeAtomically replaces path with data, readable by its owner only.
-func writeAtomically(path string, data []byte) error {
-	temporary, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(temporary.Name())
-	_, err = temporary.Write(data)
-	if err == nil {
-		err = temporary.Sync()
-	}
-	if closeErr := temporary.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(temporary.Name(), path)
 }
