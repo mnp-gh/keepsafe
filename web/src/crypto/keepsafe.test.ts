@@ -130,8 +130,8 @@ describe("File Password", () => {
     }
   });
 
-  it("refuses a File Password under 10 characters", async () => {
-    await expect(keepsafe.protectedKey("too short", await keepsafe.newProtectedHeader())).rejects.toThrow();
+  it("refuses a File Password under 8 characters", async () => {
+    await expect(keepsafe.protectedKey("7 chars", await keepsafe.newProtectedHeader())).rejects.toThrow();
   });
 });
 
@@ -170,9 +170,9 @@ describe("request and response bodies", () => {
 });
 
 describe("generateFilePassword", () => {
-  it("makes 20 unambiguous characters in groups of four, different each time", () => {
+  it("makes 12 unambiguous characters in groups of four, different each time", () => {
     const made = new Set(Array.from({ length: 200 }, generateFilePassword));
     expect(made.size).toBe(200);
-    for (const password of made) expect(password).toMatch(/^[a-km-zA-HJ-NP-Z2-9]{4}(-[a-km-zA-HJ-NP-Z2-9]{4}){4}$/);
+    for (const password of made) expect(password).toMatch(/^[a-km-zA-HJ-NP-Z2-9]{4}(-[a-km-zA-HJ-NP-Z2-9]{4}){2}$/);
   });
 });

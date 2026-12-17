@@ -16,18 +16,18 @@ const SEALED_SEGMENT_SIZE = SEGMENT_SIZE + 32;
 /** Protected bytes per Upload Part's worth of plaintext. */
 const PROTECTED_BLOCK_SIZE = (UPLOAD_PART_SIZE / SEGMENT_SIZE) * SEALED_SEGMENT_SIZE;
 /** The shortest File Password, in characters. */
-export const MIN_FILE_PASSWORD = 10;
+export const MIN_FILE_PASSWORD = 8;
 
 // No 0/O, 1/l/I: a generated File Password is often read off a screen and typed.
 const PASSWORD_ALPHABET = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-/** A random File Password: 20 characters in groups of four, about 116 bits. */
+/** A random File Password: 12 characters in groups of four, about 70 bits. */
 export function generateFilePassword(): string {
   const chars: string[] = [];
-  while (chars.length < 20) {
+  while (chars.length < 12) {
     for (const byte of crypto.getRandomValues(new Uint8Array(32))) {
       // Bytes past the last whole multiple of the alphabet would favour its first letters.
-      if (byte < 256 - (256 % PASSWORD_ALPHABET.length) && chars.length < 20) chars.push(PASSWORD_ALPHABET[byte % PASSWORD_ALPHABET.length]);
+      if (byte < 256 - (256 % PASSWORD_ALPHABET.length) && chars.length < 12) chars.push(PASSWORD_ALPHABET[byte % PASSWORD_ALPHABET.length]);
     }
   }
   return chars.join("").match(/.{4}/g)!.join("-");
