@@ -10,7 +10,7 @@ import (
 // UploadPartSize is how much plaintext the browser puts in each Upload Part,
 // well under the 100 MB request limit of the reverse proxy (ADR-0006) once
 // sealed.
-const UploadPartSize = 8 << 20
+const UploadPartSize = 16 << 20
 
 // transportEpoch fills the header's Master Key epoch. Transport objects are
 // never stored, so they belong to no epoch.
