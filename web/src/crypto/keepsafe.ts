@@ -1,28 +1,9 @@
 // The browser's encryption: the Gateway's own Go code (cmd/keepsafe-wasm),
 // compiled to WebAssembly, so Cloudflare only ever sees ciphertext
 // (ADR-0006). This module only gives it types and reads files in Parts.
-import "./wasm_exec.js";
-
-// Defined by wasm_exec.js, which ships with the Go toolchain.
-declare class Go {
-  importObject: WebAssembly.Imports;
-  run(instance: WebAssembly.Instance): Promise<void>;
-}
-
-// What cmd/keepsafe-wasm sets on globalThis. Failures come back as Errors.
-interface Wasm {
-  fingerprint(publicKey: Uint8Array): string | Error;
-  wrapSessionSecret(transportKey: Uint8Array, sessionSecret: Uint8Array, identity: string): Uint8Array<ArrayBuffer> | Error;
-  wrapRecoveryPhrase(unlockKey: Uint8Array, phrase: string, identity: string): Uint8Array<ArrayBuffer> | Error;
-  protectHeader(): Uint8Array<ArrayBuffer> | Error;
-  protectKey(password: string, header: Uint8Array): Uint8Array<ArrayBuffer> | Error;
-  protectSeal(key: Uint8Array, header: Uint8Array, firstSegment: number, plaintext: Uint8Array, final: boolean): Uint8Array<ArrayBuffer> | Error;
-  protectOpen(key: Uint8Array, header: Uint8Array, firstSegment: number, sealed: Uint8Array, final: boolean): Uint8Array<ArrayBuffer> | Error;
-  sealUploadPart(sessionSecret: Uint8Array, uploadID: string, offset: number, plaintext: Uint8Array): Uint8Array<ArrayBuffer> | Error;
-  openDownload(sessionSecret: Uint8Array, path: string, versionID: string, rangeStart: number, sealed: Uint8Array): Uint8Array<ArrayBuffer> | Error;
-  sealRequest(sessionSecret: Uint8Array, requestID: string, method: string, path: string, plaintext: Uint8Array): Uint8Array<ArrayBuffer> | Error;
-  openResponse(sessionSecret: Uint8Array, requestID: string, method: string, path: string, sealed: Uint8Array): Uint8Array<ArrayBuffer> | Error;
-}
+// The module runs in a Web Worker (worker.ts), so deriving a File Password
+// key never blocks the page (#175).
+import type { Port, Wasm } from "./serve";
 
 /** Plaintext bytes per Upload Part; the same as transport.UploadPartSize. */
 export const UPLOAD_PART_SIZE = 8 << 20;
@@ -95,14 +76,35 @@ export interface UploadPart {
 }
 
 export class KeepsafeCrypto {
-  private constructor(private readonly wasm: Wasm) {}
+  private readonly pending = new Map<number, (result: unknown) => void>();
+  private nextID = 0;
 
-  /** Starts the WebAssembly module (public/keepsafe.wasm). */
-  static async load(module: BufferSource): Promise<KeepsafeCrypto> {
-    const go = new Go();
-    const { instance } = await WebAssembly.instantiate(module, go.importObject);
-    void go.run(instance); // settles only if the Go program exits; it sets keepsafeWasm before it waits
-    return new KeepsafeCrypto((globalThis as unknown as { keepsafeWasm: Wasm }).keepsafeWasm);
+  private constructor(private readonly port: Port) {
+    port.onmessage = ({ data: { id, result } }) => {
+      this.pending.get(id)!(result);
+      this.pending.delete(id);
+    };
+  }
+
+  /**
+   * Starts the WebAssembly module (public/keepsafe.wasm) in a Web Worker, or
+   * behind port, a channel whose other end is served (tests: Node has no Worker).
+   */
+  static async load(module: BufferSource, port: Port = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" })): Promise<KeepsafeCrypto> {
+    const keepsafe = new KeepsafeCrypto(port);
+    check(await keepsafe.send("load", [module]));
+    return keepsafe;
+  }
+
+  private send(name: string, args: unknown[]): Promise<unknown> {
+    const id = this.nextID++;
+    this.port.postMessage({ id, name, args }, []);
+    return new Promise((resolve) => this.pending.set(id, resolve));
+  }
+
+  /** Calls the WebAssembly function name in the worker; it throws what the function failed with. */
+  private async call<K extends keyof Wasm>(name: K, ...args: Parameters<Wasm[K]>): Promise<Exclude<ReturnType<Wasm[K]>, Error>> {
+    return check((await this.send(name, args)) as ReturnType<Wasm[K]>) as Exclude<ReturnType<Wasm[K]>, Error>;
   }
 
   /**
@@ -114,18 +116,18 @@ export class KeepsafeCrypto {
   }
 
   /** The short form of a public key that the Owner compares by eye and the browser pins. */
-  fingerprint(publicKey: Uint8Array): string {
-    return check(this.wasm.fingerprint(publicKey));
+  fingerprint(publicKey: Uint8Array): Promise<string> {
+    return this.call("fingerprint", publicKey);
   }
 
   /** Wraps the Session Secret to the Gateway's transport key, for the Owner's Access identity. */
-  wrapSessionSecret(transportKey: Uint8Array, sessionSecret: Uint8Array, identity: string): Uint8Array<ArrayBuffer> {
-    return check(this.wasm.wrapSessionSecret(transportKey, sessionSecret, identity));
+  wrapSessionSecret(transportKey: Uint8Array, sessionSecret: Uint8Array, identity: string): Promise<Uint8Array<ArrayBuffer>> {
+    return this.call("wrapSessionSecret", transportKey, sessionSecret, identity);
   }
 
   /** Wraps the Recovery Phrase to the Gateway's Unlock Key, for the Owner's Access identity (ADR-0008). */
-  wrapRecoveryPhrase(unlockKey: Uint8Array, phrase: string, identity: string): Uint8Array<ArrayBuffer> {
-    return check(this.wasm.wrapRecoveryPhrase(unlockKey, phrase, identity));
+  wrapRecoveryPhrase(unlockKey: Uint8Array, phrase: string, identity: string): Promise<Uint8Array<ArrayBuffer>> {
+    return this.call("wrapRecoveryPhrase", unlockKey, phrase, identity);
   }
 
   /**
@@ -136,18 +138,18 @@ export class KeepsafeCrypto {
   async *sealUploadParts(sessionSecret: Uint8Array, uploadID: string, file: Source, fromOffset = 0): AsyncGenerator<UploadPart> {
     for (let offset = fromOffset; offset < file.size; offset += UPLOAD_PART_SIZE) {
       const plaintext = new Uint8Array(await file.slice(offset, offset + UPLOAD_PART_SIZE).arrayBuffer());
-      yield { offset, sealed: check(this.wasm.sealUploadPart(sessionSecret, uploadID, offset, plaintext)) };
+      yield { offset, sealed: await this.call("sealUploadPart", sessionSecret, uploadID, offset, plaintext) };
     }
   }
 
   /** A fresh File Password header for a file about to be protected. */
-  newProtectedHeader(): Uint8Array<ArrayBuffer> {
-    return check(this.wasm.protectHeader());
+  newProtectedHeader(): Promise<Uint8Array<ArrayBuffer>> {
+    return this.call("protectHeader");
   }
 
-  /** Derives a protected file's key from its File Password (Argon2id; slow on purpose). */
-  protectedKey(password: string, header: Uint8Array): Uint8Array<ArrayBuffer> {
-    return check(this.wasm.protectKey(password, header));
+  /** Derives a protected file's key from its File Password (Argon2id, then scrypt for format 2; slow on purpose). */
+  protectedKey(password: string, header: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
+    return this.call("protectKey", password, header);
   }
 
   /**
@@ -162,16 +164,16 @@ export class KeepsafeCrypto {
     if (!Number.isInteger(firstBlock)) throw new Error("keepsafe: an offset between protected Parts");
     for (let block = firstBlock; block < blocks; block++) {
       const plaintext = new Uint8Array(await file.slice(block * UPLOAD_PART_SIZE, (block + 1) * UPLOAD_PART_SIZE).arrayBuffer());
-      const sealed = check(this.wasm.protectSeal(key, header, (block * UPLOAD_PART_SIZE) / SEGMENT_SIZE, plaintext, block === blocks - 1));
+      const sealed = await this.call("protectSeal", key, header, (block * UPLOAD_PART_SIZE) / SEGMENT_SIZE, plaintext, block === blocks - 1);
       const part = block === 0 ? concat(header, sealed) : sealed;
       const offset = block === 0 ? 0 : PROTECT_HEADER_SIZE + block * PROTECTED_BLOCK_SIZE;
-      yield { offset, sealed: check(this.wasm.sealUploadPart(sessionSecret, uploadID, offset, part)) };
+      yield { offset, sealed: await this.call("sealUploadPart", sessionSecret, uploadID, offset, part) };
     }
   }
 
   /** Opens protected segments fetched for protectedRange. */
-  openProtected(key: Uint8Array, header: Uint8Array, firstSegment: number, sealed: Uint8Array, final: boolean): Uint8Array<ArrayBuffer> {
-    return check(this.wasm.protectOpen(key, header, firstSegment, sealed, final));
+  openProtected(key: Uint8Array, header: Uint8Array, firstSegment: number, sealed: Uint8Array, final: boolean): Promise<Uint8Array<ArrayBuffer>> {
+    return this.call("protectOpen", key, header, firstSegment, sealed, final);
   }
 
   /**
@@ -179,8 +181,8 @@ export class KeepsafeCrypto {
    * rangeStart, requested at path. It throws if a byte was altered or the
    * response belongs to another request.
    */
-  openDownload(sessionSecret: Uint8Array, path: string, versionID: string, rangeStart: number, sealed: Uint8Array): Uint8Array<ArrayBuffer> {
-    return check(this.wasm.openDownload(sessionSecret, path, versionID, rangeStart, sealed));
+  openDownload(sessionSecret: Uint8Array, path: string, versionID: string, rangeStart: number, sealed: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
+    return this.call("openDownload", sessionSecret, path, versionID, rangeStart, sealed);
   }
 
   /**
@@ -192,13 +194,13 @@ export class KeepsafeCrypto {
   }
 
   /** Seals a request body for the Gateway, bound to its request ID, method and path. */
-  sealRequest(sessionSecret: Uint8Array, requestID: string, method: string, path: string, plaintext: Uint8Array): Uint8Array<ArrayBuffer> {
-    return check(this.wasm.sealRequest(sessionSecret, requestID, method, path, plaintext));
+  sealRequest(sessionSecret: Uint8Array, requestID: string, method: string, path: string, plaintext: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
+    return this.call("sealRequest", sessionSecret, requestID, method, path, plaintext);
   }
 
   /** Opens the Gateway's response body to the request with this ID, method and path. */
-  openResponse(sessionSecret: Uint8Array, requestID: string, method: string, path: string, sealed: Uint8Array): Uint8Array<ArrayBuffer> {
-    return check(this.wasm.openResponse(sessionSecret, requestID, method, path, sealed));
+  openResponse(sessionSecret: Uint8Array, requestID: string, method: string, path: string, sealed: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
+    return this.call("openResponse", sessionSecret, requestID, method, path, sealed);
   }
 }
 

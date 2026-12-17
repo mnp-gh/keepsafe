@@ -35,7 +35,7 @@ export function App() {
       if (basics.role === "none" || (locked && basics.role !== "owner")) return setState({ name: "ask-owner", locked });
       const key: PinnedKey = locked ? "unlock" : "transport";
       const keyBytes = await (locked ? gateway.unlockKey() : gateway.transportKey());
-      const fingerprint = basics.crypto.fingerprint(keyBytes);
+      const fingerprint = await basics.crypto.fingerprint(keyBytes);
       if (confirmed === key) pin(key, fingerprint);
       const check = checkPin(key, fingerprint);
       if (check === "first-use") return setState({ name: "confirm-pin", key, fingerprint, keyBytes });

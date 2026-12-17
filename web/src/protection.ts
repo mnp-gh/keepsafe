@@ -40,7 +40,7 @@ export function plaintext(session: Session, stored: Stored, protection?: Protect
         if (end <= start) return new ArrayBuffer(0);
         const range = protectedRange(start, end, size);
         const sealed = await readStored(session, stored, range.from, range.to);
-        const opened = session.crypto.openProtected(protection.key, protection.header, range.firstSegment, sealed, range.final);
+        const opened = await session.crypto.openProtected(protection.key, protection.header, range.firstSegment, sealed, range.final);
         return opened.slice(range.skip, range.skip + end - start).buffer;
       },
     }),
@@ -48,10 +48,10 @@ export function plaintext(session: Session, stored: Stored, protection?: Protect
 }
 
 /** Whether password opens the file whose header and first segment are given. */
-function tryPassword(session: Session, password: string, header: Uint8Array, first: Uint8Array, final: boolean): Protection | null {
+async function tryPassword(session: Session, password: string, header: Uint8Array, first: Uint8Array, final: boolean): Promise<Protection | null> {
   try {
-    const key = session.crypto.protectedKey(password, header);
-    session.crypto.openProtected(key, header, 0, first, final);
+    const key = await session.crypto.protectedKey(password, header);
+    await session.crypto.openProtected(key, header, 0, first, final);
     return { header, key };
   } catch {
     return null;
@@ -69,13 +69,13 @@ export async function unlockFile(session: Session, stored: Stored, ask: (wrong: 
   const first = start.slice(PROTECT_HEADER_SIZE);
   const final = stored.size <= PROTECT_HEADER_SIZE + SEALED_SEGMENT_SIZE;
   for (const password of remembered) {
-    const protection = tryPassword(session, password, header, first, final);
+    const protection = await tryPassword(session, password, header, first, final);
     if (protection) return protection;
   }
   for (let wrong = false; ; wrong = true) {
     const password = await ask(wrong);
     if (password === null) return null;
-    const protection = tryPassword(session, password, header, first, final);
+    const protection = await tryPassword(session, password, header, first, final);
     if (protection) {
       remember(password);
       return protection;
@@ -88,9 +88,9 @@ export function remember(password: string) {
 }
 
 /** A new File Password's protection for a file about to be uploaded. */
-export function protect(session: Session, password: string): Protection {
-  const header = session.crypto.newProtectedHeader();
-  const protection = { header, key: session.crypto.protectedKey(password, header) };
+export async function protect(session: Session, password: string): Promise<Protection> {
+  const header = await session.crypto.newProtectedHeader();
+  const protection = { header, key: await session.crypto.protectedKey(password, header) };
   remember(password);
   return protection;
 }
