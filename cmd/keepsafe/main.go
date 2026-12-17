@@ -244,7 +244,11 @@ func serve(cfg config.Config) error {
 	})
 
 	os.Remove(cfg.ControlSocketPath())
+	// data_dir is 0700 already; the umask also keeps the socket private
+	// between Listen and Chmod (#207).
+	umask := syscall.Umask(0o077)
 	control, err := net.Listen("unix", cfg.ControlSocketPath())
+	syscall.Umask(umask)
 	if err != nil {
 		return err
 	}

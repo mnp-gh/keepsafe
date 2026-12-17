@@ -47,6 +47,7 @@ type Table struct {
 }
 
 type upload struct {
+	owner       string     // the identity that started it; only it continues it (#207)
 	mu          sync.Mutex // one Part at a time
 	destination Destination
 	size        int64
@@ -59,18 +60,19 @@ func New() *Table {
 	return &Table{now: time.Now, uploads: map[string]*upload{}}
 }
 
-// Add starts an upload of size bytes into destination and returns its ID.
-func (table *Table) Add(destination Destination, size int64) string {
+// Add starts an upload of size bytes into destination for owner, an
+// identity, and returns its ID.
+func (table *Table) Add(destination Destination, size int64, owner string) string {
 	table.mu.Lock()
 	defer table.mu.Unlock()
 	id := rand.Text()
-	table.uploads[id] = &upload{destination: destination, size: size, lastPart: table.now()}
+	table.uploads[id] = &upload{owner: owner, destination: destination, size: size, lastPart: table.now()}
 	return id
 }
 
 // Offset is how many bytes of the upload have been written.
-func (table *Table) Offset(id string) (int64, error) {
-	upload, err := table.find(id)
+func (table *Table) Offset(id, owner string) (int64, error) {
+	upload, err := table.find(id, owner)
 	if err != nil {
 		return 0, err
 	}
@@ -86,8 +88,8 @@ func (table *Table) Offset(id string) (int64, error) {
 // where the upload has got to, as part yields them, and commits the upload
 // once it has all its bytes. It returns the new offset. A failed write or
 // commit deletes the upload; a Part that fails to read keeps what it yielded.
-func (table *Table) Write(id string, offset int64, part io.Reader, size int64) (int64, error) {
-	upload, err := table.find(id)
+func (table *Table) Write(id, owner string, offset int64, part io.Reader, size int64) (int64, error) {
+	upload, err := table.find(id, owner)
 	if err != nil {
 		return 0, err
 	}
@@ -180,10 +182,11 @@ func (table *Table) forget(id string) {
 	delete(table.uploads, id)
 }
 
-func (table *Table) find(id string) (*upload, error) {
+// find returns owner's upload id; another identity's is as unknown.
+func (table *Table) find(id, owner string) (*upload, error) {
 	table.mu.Lock()
 	defer table.mu.Unlock()
-	if upload := table.uploads[id]; upload != nil {
+	if upload := table.uploads[id]; upload != nil && upload.owner == owner {
 		return upload, nil
 	}
 	return nil, ErrNotFound
