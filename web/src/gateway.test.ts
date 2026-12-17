@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { KeepsafeCrypto, UPLOAD_PART_SIZE } from "./crypto/keepsafe";
+import { serve } from "./crypto/serve";
 import { Session } from "./gateway";
 import { plaintext, protect, unlockFile } from "./protection";
 
@@ -17,7 +18,7 @@ let privateKey: string;
 let publicKey: Uint8Array<ArrayBuffer>;
 
 beforeAll(async () => {
-  crypto = await KeepsafeCrypto.load(readFileSync(join(repo, "web/public/keepsafe.wasm")));
+  crypto = await KeepsafeCrypto.load(readFileSync(join(repo, "web/public/keepsafe.wasm")), channel());
   peerBinary = join(mkdtempSync(join(tmpdir(), "keepsafe-peer-")), "peer");
   execFileSync("go", ["build", "-o", peerBinary, "./internal/transport/testdata/peer"], { cwd: repo });
   const [privateHex, publicHex] = new TextDecoder().decode(peer(["keypair"])).trim().split("\n");
@@ -26,6 +27,13 @@ beforeAll(async () => {
 }, 120_000);
 
 afterEach(() => vi.unstubAllGlobals());
+
+/** Node has no Web Worker, so the wasm is served in-process over a MessageChannel. */
+function channel() {
+  const { port1, port2 } = new MessageChannel();
+  serve(port2);
+  return port1;
+}
 
 function peer(args: (string | number)[], input: Uint8Array = new Uint8Array()): Uint8Array<ArrayBuffer> {
   return new Uint8Array(execFileSync(peerBinary, args.map(String), { input, maxBuffer: 64 << 20 }));
@@ -124,7 +132,7 @@ describe("Session", () => {
     });
     const session = newSession();
     await session.open();
-    const protection = protect(session, "a long File Password");
+    const protection = await protect(session, "a long File Password");
     await session.upload(new Blob([file]), { parent: "", name: "a.bin", size: 0, on_clash: "", protected: true }, () => {}, protection);
 
     const version = { entry: "e1", version: "v1", size: stored.length };

@@ -7,13 +7,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { KeepsafeCrypto, PROTECT_HEADER_SIZE, generateFilePassword, UPLOAD_PART_SIZE, protectedRange, protectedSize, type UploadPart } from "./keepsafe";
+import { serve } from "./serve";
 
 const repo = join(import.meta.dirname, "../../..");
 let keepsafe: KeepsafeCrypto;
 let peerBinary: string;
 
 beforeAll(async () => {
-  keepsafe = await KeepsafeCrypto.load(readFileSync(join(repo, "web/public/keepsafe.wasm")));
+  keepsafe = await KeepsafeCrypto.load(readFileSync(join(repo, "web/public/keepsafe.wasm")), channel());
   peerBinary = join(mkdtempSync(join(tmpdir(), "keepsafe-peer-")), "peer");
   execFileSync("go", ["build", "-o", peerBinary, "./internal/transport/testdata/peer"], { cwd: repo });
 }, 120_000);
@@ -24,6 +25,13 @@ function peer(args: (string | number)[], input: Uint8Array = new Uint8Array()): 
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 
+/** Node has no Web Worker, so the wasm is served in-process over a MessageChannel. */
+function channel() {
+  const { port1, port2 } = new MessageChannel();
+  serve(port2);
+  return port1;
+}
+
 describe("Session Secret", () => {
   it("is 32 random bytes", () => {
     const [a, b] = [keepsafe.newSessionSecret(), keepsafe.newSessionSecret()];
@@ -31,25 +39,25 @@ describe("Session Secret", () => {
     expect(hex(a)).not.toBe(hex(b));
   });
 
-  it("unwraps on the Gateway only for the identity it was wrapped for", () => {
+  it("unwraps on the Gateway only for the identity it was wrapped for", async () => {
     const [privateKey, publicKey] = new TextDecoder().decode(peer(["keypair"])).trim().split("\n");
     const secret = keepsafe.newSessionSecret();
-    const wrapped = keepsafe.wrapSessionSecret(Buffer.from(publicKey, "hex"), secret, "owner@example.com");
+    const wrapped = await keepsafe.wrapSessionSecret(Buffer.from(publicKey, "hex"), secret, "owner@example.com");
 
     expect(hex(peer(["unwrap-session-secret", privateKey, "owner@example.com"], wrapped))).toBe(hex(secret));
     expect(() => peer(["unwrap-session-secret", privateKey, "someone@example.com"], wrapped)).toThrow();
   });
 
-  it("refuses a public key that isn't one", () => {
-    expect(() => keepsafe.wrapSessionSecret(new Uint8Array(10), keepsafe.newSessionSecret(), "owner@example.com")).toThrow();
+  it("refuses a public key that isn't one", async () => {
+    await expect(keepsafe.wrapSessionSecret(new Uint8Array(10), keepsafe.newSessionSecret(), "owner@example.com")).rejects.toThrow();
   });
 });
 
 describe("Recovery Phrase", () => {
-  it("unwraps with the Unlock Key only for the identity it was wrapped for, and never as a Session Secret", () => {
+  it("unwraps with the Unlock Key only for the identity it was wrapped for, and never as a Session Secret", async () => {
     const [privateKey, publicKey] = new TextDecoder().decode(peer(["keypair"])).trim().split("\n");
     const phrase = "abandon ability able about above absent";
-    const wrapped = keepsafe.wrapRecoveryPhrase(Buffer.from(publicKey, "hex"), phrase, "owner@example.com");
+    const wrapped = await keepsafe.wrapRecoveryPhrase(Buffer.from(publicKey, "hex"), phrase, "owner@example.com");
 
     expect(new TextDecoder().decode(peer(["unwrap-recovery-phrase", privateKey, "owner@example.com"], wrapped))).toBe(phrase);
     expect(() => peer(["unwrap-recovery-phrase", privateKey, "someone@example.com"], wrapped)).toThrow();
@@ -58,10 +66,10 @@ describe("Recovery Phrase", () => {
 });
 
 describe("fingerprint", () => {
-  it("is the first 128 bits of SHA-256, in groups of four", () => {
+  it("is the first 128 bits of SHA-256, in groups of four", async () => {
     const key = new Uint8Array([1, 2, 3]);
     const digits = createHash("sha256").update(key).digest("hex").slice(0, 32);
-    expect(keepsafe.fingerprint(key)).toBe(digits.match(/.{4}/g)!.join("-"));
+    expect(await keepsafe.fingerprint(key)).toBe(digits.match(/.{4}/g)!.join("-"));
   });
 });
 
@@ -96,8 +104,8 @@ describe("File Password", () => {
 
   it("protects a file in Upload Parts that the Gateway's Go code opens, and resumes between Parts", async () => {
     const secret = keepsafe.newSessionSecret();
-    const header = keepsafe.newProtectedHeader();
-    const key = keepsafe.protectedKey(password, header);
+    const header = await keepsafe.newProtectedHeader();
+    const key = await keepsafe.protectedKey(password, header);
     const parts: UploadPart[] = [];
     for await (const part of keepsafe.sealProtectedParts(secret, "u1", new Blob([file]), key, header)) parts.push(part);
     const protectedFile = Buffer.concat(parts.map((part) => peer(["open-upload-part", hex(secret), "u1", part.offset], part.sealed)));
@@ -111,19 +119,19 @@ describe("File Password", () => {
     expect(resumed.map((part) => part.offset)).toEqual([parts[1].offset]);
   });
 
-  it("opens any range of a file the Go code protected", () => {
+  it("opens any range of a file the Go code protected", async () => {
     const protectedFile = peer(["seal-protected", password], file);
     const header = protectedFile.subarray(0, PROTECT_HEADER_SIZE);
-    const key = keepsafe.protectedKey(password, header);
+    const key = await keepsafe.protectedKey(password, header);
     for (const [start, end] of [[0, 10], [65_530, 65_540], [UPLOAD_PART_SIZE, file.length]]) {
       const range = protectedRange(start, end, file.length);
-      const opened = keepsafe.openProtected(key, header, range.firstSegment, protectedFile.subarray(range.from, range.to), range.final);
+      const opened = await keepsafe.openProtected(key, header, range.firstSegment, protectedFile.subarray(range.from, range.to), range.final);
       expect(hex(opened.subarray(range.skip, range.skip + end - start))).toBe(hex(file.subarray(start, end)));
     }
   });
 
-  it("refuses a File Password under 10 characters", () => {
-    expect(() => keepsafe.protectedKey("too short", keepsafe.newProtectedHeader())).toThrow();
+  it("refuses a File Password under 10 characters", async () => {
+    await expect(keepsafe.protectedKey("too short", await keepsafe.newProtectedHeader())).rejects.toThrow();
   });
 });
 
@@ -132,32 +140,32 @@ describe("downloads", () => {
   const content = new TextEncoder().encode("a range of a Version ".repeat(10_000));
   const sealed = () => peer(["seal-download", hex(secret), "/versions/v1", "v1", 4096], content);
 
-  it("open what the Gateway sealed", () => {
-    expect(hex(keepsafe.openDownload(secret, "/versions/v1", "v1", 4096, sealed()))).toBe(hex(content));
+  it("open what the Gateway sealed", async () => {
+    expect(hex(await keepsafe.openDownload(secret, "/versions/v1", "v1", 4096, sealed()))).toBe(hex(content));
   });
 
-  it("refuse another request's response, or one altered in transit", () => {
+  it("refuse another request's response, or one altered in transit", async () => {
     const response = sealed();
-    expect(() => keepsafe.openDownload(secret, "/versions/v2", "v1", 4096, response)).toThrow();
-    expect(() => keepsafe.openDownload(secret, "/versions/v1", "v1", 0, response)).toThrow();
+    await expect(keepsafe.openDownload(secret, "/versions/v2", "v1", 4096, response)).rejects.toThrow();
+    await expect(keepsafe.openDownload(secret, "/versions/v1", "v1", 0, response)).rejects.toThrow();
     response[response.length - 1] ^= 1;
-    expect(() => keepsafe.openDownload(secret, "/versions/v1", "v1", 4096, response)).toThrow();
+    await expect(keepsafe.openDownload(secret, "/versions/v1", "v1", 4096, response)).rejects.toThrow();
   });
 });
 
 describe("request and response bodies", () => {
-  it("open on the other side only for their request", () => {
+  it("open on the other side only for their request", async () => {
     const secret = keepsafe.newSessionSecret();
     const requestID = keepsafe.newRequestID();
     const body = new TextEncoder().encode('{"name":"report.pdf"}');
 
-    const sealed = keepsafe.sealRequest(secret, requestID, "POST", "/uploads", body);
+    const sealed = await keepsafe.sealRequest(secret, requestID, "POST", "/uploads", body);
     expect(hex(peer(["open-request", hex(secret), requestID, "POST", "/uploads"], sealed))).toBe(hex(body));
     expect(() => peer(["open-request", hex(secret), requestID, "POST", "/trash"], sealed)).toThrow();
 
     const response = peer(["seal-response", hex(secret), requestID, "POST", "/uploads"], body);
-    expect(hex(keepsafe.openResponse(secret, requestID, "POST", "/uploads", response))).toBe(hex(body));
-    expect(() => keepsafe.openResponse(secret, keepsafe.newRequestID(), "POST", "/uploads", response)).toThrow();
+    expect(hex(await keepsafe.openResponse(secret, requestID, "POST", "/uploads", response))).toBe(hex(body));
+    await expect(keepsafe.openResponse(secret, keepsafe.newRequestID(), "POST", "/uploads", response)).rejects.toThrow();
   });
 });
 

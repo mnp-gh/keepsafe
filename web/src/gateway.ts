@@ -75,7 +75,7 @@ export const normalizePhrase = (phrase: string) => phrase.trim().toLowerCase().s
 
 /** Unlocks with the Recovery Phrase, wrapped to the pinned Unlock Key. */
 export async function unlock({ crypto, identity, csrf }: Basics, key: Uint8Array, phrase: string): Promise<void> {
-  const wrapped = crypto.wrapRecoveryPhrase(key, normalizePhrase(phrase), identity);
+  const wrapped = await crypto.wrapRecoveryPhrase(key, normalizePhrase(phrase), identity);
   await check(await fetch("/unlock", { method: "POST", headers: { "X-CSRF-Token": csrf }, body: wrapped }));
 }
 
@@ -213,7 +213,7 @@ export class Session {
 
   async open(): Promise<void> {
     const { crypto, identity } = this.basics;
-    const wrapped = crypto.wrapSessionSecret(this.transportKey, this.secret, identity);
+    const wrapped = await crypto.wrapSessionSecret(this.transportKey, this.secret, identity);
     this.shared.id = await (await check(await fetch("/session", { method: "POST", headers: this.headers(), body: wrapped }))).text();
   }
 
@@ -242,25 +242,25 @@ export class Session {
     const { crypto } = this.basics;
     const path = this.prefix + route;
     let requestID = "";
-    const response = await this.send(() => {
+    const response = await this.send(async () => {
       requestID = crypto.newRequestID();
       const plaintext = new TextEncoder().encode(body === undefined ? "" : JSON.stringify(body));
       return fetch(path, {
         method,
         headers: this.headers({ "X-Keepsafe-Request": requestID }),
-        body: method === "GET" ? undefined : crypto.sealRequest(this.secret, requestID, method, path, plaintext),
+        body: method === "GET" ? undefined : await crypto.sealRequest(this.secret, requestID, method, path, plaintext),
       });
     });
     if (response.status === 204) return null;
     const sealed = new Uint8Array(await response.arrayBuffer());
-    return JSON.parse(new TextDecoder().decode(crypto.openResponse(this.secret, requestID, method, path, sealed)));
+    return JSON.parse(new TextDecoder().decode(await crypto.openResponse(this.secret, requestID, method, path, sealed)));
   }
 
   /** A Version's thumbnail, as a JPEG. */
   async thumbnail(entry: string, version: string): Promise<Uint8Array<ArrayBuffer>> {
     const path = `${this.prefix}/entries/${entry}/versions/${version}/thumbnail`;
     const sealed = new Uint8Array(await (await this.send(() => fetch(path, { headers: this.headers() }))).arrayBuffer());
-    return this.basics.crypto.openDownload(this.secret, path, version, 0, sealed);
+    return await this.basics.crypto.openDownload(this.secret, path, version, 0, sealed);
   }
 
   /** Every page of a listing: a folder's children ("root" is the space's root), or the Trash. */
@@ -323,7 +323,7 @@ export class Session {
     const response = await this.send(() => fetch(path, { headers: this.headers({ Range: range }) }));
     const size = Number(response.headers.get("X-Keepsafe-Range")?.split("/")[1] ?? 0);
     const sealed = new Uint8Array(await response.arrayBuffer());
-    return { data: this.basics.crypto.openDownload(this.secret, path, version, start, sealed), size };
+    return { data: await this.basics.crypto.openDownload(this.secret, path, version, start, sealed), size };
   }
 }
 

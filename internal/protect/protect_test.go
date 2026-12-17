@@ -2,7 +2,10 @@ package protect
 
 import (
 	"bytes"
+	"encoding/binary"
 	"testing"
+
+	"golang.org/x/crypto/argon2"
 
 	"keepsafe/internal/seal"
 )
@@ -49,6 +52,27 @@ func TestKeyRefuses(t *testing.T) {
 	}
 	if _, err := Key("long enough password", []byte("not a header")); err != ErrNotProtected {
 		t.Errorf("not a header: %v", err)
+	}
+	for _, forge := range []struct {
+		at    int
+		value byte
+	}{{11, 0}, {11, 22}, {11, 19}, {12, 0}, {13, 0}, {13, 17}} { // log2 N, r, p; N=2^19 with r=8 is 512 MiB
+		forged := bytes.Clone(header)
+		forged[forge.at] = forge.value
+		if _, err := Key("long enough password", forged); err != ErrNotProtected {
+			t.Errorf("header[%d] = %d: %v", forge.at, forge.value, err)
+		}
+	}
+}
+
+func TestKeyOpensFormat1(t *testing.T) {
+	header := bytes.Clone(NewHeader())
+	header[4] = 1
+	copy(header[9:14], binary.BigEndian.AppendUint32(nil, passes))
+	header[13] = lanes
+	want := argon2.IDKey([]byte("correct horse battery"), header[14:prefixSize], passes, memoryKiB, lanes, seal.KeySize)
+	if got, err := Key("correct horse battery", header); err != nil || !bytes.Equal(got, want) {
+		t.Errorf("format 1 key: %v", err)
 	}
 }
 

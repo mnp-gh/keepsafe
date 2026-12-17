@@ -226,7 +226,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
         if (change !== "remove") {
           const given = await askPassword("set", entry.name);
           if (!given) return;
-          protection = protect(session, given);
+          protection = await protect(session, given);
         }
         const size = protection ? protectedSize(source.size) : source.size;
         await each([entry], [], async () => {
@@ -257,7 +257,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
     let done = 0;
     await each(files, ["replace", "keep_both", "skip"], async (file, onClash) => {
       // Every protected file gets its own header and salt, so its keys are its own.
-      const protection = password ? protect(session, password) : undefined;
+      const protection = password ? await protect(session, password) : undefined;
       const size = protection ? protectedSize(file.size) : file.size;
       setUpload({ name: file.name, sent: 0, size, left: files.length - done });
       const thumbnail = protection ? undefined : await makeThumbnail(file);
