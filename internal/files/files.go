@@ -17,6 +17,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"keepsafe/internal/content"
@@ -29,7 +30,11 @@ import (
 	"keepsafe/internal/storage"
 )
 
-const (
+// stuckAfter is how many failures in a row set a Version aside (#199).
+const stuckAfter = 3
+
+// Variables, so tests can shorten them.
+var (
 	firstRetry = time.Second
 	maxRetry   = 5 * time.Minute
 )
@@ -50,7 +55,12 @@ type Files struct {
 	mu      sync.Mutex // a Staged file is not edited while Storing records it
 	drive   *drive.Drive
 	staging *staging.Staging
+	stuck   atomic.Int64 // Versions Run has set aside
 }
+
+// Stuck is how many Staged Versions Storing has set aside after failing
+// stuckAfter times in a row.
+func (files *Files) Stuck() int { return int(files.stuck.Load()) }
 
 func New(opened *drive.Drive, staged *staging.Staging) *Files {
 	return &Files{drive: opened, staging: staged}
@@ -173,35 +183,91 @@ func (files *Files) Delete(ctx context.Context, id journal.EntryID) error {
 }
 
 // Run Stores Staged Versions one at a time, oldest first, until ctx ends.
-// When Storing fails it tries the same Version again after 1s, then 2s, 4s
-// and so on, up to 5 minutes.
+// When Storing fails it waits 1s, then 2s, 4s and so on up to 5 minutes
+// before the next try, until one succeeds. A Version that fails stuckAfter
+// times in a row is set aside and tried again every 5 minutes, so the others
+// don't wait behind it (#199); the later Versions of its own Entry still do,
+// so an Entry's Versions are recorded in order.
 func (files *Files) Run(ctx context.Context) {
 	wait := firstRetry
+	failures := map[string]int{}
+	aside := map[string]time.Time{} // when to try each set-aside Version again
 	for {
 		versions := files.staging.Versions()
-		if len(versions) == 0 {
+		forgetGone(versions, failures, aside)
+		files.stuck.Store(int64(len(aside)))
+		version, retry, ok := next(versions, aside, time.Now())
+		if !ok {
+			var retried <-chan time.Time
+			if !retry.IsZero() {
+				retried = time.After(time.Until(retry))
+			}
 			select {
 			case <-ctx.Done():
 				return
 			case <-files.staging.Ready():
+			case <-retried:
 			}
 			continue
 		}
-		err := files.store(ctx, versions[0])
+		err := files.store(ctx, version)
 		if err == nil {
+			delete(failures, version.ID)
+			delete(aside, version.ID)
 			wait = firstRetry
 			continue
 		}
 		if ctx.Err() != nil {
 			return
 		}
-		log.Printf("Storing Version %s: %v", versions[0].ID, err)
+		failures[version.ID]++
+		log.Printf("Storing Version %s: %v", version.ID, err)
+		if failures[version.ID] >= stuckAfter {
+			log.Printf("Storing Version %s failed %d times in a row; trying the others first", version.ID, failures[version.ID])
+			aside[version.ID] = time.Now().Add(maxRetry)
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
 		}
 		wait = min(2*wait, maxRetry)
+	}
+}
+
+// next is the oldest Version to Store now: not set aside until after now,
+// and not behind a set-aside Version of its Entry. Otherwise it is false,
+// with when the first set-aside Version is due, if any.
+func next(versions []staging.Version, aside map[string]time.Time, now time.Time) (staging.Version, time.Time, bool) {
+	waiting := map[journal.EntryID]bool{}
+	var due time.Time
+	for _, version := range versions {
+		if waiting[version.Entry] {
+			continue
+		}
+		if at, ok := aside[version.ID]; ok && now.Before(at) {
+			waiting[version.Entry] = true
+			if due.IsZero() || at.Before(due) {
+				due = at
+			}
+			continue
+		}
+		return version, time.Time{}, true
+	}
+	return staging.Version{}, due, false
+}
+
+// forgetGone drops the counts of Versions no longer Staged.
+func forgetGone(versions []staging.Version, failures map[string]int, aside map[string]time.Time) {
+	staged := map[string]bool{}
+	for _, version := range versions {
+		staged[version.ID] = true
+	}
+	for id := range failures {
+		if !staged[id] {
+			delete(failures, id)
+			delete(aside, id)
+		}
 	}
 }
 

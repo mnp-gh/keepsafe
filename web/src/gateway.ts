@@ -45,6 +45,8 @@ export interface Status {
   index: string;
   /** "off", "connecting", "up to date", "N behind" or an error (ADR-0011). */
   mirror: string;
+  /** Staged Versions that keep failing to Store, set aside so others go first (#199). */
+  stuck: number;
 }
 
 export const status = async (): Promise<Status> => JSON.parse(await text("/status"));

@@ -190,7 +190,7 @@ type lockingHandlers struct{ vault Locking }
 
 func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 	status := h.vault.Status()
-	state := map[string]string{"state": "unlocked", "storage": status.Storage, "index": status.Index, "mirror": status.Mirror}
+	state := map[string]any{"state": "unlocked", "storage": status.Storage, "index": status.Index, "mirror": status.Mirror, "stuck": status.Stuck}
 	if status.Locked {
 		state["state"] = "locked"
 	}

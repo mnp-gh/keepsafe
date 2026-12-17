@@ -151,12 +151,20 @@ type Status struct {
 	Storage string // the Storage Backend connection
 	Index   string
 	Mirror  string
+	Stuck   int // Staged Versions Storing has set aside, drive and Compartments (#199)
 }
 
 func (vault *Vault) Status() Status {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
-	return Status{Locked: vault.key == nil, Storage: vault.connection, Index: vault.index, Mirror: vault.mirror}
+	status := Status{Locked: vault.key == nil, Storage: vault.connection, Index: vault.index, Mirror: vault.mirror}
+	if vault.files != nil {
+		status.Stuck = vault.files.Stuck()
+	}
+	for _, each := range vault.compartments {
+		status.Stuck += each.files.Stuck()
+	}
+	return status
 }
 
 // TransportPublicKey is the key browsers wrap their Session Secret to

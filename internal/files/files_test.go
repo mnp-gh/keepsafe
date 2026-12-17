@@ -3,6 +3,8 @@ package files
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -254,6 +256,53 @@ func TestRunStoresOldestFirst(t *testing.T) {
 	b, _ := f.drive.Index.Entry(second)
 	if len(a.Versions) != 1 || len(b.Versions) != 1 || a.Versions[0].Added.After(b.Versions[0].Added) {
 		t.Errorf("first %+v, second %+v", a.Versions, b.Versions)
+	}
+}
+
+func TestAVersionThatKeepsFailingIsSetAside(t *testing.T) {
+	firstRetry, maxRetry = time.Millisecond, time.Hour
+	t.Cleanup(func() { firstRetry, maxRetry = time.Second, 5*time.Minute })
+	f := newFiles(t)
+	broken := f.newFile(t, "", "broken", "1")
+	if err := os.RemoveAll(filepath.Join(f.dir, f.staging.Versions()[0].ID)); err != nil {
+		t.Fatal(err)
+	}
+	fine := f.newFile(t, "", "fine", "2")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go f.Run(ctx)
+	deadline := time.Now().Add(5 * time.Second)
+	for f.Stuck() != 1 || len(f.staging.Versions()) != 1 {
+		if time.Now().After(deadline) {
+			t.Fatalf("stuck %d, Staged %d", f.Stuck(), len(f.staging.Versions()))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, ok := f.drive.Index.Entry(fine); !ok {
+		t.Error("the Version behind the broken one was not Stored")
+	}
+	if _, ok := f.drive.Index.Entry(broken); ok {
+		t.Error("the broken Version was recorded")
+	}
+}
+
+func TestNextKeepsAnEntrysVersionsInOrder(t *testing.T) {
+	now := time.Now()
+	versions := []staging.Version{
+		{Version: content.Version{ID: "a1"}, Entry: "a"},
+		{Version: content.Version{ID: "a2"}, Entry: "a"},
+		{Version: content.Version{ID: "b1"}, Entry: "b"},
+	}
+	aside := map[string]time.Time{"a1": now.Add(time.Minute)}
+	if version, _, ok := next(versions, aside, now); !ok || version.ID != "b1" {
+		t.Errorf("next = %q, %v; want b1, past both of a's", version.ID, ok)
+	}
+	if _, due, ok := next(versions[:2], aside, now); ok || !due.Equal(now.Add(time.Minute)) {
+		t.Errorf("only a's: ok %v, due %v", ok, due)
+	}
+	if version, _, ok := next(versions, aside, now.Add(2*time.Minute)); !ok || version.ID != "a1" {
+		t.Errorf("once due: %q, %v", version.ID, ok)
 	}
 }
 
