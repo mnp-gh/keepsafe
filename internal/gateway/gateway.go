@@ -188,11 +188,16 @@ func ControlHandler(v Locking) http.Handler {
 
 type lockingHandlers struct{ vault Locking }
 
+// status answers the Gateway's state; only the Owner also sees the Storage
+// Backend, Index and Mirror, which name accounts and carry raw errors (#202).
 func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 	status := h.vault.Status()
-	state := map[string]any{"state": "unlocked", "storage": status.Storage, "index": status.Index, "mirror": status.Mirror, "stuck": status.Stuck}
+	state := map[string]any{"state": "unlocked"}
 	if status.Locked {
 		state["state"] = "locked"
+	}
+	if auth.IsOwner(r) {
+		state["storage"], state["index"], state["mirror"], state["stuck"] = status.Storage, status.Index, status.Mirror, status.Stuck
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(state)

@@ -417,3 +417,25 @@ func TestUnlockPasskeyIsServedLockedAndChangedSealed(t *testing.T) {
 		t.Errorf("remove = %d", rec.Code)
 	}
 }
+
+func TestOnlyTheOwnerSeesStorageDetails(t *testing.T) {
+	v := &fakeVault{status: vault.Status{Storage: "connected as @someone", Index: "ready", Mirror: "up to date"}}
+	for email, want := range map[string]string{
+		owner:                  `{"index":"ready","mirror":"up to date","state":"unlocked","storage":"connected as @someone","stuck":0}`,
+		guest:                  `{"state":"unlocked"}`,
+		"stranger@example.com": `{"state":"unlocked"}`,
+	} {
+		rec := serveAs(email, Handler(v, app), httptest.NewRequest("GET", "/status", nil))
+		if got := strings.TrimSpace(rec.Body.String()); got != want {
+			t.Errorf("%s: /status = %s", email, got)
+		}
+	}
+
+	failing := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fail(w, r, errors.New("bucket keepsafe-x: denied")) })
+	if rec := serveAs(owner, failing, httptest.NewRequest("GET", "/", nil)); !strings.Contains(rec.Body.String(), "keepsafe-x") {
+		t.Errorf("the Owner's 502 = %q", rec.Body)
+	}
+	if rec := serveAs(guest, failing, httptest.NewRequest("GET", "/", nil)); rec.Code != http.StatusBadGateway || strings.Contains(rec.Body.String(), "keepsafe-x") {
+		t.Errorf("a Guest's 502 = %d %q", rec.Code, rec.Body)
+	}
+}

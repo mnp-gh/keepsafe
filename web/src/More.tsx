@@ -24,12 +24,16 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
       <dl className="facts">
         <dt>State</dt>
         <dd>{gateway.data ? (gateway.data.state === "locked" ? "Locked" : "Unlocked") : waiting}</dd>
-        <dt>Storage</dt>
-        <dd>{gateway.data?.storage ?? waiting}</dd>
-        <dt>Index</dt>
-        <dd>{gateway.data?.index ?? waiting}</dd>
-        <dt>Mirror</dt>
-        <dd>{gateway.data?.mirror ?? waiting}</dd>
+        {owner && (
+          <>
+            <dt>Storage</dt>
+            <dd>{gateway.data?.storage ?? waiting}</dd>
+            <dt>Index</dt>
+            <dd>{gateway.data?.index ?? waiting}</dd>
+            <dt>Mirror</dt>
+            <dd>{gateway.data?.mirror ?? waiting}</dd>
+          </>
+        )}
       </dl>
 
       {owner && <PasskeySection session={session} />}
