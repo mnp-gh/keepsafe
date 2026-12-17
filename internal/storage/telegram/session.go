@@ -7,6 +7,7 @@ import (
 
 	"github.com/gotd/td/session"
 
+	"keepsafe/internal/atomicfile"
 	"keepsafe/internal/keys"
 	"keepsafe/internal/seal"
 )
@@ -37,9 +38,5 @@ func (storage sealedSession) StoreSession(_ context.Context, data []byte) error 
 	if err != nil {
 		return err
 	}
-	temporary := storage.path + ".tmp"
-	if err := os.WriteFile(temporary, sealed, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(temporary, storage.path)
+	return atomicfile.Write(storage.path, sealed)
 }
