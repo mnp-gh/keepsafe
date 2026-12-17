@@ -159,11 +159,11 @@ func TestAppFilesServedLockedOrNot(t *testing.T) {
 		"/keepsafe.wasm":    "no-cache",
 		"/assets/app-1a.js": "public, max-age=31536000, immutable",
 	} {
-		rec := do(v, "GET", path, "")
+		rec := serve(WithHeaders(Handler(v, app)), httptest.NewRequest("GET", path, nil))
 		if rec.Code != 200 || rec.Header().Get("Cache-Control") != cache {
 			t.Errorf("%s = %d, Cache-Control %q", path, rec.Code, rec.Header().Get("Cache-Control"))
 		}
-		if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") || !strings.Contains(csp, "script-src 'self' 'wasm-unsafe-eval';") || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") || !strings.Contains(csp, "script-src 'self' 'wasm-unsafe-eval';") || !strings.Contains(csp, "form-action 'none'") || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
 			t.Errorf("%s headers %v", path, rec.Header())
 		}
 	}
@@ -441,5 +441,26 @@ func TestOnlyTheOwnerSeesStorageDetails(t *testing.T) {
 	}
 	if rec := serveAs(guest, failing, httptest.NewRequest("GET", "/", nil)); rec.Code != http.StatusBadGateway || strings.Contains(rec.Body.String(), "keepsafe-x") {
 		t.Errorf("a Guest's 502 = %d %q", rec.Code, rec.Body)
+	}
+}
+
+func TestEveryResponseCarriesTheSecurityHeaders(t *testing.T) {
+	v := &fakeVault{status: vault.Status{Locked: true}}
+	for _, path := range []string{"/status", "/files", "/assets/missing.js"} {
+		header := serve(WithHeaders(Handler(v, app)), httptest.NewRequest("GET", path, nil)).Header()
+		for name, want := range map[string]string{
+			"Content-Security-Policy":      apiCSP,
+			"X-Content-Type-Options":       "nosniff",
+			"Referrer-Policy":              "no-referrer",
+			"Cross-Origin-Opener-Policy":   "same-origin",
+			"Cross-Origin-Resource-Policy": "same-origin",
+		} {
+			if got := header.Get(name); got != want {
+				t.Errorf("%s: %s = %q", path, name, got)
+			}
+		}
+		if !strings.Contains(header.Get("Permissions-Policy"), "camera=(self)") {
+			t.Errorf("%s: Permissions-Policy = %q", path, header.Get("Permissions-Policy"))
+		}
 	}
 }

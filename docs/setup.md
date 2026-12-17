@@ -80,6 +80,7 @@ One-time, in the Cloudflare Zero Trust dashboard:
 1. Create a **Tunnel** and a public hostname that points at `http://<gateway>:8080`. Run `cloudflared` on the same private Docker network as the Gateway, with the tunnel token in its environment.
 2. Create a **self-hosted Access application** for that hostname, with one policy that allows your email and your Guests' emails (ADR-0010). The policy is the real gate: while Locked, the Gateway can't read the Guest lists, so it shows anyone the policy lets in that Keepsafe is locked.
 3. Copy the application's **AUD tag** into `auth.cloudflare.audience`, and your team domain (Settings, Custom Pages) into `auth.cloudflare.team_domain`.
+4. Turn on **HSTS** for the hostname (SSL/TLS, Edge Certificates: max-age 12 months, include subdomains). The Gateway doesn't send it itself (#205).
 
 Access is not the only check. The Gateway verifies the `Cf-Access-Jwt-Assertion` token on every request: its signature against your team's keys (fetched from `https://<team domain>/cdn-cgi/access/certs` and cached), its audience and its expiry. Anything else gets `403` before any other handler runs, including a request that reaches the Gateway's port without going through Cloudflare, or one that only sets an identity header. Only the email equal to `auth.owner` reaches the drive. A Guest of a Compartment reaches only sessions, the Compartment list and the Files API under `/compartments/{id}/` for their own Compartments, and anyone else only the app, `/status` and `/identity`.
 
