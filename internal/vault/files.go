@@ -54,13 +54,14 @@ func (vault *Vault) OpenSession(wrapped []byte, email string, expires time.Time)
 	return sessions.Open(transportKey, wrapped, email, expires)
 }
 
-// EndSession is logout. Ending a session that is already gone does nothing.
-func (vault *Vault) EndSession(id string) {
+// EndSession is logout. Ending a session that is already gone, or that
+// isn't identity's, does nothing.
+func (vault *Vault) EndSession(id, identity string) {
 	vault.mu.Lock()
 	sessions := vault.sessions
 	vault.mu.Unlock()
 	if sessions != nil {
-		sessions.End(id)
+		sessions.End(id, identity)
 	}
 }
 

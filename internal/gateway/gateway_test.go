@@ -86,7 +86,7 @@ func (f *fakeVault) RemoveUnlockPasskey(request vault.Request) ([]byte, error) {
 func (f *fakeVault) OpenSession(wrapped []byte, email string, expires time.Time) (string, error) {
 	return f.sessionID, f.sessionErr
 }
-func (f *fakeVault) EndSession(id string) { f.ended = append(f.ended, id) }
+func (f *fakeVault) EndSession(id, identity string) { f.ended = append(f.ended, id+" "+identity) }
 func (f *fakeVault) Download(_ context.Context, request vault.DownloadRequest) (vault.Download, error) {
 	f.requested = request
 	return f.download, f.downloadErr
@@ -266,7 +266,7 @@ func TestSessionHandlers(t *testing.T) {
 
 	request := httptest.NewRequest("DELETE", "/session", nil)
 	request.Header.Set(sessionHeader, "abc")
-	if rec := serve(Handler(v, app), request); rec.Code != http.StatusNoContent || len(v.ended) != 1 || v.ended[0] != "abc" {
+	if rec := serve(Handler(v, app), request); rec.Code != http.StatusNoContent || len(v.ended) != 1 || v.ended[0] != "abc "+owner {
 		t.Errorf("end = %d, ended %v", rec.Code, v.ended)
 	}
 }

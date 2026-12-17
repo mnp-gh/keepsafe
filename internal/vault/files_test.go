@@ -149,7 +149,7 @@ func TestSessionsEndOnLogoutAndLock(t *testing.T) {
 	all := Range{Start: 0, End: -1}
 
 	loggedOut, _ := v.openSession(t)
-	v.EndSession(loggedOut)
+	v.EndSession(loggedOut, owner)
 	if _, err := v.download(t, loggedOut, "f", version, all); !errors.Is(err, ErrNoSession) {
 		t.Errorf("after logout: %v", err)
 	}

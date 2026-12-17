@@ -51,7 +51,7 @@ func (h sessionHandlers) open(w http.ResponseWriter, r *http.Request) {
 
 // end is logout. Ending a session that is already gone succeeds.
 func (h sessionHandlers) end(w http.ResponseWriter, r *http.Request) {
-	h.vault.EndSession(r.Header.Get(sessionHeader))
+	h.vault.EndSession(r.Header.Get(sessionHeader), auth.Verified(r).Email)
 	w.WriteHeader(http.StatusNoContent)
 }
 

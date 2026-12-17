@@ -41,7 +41,7 @@ type Locking interface {
 // Sessions is what the session handlers need.
 type Sessions interface {
 	OpenSession(wrapped []byte, email string, expires time.Time) (string, error)
-	EndSession(id string)
+	EndSession(id, identity string)
 }
 
 // Files is what the file handlers need.

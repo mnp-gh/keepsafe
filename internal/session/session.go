@@ -111,11 +111,14 @@ func (store *Store) Secret(id, identity string) ([]byte, error) {
 	return append([]byte(nil), store.slot(held.slot)...), nil
 }
 
-// End ends a session, as on logout. Ending an unknown one does nothing.
-func (store *Store) End(id string) {
+// End ends a session of identity's, as on logout. Ending an unknown one, or
+// another identity's, does nothing (#201).
+func (store *Store) End(id, identity string) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	store.end(id)
+	if held := store.sessions[id]; held != nil && held.identity == identity {
+		store.end(id)
+	}
 }
 
 // end wipes a session's slot. Callers hold mu.

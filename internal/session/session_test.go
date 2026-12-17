@@ -76,7 +76,11 @@ func TestOpenRefusesAWrongWrap(t *testing.T) {
 func TestEndWipesTheSlot(t *testing.T) {
 	f := newFixture(t)
 	id := f.open(t, 7)
-	f.store.End(id)
+	f.store.End(id, "guest@example.com")
+	if _, err := f.store.Secret(id, owner); err != nil {
+		t.Fatalf("another identity ended the session: %v", err)
+	}
+	f.store.End(id, owner)
 	if _, err := f.store.Secret(id, owner); !errors.Is(err, ErrNoSession) {
 		t.Errorf("ended session still open: %v", err)
 	}
