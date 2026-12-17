@@ -235,7 +235,7 @@ func (vault *Vault) CreateUpload(request Request) (Created, error) {
 	if body.Size == 0 {
 		err = staged.Commit()
 	} else {
-		id = session.uploads.Add(staged, body.Size)
+		id = session.uploads.Add(staged, body.Size, request.Email)
 	}
 	if err != nil {
 		return Created{}, err
@@ -260,15 +260,15 @@ func (vault *Vault) UploadOffset(request Request, uploadID string) (int64, error
 		return 0, err
 	}
 	clear(opened.secret)
-	return opened.uploads.Offset(uploadID)
+	return opened.uploads.Offset(uploadID, request.Email)
 }
 
 // UploadPart opens an Upload Part of sealedSize bytes sealed for the upload
-// at offset, by any session, and Stages its plaintext segment by segment as
-// it arrives; the session and upload are checked before any of it is read.
-// A Part that breaks off or fails to open partway keeps the segments that
-// opened before it. It returns the upload's new offset; the upload is
-// committed once it has all its bytes.
+// at offset, by any session of the identity that started it, and Stages its
+// plaintext segment by segment as it arrives; the session and upload are
+// checked before any of it is read. A Part that breaks off or fails to open
+// partway keeps the segments that opened before it. It returns the upload's
+// new offset; the upload is committed once it has all its bytes.
 func (vault *Vault) UploadPart(request Request, uploadID string, offset int64, sealed io.Reader, sealedSize int64) (int64, error) {
 	opened, err := vault.open(request)
 	if err != nil {
@@ -279,7 +279,7 @@ func (vault *Vault) UploadPart(request Request, uploadID string, offset int64, s
 	if err != nil {
 		return 0, ErrBadRequest
 	}
-	offset, err = opened.uploads.Write(uploadID, offset, part, part.Size())
+	offset, err = opened.uploads.Write(uploadID, request.Email, offset, part, part.Size())
 	if errors.Is(err, upload.ErrBadPart) {
 		return offset, fmt.Errorf("%w: %w", ErrBadRequest, err)
 	}

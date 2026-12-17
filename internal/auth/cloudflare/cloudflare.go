@@ -68,9 +68,10 @@ type Verifier struct {
 	fetch            KeyFetcher
 	now              func() time.Time
 
-	mu      sync.Mutex
-	keys    map[string]*rsa.PublicKey
-	fetched time.Time
+	mu       sync.Mutex
+	keys     map[string]*rsa.PublicKey
+	fetched  time.Time
+	fetching chan struct{} // closed when the fetch in progress ends; nil if none
 }
 
 // NewVerifier accepts tokens issued by teamDomain (such as
@@ -133,26 +134,46 @@ func (v *Verifier) Login(r *http.Request) (auth.Login, error) {
 }
 
 // key returns the signing key for kid, refetching when the cache is stale or
-// the key is unknown (a rotation), but at most once a minute.
+// the key is unknown (a rotation), but at most once a minute. The fetch runs
+// without the lock, so tokens whose key is cached don't wait for it (#207);
+// only callers that need it do, and one fetch runs at a time.
 func (v *Verifier) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	age := v.now().Sub(v.fetched)
-	if key, ok := v.keys[kid]; ok && age < keyTTL {
-		return key, nil
-	}
-	if age >= minRefetch {
+	for {
+		v.mu.Lock()
+		age := v.now().Sub(v.fetched)
+		key, ok := v.keys[kid]
+		if ok && age < keyTTL || age < minRefetch {
+			v.mu.Unlock()
+			if !ok {
+				return nil, errors.New("cloudflare: unknown signing key")
+			}
+			return key, nil
+		}
+		if fetching := v.fetching; fetching != nil {
+			v.mu.Unlock()
+			select {
+			case <-fetching:
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		done := make(chan struct{})
+		v.fetching = done
+		v.mu.Unlock()
+
 		keys, err := v.fetch(ctx)
+		v.mu.Lock()
+		if err == nil {
+			v.keys, v.fetched = keys, v.now()
+		}
+		v.fetching = nil
+		close(done)
+		v.mu.Unlock()
 		if err != nil {
 			return nil, fmt.Errorf("cloudflare: fetch keys: %w", err)
 		}
-		v.keys, v.fetched = keys, v.now()
 	}
-	key, ok := v.keys[kid]
-	if !ok {
-		return nil, errors.New("cloudflare: unknown signing key")
-	}
-	return key, nil
 }
 
 func decodePart(part string, into any) error {

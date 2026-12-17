@@ -225,3 +225,43 @@ func TestNewChecksItsConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestASlowKeyFetchHoldsUpOnlyThoseWhoNeedIt(t *testing.T) {
+	key := newKey(t)
+	release := make(chan struct{})
+	fetches := 0
+	v := NewVerifier(team, aud, func(ctx context.Context) (map[string]*rsa.PublicKey, error) {
+		if fetches++; fetches > 1 {
+			<-release // a slow fetch, set off by a token with an unknown kid
+		}
+		return map[string]*rsa.PublicKey{testKid: &key.PublicKey}, nil
+	})
+	now := time.Unix(baseTime, 0)
+	v.now = func() time.Time { return now }
+	if _, err := v.Login(request(mint(t, key, "RS256", testKid, nil))); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(2 * time.Minute) // past the refetch window, well inside the cache's
+
+	bogus := make(chan error, 1)
+	go func() {
+		_, err := v.Login(request(mint(t, key, "RS256", "bogus", nil)))
+		bogus <- err
+	}()
+	for {
+		v.mu.Lock()
+		started := v.fetching != nil
+		v.mu.Unlock()
+		if started {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if _, err := v.Login(request(mint(t, key, "RS256", testKid, nil))); err != nil {
+		t.Errorf("a cached key waited for the fetch: %v", err)
+	}
+	close(release)
+	if err := <-bogus; err == nil {
+		t.Error("accepted an unknown kid")
+	}
+}
