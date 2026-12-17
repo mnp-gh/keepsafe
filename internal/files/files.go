@@ -30,11 +30,9 @@ import (
 	"keepsafe/internal/storage"
 )
 
-// stuckAfter is how many failures in a row set a Version aside (#199).
-const stuckAfter = 3
-
-// Variables, so tests can shorten them.
-var (
+const (
+	// stuckAfter is how many failures in a row set a Version aside (#199).
+	stuckAfter = 3
 	firstRetry = time.Second
 	maxRetry   = 5 * time.Minute
 )
@@ -56,6 +54,8 @@ type Files struct {
 	drive   *drive.Drive
 	staging *staging.Staging
 	stuck   atomic.Int64 // Versions Run has set aside
+
+	firstRetry, maxRetry time.Duration // the constants, unless a test shortens them
 }
 
 // Stuck is how many Staged Versions Storing has set aside after failing
@@ -63,7 +63,7 @@ type Files struct {
 func (files *Files) Stuck() int { return int(files.stuck.Load()) }
 
 func New(opened *drive.Drive, staged *staging.Staging) *Files {
-	return &Files{drive: opened, staging: staged}
+	return &Files{drive: opened, staging: staged, firstRetry: firstRetry, maxRetry: maxRetry}
 }
 
 // Totals are a folder's, or the drive's for "": Stored Versions only.
@@ -189,7 +189,7 @@ func (files *Files) Delete(ctx context.Context, id journal.EntryID) error {
 // don't wait behind it (#199); the later Versions of its own Entry still do,
 // so an Entry's Versions are recorded in order.
 func (files *Files) Run(ctx context.Context) {
-	wait := firstRetry
+	wait := files.firstRetry
 	failures := map[string]int{}
 	aside := map[string]time.Time{} // when to try each set-aside Version again
 	for {
@@ -214,7 +214,7 @@ func (files *Files) Run(ctx context.Context) {
 		if err == nil {
 			delete(failures, version.ID)
 			delete(aside, version.ID)
-			wait = firstRetry
+			wait = files.firstRetry
 			continue
 		}
 		if ctx.Err() != nil {
@@ -224,14 +224,14 @@ func (files *Files) Run(ctx context.Context) {
 		log.Printf("Storing Version %s: %v", version.ID, err)
 		if failures[version.ID] >= stuckAfter {
 			log.Printf("Storing Version %s failed %d times in a row; trying the others first", version.ID, failures[version.ID])
-			aside[version.ID] = time.Now().Add(maxRetry)
+			aside[version.ID] = time.Now().Add(files.maxRetry)
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
 		}
-		wait = min(2*wait, maxRetry)
+		wait = min(2*wait, files.maxRetry)
 	}
 }
 

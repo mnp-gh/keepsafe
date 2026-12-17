@@ -260,9 +260,8 @@ func TestRunStoresOldestFirst(t *testing.T) {
 }
 
 func TestAVersionThatKeepsFailingIsSetAside(t *testing.T) {
-	firstRetry, maxRetry = time.Millisecond, time.Hour
-	t.Cleanup(func() { firstRetry, maxRetry = time.Second, 5*time.Minute })
 	f := newFiles(t)
+	f.firstRetry, f.maxRetry = time.Millisecond, time.Hour
 	broken := f.newFile(t, "", "broken", "1")
 	if err := os.RemoveAll(filepath.Join(f.dir, f.staging.Versions()[0].ID)); err != nil {
 		t.Fatal(err)
