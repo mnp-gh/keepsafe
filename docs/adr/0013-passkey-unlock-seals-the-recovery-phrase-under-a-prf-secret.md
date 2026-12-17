@@ -33,3 +33,9 @@ The record is sealed only with symmetric primitives: HMAC-SHA-256 inside the aut
 - `docs/keys.md` no longer says the Recovery Phrase exists only on paper.
 - A passkey's relying party is the Gateway's hostname, so a passkey made on one hostname doesn't work on another. An IP address can't be a relying party.
 - Removing the passkey from Bitwarden without removing it in More leaves a record nobody can open. Unlocking falls back to typing, and More can replace it.
+
+## Update (#206, 2026-12-17)
+
+- **Binding:** a record now has `v: 2`. Its sealed phrase is bound to the credential ID, the Owner's Access email and SHA-256 of the drive's Unlock Key, so it opens only for that identity on that drive. Older records are bound to their credential ID only. They still open, and the browser re-seals them as v2 after the next passkey Unlock. The Gateway accepts only v2 records on `PUT /unlock-passkey`.
+- **Stable user ID:** the passkey's `user.id` is the first 16 bytes of SHA-256(email, 0, SHA-256(Unlock Key)). Replacing the passkey in More overwrites the old one on the device instead of leaving an orphan. A drive that is initialised again gets a separate passkey.
+- **Synced passkeys:** a synced passkey is only as safe as its provider. Whoever controls the Owner's iCloud Keychain, Google Password Manager or Bitwarden account **and** their Access email can Unlock the drive.

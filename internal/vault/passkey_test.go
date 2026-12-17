@@ -15,7 +15,7 @@ func TestUnlockPasskeyIsCheckedKeptAndRemoved(t *testing.T) {
 	v, _ := unlockWithDrive(t)
 	v.passkeyPath = filepath.Join(t.TempDir(), "unlock-passkey")
 	b := v.browser(t)
-	record := map[string]any{"credential": []byte("cred"), "salt": bytes.Repeat([]byte{1}, 32), "sealed": bytes.Repeat([]byte{2}, 60)}
+	record := map[string]any{"v": 2, "credential": []byte("cred"), "salt": bytes.Repeat([]byte{1}, 32), "sealed": bytes.Repeat([]byte{2}, 60)}
 	set := func(b browser, phrase string) error {
 		body := map[string]any{"phrase": phrase}
 		for k, v := range record {
@@ -40,6 +40,11 @@ func TestUnlockPasskeyIsCheckedKeptAndRemoved(t *testing.T) {
 		t.Fatal("a refused record was saved")
 	}
 
+	record["v"] = 0
+	if err := set(b, v.master.RecoveryPhrase()); !errors.Is(err, ErrBadRequest) {
+		t.Errorf("a record bound to its credential only = %v", err)
+	}
+	record["v"] = 2
 	if err := set(b, v.master.RecoveryPhrase()); err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +54,7 @@ func TestUnlockPasskeyIsCheckedKeptAndRemoved(t *testing.T) {
 	}
 	var got passkeyRecord
 	json.Unmarshal(saved, &got)
-	if string(got.Credential) != "cred" || len(got.Salt) != 32 || len(got.Sealed) != 60 || bytes.Contains(saved, []byte("phrase")) {
+	if got.Version != 2 || string(got.Credential) != "cred" || len(got.Salt) != 32 || len(got.Sealed) != 60 || bytes.Contains(saved, []byte("phrase")) {
 		t.Errorf("saved %s", saved)
 	}
 	if info, _ := os.Stat(v.passkeyPath); info.Mode().Perm() != 0o600 {
