@@ -13,6 +13,8 @@ permissions:
 
 jobs:
   go:
+    # Pull requests from forks run nothing (#244).
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -26,6 +28,8 @@ jobs:
       - run: go test -race ./...
 
   wasm:
+    # Pull requests from forks run nothing (#244).
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,6 +57,8 @@ jobs:
       - run: go test -run='^$' -fuzz=FuzzOpenNeverPanics -fuzztime=30s ./internal/seal/
 
   web:
+    # Pull requests from forks run nothing (#244).
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -79,6 +85,8 @@ jobs:
       - run: pnpm build
 
   format-cross-check:
+    # Pull requests from forks run nothing (#244).
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -96,6 +104,8 @@ jobs:
           test "$got" = "$want"
 
   vuln-scan:
+    # Pull requests from forks run nothing (#244).
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -115,7 +125,7 @@ jobs:
   # PRs build the image too, without pushing, so a broken Dockerfile can't
   # merge; in parallel with the tests, since nothing waits on it.
   image-check:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
