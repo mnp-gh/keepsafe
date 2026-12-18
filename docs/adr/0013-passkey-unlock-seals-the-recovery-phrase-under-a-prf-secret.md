@@ -43,3 +43,10 @@ The record is sealed only with symmetric primitives: HMAC-SHA-256 inside the aut
 ## Update (#246, 2026-12-19)
 
 - **Two phrases:** on a drive with two Recovery Phrases ([ADR-0016](./0016-two-independent-roots-one-per-cipher-layer.md)) the record is `v: 3` and holds both, A then B, still sealed with AES-256-GCM alone until #248. The Gateway accepts only `v: 3` on such a drive and `v: 2` on one not yet migrated.
+
+## Update (#248, 2026-12-19)
+
+- **The user ID carries the secret, so Bitwarden works.** At setup the browser gives the passkey a random 32-byte `user.id`, which every passkey manager returns as `userHandle` at sign-in. If the manager also gives a PRF secret, the key is HKDF over both; otherwise over the user ID alone. Bitwarden gives no PRF secret today.
+- **Record v4** says which, in `secret` (`prf` or `user-id`), and holds the Recovery Phrases sealed with seal format 2: HKDF splits the secret into an AES-256-GCM key and an XChaCha20-Poly1305 key (`keepsafe/v2/passkey-unlock/aes` and `/xchacha`), and the seal is bound to the credential, identity and drive. The Gateway accepts only v4, and older records no longer open: the Owner sets the passkey up again, and the typed phrases always work.
+- **Trade-off.** `user.id` is stored data, not a secret by spec. For a synced passkey that changes nothing, since its manager also holds the PRF secret. For a hardware key or a phone's secure chip without PRF, it is weaker than a PRF secret, which never leaves the chip. Script on the origin gets it, as it would a PRF result.
+- **Replacing** taps the old passkey once for its user ID and gives the new passkey the same one, so a manager that keeps one passkey per site and user ID overwrites it (#206's aim). "Start fresh with a new secret", for a suspected leak, makes a new one, and the old passkey stays in the manager until the Owner deletes it there.

@@ -36,7 +36,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Browser crypto runs under WebAssembly
-        run: GOOS=js GOARCH=wasm go test -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./internal/seal ./internal/transport ./internal/protect
+        run: GOOS=js GOARCH=wasm go test -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./internal/seal ./internal/transport ./internal/protect ./internal/passkey
 
   fuzz:
     # 30s that rarely finds anything new on a PR.

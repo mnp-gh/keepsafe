@@ -1174,3 +1174,15 @@ video.player-media {
 .facts .row-meta {
   display: block;
 }
+/* A sheet's quieter second route, below its actions. */
+.sheet-aside {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hair);
+}
+.sheet-aside .link {
+  padding: 0;
+}
