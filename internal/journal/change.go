@@ -25,6 +25,7 @@ const (
 	Mirror     Kind = "mirror"   // marks a Mirrored Folder
 	Unmirror   Kind = "unmirror" // unmarks a Mirrored Folder
 	Ask        Kind = "ask"      // whether uploads ask for a File Password: Asking says how
+	Reseal     Kind = "reseal"   // Version's Chunks sealed again in a newer format: every Version sharing them takes its wrapped key, Chunks and thumbnail (#266)
 
 	// Only in a Compartment's Journal (ADR-0010):
 	Guest  Kind = "guest"  // lets Email into the Compartment
@@ -50,7 +51,7 @@ type Change struct {
 	Parent    EntryID          `json:"parent,omitempty"`     // Create, Move; empty is the drive's root
 	Name      string           `json:"name,omitempty"`       // Create, Rename, Restore
 	Folder    bool             `json:"folder,omitempty"`     // Create
-	Version   *content.Version `json:"version,omitempty"`    // NewVersion
+	Version   *content.Version `json:"version,omitempty"`    // NewVersion, Reseal
 	VersionID string           `json:"version_id,omitempty"` // Expire
 	By        string           `json:"by,omitempty"`         // Create, NewVersion: the Guest who added it; empty for the Owner
 	Asking    string           `json:"asking,omitempty"`     // Ask: AskAlways or AskOptional

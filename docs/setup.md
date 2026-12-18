@@ -161,6 +161,16 @@ After every start the Gateway is Locked. There are two ways to Unlock:
 
 To Lock again, `POST /lock` from a Device, or run `docker exec keepsafe /keepsafe lock /data/config.json` on the host (it talks to a local socket, `data_dir/control.sock`, which only the Gateway's user can open). Locking zeroes the keys in memory; there is no idle timer, so the drive stays Unlocked until you Lock it or the Gateway restarts.
 
+## Adding Recovery Phrase B
+
+A drive made before ADR-0016 has one Recovery Phrase. To give each layer of encryption its own root, Unlock it, then add phrase B in **More → Recovery Phrase B**, or on the host, where the phrase never passes through Cloudflare:
+
+```sh
+docker exec -it keepsafe /keepsafe migrate /data/config.json
+```
+
+Phrase B is shown once. Write it down, labelled B, next to phrase A. After you type three of its words back, Unlocking takes both phrases. Passkey Unlock needs one tap to hold both, or it is turned off. While Unlocked, the Gateway then seals everything again in the new format, one Version at a time. More shows how much is left under **Re-seal**, and a Lock or restart just resumes it at the next Unlock. Old Chunks are left for the usual Cleanup, which deletes them at the first Unlock a day or more later. Once nothing is left, two Snapshots trim the old Journal Records.
+
 ## Memory hardening limits
 
 While Unlocked, the Master Key has to be in memory. At startup the Gateway turns off core dumps (`RLIMIT_CORE=0`, and on Linux a non-dumpable process, which also blocks other non-root users from reading its memory). Each Unlock puts the key in its own memory page that is pinned out of swap, and a second pinned page holds every browser's Session Secret; Lock zeroes both and releases them. If a page can't be pinned, Unlock fails rather than continuing unprotected. In a container, make sure `RLIMIT_MEMLOCK` allows at least two pages.

@@ -226,6 +226,9 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 	}
 	if auth.IsOwner(r) {
 		state["storage"], state["index"], state["mirror"], state["stuck"] = status.Storage, status.Index, status.Mirror, status.Stuck
+		if status.Reseal != "" {
+			state["reseal"] = status.Reseal
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(state)

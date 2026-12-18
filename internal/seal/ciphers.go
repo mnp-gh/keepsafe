@@ -48,6 +48,12 @@ func (keys Keys) format() uint8 {
 	return FormatV1
 }
 
+// Outdated says whether sealed was written in an older format than keys
+// write, so it should be sealed again (#266).
+func (keys Keys) Outdated(sealed []byte) bool {
+	return len(sealed) > 0 && sealed[0] < keys.format()
+}
+
 func (keys Keys) clone() Keys {
 	return Keys{AES: bytes.Clone(keys.AES), XChaCha: bytes.Clone(keys.XChaCha), V1: bytes.Clone(keys.V1)}
 }
