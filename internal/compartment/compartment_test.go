@@ -105,7 +105,7 @@ func TestName(t *testing.T) {
 	}
 
 	// A name sealed for another Compartment doesn't open: it is left out.
-	other, _ := seal.Seal(key.CompartmentHeaderKey(), keys.Epoch, nameContext("other"), []byte("Planted"))
+	other, _ := seal.Seal(seal.Keys{V1: key.CompartmentHeaderKey()}, keys.Epoch, nameContext("other"), []byte("Planted"))
 	replaceName(other)
 	if found, err := Find(ctx, backend, key, local(t)); err != nil || len(found) != 0 {
 		t.Fatalf("Find with a foreign name = %v, %v", found, err)

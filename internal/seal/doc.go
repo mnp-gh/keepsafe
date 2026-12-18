@@ -11,9 +11,11 @@
 //	┌ last segment: marked "final" so a missing tail is detected                ┐
 //
 // Each segment is encrypted with AES-256-GCM and then XChaCha20-Poly1305. The
-// two layer keys are derived from the caller's key and the object's random
+// two layer keys are derived from the caller's keys and the object's random
 // salt, so every object gets its own fresh pair of keys. That is what makes it
-// safe to use the segment number as the nonce.
+// safe to use the segment number as the nonce. Format 2 takes one caller key
+// per layer, from independent roots; format 1 derived both layer keys from a
+// single caller key and is still read (see Keys).
 //
 // Every segment is also bound (as authenticated "associated data") to the
 // header, to whether it is the final segment, and to a caller-supplied Context

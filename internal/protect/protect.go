@@ -74,7 +74,7 @@ func NewHeader() []byte {
 	salt := make([]byte, saltSize)
 	rand.Read(salt)
 	header = append(header, salt...)
-	return append(header, seal.NewHeader(0)...)
+	return append(header, seal.NewHeader(seal.FormatV1, 0)...)
 }
 
 // Key derives the key a protected file is sealed under from the File
@@ -116,7 +116,7 @@ func Segments(key, header []byte) (*seal.Segments, error) {
 	if len(header) < HeaderSize {
 		return nil, ErrNotProtected
 	}
-	return seal.NewSegments(key, header[prefixSize:HeaderSize], context)
+	return seal.NewSegments(seal.Keys{V1: key}, header[prefixSize:HeaderSize], context)
 }
 
 // Size is how long a protected file of plaintext bytes is.

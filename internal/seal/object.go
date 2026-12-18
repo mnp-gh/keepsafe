@@ -19,7 +19,7 @@ type Object struct {
 // Open checks that the sealed object in source (sealedSize bytes long) is
 // well-formed and prepares it for reading. Each segment is authenticated when
 // it's read, not here.
-func Open(source io.ReaderAt, sealedSize int64, key []byte, context []byte) (*Object, error) {
+func Open(source io.ReaderAt, sealedSize int64, keys Keys, context []byte) (*Object, error) {
 	headerBytes := make([]byte, HeaderSize)
 	if err := readExactly(source, headerBytes, 0); err != nil {
 		return nil, err
@@ -34,7 +34,7 @@ func Open(source io.ReaderAt, sealedSize int64, key []byte, context []byte) (*Ob
 		return nil, err
 	}
 
-	ciphers, err := newSegmentCiphers(key, header, context)
+	ciphers, err := newSegmentCiphers(keys, header, context)
 	if err != nil {
 		return nil, err
 	}
@@ -128,8 +128,8 @@ func (object *Object) ReadAt(buffer []byte, offset int64) (int, error) {
 }
 
 // OpenBytes opens a whole sealed object held in memory and returns its plaintext.
-func OpenBytes(key, context, sealed []byte) ([]byte, error) {
-	object, err := Open(bytes.NewReader(sealed), int64(len(sealed)), key, context)
+func OpenBytes(keys Keys, context, sealed []byte) ([]byte, error) {
+	object, err := Open(bytes.NewReader(sealed), int64(len(sealed)), keys, context)
 	if err != nil {
 		return nil, err
 	}

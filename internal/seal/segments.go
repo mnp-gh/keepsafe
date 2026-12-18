@@ -13,21 +13,22 @@ type Segments struct {
 	ciphers *segmentCiphers
 }
 
-// NewHeader returns a fresh header for an object Segments will seal.
-func NewHeader(epoch uint32) []byte {
+// NewHeader returns a fresh header in format for an object Segments will
+// seal.
+func NewHeader(format uint8, epoch uint32) []byte {
 	var salt [saltSize]byte
 	rand.Read(salt[:])
-	return newHeader(epoch, salt).bytes()
+	return newHeader(format, epoch, salt).bytes()
 }
 
 // NewSegments prepares to seal or open the segments of the object that
 // header starts.
-func NewSegments(key, header, context []byte) (*Segments, error) {
+func NewSegments(keys Keys, header, context []byte) (*Segments, error) {
 	parsed, err := parseHeader(header)
 	if err != nil {
 		return nil, err
 	}
-	ciphers, err := newSegmentCiphers(key, parsed, context)
+	ciphers, err := newSegmentCiphers(keys, parsed, context)
 	if err != nil {
 		return nil, err
 	}

@@ -103,7 +103,7 @@ func (backend *Backend) Run(ctx context.Context, connected func(account string))
 	if err != nil {
 		return err
 	}
-	plain, err := seal.OpenBytes(backend.key, accessKeyContext, sealed)
+	plain, err := seal.OpenBytes(seal.Keys{V1: backend.key}, accessKeyContext, sealed)
 	if err != nil {
 		return err
 	}
@@ -165,7 +165,7 @@ func (backend *Backend) Login(ctx context.Context, in io.Reader, out io.Writer, 
 	if err != nil {
 		return err
 	}
-	sealed, err := seal.Seal(backend.key, keys.Epoch, accessKeyContext, plain)
+	sealed, err := seal.Seal(seal.Keys{V1: backend.key}, keys.Epoch, accessKeyContext, plain)
 	if err != nil {
 		return err
 	}

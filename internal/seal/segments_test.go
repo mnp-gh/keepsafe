@@ -8,11 +8,11 @@ import (
 // Segments sealed out of order make the same object a Writer would, and
 // any run of them opens on its own.
 func TestSegmentsMatchWriter(t *testing.T) {
-	key := bytes.Repeat([]byte{7}, KeySize)
+	key := Keys{AES: bytes.Repeat([]byte{7}, KeySize), XChaCha: bytes.Repeat([]byte{8}, KeySize)}
 	context := Context("test")
 	plaintext := bytes.Repeat([]byte("segments "), 3*SegmentSize/9+100)
 
-	header := NewHeader(0)
+	header := NewHeader(FormatV2, 0)
 	var written bytes.Buffer
 	writer, err := newWriter(&written, key, 0, context, bytes.NewReader(header[HeaderSize-saltSize:]))
 	if err != nil {
