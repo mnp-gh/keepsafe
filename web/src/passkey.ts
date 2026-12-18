@@ -1,47 +1,62 @@
-// Passkey Unlock (ADR-0013): the Recovery Phrase sealed in this browser under
-// a key derived from a passkey's PRF secret. The Gateway keeps the sealed
-// record and can't open it; a passkey tap gives the phrase back, and it then
-// Unlocks exactly as a typed one does.
+// Passkey Unlock (ADR-0013, #248): the Recovery Phrases sealed in this
+// browser under a key from a passkey. The key comes from the passkey's user
+// ID, a random 32 bytes it was given at setup and every passkey manager
+// returns at sign-in (Bitwarden included), and from its PRF secret when the
+// manager gives one. The Gateway keeps the sealed record and can't open it;
+// a passkey tap gives the phrases back, and they then Unlock exactly as typed
+// ones do.
+import type { KeepsafeCrypto } from "./crypto/keepsafe";
 import { unlockKey, type Session } from "./gateway";
 
-/**
- * The record the Gateway keeps, as GET /unlock-passkey answers it (base64
- * fields). v 2 is bound to the identity and drive too (#206); a record
- * without v is bound to its credential ID only.
- */
+/** The record the Gateway keeps, as GET /unlock-passkey answers it (base64 fields). */
 export interface PasskeyRecord {
-  v?: number;
+  v: number; // 4; older records no longer open
+  secret: "prf" | "user-id";
   credential: string;
-  salt: string;
+  salt?: string; // the PRF input, for "prf"
   sealed: string;
 }
 
-/** Thrown when the passkey's provider gives no PRF secret, so it can't seal anything. */
-export class NoPRFError extends Error {
+/** Thrown when a record was made before #248, so the passkey must be set up again. */
+export class OldRecordError extends Error {
   constructor() {
-    super("This passkey can't unlock Keepsafe: its passkey manager doesn't support the PRF extension.");
+    super("This passkey was set up before an update and no longer unlocks Keepsafe. Set it up again in More.");
   }
 }
 
-const INFO = new TextEncoder().encode("keepsafe/v1/passkey-unlock");
-const BOUND_LABEL = new TextEncoder().encode("keepsafe/v2/passkey-unlock-bound");
-const NONCE_SIZE = 12;
+/** Thrown when the passkey manager gives back no user ID, which Keepsafe needs. */
+export class NoUserIDError extends Error {
+  constructor() {
+    super("This passkey can't unlock Keepsafe: its passkey manager doesn't return what Keepsafe gave it.");
+  }
+}
 
-/** Whether this browser can ask a passkey for a PRF secret at all. */
+const RECORD_VERSION = 4;
+const USER_ID_SIZE = 32;
+const BOUND_LABEL = new TextEncoder().encode("keepsafe/v2/passkey-unlock-bound");
+
+/** Whether this browser can make and use passkeys at all. */
 export const browserSupportsPasskeys = () => typeof PublicKeyCredential !== "undefined" && !!navigator.credentials;
 
+/** What a passkey tap gives: its user ID, and its PRF secret if the record uses one. */
+interface Tapped {
+  userID: Uint8Array<ArrayBuffer>;
+  prf: Uint8Array<ArrayBuffer>; // empty for "user-id"
+}
+
 /**
- * Makes a passkey, seals phrase under its PRF secret, and stores the record;
- * the Gateway checks the phrase. Its user ID is the same for this identity
- * and drive every time, so replacing it overwrites the old passkey (#206).
+ * Makes a passkey, seals phrases under it and stores the record; the Gateway
+ * checks the phrases. reuse is the user ID of the passkey this replaces, so a
+ * manager that keeps one passkey per site and user ID overwrites it; without
+ * it, the passkey gets a new random one.
  */
-export async function setUp(session: Session, identity: string, phrase: string): Promise<void> {
+export async function setUp(session: Session, phrases: string, reuse?: Uint8Array<ArrayBuffer>): Promise<void> {
+  const userID = reuse ?? random(USER_ID_SIZE);
   const salt = random(32);
-  const drive = await sha256(await unlockKey());
   const created = (await navigator.credentials.create({
     publicKey: {
       rp: { name: "Keepsafe", id: location.hostname },
-      user: { id: (await sha256(concat(new TextEncoder().encode(identity), new Uint8Array([0]), drive))).slice(0, 16), name: identity, displayName: identity },
+      user: { id: userID, name: session.identity, displayName: session.identity },
       challenge: random(32),
       pubKeyCredParams: [
         { type: "public-key", alg: -7 },
@@ -51,106 +66,76 @@ export async function setUp(session: Session, identity: string, phrase: string):
       extensions: { prf: { eval: { first: salt } } },
     },
   })) as PublicKeyCredential | null;
-  if (!created) throw new NoPRFError();
+  if (!created) throw new DOMException("No passkey was made", "NotAllowedError");
   const credential = new Uint8Array(created.rawId);
   const prf = created.getClientExtensionResults().prf;
-  if (!prf?.enabled) throw new NoPRFError();
-  // Some providers only give the secret on a sign-in, not when making the passkey.
-  const secret = prf.results?.first ? bytesOf(prf.results.first) : await prfSecret(credential, salt);
-  await save(session, credential, salt, secret, boundTo(credential, identity, drive), phrase);
+  let secret: Uint8Array<ArrayBuffer> | undefined;
+  if (prf?.enabled) {
+    // Some managers only give the secret on a sign-in, not when making the passkey.
+    secret = prf.results?.first ? bytesOf(prf.results.first) : (await tap(credential, salt)).prf;
+  }
+  const record: PasskeyRecord = { v: RECORD_VERSION, secret: secret?.length ? "prf" : "user-id", credential: base64(credential), sealed: "" };
+  if (secret?.length) record.salt = base64(salt);
+  await save(session, record, { userID, prf: secret?.length ? secret : new Uint8Array() }, phrases);
 }
 
-async function save(session: Session, credential: Uint8Array, salt: Uint8Array, secret: Uint8Array<ArrayBuffer>, bound: Uint8Array<ArrayBuffer>, phrase: string) {
-  // v3 holds both Recovery Phrases, A then B (#246).
-  const record: PasskeyRecord = { v: phrase.split(/\s+/).length > 24 ? 3 : 2, credential: base64(credential), salt: base64(salt), sealed: base64(await seal(secret, bound, phrase)) };
-  await session.call("PUT", "/unlock-passkey", { ...record, phrase });
+/** The user ID of the passkey in record, from one tap: Replace keeps it, so the new passkey has the same secret. */
+export async function userIDOf(record: PasskeyRecord): Promise<Uint8Array<ArrayBuffer>> {
+  return (await tap(fromBase64(record.credential))).userID;
 }
 
-// upgrade re-seals a record that only had its credential ID bound, once the
-// Gateway is Unlocked and a session can save it.
-let upgrade: ((session: Session) => Promise<void>) | undefined;
-
-/**
- * Asks the passkey for its secret and opens the Recovery Phrase in record,
- * for identity on the drive whose Unlock Key is unlockKeyBytes.
- */
-export async function openPhrase(record: PasskeyRecord, identity: string, unlockKeyBytes: Uint8Array<ArrayBuffer>): Promise<string> {
+/** Asks the passkey for its secret and opens the Recovery Phrases in record, for identity on the drive whose Unlock Key is unlockKeyBytes. */
+export async function openPhrase(crypto: KeepsafeCrypto, record: PasskeyRecord, identity: string, unlockKeyBytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const credential = fromBase64(record.credential);
-  const salt = fromBase64(record.salt);
-  const secret = await prfSecret(credential, salt);
-  const bound = boundTo(credential, identity, await sha256(unlockKeyBytes));
-  if (record.v === 2) return open(secret, bound, fromBase64(record.sealed));
-  const phrase = await open(secret, credential, fromBase64(record.sealed));
-  upgrade = (session) => save(session, credential, salt, secret, bound, phrase);
-  return phrase;
+  const tapped = await tapFor(record);
+  return crypto.passkeyOpen(tapped.userID, tapped.prf, boundTo(credential, identity, await sha256(unlockKeyBytes)), fromBase64(record.sealed));
 }
 
-/**
- * Re-seals record, which holds phrase A only, to hold A and the new phrase B
- * (#265): one passkey tap opens A, and the same passkey seals both.
- */
+/** Seals record's passkey again over phrase A, which it opens, and the new phrase B (#265): one tap. */
 export async function addPhraseB(session: Session, record: PasskeyRecord, phraseB: string): Promise<void> {
   const credential = fromBase64(record.credential);
-  const salt = fromBase64(record.salt);
-  const unlockKeyBytes = await unlockKey();
-  const secret = await prfSecret(credential, salt);
-  const bound = boundTo(credential, session.identity, await sha256(unlockKeyBytes));
-  const phraseA = record.v === 2 ? await open(secret, bound, fromBase64(record.sealed)) : await open(secret, credential, fromBase64(record.sealed));
-  await save(session, credential, salt, secret, bound, phraseA + "\n" + phraseB);
+  const tapped = await tapFor(record);
+  const bound = boundTo(credential, session.identity, await sha256(await unlockKey()));
+  const phraseA = await session.crypto.passkeyOpen(tapped.userID, tapped.prf, bound, fromBase64(record.sealed));
+  await save(session, { ...record }, tapped, phraseA + "\n" + phraseB);
 }
 
-/** Re-seals the record openPhrase just opened the old way, if it did; call it once Unlocked. */
-export async function finishUpgrade(session: Session): Promise<void> {
-  const pending = upgrade;
-  upgrade = undefined;
-  await pending?.(session);
+/** The tap that opens record: with its PRF salt if it uses one, which must then be given. */
+async function tapFor(record: PasskeyRecord): Promise<Tapped> {
+  if (record.v !== RECORD_VERSION) throw new OldRecordError();
+  const prf = record.secret === "prf";
+  const tapped = await tap(fromBase64(record.credential), prf ? fromBase64(record.salt!) : undefined);
+  if (prf && !tapped.prf.length) throw new Error("The passkey didn't give its secret this time. Try again, or use your Recovery Phrase.");
+  return tapped;
 }
 
-/** What a v2 record is bound to: its credential ID, the identity and the drive's Unlock Key hash, each length-prefixed. */
+async function save(session: Session, record: PasskeyRecord, tapped: Tapped, phrases: string) {
+  const credential = fromBase64(record.credential);
+  const bound = boundTo(credential, session.identity, await sha256(await unlockKey()));
+  record.sealed = base64(await session.crypto.passkeySeal(tapped.userID, tapped.prf, bound, phrases));
+  await session.call("PUT", "/unlock-passkey", { ...record, phrase: phrases });
+}
+
+/** What a record is bound to: its credential ID, the identity and the drive's Unlock Key hash, each length-prefixed. */
 export function boundTo(credential: Uint8Array, identity: string, drive: Uint8Array): Uint8Array<ArrayBuffer> {
   return concat(BOUND_LABEL, ...[credential, new TextEncoder().encode(identity), drive].flatMap((part) => [new Uint8Array([part.length >> 8, part.length & 0xff]), part]));
 }
 
-async function prfSecret(credential: Uint8Array<ArrayBuffer>, salt: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+/** One passkey tap: its user ID, and the PRF secret for salt if one is asked for and given (empty if not). */
+async function tap(credential: Uint8Array<ArrayBuffer>, salt?: Uint8Array<ArrayBuffer>): Promise<Tapped> {
   const assertion = (await navigator.credentials.get({
     publicKey: {
-      challenge: random(32), // nothing checks the signature; the PRF secret is what opens the record
+      challenge: random(32), // nothing checks the signature; the passkey's secret is what opens the record
       rpId: location.hostname,
       allowCredentials: [{ type: "public-key", id: credential }],
       userVerification: "required",
-      extensions: { prf: { eval: { first: salt } } },
+      ...(salt && { extensions: { prf: { eval: { first: salt } } } }),
     },
   })) as PublicKeyCredential | null;
-  const first = assertion?.getClientExtensionResults().prf?.results?.first;
-  if (!first) throw new NoPRFError();
-  return bytesOf(first);
-}
-
-/** Seals phrase under secret: HKDF-SHA256 to an AES-256-GCM key, bound (boundTo, or a v1 credential ID) as associated data. */
-export async function seal(secret: Uint8Array<ArrayBuffer>, bound: Uint8Array<ArrayBuffer>, phrase: string): Promise<Uint8Array<ArrayBuffer>> {
-  const nonce = random(NONCE_SIZE);
-  const key = await aesKey(secret);
-  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: bound }, key, new TextEncoder().encode(phrase));
-  const sealed = new Uint8Array(NONCE_SIZE + ciphertext.byteLength);
-  sealed.set(nonce);
-  sealed.set(new Uint8Array(ciphertext), NONCE_SIZE);
-  return sealed;
-}
-
-/** Opens what seal made; a wrong secret or binding throws. */
-export async function open(secret: Uint8Array<ArrayBuffer>, bound: Uint8Array<ArrayBuffer>, sealed: Uint8Array<ArrayBuffer>): Promise<string> {
-  const key = await aesKey(secret);
-  const plaintext = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: sealed.subarray(0, NONCE_SIZE), additionalData: bound },
-    key,
-    sealed.subarray(NONCE_SIZE),
-  );
-  return new TextDecoder().decode(plaintext);
-}
-
-async function aesKey(secret: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
-  const ikm = await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveKey"]);
-  return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info: INFO }, ikm, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  const handle = (assertion?.response as AuthenticatorAssertionResponse | undefined)?.userHandle;
+  if (!handle || handle.byteLength !== USER_ID_SIZE) throw new NoUserIDError();
+  const first = salt && assertion!.getClientExtensionResults().prf?.results?.first;
+  return { userID: new Uint8Array(handle), prf: first ? bytesOf(first) : new Uint8Array() };
 }
 
 async function sha256(data: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {

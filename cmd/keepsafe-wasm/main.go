@@ -13,6 +13,7 @@ import (
 	"syscall/js"
 
 	"keepsafe/internal/keys"
+	"keepsafe/internal/passkey"
 	"keepsafe/internal/protect"
 	"keepsafe/internal/transport"
 )
@@ -47,6 +48,13 @@ func main() {
 				return nil, err
 			}
 			return segments.Open(uint64(args[2].Float()), bytes(args[3]), args[4].Bool())
+		}),
+		"passkeySeal": fn(func(args []js.Value) (any, error) {
+			return passkey.Seal(bytes(args[0]), bytes(args[1]), bytes(args[2]), []byte(args[3].String()))
+		}),
+		"passkeyOpen": fn(func(args []js.Value) (any, error) {
+			phrases, err := passkey.Open(bytes(args[0]), bytes(args[1]), bytes(args[2]), bytes(args[3]))
+			return string(phrases), err
 		}),
 		"sealUploadPart": fn(func(args []js.Value) (any, error) {
 			return transport.SealUploadPart(bytes(args[0]), args[1].String(), int64(args[2].Float()), bytes(args[3]))

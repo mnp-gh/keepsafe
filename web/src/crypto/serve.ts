@@ -17,6 +17,8 @@ export interface Wasm {
   protectKey(password: string, header: Uint8Array): Uint8Array<ArrayBuffer> | Error;
   protectSeal(key: Uint8Array, header: Uint8Array, firstSegment: number, plaintext: Uint8Array, final: boolean): Uint8Array<ArrayBuffer> | Error;
   protectOpen(key: Uint8Array, header: Uint8Array, firstSegment: number, sealed: Uint8Array, final: boolean): Uint8Array<ArrayBuffer> | Error;
+  passkeySeal(userID: Uint8Array, prf: Uint8Array, bound: Uint8Array, phrases: string): Uint8Array<ArrayBuffer> | Error;
+  passkeyOpen(userID: Uint8Array, prf: Uint8Array, bound: Uint8Array, sealed: Uint8Array): string | Error;
   sealUploadPart(sessionSecret: Uint8Array, uploadID: string, offset: number, plaintext: Uint8Array): Uint8Array<ArrayBuffer> | Error;
   openDownload(sessionSecret: Uint8Array, path: string, versionID: string, rangeStart: number, sealed: Uint8Array): Uint8Array<ArrayBuffer> | Error;
   sealRequest(sessionSecret: Uint8Array, requestID: string, method: string, path: string, plaintext: Uint8Array): Uint8Array<ArrayBuffer> | Error;

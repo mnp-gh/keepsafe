@@ -1,59 +1,94 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { KeepsafeCrypto } from "./crypto/keepsafe";
+import { serve } from "./crypto/serve";
 import type { Session } from "./gateway";
-import { boundTo, finishUpgrade, open, openPhrase, seal } from "./passkey";
+import { OldRecordError, addPhraseB, boundTo, openPhrase, setUp, userIDOf, type PasskeyRecord } from "./passkey";
 
 const bytes = (fill: number, size = 32) => new Uint8Array(size).fill(fill);
+const unlockKey = bytes(9, 64);
+let keepsafe: KeepsafeCrypto;
 
-describe("passkey sealing", () => {
-  it("opens what it sealed, under the same secret and credential only", async () => {
-    const phrase = "abandon ability able about above absent absorb abstract absurd abuse access accident";
-    const sealed = await seal(bytes(1), bytes(2, 16), phrase);
-    expect(await open(bytes(1), bytes(2, 16), sealed)).toBe(phrase);
-    await expect(open(bytes(9), bytes(2, 16), sealed)).rejects.toThrow();
-    await expect(open(bytes(1), bytes(3, 16), sealed)).rejects.toThrow();
+beforeAll(async () => {
+  const { port1, port2 } = new MessageChannel();
+  serve(port2);
+  keepsafe = await KeepsafeCrypto.load(readFileSync(join(import.meta.dirname, "../public/keepsafe.wasm")), port1);
+}, 60_000);
+
+/**
+ * A passkey manager holding one passkey: it keeps the user ID it was given,
+ * and gives a PRF secret only if prf is set, as Bitwarden doesn't.
+ */
+function manager(prf?: Uint8Array) {
+  let userID: Uint8Array | undefined;
+  const results = (salt?: unknown) => ({ prf: prf ? { enabled: true, ...(salt ? { results: { first: prf } } : {}) } : undefined });
+  const credentials = {
+    create: vi.fn(async ({ publicKey }: { publicKey: PublicKeyCredentialCreationOptions }) => {
+      userID = new Uint8Array(publicKey.user.id as Uint8Array);
+      return { rawId: bytes(2, 16).buffer, getClientExtensionResults: () => results() };
+    }),
+    get: vi.fn(async ({ publicKey }: { publicKey: PublicKeyCredentialRequestOptions }) => ({
+      response: { userHandle: userID!.buffer },
+      getClientExtensionResults: () => results(publicKey.extensions?.prf),
+    })),
+  };
+  vi.stubGlobal("navigator", { credentials });
+  vi.stubGlobal("location", { hostname: "drive.example.com" });
+  vi.stubGlobal("fetch", async () => new Response(unlockKey));
+  return credentials;
+}
+
+/** A session that records the one PUT it makes. */
+function session(identity = "owner@example.com") {
+  const call = vi.fn(async () => null);
+  return { session: { identity, crypto: keepsafe, call } as unknown as Session, saved: () => (call.mock.calls.at(-1) as unknown as [string, string, PasskeyRecord & { phrase: string }])[2] };
+}
+
+describe("Passkey Unlock", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("works with the user ID alone, as with Bitwarden", async () => {
+    manager();
+    const { session: s, saved } = session();
+    await setUp(s, "phrase a\nphrase b");
+    const record = saved();
+    expect([record.v, record.secret, record.salt, record.phrase]).toEqual([4, "user-id", undefined, "phrase a\nphrase b"]);
+    expect(await openPhrase(keepsafe, record, "owner@example.com", unlockKey)).toBe("phrase a\nphrase b");
+    await expect(openPhrase(keepsafe, record, "guest@example.com", unlockKey)).rejects.toThrow();
+    await expect(openPhrase(keepsafe, record, "owner@example.com", bytes(8, 64))).rejects.toThrow();
   });
 
-  it("binds a v2 record to its credential, identity and drive", async () => {
-    const bound = boundTo(bytes(2, 16), "owner@example.com", bytes(7));
-    const sealed = await seal(bytes(1), bound, "phrase");
-    expect(await open(bytes(1), boundTo(bytes(2, 16), "owner@example.com", bytes(7)), sealed)).toBe("phrase");
-    for (const other of [boundTo(bytes(3, 16), "owner@example.com", bytes(7)), boundTo(bytes(2, 16), "guest@example.com", bytes(7)), boundTo(bytes(2, 16), "owner@example.com", bytes(8)), bytes(2, 16)]) {
-      await expect(open(bytes(1), other, sealed)).rejects.toThrow();
-    }
+  it("adds the PRF secret when the manager gives one", async () => {
+    manager(bytes(5));
+    const { session: s, saved } = session();
+    await setUp(s, "phrase a");
+    const record = saved();
+    expect([record.secret, record.salt?.length]).toEqual(["prf", 44]);
+    expect(await openPhrase(keepsafe, record, "owner@example.com", unlockKey)).toBe("phrase a");
+
+    const userID = await userIDOf(record);
+    const replaced = manager(bytes(6)); // a new passkey with the same user ID, but another PRF secret
+    await setUp(s, "phrase a", userID);
+    expect(new Uint8Array(replaced.create.mock.calls[0][0].publicKey.user.id as Uint8Array)).toEqual(userID);
+    await expect(openPhrase(keepsafe, record, "owner@example.com", unlockKey)).rejects.toThrow();
+  });
+
+  it("re-seals over phrase A and the new phrase B", async () => {
+    manager();
+    const { session: s, saved } = session();
+    await setUp(s, "phrase a");
+    await addPhraseB(s, saved(), "phrase b");
+    expect(await openPhrase(keepsafe, saved(), "owner@example.com", unlockKey)).toBe("phrase a\nphrase b");
+  });
+
+  it("refuses a record from before #248", async () => {
+    manager();
+    const old = { v: 3, secret: "prf", credential: "AA==", salt: "AA==", sealed: "AA==" } as PasskeyRecord;
+    await expect(openPhrase(keepsafe, old, "owner@example.com", unlockKey)).rejects.toThrow(OldRecordError);
   });
 
   it("can't be fooled by moving bytes between the bound parts", () => {
     expect(boundTo(new Uint8Array([1, 2]), "x", bytes(7))).not.toEqual(boundTo(new Uint8Array([1]), "\u0002x", bytes(7)));
-  });
-
-  it("uses a fresh nonce each time", async () => {
-    const [a, b] = await Promise.all([seal(bytes(1), bytes(2, 16), "same"), seal(bytes(1), bytes(2, 16), "same")]);
-    expect(a).not.toEqual(b);
-  });
-});
-
-describe("an old passkey record", () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("still opens, and is re-sealed bound to identity and drive once Unlocked", async () => {
-    const secret = bytes(1);
-    vi.stubGlobal("navigator", { credentials: { get: async () => ({ getClientExtensionResults: () => ({ prf: { results: { first: secret } } }) }) } });
-    vi.stubGlobal("location", { hostname: "drive.example.com" });
-    const credential = bytes(2, 16);
-    const b64 = (data: Uint8Array) => btoa(String.fromCharCode(...data));
-    const old = { credential: b64(credential), salt: b64(bytes(4)), sealed: b64(await seal(secret, credential, "the phrase")) };
-    const unlockKey = bytes(9, 64);
-
-    expect(await openPhrase(old, "owner@example.com", unlockKey)).toBe("the phrase");
-    const call = vi.fn(async () => null);
-    await finishUpgrade({ call } as unknown as Session);
-    const [method, path, body] = call.mock.calls[0] as unknown as [string, string, { v: number; sealed: string; phrase: string }];
-    expect([method, path, body.v, body.phrase]).toEqual(["PUT", "/unlock-passkey", 2, "the phrase"]);
-    expect(await openPhrase({ ...old, v: 2, sealed: body.sealed }, "owner@example.com", unlockKey)).toBe("the phrase");
-    await expect(openPhrase({ ...old, v: 2, sealed: body.sealed }, "guest@example.com", unlockKey)).rejects.toThrow();
-
-    call.mockClear();
-    await finishUpgrade({ call } as unknown as Session);
-    expect(call).not.toHaveBeenCalled(); // only once
   });
 });

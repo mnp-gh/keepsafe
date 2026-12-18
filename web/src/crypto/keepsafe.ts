@@ -186,6 +186,19 @@ export class KeepsafeCrypto {
   }
 
   /**
+   * Seals the Recovery Phrases for Passkey Unlock under the passkey's user ID
+   * and, if its manager gave one, PRF secret (empty if not), bound to bound (#248).
+   */
+  passkeySeal(userID: Uint8Array, prf: Uint8Array, bound: Uint8Array, phrases: string): Promise<Uint8Array<ArrayBuffer>> {
+    return this.call("passkeySeal", userID, prf, bound, phrases);
+  }
+
+  /** Opens what passkeySeal made; the wrong passkey or binding throws. */
+  passkeyOpen(userID: Uint8Array, prf: Uint8Array, bound: Uint8Array, sealed: Uint8Array): Promise<string> {
+    return this.call("passkeyOpen", userID, prf, bound, sealed);
+  }
+
+  /**
    * A new request ID, sent in the X-Keepsafe-Request header. Every request
    * gets its own, and its body and response are bound to it.
    */
