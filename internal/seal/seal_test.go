@@ -123,7 +123,9 @@ func TestAnEmptyObjectIsAuthenticated(t *testing.T) {
 		t.Fatalf("OpenBytes = %q, %v", got, err)
 	}
 	for name, open := range map[string]func() ([]byte, error){
-		"another key":     func() ([]byte, error) { return OpenBytes(bytes.Repeat([]byte{1}, KeySize), testContext, sealed) },
+		"another key": func() ([]byte, error) {
+			return OpenBytes(Keys{AES: bytes.Repeat([]byte{1}, KeySize), XChaCha: testKey.XChaCha}, testContext, sealed)
+		},
 		"another Context": func() ([]byte, error) { return OpenBytes(testKey, Context("other"), sealed) },
 		"a flipped tag": func() ([]byte, error) {
 			tampered := bytes.Clone(sealed)
