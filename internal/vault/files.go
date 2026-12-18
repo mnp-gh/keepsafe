@@ -11,7 +11,6 @@ import (
 	"keepsafe/internal/content"
 	"keepsafe/internal/files"
 	"keepsafe/internal/journal"
-	"keepsafe/internal/keys"
 	"keepsafe/internal/seal"
 	"keepsafe/internal/session"
 	"keepsafe/internal/storage"
@@ -41,8 +40,8 @@ var (
 	ErrContentMissing = content.ErrContentMissing
 )
 
-// OpenSession takes a Session Secret the browser wrapped to the transport
-// key for email, and keeps it until expires, the end of the identity
+// OpenSession takes a Session Secret the browser handed off to the transport
+// key pairs for email, and keeps it until expires, the end of the identity
 // provider's session. It returns the session's ID, which is not secret.
 func (vault *Vault) OpenSession(wrapped []byte, email string, owner bool, expires time.Time) (string, error) {
 	vault.mu.Lock()
@@ -56,11 +55,11 @@ func (vault *Vault) OpenSession(wrapped []byte, email string, owner bool, expire
 	if sessions == nil {
 		return "", ErrLocked
 	}
-	transportKey, err := keys.TransportKeyFrom(seed)
+	transportPairs, err := transportKeys(seed)
 	if err != nil {
 		return "", err
 	}
-	return sessions.Open(transportKey, wrapped, email, owner, expires)
+	return sessions.Open(transportPairs, wrapped, email, owner, expires)
 }
 
 // EndSession is logout. Ending a session that is already gone, or that

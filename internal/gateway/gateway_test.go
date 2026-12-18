@@ -393,10 +393,20 @@ func TestBadRangesNeverReachTheVault(t *testing.T) {
 func TestEndToEnd(t *testing.T) {
 	key := keys.NewMasterKeys()
 	unlockKey, _ := keys.NewUnlockKey()
-	real := vault.New(vault.Config{KeyChecks: keys.SealKeyChecks(key), UnlockKey: func() (hpke.PrivateKey, error) { return unlockKey, nil }})
+	unlockKeys := []hpke.PrivateKey{unlockKey}
+	a, b := keys.NewTransportSeeds()
+	real := vault.New(vault.Config{
+		KeyChecks:  keys.SealKeyChecks(key),
+		UnlockKeys: func() ([]hpke.PrivateKey, error) { return unlockKeys, nil },
+		TwoRootKeys: func(keys.MasterKeys) ([]byte, error) {
+			unlockKeyB, _ := keys.NewUnlockKey() // made at the first Unlock, as on disk
+			unlockKeys = append(unlockKeys[:1], unlockKeyB)
+			return append(bytes.Clone(a), b...), nil
+		},
+	})
 	t.Cleanup(real.Lock)
 
-	wrapped, err := transport.WrapRecoveryPhrase(do(real, "GET", "/unlock-key", "").Body.Bytes(), key.RecoveryPhrases(), owner)
+	wrapped, err := transport.WrapRecoveryPhrases(do(real, "GET", "/unlock-key", "").Body.Bytes(), key.RecoveryPhrases(), owner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,12 +414,15 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatalf("unlock = %d %s", rec.Code, rec.Body)
 	}
 	transportKey := do(real, "GET", "/transport-key", "").Body.Bytes()
-	wrappedSecret, err := transport.Wrap(transportKey, bytes.Repeat([]byte{1}, transport.SecretSize), owner)
+	wrappedSecret, _, err := transport.NewHandoff(transportKey, owner)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rec := do(real, "POST", "/session", string(wrappedSecret)); rec.Code != http.StatusCreated || rec.Body.Len() == 0 {
 		t.Errorf("session = %d %s", rec.Code, rec.Body)
+	}
+	if got := do(real, "GET", "/unlock-key", "").Body.Len(); got != 2*len(unlockKey.PublicKey().Bytes()) {
+		t.Errorf("serving %d bytes of Unlock Keys after the first Unlock; want A's and B's", got)
 	}
 }
 

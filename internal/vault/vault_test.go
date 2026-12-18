@@ -24,10 +24,12 @@ const owner = "Owner@Example.com"
 
 type testVault struct {
 	*Vault
-	master    keys.MasterKeys
-	unlockKey hpke.PrivateKey
-	clock     time.Time
-	staging   string // the staging directory
+	master     keys.MasterKeys
+	unlockKey  hpke.PrivateKey
+	unlockKeyB hpke.PrivateKey // made, with the transport seeds, at the first two-root Unlock
+	seeds      []byte          // the transport key pairs' seeds kept "on disk" (#247)
+	clock      time.Time
+	staging    string // the staging directory
 }
 
 func newVault(t *testing.T) *testVault {
@@ -41,7 +43,20 @@ func newVault(t *testing.T) *testVault {
 	v := &testVault{master: key, unlockKey: unlockKey, clock: time.Unix(1_000_000, 0), staging: filepath.Join(dir, "staging")}
 	v.Vault = New(Config{
 		KeyChecks: keys.SealKeyChecks(key),
-		UnlockKey: func() (hpke.PrivateKey, error) { return v.unlockKey, nil },
+		UnlockKeys: func() ([]hpke.PrivateKey, error) {
+			if v.unlockKeyB == nil {
+				return []hpke.PrivateKey{v.unlockKey}, nil
+			}
+			return []hpke.PrivateKey{v.unlockKey, v.unlockKeyB}, nil
+		},
+		TwoRootKeys: func(keys.MasterKeys) ([]byte, error) {
+			if v.seeds == nil {
+				a, b := keys.NewTransportSeeds()
+				v.seeds = append(a, b...)
+				v.unlockKeyB, _ = keys.NewUnlockKey()
+			}
+			return bytes.Clone(v.seeds), nil
+		},
 		NewStaging: func(key keys.MasterKeys, compartment string) (*staging.Staging, error) {
 			if compartment != "" {
 				return staging.Open(filepath.Join(dir, "compartments", compartment, "staging"), 1<<30, key)
@@ -84,7 +99,8 @@ func (v *testVault) unlock(phrase, caller string) error {
 // unlockAs wraps the phrase for wrappedFor, as a browser would, and sends it
 // in a request from the Owner.
 func (v *testVault) unlockAs(wrappedFor, phrase, caller string) error {
-	wrapped, err := transport.WrapRecoveryPhrase(v.unlockKey.PublicKey().Bytes(), phrase, wrappedFor)
+	public, _ := v.UnlockPublicKey()
+	wrapped, err := transport.WrapRecoveryPhrases(public, phrase, wrappedFor)
 	if err != nil {
 		panic(err)
 	}
@@ -109,9 +125,9 @@ func TestUnlockThenLock(t *testing.T) {
 	if v.Status().Locked {
 		t.Error("still Locked")
 	}
-	want, _ := v.master.TransportKey()
-	if got, err := v.TransportPublicKey(); err != nil || !bytes.Equal(got, want.PublicKey().Bytes()) {
-		t.Errorf("transport key while Unlocked: not the derived one, %v", err)
+	pairs, _ := transportKeys(v.seeds)
+	if got, err := v.TransportPublicKey(); err != nil || len(pairs) != 2 || !bytes.Equal(got, transport.PublicKeys(pairs)) {
+		t.Errorf("transport keys while Unlocked: not the two random pairs, %v", err)
 	}
 	if err := v.unlock(v.master.RecoveryPhrases(), "a"); !errors.Is(err, ErrAlreadyUnlocked) {
 		t.Errorf("second Unlock: %v", err)
@@ -168,7 +184,7 @@ func TestFailedUnlocksBackOffPerCaller(t *testing.T) {
 }
 
 func TestUnlockBeforeInit(t *testing.T) {
-	v := New(Config{UnlockKey: func() (hpke.PrivateKey, error) { return nil, os.ErrNotExist }})
+	v := New(Config{UnlockKeys: func() ([]hpke.PrivateKey, error) { return nil, os.ErrNotExist }})
 	if err := v.Unlock([]byte("x"), "a"); !errors.Is(err, ErrNotInitialised) {
 		t.Errorf("Unlock = %v", err)
 	}

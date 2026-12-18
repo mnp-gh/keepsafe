@@ -77,7 +77,7 @@ export function App() {
       {state.name === "pin-changed" && (
         <Notice title={`The ${keyNames[state.key]} changed`}>
           This browser pinned <Fingerprint value={state.pinned} /> but the Gateway now shows <Fingerprint value={state.fingerprint} />. Keepsafe won't send anything to it. If you rotated the
-          key yourself, clear this site's data to pin the new one; otherwise someone may be between you and the Gateway.
+          key yourself, or added Recovery Phrase B since this browser last connected, clear this site's data to pin the new one; otherwise someone may be between you and the Gateway.
         </Notice>
       )}
       {state.name === "locked" && (

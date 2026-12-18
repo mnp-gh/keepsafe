@@ -1,8 +1,10 @@
 package vault
 
 import (
+	"crypto/hpke"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"keepsafe/internal/guard"
@@ -44,27 +46,27 @@ type failure struct {
 	until time.Time
 }
 
-// UnlockPublicKey is the Unlock Key's public half, which browsers wrap the
-// Recovery Phrase to (ADR-0008). It is read from disk each time, so
-// `keepsafe unlock-key rotate` takes effect at once.
+// UnlockPublicKey is the Unlock Keys' public halves, A's then B's, which
+// browsers wrap the Recovery Phrases to (ADR-0008, #247). They are read from
+// disk each time, so `keepsafe unlock-key rotate` takes effect at once.
 func (vault *Vault) UnlockPublicKey() ([]byte, error) {
-	unlockKey, err := vault.unlockKey()
+	unlockKeys, err := vault.unlockKeys()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrNoUnlockKey, err)
 	}
-	return unlockKey.PublicKey().Bytes(), nil
+	return transport.PublicKeys(unlockKeys), nil
 }
 
 // UnlockWrapped Unlocks with the Recovery Phrases wrapped to the Unlock Key for
 // identity, the only form that passes through the reverse proxy (ADR-0008).
 // caller names who is guessing, for the backoff.
 func (vault *Vault) UnlockWrapped(wrapped []byte, identity, caller string) error {
-	unlockKey, err := vault.unlockKey()
+	unlockKeys, err := vault.unlockKeys()
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrNoUnlockKey, err)
 	}
 	return vault.unlock(caller, func() ([]byte, error) {
-		return transport.UnwrapRecoveryPhrase(unlockKey, wrapped, identity)
+		return transport.UnwrapRecoveryPhrases(unlockKeys, wrapped, identity)
 	})
 }
 
@@ -109,8 +111,11 @@ func (vault *Vault) unlock(caller string, phraseFrom func() ([]byte, error)) err
 	}
 
 	key := roots.Bytes()
-	seedBytes := roots.TransportSeed()
-	transportPair, err := keys.TransportKeyFrom(seedBytes)
+	seedBytes, err := vault.transportSeeds(roots)
+	var transportPairs []hpke.PrivateKey
+	if err == nil {
+		transportPairs, err = transportKeys(seedBytes)
+	}
 	var secret, seed *guard.Secret
 	var sessions *session.Store
 	if err == nil {
@@ -138,7 +143,7 @@ func (vault *Vault) unlock(caller string, phraseFrom func() ([]byte, error)) err
 	}
 	delete(vault.failures, caller)
 	vault.key, vault.seed = secret, seed
-	vault.transport = transportPair.PublicKey().Bytes()
+	vault.transport = transport.PublicKeys(transportPairs)
 	vault.sessions = sessions
 	return nil
 }
@@ -164,4 +169,27 @@ func (vault *Vault) fail(caller string) {
 	}
 	f.count++
 	f.until = vault.now().Add(wait)
+}
+
+// transportSeeds are a drive's transport key pairs' seeds: derived from
+// Master Key A on a drive not yet migrated, random and kept on disk on a
+// two-root one (#247).
+func (vault *Vault) transportSeeds(roots keys.MasterKeys) ([]byte, error) {
+	if !roots.Two || vault.twoRootKeys == nil {
+		return roots.TransportSeed(), nil
+	}
+	return vault.twoRootKeys(roots)
+}
+
+// transportKeys are the key pairs from seeds, 32 bytes each.
+func transportKeys(seeds []byte) ([]hpke.PrivateKey, error) {
+	var pairs []hpke.PrivateKey
+	for seed := range slices.Chunk(seeds, 32) {
+		pair, err := keys.TransportKeyFrom(seed)
+		if err != nil {
+			return nil, err
+		}
+		pairs = append(pairs, pair)
+	}
+	return pairs, nil
 }

@@ -11,8 +11,8 @@ declare class Go {
 // What cmd/keepsafe-wasm sets on globalThis. Failures come back as Errors.
 export interface Wasm {
   fingerprint(publicKey: Uint8Array): string | Error;
-  wrapSessionSecret(transportKey: Uint8Array, sessionSecret: Uint8Array, identity: string): Uint8Array<ArrayBuffer> | Error;
-  wrapRecoveryPhrase(unlockKey: Uint8Array, phrase: string, identity: string): Uint8Array<ArrayBuffer> | Error;
+  newHandoff(transportKeys: Uint8Array, identity: string): { wrapped: Uint8Array<ArrayBuffer>; secret: Uint8Array<ArrayBuffer> } | Error;
+  wrapRecoveryPhrase(unlockKeys: Uint8Array, phrase: string, identity: string): Uint8Array<ArrayBuffer> | Error;
   protectHeader(): Uint8Array<ArrayBuffer> | Error;
   protectKey(password: string, header: Uint8Array): Uint8Array<ArrayBuffer> | Error;
   protectSeal(key: Uint8Array, header: Uint8Array, firstSegment: number, plaintext: Uint8Array, final: boolean): Uint8Array<ArrayBuffer> | Error;

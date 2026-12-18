@@ -59,7 +59,7 @@ export function PhraseBSection({ session }: { session: Session }) {
           {busy ? "Making phrase B…" : "Add phrase B"}
         </button>
         <p className="quiet">
-          This drive has one Recovery Phrase. A second, phrase B, gives the second layer of encryption its own key, so breaking one cipher isn't enough to read anything. Unlocking will take both.
+          This drive has one Recovery Phrase. A second, phrase B, gives the second layer of encryption its own key, so breaking one cipher isn't enough to read anything. Unlocking will take both, and after the next restart each browser asks you once to confirm the Gateway's new fingerprints, which <code>keepsafe fingerprint</code> shows.
         </p>
       </div>
       {phrase && step.name === "show" && <ShowSheet phrase={phrase} onNext={() => setStep({ name: "check", positions: pickPositions() })} onClose={() => setPhrase(undefined)} />}

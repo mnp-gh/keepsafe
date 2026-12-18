@@ -107,27 +107,26 @@ export class KeepsafeCrypto {
     return check((await this.send(name, args)) as ReturnType<Wasm[K]>) as Exclude<ReturnType<Wasm[K]>, Error>;
   }
 
-  /**
-   * Makes a new Session Secret. Keep it in memory only, never in browser
-   * storage, so a reload starts a new session (ADR-0006).
-   */
-  newSessionSecret(): Uint8Array<ArrayBuffer> {
-    return crypto.getRandomValues(new Uint8Array(32));
-  }
 
   /** The short form of a public key that the Owner compares by eye and the browser pins. */
   fingerprint(publicKey: Uint8Array): Promise<string> {
     return this.call("fingerprint", publicKey);
   }
 
-  /** Wraps the Session Secret to the Gateway's transport key, for the Owner's Access identity. */
-  wrapSessionSecret(transportKey: Uint8Array, sessionSecret: Uint8Array, identity: string): Promise<Uint8Array<ArrayBuffer>> {
-    return this.call("wrapSessionSecret", transportKey, sessionSecret, identity);
+  /**
+   * Starts a session with the Gateway's transport keys, as GET
+   * /transport-key serves them, for the caller's Access identity: what to
+   * send, and the Session Secret. Keep the secret in memory only, never in
+   * browser storage, so a reload starts a new session (ADR-0006). With two
+   * keys it is the exports of two exchanges, 64 bytes (#247).
+   */
+  newHandoff(transportKeys: Uint8Array, identity: string): Promise<{ wrapped: Uint8Array<ArrayBuffer>; secret: Uint8Array<ArrayBuffer> }> {
+    return this.call("newHandoff", transportKeys, identity);
   }
 
-  /** Wraps the Recovery Phrase to the Gateway's Unlock Key, for the Owner's Access identity (ADR-0008). */
-  wrapRecoveryPhrase(unlockKey: Uint8Array, phrase: string, identity: string): Promise<Uint8Array<ArrayBuffer>> {
-    return this.call("wrapRecoveryPhrase", unlockKey, phrase, identity);
+  /** Wraps the Recovery Phrases to the Gateway's Unlock Keys, one or A then B, for the Owner's Access identity (ADR-0008, #247). */
+  wrapRecoveryPhrase(unlockKeys: Uint8Array, phrase: string, identity: string): Promise<Uint8Array<ArrayBuffer>> {
+    return this.call("wrapRecoveryPhrase", unlockKeys, phrase, identity);
   }
 
   /**

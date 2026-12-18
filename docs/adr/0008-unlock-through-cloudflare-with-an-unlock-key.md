@@ -24,3 +24,9 @@ We chose this so the Owner can Unlock from any browser after a restart, not only
 - `POST /unlock` accepts only a wrapped phrase, bound to the email in the verified Access token.
 - `keepsafe unlock` on the Gateway host still Unlocks with a plain phrase, over the local control socket, which never passes through Cloudflare.
 - Replacing the Unlock Key (for example after a suspected disk leak) needs every browser to re-pin it; doing so is an Owner action, `keepsafe unlock-key rotate` on the Gateway host, never automatic.
+
+## Update (#247, 2026-12-19)
+
+- **Two Unlock Keys on a two-root drive (ADR-0016):** today's `unlock-key` is A, and `unlock-key-b` is made at `keepsafe init` or the first Unlock after phrase B is added. Both are unsealed, since a Locked Gateway must use them. `GET /unlock-key` serves A's public key, then B's, and one fingerprint over both is pinned.
+- **The browser runs an export-only HPKE exchange with each Unlock Key.** It seals both Recovery Phrases with seal format 2: the AES-256-GCM layer under A's export (`keepsafe/v2/recovery-phrases/aes`), the XChaCha20-Poly1305 layer under B's. Once Unlock Key B exists, a single-key handoff is refused.
+- `keepsafe unlock-key rotate` replaces both together.

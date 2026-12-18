@@ -56,7 +56,8 @@ var (
 // Vault holds the Locked/Unlocked state and, while Unlocked, the Master Key.
 type Vault struct {
 	keyChecks       keys.KeyChecks // empty until `keepsafe init` has run; guarded by mu once Unlocked
-	unlockKey       func() (hpke.PrivateKey, error)
+	unlockKeys      func() ([]hpke.PrivateKey, error)
+	twoRootKeys     func(keys.MasterKeys) ([]byte, error)
 	newBackend      func(keys.MasterKeys) storage.Backend
 	newStaging      func(key keys.MasterKeys, compartment string) (*staging.Staging, error)
 	compartmentsDir string
@@ -72,7 +73,7 @@ type Vault struct {
 	mu        sync.Mutex
 	key       *guard.Secret  // the Master Key, nil while Locked
 	transport []byte         // the transport public key, nil while Locked
-	seed      *guard.Secret  // the transport key pair's seed, nil while Locked (#204)
+	seed      *guard.Secret  // the transport key pairs' seeds, one or A's then B's, nil while Locked (#204, #247)
 	sessions  *session.Store // browser sessions, nil while Locked
 	keyB      *guard.Secret  // a new Master Key B waiting to be confirmed (#265), or nil
 	failures  map[string]*failure
@@ -105,8 +106,13 @@ type Config struct {
 	// KeyChecks are the key checks written by `keepsafe init`, empty if the
 	// drive has not been initialised.
 	KeyChecks keys.KeyChecks
-	// UnlockKey reads the Unlock Key each time it is needed.
-	UnlockKey func() (hpke.PrivateKey, error)
+	// UnlockKeys reads the Unlock Keys each time they are needed: A, then B
+	// once a two-root drive has one (#247).
+	UnlockKeys func() ([]hpke.PrivateKey, error)
+	// TwoRootKeys, at each Unlock of a two-root drive, makes transport key
+	// pairs A and B and Unlock Key B if they are missing, and returns the
+	// pairs' seeds, A's then B's (#247).
+	TwoRootKeys func(keys.MasterKeys) ([]byte, error)
 	// NewBackend makes the Storage Backend connection opened on each Unlock.
 	NewBackend func(keys.MasterKeys) storage.Backend
 	// NewStaging opens Staging alongside the drive, or alongside a
@@ -131,7 +137,8 @@ type Config struct {
 func New(config Config) *Vault {
 	return &Vault{
 		keyChecks:       config.KeyChecks,
-		unlockKey:       config.UnlockKey,
+		unlockKeys:      config.UnlockKeys,
+		twoRootKeys:     config.TwoRootKeys,
 		newBackend:      config.NewBackend,
 		newStaging:      config.NewStaging,
 		compartmentsDir: config.CompartmentsDir,

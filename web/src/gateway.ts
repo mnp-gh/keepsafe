@@ -190,8 +190,8 @@ export interface Protection {
  * the ID the Gateway gave it. An ended session (401) is reopened once.
  */
 export class Session {
-  private readonly secret: Uint8Array;
-  private readonly shared: { id: string }; // the session ID, shared with every space's view of the session
+  // The session ID and Session Secret, shared with every space's view of the session.
+  private readonly shared: { id: string; secret: Uint8Array };
 
   /** prefix scopes the Files API to a space: "" for the drive, or a Compartment's routes. */
   constructor(
@@ -200,8 +200,11 @@ export class Session {
     private readonly prefix = "",
     from?: Session,
   ) {
-    this.secret = from?.secret ?? basics.crypto.newSessionSecret();
-    this.shared = from?.shared ?? { id: "" };
+    this.shared = from?.shared ?? { id: "", secret: new Uint8Array() };
+  }
+
+  private get secret(): Uint8Array {
+    return this.shared.secret;
   }
 
   /** The same session, its Files API calls going to a Compartment, or to the drive with none. */
@@ -227,7 +230,8 @@ export class Session {
 
   async open(): Promise<void> {
     const { crypto, identity } = this.basics;
-    const wrapped = await crypto.wrapSessionSecret(this.transportKey, this.secret, identity);
+    const { wrapped, secret } = await crypto.newHandoff(this.transportKey, identity);
+    this.shared.secret = secret;
     this.shared.id = await (await check(await fetch("/session", { method: "POST", headers: this.headers(), body: wrapped }))).text();
   }
 

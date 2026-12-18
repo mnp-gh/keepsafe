@@ -50,7 +50,7 @@ func (f *fixture) openAs(t *testing.T, identity string, fill byte) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := f.store.Open(f.key, wrapped, identity, identity == owner, f.clock.Add(time.Hour))
+	id, err := f.store.Open([]hpke.PrivateKey{f.key}, wrapped, identity, identity == owner, f.clock.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestSecretIsKeptForItsIdentityUntilItExpires(t *testing.T) {
 func TestOpenRefusesAWrongWrap(t *testing.T) {
 	f := newFixture(t)
 	wrapped, _ := transport.Wrap(f.key.PublicKey().Bytes(), make([]byte, transport.SecretSize), "someone@example.com")
-	if _, err := f.store.Open(f.key, wrapped, owner, true, f.clock.Add(time.Hour)); err == nil {
+	if _, err := f.store.Open([]hpke.PrivateKey{f.key}, wrapped, owner, true, f.clock.Add(time.Hour)); err == nil {
 		t.Error("opened a session wrapped for another identity")
 	}
 }
@@ -99,7 +99,7 @@ func TestEndWipesTheSlot(t *testing.T) {
 	if _, err := f.store.Secret(id, owner); !errors.Is(err, ErrNoSession) {
 		t.Errorf("ended session still open: %v", err)
 	}
-	if !bytes.Equal(f.store.page.Bytes(), make([]byte, Capacity*transport.SecretSize)) {
+	if !bytes.Equal(f.store.page.Bytes(), make([]byte, Capacity*slotSize)) {
 		t.Error("ended session's secret left in the page")
 	}
 }
@@ -157,18 +157,18 @@ func TestOpeningIsLimitedPerIdentity(t *testing.T) {
 	f := newFixture(t)
 	wrapped, _ := transport.Wrap(f.key.PublicKey().Bytes(), make([]byte, transport.SecretSize), owner)
 	for range OpensPerMinute {
-		if _, err := f.store.Open(f.key, wrapped, owner, true, f.clock.Add(time.Hour)); err != nil {
+		if _, err := f.store.Open([]hpke.PrivateKey{f.key}, wrapped, owner, true, f.clock.Add(time.Hour)); err != nil {
 			t.Fatal(err)
 		}
 		f.clock = f.clock.Add(time.Second)
 	}
 	var tooMany *TooMany
-	if _, err := f.store.Open(f.key, wrapped, owner, true, f.clock.Add(time.Hour)); !errors.As(err, &tooMany) || tooMany.Wait != 50*time.Second {
+	if _, err := f.store.Open([]hpke.PrivateKey{f.key}, wrapped, owner, true, f.clock.Add(time.Hour)); !errors.As(err, &tooMany) || tooMany.Wait != 50*time.Second {
 		t.Fatalf("one more: %v", err)
 	}
 	f.openAs(t, "guest@example.com", 1) // others aren't held up
 	f.clock = f.clock.Add(50 * time.Second)
-	if _, err := f.store.Open(f.key, wrapped, owner, true, f.clock.Add(time.Hour)); err != nil {
+	if _, err := f.store.Open([]hpke.PrivateKey{f.key}, wrapped, owner, true, f.clock.Add(time.Hour)); err != nil {
 		t.Errorf("a minute after the first: %v", err)
 	}
 }
@@ -181,7 +181,36 @@ func TestDestroyEndsEverything(t *testing.T) {
 		t.Errorf("session survived Destroy: %v", err)
 	}
 	wrapped, _ := transport.Wrap(f.key.PublicKey().Bytes(), make([]byte, transport.SecretSize), owner)
-	if _, err := f.store.Open(f.key, wrapped, owner, true, f.clock.Add(time.Hour)); !errors.Is(err, ErrNoSession) {
+	if _, err := f.store.Open([]hpke.PrivateKey{f.key}, wrapped, owner, true, f.clock.Add(time.Hour)); !errors.Is(err, ErrNoSession) {
 		t.Errorf("opened a session after Destroy: %v", err)
 	}
+}
+
+func TestATwoKeySessionKeepsItsWholeSecret(t *testing.T) {
+	store, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Destroy()
+	pairs := []hpke.PrivateKey{newPair(t), newPair(t)}
+	wrapped, secret, err := transport.NewHandoff(transport.PublicKeys(pairs), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := store.Open(pairs, wrapped, owner, true, time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.Secret(id, owner); err != nil || !bytes.Equal(got, secret) {
+		t.Errorf("Secret = %d bytes, %v; want the 64 handed off", len(got), err)
+	}
+}
+
+func newPair(t *testing.T) hpke.PrivateKey {
+	t.Helper()
+	key, err := hpke.MLKEM768X25519().GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key
 }

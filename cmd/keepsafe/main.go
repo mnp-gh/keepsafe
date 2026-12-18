@@ -45,6 +45,7 @@ import (
 	"keepsafe/internal/storage"
 	"keepsafe/internal/storage/r2"
 	"keepsafe/internal/storage/telegram"
+	"keepsafe/internal/transport"
 	"keepsafe/internal/vault"
 	"keepsafe/web"
 )
@@ -116,7 +117,8 @@ func main() {
 }
 
 // initDrive creates the drive's Master Keys A and B, shows their Recovery
-// Phrases once and leaves only the key checks and the Unlock Key on disk.
+// Phrases once and leaves only the key checks, the Unlock Keys and the
+// sealed transport key pairs on disk.
 func initDrive(cfg config.Config) error {
 	if err := cfg.PrepareDataDir(); err != nil {
 		return err
@@ -132,18 +134,33 @@ func initDrive(cfg config.Config) error {
 	if err := writeNew(cfg.KeyCheckBPath(), checks.B); err != nil {
 		return err
 	}
-	unlockFingerprint, err := writeUnlockKey(cfg)
+	if err := writeUnlockKey(cfg.UnlockKeyPath()); err != nil {
+		return err
+	}
+	if err := writeUnlockKey(cfg.UnlockKeyBPath()); err != nil {
+		return err
+	}
+	seeds, err := twoRootKeys(cfg, roots)
+	if err != nil {
+		return err
+	}
+	defer clear(seeds)
+	unlockKeys, err := readUnlockKeys(cfg)
 	if err != nil {
 		return err
 	}
 	fmt.Printf("Your two Recovery Phrases. Write both down, labelled A and B; they are shown only once and cannot be recovered. Unlocking takes both.\n\n")
 	fmt.Printf("Recovery Phrase A:\n%s\n\nRecovery Phrase B:\n%s\n\n", roots.A.RecoveryPhrase(), roots.B.RecoveryPhrase())
-	transport, err := roots.A.TransportKey()
-	if err != nil {
-		return err
+	var transportPairs []hpke.PrivateKey
+	for _, seed := range [][]byte{seeds[:32], seeds[32:]} {
+		pair, err := keys.TransportKeyFrom(seed)
+		if err != nil {
+			return err
+		}
+		transportPairs = append(transportPairs, pair)
 	}
 	fmt.Printf("Gateway fingerprints (check both when a browser first connects; `keepsafe fingerprint` shows them again):\n\n")
-	fmt.Printf("Unlock Key:    %s\nTransport key: %s\n\n", unlockFingerprint, keys.Fingerprint(transport.PublicKey().Bytes()))
+	fmt.Printf("Unlock Keys:    %s\nTransport keys: %s\n\n", keys.Fingerprint(transport.PublicKeys(unlockKeys)), keys.Fingerprint(transport.PublicKeys(transportPairs)))
 	return nil
 }
 
@@ -180,42 +197,88 @@ func readKeyChecks(cfg config.Config) (keys.KeyChecks, error) {
 // writeUnlockKey makes a new Unlock Key and puts it in place of any old one
 // in a single rename, so a running Gateway never reads half a key. It
 // returns the new key's fingerprint.
-func writeUnlockKey(cfg config.Config) (string, error) {
+func writeUnlockKey(path string) error {
 	key, err := keys.NewUnlockKey()
 	if err != nil {
-		return "", err
+		return err
 	}
 	stored, err := key.Bytes()
 	if err != nil {
-		return "", err
+		return err
 	}
-	if err := atomicfile.Write(cfg.UnlockKeyPath(), stored); err != nil {
-		return "", err
-	}
-	return keys.Fingerprint(key.PublicKey().Bytes()), nil
+	return atomicfile.Write(path, stored)
 }
 
-// readUnlockKey reads the Unlock Key `keepsafe init` left in the data directory.
-func readUnlockKey(cfg config.Config) (hpke.PrivateKey, error) {
-	stored, err := os.ReadFile(cfg.UnlockKeyPath())
-	if err != nil {
+// readUnlockKeys reads the Unlock Keys left in the data directory: A, and
+// B once a two-root drive has one (#247).
+func readUnlockKeys(cfg config.Config) ([]hpke.PrivateKey, error) {
+	var unlockKeys []hpke.PrivateKey
+	for _, path := range []string{cfg.UnlockKeyPath(), cfg.UnlockKeyBPath()} {
+		stored, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) && len(unlockKeys) == 1 {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		key, err := keys.ParseUnlockKey(stored)
+		if err != nil {
+			return nil, err
+		}
+		unlockKeys = append(unlockKeys, key)
+	}
+	return unlockKeys, nil
+}
+
+// twoRootKeys makes a two-root drive's transport key pairs and Unlock Key B
+// if they are missing, as at `keepsafe init` or the first Unlock after phrase
+// B was added, and returns the pairs' seeds, A's then B's (#247).
+func twoRootKeys(cfg config.Config, roots keys.MasterKeys) ([]byte, error) {
+	if _, err := os.Stat(cfg.UnlockKeyBPath()); errors.Is(err, os.ErrNotExist) {
+		if err := writeUnlockKey(cfg.UnlockKeyBPath()); err != nil {
+			return nil, err
+		}
+	}
+	sealedA, errA := os.ReadFile(cfg.TransportAPath())
+	sealedB, errB := os.ReadFile(cfg.TransportBPath())
+	if errors.Is(errA, os.ErrNotExist) || errors.Is(errB, os.ErrNotExist) {
+		a, b := keys.NewTransportSeeds()
+		sealedA, sealedB = keys.SealTransportSeeds(roots, a, b)
+		clear(a)
+		clear(b)
+		if err := atomicfile.Write(cfg.TransportAPath(), sealedA); err != nil {
+			return nil, err
+		}
+		if err := atomicfile.Write(cfg.TransportBPath(), sealedB); err != nil {
+			return nil, err
+		}
+	} else if err := errors.Join(errA, errB); err != nil {
 		return nil, err
 	}
-	return keys.ParseUnlockKey(stored)
+	return keys.OpenTransportSeeds(roots, sealedA, sealedB)
 }
 
-// rotateUnlockKey replaces the Unlock Key, for example after a suspected
-// disk leak. The running Gateway uses the new one at once, and every browser
-// must re-pin it (ADR-0008).
+// rotateUnlockKey replaces the Unlock Keys, both together on a two-root
+// drive, for example after a suspected disk leak. The running Gateway uses
+// the new ones at once, and every browser must re-pin them (ADR-0008).
 func rotateUnlockKey(cfg config.Config) error {
 	if checks, err := readKeyChecks(cfg); err != nil || checks.Empty() {
 		return errors.Join(errors.New("run `keepsafe init` first"), err)
 	}
-	fingerprint, err := writeUnlockKey(cfg)
+	previous, err := readUnlockKeys(cfg)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("New Unlock Key fingerprint:\n\n%s\n\nEvery browser must re-pin it; until then they refuse to Unlock.\n", fingerprint)
+	for _, path := range []string{cfg.UnlockKeyPath(), cfg.UnlockKeyBPath()}[:len(previous)] {
+		if err := writeUnlockKey(path); err != nil {
+			return err
+		}
+	}
+	unlockKeys, err := readUnlockKeys(cfg)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("New Unlock Key fingerprint:\n\n%s\n\nEvery browser must re-pin it; until then they refuse to Unlock.\n", keys.Fingerprint(transport.PublicKeys(unlockKeys)))
 	return nil
 }
 
@@ -250,8 +313,9 @@ func serve(cfg config.Config) error {
 		return err
 	}
 	keeper := vault.New(vault.Config{
-		KeyChecks: keyChecks,
-		UnlockKey: func() (hpke.PrivateKey, error) { return readUnlockKey(cfg) },
+		KeyChecks:   keyChecks,
+		UnlockKeys:  func() ([]hpke.PrivateKey, error) { return readUnlockKeys(cfg) },
+		TwoRootKeys: func(roots keys.MasterKeys) ([]byte, error) { return twoRootKeys(cfg, roots) },
 		NewBackend: func(key keys.MasterKeys) storage.Backend {
 			backend, err := newBackend(key)
 			if err != nil {
@@ -614,17 +678,17 @@ func readLine() (string, error) {
 // transport key's, which only an Unlocked Gateway has, because it is derived
 // from the Master Key.
 func fingerprint(cfg config.Config) error {
-	unlockKey, err := readUnlockKey(cfg)
+	unlockKeys, err := readUnlockKeys(cfg)
 	if err != nil {
 		return fmt.Errorf("run `keepsafe init` first: %w", err)
 	}
-	fmt.Printf("Unlock Key:    %s\n", keys.Fingerprint(unlockKey.PublicKey().Bytes()))
-	transport, err := runningTransportKey(cfg)
+	fmt.Printf("Unlock Key:    %s\n", keys.Fingerprint(transport.PublicKeys(unlockKeys)))
+	transportKeys, err := runningTransportKey(cfg)
 	if err != nil {
 		fmt.Printf("Transport key: unavailable: %v\n", err)
 		return nil
 	}
-	fmt.Printf("Transport key: %s\n", keys.Fingerprint(transport))
+	fmt.Printf("Transport key: %s\n", keys.Fingerprint(transportKeys))
 	return nil
 }
 

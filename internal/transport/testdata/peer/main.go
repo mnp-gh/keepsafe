@@ -2,7 +2,7 @@
 // browser's WebAssembly is checked against the real Gateway code. Binary data
 // goes through stdin and stdout; keys and secrets are hex arguments.
 //
-//	peer keypair                                          → private key hex, newline, public key hex
+//	peer keypair [2]                                      → private keys hex, comma-separated; newline; public keys hex, one after the other
 //	peer unwrap-session-secret <private> <identity>       wrapped → secret
 //	peer unwrap-recovery-phrase <private> <identity>      wrapped → phrase
 //	peer seal-protected <password>                       plaintext → protected file
@@ -21,6 +21,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"strings"
 
 	"keepsafe/internal/protect"
 	"keepsafe/internal/transport"
@@ -35,21 +36,22 @@ func main() {
 	var out []byte
 	switch args[0] {
 	case "keypair":
-		key, err := hpke.MLKEM768X25519().GenerateKey()
-		check(err)
-		private, err := key.Bytes()
-		check(err)
-		fmt.Printf("%x\n%x\n", private, key.PublicKey().Bytes())
+		var private []string
+		var keys []hpke.PrivateKey
+		for range 1 + len(args[1:]) {
+			key, err := hpke.MLKEM768X25519().GenerateKey()
+			check(err)
+			stored, err := key.Bytes()
+			check(err)
+			private, keys = append(private, hex.EncodeToString(stored)), append(keys, key)
+		}
+		fmt.Printf("%s\n%x\n", strings.Join(private, ","), transport.PublicKeys(keys))
 		return
 	case "unwrap-session-secret":
-		key, err := hpke.MLKEM768X25519().NewPrivateKey(unhex(args[1]))
-		check(err)
-		out, err = transport.Unwrap(key, stdin, args[2])
+		out, err = transport.OpenHandoff(privateKeys(args[1]), stdin, args[2])
 		check(err)
 	case "unwrap-recovery-phrase":
-		key, err := hpke.MLKEM768X25519().NewPrivateKey(unhex(args[1]))
-		check(err)
-		out, err = transport.UnwrapRecoveryPhrase(key, stdin, args[2])
+		out, err = transport.UnwrapRecoveryPhrases(privateKeys(args[1]), stdin, args[2])
 		check(err)
 	case "seal-protected":
 		header := protect.NewHeader()
@@ -104,4 +106,15 @@ func number(s string) int64 {
 	n, err := strconv.ParseInt(s, 10, 64)
 	check(err)
 	return n
+}
+
+// privateKeys reads comma-separated private keys, as keypair prints them.
+func privateKeys(list string) []hpke.PrivateKey {
+	var keys []hpke.PrivateKey
+	for _, each := range strings.Split(list, ",") {
+		key, err := hpke.MLKEM768X25519().NewPrivateKey(unhex(each))
+		check(err)
+		keys = append(keys, key)
+	}
+	return keys
 }
