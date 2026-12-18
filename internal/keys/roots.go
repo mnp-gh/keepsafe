@@ -139,3 +139,31 @@ func openCheck(aead cipher.AEAD, sealed []byte) bool {
 	plaintext, err := aead.Open(nil, sealed[:aead.NonceSize()], sealed[aead.NonceSize():], nil)
 	return err == nil && bytes.Equal(plaintext, keyCheckPlaintext)
 }
+
+// Bytes is A, then B on a two-root drive, for guarded memory. Clear it after.
+func (keys MasterKeys) Bytes() []byte {
+	if !keys.Two {
+		return append([]byte(nil), keys.A[:]...)
+	}
+	return append(append(make([]byte, 0, 64), keys.A[:]...), keys.B[:]...)
+}
+
+// MasterKeysFrom reads back what Bytes gave.
+func MasterKeysFrom(stored []byte) MasterKeys {
+	var keys MasterKeys
+	copy(keys.A[:], stored)
+	if len(stored) == 64 {
+		copy(keys.B[:], stored[32:])
+		keys.Two = true
+	}
+	return keys
+}
+
+// RecoveryPhrases writes A, then B on a two-root drive, one per line: what
+// Unlock takes.
+func (keys MasterKeys) RecoveryPhrases() string {
+	if !keys.Two {
+		return keys.A.RecoveryPhrase()
+	}
+	return keys.A.RecoveryPhrase() + "\n" + keys.B.RecoveryPhrase()
+}

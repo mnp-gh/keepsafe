@@ -12,7 +12,7 @@ import (
 	"keepsafe/internal/seal"
 )
 
-func open(t *testing.T, dir string, key keys.MasterKey) *Staging {
+func open(t *testing.T, dir string, key keys.MasterKeys) *Staging {
 	t.Helper()
 	staging, err := Open(dir, 1<<20, key)
 	if err != nil {
@@ -21,7 +21,7 @@ func open(t *testing.T, dir string, key keys.MasterKey) *Staging {
 	return staging
 }
 
-func stage(t *testing.T, staging *Staging, key keys.MasterKey, version Version, plaintext []byte) Version {
+func stage(t *testing.T, staging *Staging, key keys.MasterKeys, version Version, plaintext []byte) Version {
 	t.Helper()
 	upload, err := staging.Begin(key, version, int64(len(plaintext)), nil)
 	if err != nil {
@@ -37,7 +37,7 @@ func stage(t *testing.T, staging *Staging, key keys.MasterKey, version Version, 
 }
 
 func TestStagedVersionsSurviveARestart(t *testing.T) {
-	dir, key := t.TempDir(), keys.NewMasterKey()
+	dir, key := t.TempDir(), keys.NewMasterKeys()
 	staging := open(t, dir, key)
 	staged := stage(t, staging, key, Version{Entry: "f", New: true, Parent: "p", Name: "a.txt"}, []byte("hello"))
 	if err := staging.Uploaded(staged.ID, 0, "ref"); err != nil {
@@ -68,19 +68,19 @@ func TestStagedVersionsSurviveARestart(t *testing.T) {
 }
 
 func TestManifestIsSealedUnderTheStagingKey(t *testing.T) {
-	dir, key := t.TempDir(), keys.NewMasterKey()
+	dir, key := t.TempDir(), keys.NewMasterKeys()
 	stage(t, open(t, dir, key), key, Version{Entry: "f", New: true, Name: "secret-name.txt"}, []byte("x"))
 	manifest, _ := os.ReadFile(filepath.Join(dir, manifestName))
 	if bytes.Contains(manifest, []byte("secret-name")) {
 		t.Error("the manifest shows a file name")
 	}
-	if _, err := Open(dir, 1<<20, keys.NewMasterKey()); !errors.Is(err, seal.ErrAuth) {
+	if _, err := Open(dir, 1<<20, keys.NewMasterKeys()); !errors.Is(err, seal.ErrAuth) {
 		t.Errorf("another Master Key opened the manifest: %v", err)
 	}
 }
 
 func TestUncommittedUploadsAreDeletedOnOpen(t *testing.T) {
-	dir, key := t.TempDir(), keys.NewMasterKey()
+	dir, key := t.TempDir(), keys.NewMasterKeys()
 	upload, err := open(t, dir, key).Begin(key, Version{Entry: "f", New: true}, 10, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestUncommittedUploadsAreDeletedOnOpen(t *testing.T) {
 }
 
 func TestBeginRefusesOverTheCapCountingUploadsInProgress(t *testing.T) {
-	dir, key := t.TempDir(), keys.NewMasterKey()
+	dir, key := t.TempDir(), keys.NewMasterKeys()
 	size := int64(1000)
 	staging, err := Open(dir, 2*seal.SealedSize(size), key)
 	if err != nil {
@@ -116,7 +116,7 @@ func TestBeginRefusesOverTheCapCountingUploadsInProgress(t *testing.T) {
 }
 
 func TestRenameMoveAndDiscardEditOnlyStagedFiles(t *testing.T) {
-	dir, key := t.TempDir(), keys.NewMasterKey()
+	dir, key := t.TempDir(), keys.NewMasterKeys()
 	staging := open(t, dir, key)
 	first := stage(t, staging, key, Version{Entry: "f", New: true, Name: "a"}, []byte("1"))
 	stage(t, staging, key, Version{Entry: "f", Starting: first.ID}, []byte("2"))
@@ -148,7 +148,7 @@ func TestRenameMoveAndDiscardEditOnlyStagedFiles(t *testing.T) {
 }
 
 func TestClosedStagingTakesNothing(t *testing.T) {
-	dir, key := t.TempDir(), keys.NewMasterKey()
+	dir, key := t.TempDir(), keys.NewMasterKeys()
 	staging := open(t, dir, key)
 	upload, _ := staging.Begin(key, Version{Entry: "f", New: true}, 1, nil)
 	upload.Write([]byte("x"))

@@ -36,7 +36,7 @@ func trash(id journal.EntryID) journal.Change { return journal.Change{Kind: jour
 // TestNewKindsSurviveARebuild is #35's own test: restore, expire, mirror and
 // unmirror apply, survive a Snapshot, and rebuild to the same Index.
 func TestNewKindsSurviveARebuild(t *testing.T) {
-	backend, key := &storagetest.Backend{}, keys.NewMasterKey()
+	backend, key := &storagetest.Backend{}, keys.NewMasterKeys()
 	drive := mustOpen(t, backend, key)
 	change(t, drive, folder("folder", "", "Pictures"), folder("inner", "folder", "Inner"))
 	storeFile(t, drive, key, "a", "a.txt", "first")
@@ -63,7 +63,7 @@ func TestNewKindsSurviveARebuild(t *testing.T) {
 	}
 }
 
-func addVersion(t *testing.T, drive *Drive, key keys.MasterKey, id journal.EntryID, text string) content.Version {
+func addVersion(t *testing.T, drive *Drive, key keys.MasterKeys, id journal.EntryID, text string) content.Version {
 	t.Helper()
 	version, err := content.Store(ctx, drive.Content, key, strings.NewReader(text), int64(len(text)))
 	if err != nil {
@@ -74,7 +74,7 @@ func addVersion(t *testing.T, drive *Drive, key keys.MasterKey, id journal.Entry
 }
 
 func TestRecordRefusesBeforeTheJournal(t *testing.T) {
-	backend, key := &storagetest.Backend{}, keys.NewMasterKey()
+	backend, key := &storagetest.Backend{}, keys.NewMasterKeys()
 	drive := mustOpen(t, backend, key)
 	change(t, drive, folder("a", "", "A"), folder("b", "a", "B"))
 	journalStore := backend.Named(key.JournalStoreName())
@@ -89,7 +89,7 @@ func TestRecordRefusesBeforeTheJournal(t *testing.T) {
 }
 
 func TestRestoreBringsBackTheFolderAndKeepsBothNames(t *testing.T) {
-	drive := mustOpen(t, &storagetest.Backend{}, keys.NewMasterKey())
+	drive := mustOpen(t, &storagetest.Backend{}, keys.NewMasterKeys())
 	change(t, drive,
 		folder("docs", "", "Docs"),
 		journal.Change{Kind: journal.Create, Entry: "f", Parent: "docs", Name: "report.tar.gz"},
@@ -109,7 +109,7 @@ func TestRestoreBringsBackTheFolderAndKeepsBothNames(t *testing.T) {
 }
 
 func TestRestoreVersionSharesChunksUntilNoVersionNeedsThem(t *testing.T) {
-	backend, key := &storagetest.Backend{}, keys.NewMasterKey()
+	backend, key := &storagetest.Backend{}, keys.NewMasterKeys()
 	drive := mustOpen(t, backend, key)
 	storeFile(t, drive, key, "f", "f.txt", "original")
 	original, _ := drive.Index.Entry("f")
@@ -147,7 +147,7 @@ func TestRestoreVersionSharesChunksUntilNoVersionNeedsThem(t *testing.T) {
 }
 
 func TestPurgeTakesWhatCameFromInsideAndOnlyFromTheTrash(t *testing.T) {
-	drive := mustOpen(t, &storagetest.Backend{}, keys.NewMasterKey())
+	drive := mustOpen(t, &storagetest.Backend{}, keys.NewMasterKeys())
 	change(t, drive,
 		folder("docs", "", "Docs"),
 		folder("sub", "docs", "Sub"),
@@ -171,7 +171,7 @@ func TestPurgeTakesWhatCameFromInsideAndOnlyFromTheTrash(t *testing.T) {
 }
 
 func TestTidyPurgesTheTrashAfterRetention(t *testing.T) {
-	drive := mustOpen(t, &storagetest.Backend{}, keys.NewMasterKey())
+	drive := mustOpen(t, &storagetest.Backend{}, keys.NewMasterKeys())
 	change(t, drive, journal.Change{Kind: journal.Create, Entry: "f", Name: "f.txt"}, trash("f"))
 
 	if err := drive.Tidy(ctx, time.Now().Add(Retention-time.Hour)); err != nil {
@@ -189,7 +189,7 @@ func TestTidyPurgesTheTrashAfterRetention(t *testing.T) {
 }
 
 func TestMirrorReplacesMarksInside(t *testing.T) {
-	drive := mustOpen(t, &storagetest.Backend{}, keys.NewMasterKey())
+	drive := mustOpen(t, &storagetest.Backend{}, keys.NewMasterKeys())
 	change(t, drive, folder("a", "", "A"), folder("b", "a", "B"), folder("c", "b", "C"))
 	if err := drive.Mirror(ctx, "c"); err != nil {
 		t.Fatal(err)
@@ -206,7 +206,7 @@ func TestMirrorReplacesMarksInside(t *testing.T) {
 }
 
 func TestRecordsCarryTheTotalsTheyLeave(t *testing.T) {
-	backend, key := &storagetest.Backend{}, keys.NewMasterKey()
+	backend, key := &storagetest.Backend{}, keys.NewMasterKeys()
 	drive := mustOpen(t, backend, key)
 	change(t, drive, folder("folder", "", "Docs"), journal.Change{Kind: journal.Create, Entry: "a", Parent: "folder", Name: "a.txt"})
 	forceSnapshot(t, drive)

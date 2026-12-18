@@ -65,7 +65,7 @@ func (vault *Vault) CreateCompartment(ctx context.Context, request Request) ([]b
 		vault.mu.Lock()
 		sharing, key, period := vault.sharing, vault.masterKey(), vault.period
 		vault.mu.Unlock()
-		defer clear(key[:])
+		defer key.Clear()
 		switch {
 		case period == nil:
 			return nil, ErrLocked

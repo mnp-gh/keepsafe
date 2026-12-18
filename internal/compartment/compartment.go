@@ -104,7 +104,7 @@ func (compartment *Compartment) Stores() (content, journal storage.StoreInfo) {
 
 // Create makes a Compartment named name, shared with nobody yet. Its Stores
 // get a random title, the same one for both, so a Keeper can still pair them.
-func Create(ctx context.Context, sharing storage.Sharing, key keys.MasterKey, local Local, name string) (*Compartment, error) {
+func Create(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, local Local, name string) (*Compartment, error) {
 	token := make([]byte, 8)
 	rand.Read(token)
 	title := hex.EncodeToString(token)
@@ -132,8 +132,8 @@ func Create(ctx context.Context, sharing storage.Sharing, key keys.MasterKey, lo
 }
 
 // put seals plaintext under the header key and stores it as object.
-func put(ctx context.Context, store storage.Store, key keys.MasterKey, object string, context, plaintext []byte) error {
-	sealed, err := seal.Seal(seal.Keys{V1: key.CompartmentHeaderKey()}, keys.Epoch, context, plaintext)
+func put(ctx context.Context, store storage.Store, key keys.MasterKeys, object string, context, plaintext []byte) error {
+	sealed, err := seal.Seal(key.CompartmentHeaderKeys(), keys.Epoch, context, plaintext)
 	if err != nil {
 		return err
 	}
@@ -143,7 +143,7 @@ func put(ctx context.Context, store storage.Store, key keys.MasterKey, object st
 
 // Find opens every Compartment in the Storage Backend, skipping the drive's
 // own Stores. A Compartment that can't be opened is logged and left out.
-func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKey, local Local) ([]*Compartment, error) {
+func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, local Local) ([]*Compartment, error) {
 	infos, err := sharing.Stores(ctx)
 	if err != nil {
 		return nil, err
@@ -197,7 +197,7 @@ type sealedName struct {
 
 // readHeader finds and opens a Store's header, if it has one that opens
 // under this Master Key, and the name beside it.
-func readHeader(ctx context.Context, store storage.Store, key keys.MasterKey) (header, sealedName, bool, error) {
+func readHeader(ctx context.Context, store storage.Store, key keys.MasterKeys) (header, sealedName, bool, error) {
 	objects, err := store.List(ctx)
 	if err != nil {
 		return header{}, sealedName{}, false, err
@@ -212,7 +212,7 @@ func readHeader(ctx context.Context, store storage.Store, key keys.MasterKey) (h
 		if err != nil {
 			return header{}, sealedName{}, false, err
 		}
-		plaintext, err := seal.OpenBytes(seal.Keys{V1: key.CompartmentHeaderKey()}, headerContext, sealed)
+		plaintext, err := seal.OpenBytes(key.CompartmentHeaderKeys(), headerContext, sealed)
 		if found = err == nil && json.Unmarshal(plaintext, &h) == nil; found {
 			break
 		}
@@ -229,7 +229,7 @@ func readHeader(ctx context.Context, store storage.Store, key keys.MasterKey) (h
 		if err != nil {
 			return header{}, sealedName{}, false, err
 		}
-		plaintext, err := seal.OpenBytes(seal.Keys{V1: key.CompartmentHeaderKey()}, nameContext(h.ID), sealed)
+		plaintext, err := seal.OpenBytes(key.CompartmentHeaderKeys(), nameContext(h.ID), sealed)
 		named = sealedName{name: string(plaintext), found: true, err: err}
 		if err == nil {
 			break
@@ -241,7 +241,7 @@ func readHeader(ctx context.Context, store storage.Store, key keys.MasterKey) (h
 	return h, named, true, nil
 }
 
-func open(ctx context.Context, key keys.MasterKey, local Local, h header, name string, contentInfo, journalInfo storage.StoreInfo, contentStore, journalStore storage.Store) (*Compartment, error) {
+func open(ctx context.Context, key keys.MasterKeys, local Local, h header, name string, contentInfo, journalInfo storage.StoreInfo, contentStore, journalStore storage.Store) (*Compartment, error) {
 	staged, err := local.Staging(h.ID)
 	if err != nil {
 		return nil, err
@@ -257,7 +257,7 @@ func open(ctx context.Context, key keys.MasterKey, local Local, h header, name s
 	contentStore, journalStore = watched{contentStore, failed}, watched{journalStore, failed}
 	built := index.New()
 	s := &state{index: built}
-	opened, err := drive.OpenStores(ctx, contentStore, journalStore, key.CompartmentJournalKey(h.ID), built, s, stagedVersions)
+	opened, err := drive.OpenStores(ctx, contentStore, journalStore, key.CompartmentJournalKeys(h.ID), built, s, stagedVersions)
 	if err == nil {
 		err = writeNote(local.Dir, key, h.ID, note{Journal: journalInfo.ID, Content: contentInfo.ID})
 	}
@@ -335,7 +335,7 @@ func empty(ctx context.Context, sharing storage.Sharing, id string) error {
 // Vanished cleans up after every Compartment noted in local.Dir but not
 // among found whose Journal Store is gone: Shredded while the Gateway was
 // Locked. One whose Journal Store is still there is left alone.
-func Vanished(ctx context.Context, sharing storage.Sharing, key keys.MasterKey, local Local, found []*Compartment) error {
+func Vanished(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, local Local, found []*Compartment) error {
 	dirs, err := os.ReadDir(local.Dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -369,12 +369,12 @@ type note struct {
 	Content string `json:"content"`
 }
 
-func writeNote(dir string, key keys.MasterKey, id string, n note) error {
+func writeNote(dir string, key keys.MasterKeys, id string, n note) error {
 	plaintext, err := json.Marshal(n)
 	if err != nil {
 		return err
 	}
-	sealed, err := seal.Seal(seal.Keys{V1: key.CompartmentHeaderKey()}, keys.Epoch, seal.Context("compartment-note", []byte(id)), plaintext)
+	sealed, err := seal.Seal(key.CompartmentHeaderKeys(), keys.Epoch, seal.Context("compartment-note", []byte(id)), plaintext)
 	if err != nil {
 		return err
 	}
@@ -384,12 +384,12 @@ func writeNote(dir string, key keys.MasterKey, id string, n note) error {
 	return os.WriteFile(filepath.Join(dir, id, "note"), sealed, 0o600)
 }
 
-func readNote(dir string, key keys.MasterKey, id string) (note, error) {
+func readNote(dir string, key keys.MasterKeys, id string) (note, error) {
 	sealed, err := os.ReadFile(filepath.Join(dir, id, "note"))
 	if err != nil {
 		return note{}, err
 	}
-	plaintext, err := seal.OpenBytes(seal.Keys{V1: key.CompartmentHeaderKey()}, seal.Context("compartment-note", []byte(id)), sealed)
+	plaintext, err := seal.OpenBytes(key.CompartmentHeaderKeys(), seal.Context("compartment-note", []byte(id)), sealed)
 	if err != nil {
 		return note{}, err
 	}

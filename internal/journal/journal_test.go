@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"keepsafe/internal/seal"
 	"slices"
 	"sync"
 	"testing"
@@ -31,11 +32,11 @@ func (state *entries) Apply(record Record) error {
 type testJournal struct {
 	*Journal
 	objects *storagetest.Store
-	key     []byte
+	key     seal.Keys
 	state   *entries
 }
 
-func open(t *testing.T, objects *storagetest.Store, key []byte) (*testJournal, error) {
+func open(t *testing.T, objects *storagetest.Store, key seal.Keys) (*testJournal, error) {
 	t.Helper()
 	state := &entries{}
 	journal, err := Open(ctx, objects, key, state)
@@ -48,7 +49,7 @@ func open(t *testing.T, objects *storagetest.Store, key []byte) (*testJournal, e
 
 func newJournal(t *testing.T) *testJournal {
 	t.Helper()
-	journal, err := open(t, &storagetest.Store{}, keys.NewMasterKey().JournalKey())
+	journal, err := open(t, &storagetest.Store{}, keys.NewMasterKeys().JournalKeys())
 	if err != nil {
 		t.Fatal(err)
 	}

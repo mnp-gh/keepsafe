@@ -24,7 +24,7 @@ const owner = "Owner@Example.com"
 
 type testVault struct {
 	*Vault
-	master    keys.MasterKey
+	master    keys.MasterKeys
 	unlockKey hpke.PrivateKey
 	clock     time.Time
 	staging   string // the staging directory
@@ -32,11 +32,7 @@ type testVault struct {
 
 func newVault(t *testing.T) *testVault {
 	t.Helper()
-	key := keys.NewMasterKey()
-	keyCheck, err := keys.SealKeyCheck(key)
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := keys.NewMasterKeys()
 	unlockKey, err := keys.NewUnlockKey()
 	if err != nil {
 		t.Fatal(err)
@@ -44,9 +40,9 @@ func newVault(t *testing.T) *testVault {
 	dir := stagingDir(t)
 	v := &testVault{master: key, unlockKey: unlockKey, clock: time.Unix(1_000_000, 0), staging: filepath.Join(dir, "staging")}
 	v.Vault = New(Config{
-		KeyChecks: keys.KeyChecks{V1: keyCheck},
+		KeyChecks: keys.SealKeyChecks(key),
 		UnlockKey: func() (hpke.PrivateKey, error) { return v.unlockKey, nil },
-		NewStaging: func(key keys.MasterKey, compartment string) (*staging.Staging, error) {
+		NewStaging: func(key keys.MasterKeys, compartment string) (*staging.Staging, error) {
 			if compartment != "" {
 				return staging.Open(filepath.Join(dir, "compartments", compartment, "staging"), 1<<30, key)
 			}
@@ -107,7 +103,7 @@ func TestStartsLocked(t *testing.T) {
 
 func TestUnlockThenLock(t *testing.T) {
 	v := newVault(t)
-	if err := v.unlock(v.master.RecoveryPhrase(), "a"); err != nil {
+	if err := v.unlock(v.master.RecoveryPhrases(), "a"); err != nil {
 		t.Fatal(err)
 	}
 	if v.Status().Locked {
@@ -117,7 +113,7 @@ func TestUnlockThenLock(t *testing.T) {
 	if got, err := v.TransportPublicKey(); err != nil || !bytes.Equal(got, want.PublicKey().Bytes()) {
 		t.Errorf("transport key while Unlocked: not the derived one, %v", err)
 	}
-	if err := v.unlock(v.master.RecoveryPhrase(), "a"); !errors.Is(err, ErrAlreadyUnlocked) {
+	if err := v.unlock(v.master.RecoveryPhrases(), "a"); !errors.Is(err, ErrAlreadyUnlocked) {
 		t.Errorf("second Unlock: %v", err)
 	}
 
@@ -132,15 +128,15 @@ func TestUnlockThenLock(t *testing.T) {
 
 func TestUnlockRefuses(t *testing.T) {
 	v := newVault(t)
-	wrongDrive := keys.NewMasterKey().RecoveryPhrase()
+	wrongDrive := keys.NewMasterKeys().RecoveryPhrases()
 	for name, test := range map[string]struct {
 		attempt func() error
 		want    error
 	}{
 		"another drive's phrase": {func() error { return v.unlock(wrongDrive, "a") }, keys.ErrWrongKey},
 		"malformed phrase":       {func() error { return v.unlock("abandon abandon", "b") }, ErrMalformedPhrase},
-		"plain phrase":           {func() error { return v.UnlockWrapped([]byte(v.master.RecoveryPhrase()), owner, "c") }, ErrMalformedPhrase},
-		"wrong identity":         {func() error { return v.unlockAs("someone@example.com", v.master.RecoveryPhrase(), "d") }, ErrMalformedPhrase},
+		"plain phrase":           {func() error { return v.UnlockWrapped([]byte(v.master.RecoveryPhrases()), owner, "c") }, ErrMalformedPhrase},
+		"wrong identity":         {func() error { return v.unlockAs("someone@example.com", v.master.RecoveryPhrases(), "d") }, ErrMalformedPhrase},
 	} {
 		if err := test.attempt(); !errors.Is(err, test.want) {
 			t.Errorf("%s: %v, want %v", name, err, test.want)
@@ -153,20 +149,20 @@ func TestUnlockRefuses(t *testing.T) {
 
 func TestFailedUnlocksBackOffPerCaller(t *testing.T) {
 	v := newVault(t)
-	wrong := keys.NewMasterKey().RecoveryPhrase()
+	wrong := keys.NewMasterKeys().RecoveryPhrases()
 	var tooMany *TooManyAttempts
 
 	v.unlock(wrong, "a") // wait is now 1s
-	if err := v.unlock(v.master.RecoveryPhrase(), "a"); !errors.As(err, &tooMany) || tooMany.Wait != time.Second {
+	if err := v.unlock(v.master.RecoveryPhrases(), "a"); !errors.As(err, &tooMany) || tooMany.Wait != time.Second {
 		t.Errorf("right phrase during backoff: %v", err)
 	}
 	v.clock = v.clock.Add(1100 * time.Millisecond)
 	v.unlock(wrong, "a") // wait is now 2s
 	v.clock = v.clock.Add(1100 * time.Millisecond)
-	if err := v.unlock(v.master.RecoveryPhrase(), "a"); !errors.As(err, &tooMany) {
+	if err := v.unlock(v.master.RecoveryPhrases(), "a"); !errors.As(err, &tooMany) {
 		t.Errorf("backoff did not double: %v", err)
 	}
-	if err := v.unlock(v.master.RecoveryPhrase(), "b"); err != nil {
+	if err := v.unlock(v.master.RecoveryPhrases(), "b"); err != nil {
 		t.Errorf("another caller was held back: %v", err)
 	}
 }
@@ -191,14 +187,14 @@ func TestUnlockKeyRotatesAtOnce(t *testing.T) {
 	if got, _ := v.UnlockPublicKey(); bytes.Equal(got, old) {
 		t.Error("still the replaced key")
 	}
-	if err := v.unlock(v.master.RecoveryPhrase(), "a"); err != nil {
+	if err := v.unlock(v.master.RecoveryPhrases(), "a"); err != nil {
 		t.Errorf("Unlock with the new key: %v", err)
 	}
 }
 
 func TestUnlockWithAPlainPhrase(t *testing.T) {
 	v := newVault(t)
-	if err := v.Unlock([]byte(v.master.RecoveryPhrase()), "local"); err != nil || v.Status().Locked {
+	if err := v.Unlock([]byte(v.master.RecoveryPhrases()), "local"); err != nil || v.Status().Locked {
 		t.Errorf("Unlock = %v", err)
 	}
 }
@@ -245,13 +241,13 @@ func (fake *fakeBackend) Run(ctx context.Context, connected func(account string)
 func TestConnectsOnUnlockAndDisconnectsOnLock(t *testing.T) {
 	v := newVault(t)
 	fake := newFakeBackend()
-	var madeWith keys.MasterKey
-	v.newBackend = func(key keys.MasterKey) storage.Backend {
+	var madeWith keys.MasterKeys
+	v.newBackend = func(key keys.MasterKeys) storage.Backend {
 		madeWith = key
 		return fake
 	}
 
-	v.unlock(v.master.RecoveryPhrase(), "a")
+	v.unlock(v.master.RecoveryPhrases(), "a")
 	<-fake.connected
 	if madeWith != v.master {
 		t.Error("backend not made with the Master Key")
@@ -273,8 +269,8 @@ func TestConnectsOnUnlockAndDisconnectsOnLock(t *testing.T) {
 func TestStagedVersionsAreStoredAfterTheNextUnlock(t *testing.T) {
 	v := newVault(t)
 	fake := newFakeBackend()
-	v.newBackend = func(keys.MasterKey) storage.Backend { return fake }
-	v.unlock(v.master.RecoveryPhrase(), "a")
+	v.newBackend = func(keys.MasterKeys) storage.Backend { return fake }
+	v.unlock(v.master.RecoveryPhrases(), "a")
 	<-fake.connected
 	stopped := fake.stopped
 
@@ -298,7 +294,7 @@ func TestStagedVersionsAreStoredAfterTheNextUnlock(t *testing.T) {
 	offline.Close()
 
 	fake.connected, fake.stopped = make(chan struct{}), make(chan struct{})
-	v.unlock(v.master.RecoveryPhrase(), "a")
+	v.unlock(v.master.RecoveryPhrases(), "a")
 	<-fake.connected
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -344,10 +340,15 @@ func TestUnlockTwoRootDrive(t *testing.T) {
 
 func TestOldDriveRefusesTwoPhrases(t *testing.T) {
 	v := newVault(t)
+	v1, _ := keys.SealKeyCheck(v.master.A)
+	v.keyChecks = keys.KeyChecks{V1: v1}
 	if v.Status().Phrases != 1 {
 		t.Errorf("Phrases = %d", v.Status().Phrases)
 	}
-	if err := v.unlock(v.master.RecoveryPhrase()+"\n"+keys.NewMasterKey().RecoveryPhrase(), "a"); !errors.Is(err, ErrMalformedPhrase) {
+	if err := v.unlock(v.master.RecoveryPhrases(), "a"); !errors.Is(err, ErrMalformedPhrase) {
 		t.Errorf("Unlock = %v", err)
+	}
+	if err := v.unlock(v.master.A.RecoveryPhrase(), "b"); err != nil {
+		t.Errorf("Unlock with A alone = %v", err)
 	}
 }

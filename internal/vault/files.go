@@ -134,7 +134,7 @@ func (vault *Vault) Download(ctx context.Context, request DownloadRequest) (Down
 		}
 		plaintext, err = content.ReadFrom(withStaging.Chunks(ctx, version.ID), masterKey, version, start, length)
 	}
-	clear(masterKey[:])
+	masterKey.Clear()
 	if err != nil {
 		return Download{}, err
 	}
@@ -163,7 +163,7 @@ func (vault *Vault) Thumbnail(ctx context.Context, request DownloadRequest) ([]b
 	masterKey := vault.masterKey()
 	vault.mu.Unlock()
 	thumbnail, err := session.files.Thumbnail(ctx, masterKey, journal.EntryID(request.Entry), request.Version)
-	clear(masterKey[:])
+	masterKey.Clear()
 	if errors.Is(err, files.ErrNotFound) || errors.Is(err, content.ErrNoThumbnail) || errors.Is(err, storage.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 		return nil, ErrNotFound
 	}

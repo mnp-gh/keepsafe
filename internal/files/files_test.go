@@ -19,14 +19,14 @@ import (
 
 type testFiles struct {
 	*Files
-	key     keys.MasterKey
+	key     keys.MasterKeys
 	backend *storagetest.Backend
 	dir     string
 }
 
 func newFiles(t *testing.T) *testFiles {
 	t.Helper()
-	f := &testFiles{key: keys.NewMasterKey(), backend: &storagetest.Backend{}, dir: t.TempDir()}
+	f := &testFiles{key: keys.NewMasterKeys(), backend: &storagetest.Backend{}, dir: t.TempDir()}
 	f.reopen(t)
 	return f
 }

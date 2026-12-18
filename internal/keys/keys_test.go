@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"errors"
+	"keepsafe/internal/seal"
 	"strings"
 	"testing"
 )
@@ -71,34 +72,75 @@ func TestRecoveryPhraseRejectsMistakes(t *testing.T) {
 }
 
 func TestDerivedKeysAreDistinct(t *testing.T) {
-	k := NewMasterKey()
-	if bytes.Equal(k.JournalKey(), k.derive(wrapKeyLabel)) || bytes.Equal(k.JournalKey(), k[:]) {
-		t.Fatal("derived keys must differ from each other and from the Master Key")
+	roots := NewMasterKeys()
+	journal := roots.JournalKeys()
+	if bytes.Equal(journal.AES, journal.XChaCha) || bytes.Equal(journal.AES, journal.V1) || bytes.Equal(journal.AES, roots.A[:]) {
+		t.Fatal("derived keys must differ from each other and from the Master Keys")
 	}
-	if !bytes.Equal(k.JournalKey(), k.JournalKey()) {
+	if !bytes.Equal(journal.XChaCha, roots.JournalKeys().XChaCha) {
 		t.Fatal("derivation must be deterministic")
+	}
+	// Each layer's key comes from its own root alone.
+	other := MasterKeys{A: roots.A, B: NewMasterKey(), Two: true}
+	if !bytes.Equal(other.JournalKeys().AES, journal.AES) || bytes.Equal(other.JournalKeys().XChaCha, journal.XChaCha) {
+		t.Fatal("the AES key depends on B, or the XChaCha key doesn't")
+	}
+	if old := (MasterKeys{A: roots.A}).JournalKeys(); old.AES != nil || !bytes.Equal(old.V1, journal.V1) {
+		t.Fatal("a drive not yet migrated must seal format 1 under today's key")
+	}
+	if bytes.Equal(roots.BackendKeys("telegram").AES, roots.BackendKeys("b2").AES) || bytes.Equal(roots.BackendKeys("telegram").AES, journal.AES) {
+		t.Error("backend keys must differ from each other and from the Journal's")
 	}
 }
 
-func TestWrapDataKey(t *testing.T) {
-	mk := NewMasterKey()
-	dk := NewDataKey()
-	wrapped, err := WrapDataKey(mk, []byte("version-1"), dk)
+func TestWrapDataKeys(t *testing.T) {
+	roots := NewMasterKeys()
+	dk := NewDataKeys(roots)
+	wrapped, err := WrapDataKeys(roots, []byte("version-1"), dk)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(wrapped, dk[:]) {
-		t.Fatal("wrapped key contains the Data Key in the clear")
+	if len(wrapped) != 133 || wrapped[0] != 2 || bytes.Contains(wrapped, dk.AES) || bytes.Contains(wrapped, dk.XChaCha) {
+		t.Fatalf("wrapped is %d bytes: %x", len(wrapped), wrapped)
 	}
-	got, err := UnwrapDataKey(mk, []byte("version-1"), wrapped)
-	if err != nil || got != dk {
+	got, err := UnwrapDataKeys(roots, []byte("version-1"), wrapped)
+	if err != nil || !bytes.Equal(got.AES, dk.AES) || !bytes.Equal(got.XChaCha, dk.XChaCha) || got.V1 != nil {
 		t.Fatalf("unwrap failed: %v", err)
 	}
-	if _, err := UnwrapDataKey(mk, []byte("version-2"), wrapped); err == nil {
-		t.Error("wrapped key opened for a different Version")
+	for name, attempt := range map[string]struct {
+		roots   MasterKeys
+		version string
+		wrapped []byte
+	}{
+		"another Version": {roots, "version-2", wrapped},
+		"another A":       {MasterKeys{A: NewMasterKey(), B: roots.B, Two: true}, "version-1", wrapped},
+		"another B":       {MasterKeys{A: roots.A, B: NewMasterKey(), Two: true}, "version-1", wrapped},
+		"A alone":         {MasterKeys{A: roots.A}, "version-1", wrapped},
+		"truncated":       {roots, "version-1", wrapped[:132]},
+	} {
+		if _, err := UnwrapDataKeys(attempt.roots, []byte(attempt.version), attempt.wrapped); err == nil {
+			t.Errorf("%s: unwrapped", name)
+		}
 	}
-	if _, err := UnwrapDataKey(NewMasterKey(), []byte("version-1"), wrapped); err == nil {
-		t.Error("wrapped key opened with a different Master Key")
+
+	// A drive not yet migrated wraps one key as before, and still unwraps
+	// once it has B.
+	old := MasterKeys{A: roots.A}
+	dk = NewDataKeys(old)
+	wrapped, err = WrapDataKeys(old, []byte("version-1"), dk)
+	if err != nil || dk.AES != nil || wrapped[0] != seal.FormatV1 {
+		t.Fatalf("old drive wrapped %x: %v", wrapped[:1], err)
+	}
+	if got, err := UnwrapDataKeys(roots, []byte("version-1"), wrapped); err != nil || !bytes.Equal(got.V1, dk.V1) {
+		t.Errorf("old wrap after migration: %v", err)
+	}
+}
+
+func TestMasterKeysBytes(t *testing.T) {
+	for _, roots := range []MasterKeys{NewMasterKeys(), {A: NewMasterKey()}} {
+		if got := MasterKeysFrom(roots.Bytes()); got != roots {
+			t.Errorf("round trip of a %d-byte form", len(roots.Bytes()))
+		}
 	}
 }
 
@@ -148,13 +190,6 @@ func TestStoreNames(t *testing.T) {
 	}
 	if NewMasterKey().ContentStoreName() == content {
 		t.Error("another drive has the same name")
-	}
-}
-
-func TestBackendKeysDiffer(t *testing.T) {
-	key := NewMasterKey()
-	if bytes.Equal(key.BackendKey("telegram"), key.BackendKey("b2")) || bytes.Equal(key.BackendKey("telegram"), key.JournalKey()) {
-		t.Error("backend keys are not separate")
 	}
 }
 

@@ -15,7 +15,7 @@ func TestUnlockPasskeyIsCheckedKeptAndRemoved(t *testing.T) {
 	v, _ := unlockWithDrive(t)
 	v.passkeyPath = filepath.Join(t.TempDir(), "unlock-passkey")
 	b := v.browser(t)
-	record := map[string]any{"v": 2, "credential": []byte("cred"), "salt": bytes.Repeat([]byte{1}, 32), "sealed": bytes.Repeat([]byte{2}, 60)}
+	record := map[string]any{"v": 3, "credential": []byte("cred"), "salt": bytes.Repeat([]byte{1}, 32), "sealed": bytes.Repeat([]byte{2}, 60)}
 	set := func(b browser, phrase string) error {
 		body := map[string]any{"phrase": phrase}
 		for k, v := range record {
@@ -27,13 +27,13 @@ func TestUnlockPasskeyIsCheckedKeptAndRemoved(t *testing.T) {
 	if _, err := v.UnlockPasskey(); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("none yet = %v", err)
 	}
-	if err := set(b, keys.NewMasterKey().RecoveryPhrase()); !errors.Is(err, ErrWrongPhrase) {
+	if err := set(b, keys.NewMasterKeys().RecoveryPhrases()); !errors.Is(err, ErrWrongPhrase) {
 		t.Errorf("another drive's phrase = %v", err)
 	}
 	if err := set(b, "not a phrase"); !errors.Is(err, ErrBadRequest) {
 		t.Errorf("malformed phrase = %v", err)
 	}
-	if err := set(v.browserAs(t, "guest@example.com"), v.master.RecoveryPhrase()); err == nil {
+	if err := set(v.browserAs(t, "guest@example.com"), v.master.RecoveryPhrases()); err == nil {
 		t.Error("a Guest set it")
 	}
 	if _, err := os.Stat(v.passkeyPath); !errors.Is(err, os.ErrNotExist) {
@@ -41,11 +41,14 @@ func TestUnlockPasskeyIsCheckedKeptAndRemoved(t *testing.T) {
 	}
 
 	record["v"] = 0
-	if err := set(b, v.master.RecoveryPhrase()); !errors.Is(err, ErrBadRequest) {
+	if err := set(b, v.master.RecoveryPhrases()); !errors.Is(err, ErrBadRequest) {
 		t.Errorf("a record bound to its credential only = %v", err)
 	}
-	record["v"] = 2
-	if err := set(b, v.master.RecoveryPhrase()); err != nil {
+	record["v"] = 3
+	if err := set(b, v.master.A.RecoveryPhrase()); !errors.Is(err, ErrWrongPhrase) {
+		t.Errorf("A alone = %v", err)
+	}
+	if err := set(b, v.master.RecoveryPhrases()); err != nil {
 		t.Fatal(err)
 	}
 	saved, err := v.UnlockPasskey()
@@ -54,25 +57,22 @@ func TestUnlockPasskeyIsCheckedKeptAndRemoved(t *testing.T) {
 	}
 	var got passkeyRecord
 	json.Unmarshal(saved, &got)
-	if got.Version != 2 || string(got.Credential) != "cred" || len(got.Salt) != 32 || len(got.Sealed) != 60 || bytes.Contains(saved, []byte("phrase")) {
+	if got.Version != 3 || string(got.Credential) != "cred" || len(got.Salt) != 32 || len(got.Sealed) != 60 || bytes.Contains(saved, []byte("phrase")) {
 		t.Errorf("saved %s", saved)
 	}
 	if info, _ := os.Stat(v.passkeyPath); info.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v", info.Mode().Perm())
 	}
 
-	// A two-root drive takes v3 records, holding both phrases.
-	roots := keys.NewMasterKeys()
-	v.keyChecks = keys.SealKeyChecks(roots)
-	both := roots.A.RecoveryPhrase() + "\n" + roots.B.RecoveryPhrase()
-	if err := set(b, both); !errors.Is(err, ErrBadRequest) {
-		t.Errorf("v2 record on a two-root drive = %v", err)
+	// A drive not yet migrated takes v2 records, holding phrase A alone.
+	old := keys.NewMasterKey()
+	v1, _ := keys.SealKeyCheck(old)
+	v.keyChecks = keys.KeyChecks{V1: v1}
+	if err := set(b, old.RecoveryPhrase()); !errors.Is(err, ErrBadRequest) {
+		t.Errorf("v3 record on an old drive = %v", err)
 	}
-	record["v"] = 3
-	if err := set(b, roots.A.RecoveryPhrase()); !errors.Is(err, ErrWrongPhrase) {
-		t.Errorf("A alone = %v", err)
-	}
-	if err := set(b, both); err != nil {
+	record["v"] = 2
+	if err := set(b, old.RecoveryPhrase()); err != nil {
 		t.Fatal(err)
 	}
 

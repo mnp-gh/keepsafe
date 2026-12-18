@@ -16,7 +16,7 @@ import (
 func TestSealedSession(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "telegram-session")
-	storage := sealedSession{path, keys.NewMasterKey().BackendKey("telegram")}
+	storage := sealedSession{path, keys.NewMasterKeys().BackendKeys("telegram")}
 
 	if _, err := storage.LoadSession(ctx); !errors.Is(err, session.ErrNotFound) {
 		t.Fatalf("empty: %v", err)
@@ -36,7 +36,7 @@ func TestSealedSession(t *testing.T) {
 		t.Errorf("round trip: %q, %v", got, err)
 	}
 
-	other := sealedSession{path, keys.NewMasterKey().BackendKey("telegram")}
+	other := sealedSession{path, keys.NewMasterKeys().BackendKeys("telegram")}
 	if _, err := other.LoadSession(ctx); err == nil {
 		t.Error("another drive's key opened the session")
 	}

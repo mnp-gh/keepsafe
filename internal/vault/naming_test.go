@@ -99,8 +99,8 @@ func TestAStaleSaveBecomesAConflictCopyAtCreation(t *testing.T) {
 	v := newVault(t)
 	v.now = func() time.Time { return time.Date(2026, 12, 14, 15, 30, 0, 0, time.UTC) } // before Unlock starts the background work
 	fake := newFakeBackend()
-	v.newBackend = func(keys.MasterKey) storage.Backend { return fake }
-	v.unlock(v.master.RecoveryPhrase(), "a")
+	v.newBackend = func(keys.MasterKeys) storage.Backend { return fake }
+	v.unlock(v.master.RecoveryPhrases(), "a")
 	<-fake.connected
 	b := v.browser(t)
 	original := b.upload(t, map[string]any{"name": "a.txt"}, "one")

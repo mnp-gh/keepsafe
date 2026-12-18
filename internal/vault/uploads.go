@@ -192,7 +192,7 @@ func (vault *Vault) CreateUpload(request Request) (Created, error) {
 	vault.mu.Lock()
 	masterKey := vault.masterKey()
 	vault.mu.Unlock()
-	defer clear(masterKey[:])
+	defer masterKey.Clear()
 	var staged *staging.Upload
 	conflict := false
 	// save saves a new Version of entry, or a Conflict Copy beside it.

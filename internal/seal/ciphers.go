@@ -52,7 +52,8 @@ func (keys Keys) clone() Keys {
 	return Keys{AES: bytes.Clone(keys.AES), XChaCha: bytes.Clone(keys.XChaCha), V1: bytes.Clone(keys.V1)}
 }
 
-func (keys Keys) clear() {
+// Clear zeroes every key.
+func (keys Keys) Clear() {
 	clear(keys.AES)
 	clear(keys.XChaCha)
 	clear(keys.V1)

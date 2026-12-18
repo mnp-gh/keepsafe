@@ -14,7 +14,7 @@ import (
 
 func TestRestoreIntoANewStorageAccount(t *testing.T) {
 	ctx := context.Background()
-	key := keys.NewMasterKey()
+	key := keys.NewMasterKeys()
 	contentName, journalName := key.ContentStoreName(), key.JournalStoreName()
 	lost, mirror, fresh := &storagetest.Backend{}, &storagetest.Backend{}, &storagetest.Backend{}
 

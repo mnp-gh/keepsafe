@@ -57,13 +57,13 @@ var (
 type Vault struct {
 	keyChecks       keys.KeyChecks // empty until `keepsafe init` has run
 	unlockKey       func() (hpke.PrivateKey, error)
-	newBackend      func(keys.MasterKey) storage.Backend
-	newStaging      func(key keys.MasterKey, compartment string) (*staging.Staging, error)
+	newBackend      func(keys.MasterKeys) storage.Backend
+	newStaging      func(key keys.MasterKeys, compartment string) (*staging.Staging, error)
 	compartmentsDir string
 	passkeyPath     string
 	shredInterval   time.Duration
-	newMirror       func(keys.MasterKey) storage.Backend // nil for no Mirror
-	cache           *cache.Cache                         // nil for none
+	newMirror       func(keys.MasterKeys) storage.Backend // nil for no Mirror
+	cache           *cache.Cache                          // nil for none
 	now             func() time.Time
 
 	mu        sync.Mutex
@@ -103,10 +103,10 @@ type Config struct {
 	// UnlockKey reads the Unlock Key each time it is needed.
 	UnlockKey func() (hpke.PrivateKey, error)
 	// NewBackend makes the Storage Backend connection opened on each Unlock.
-	NewBackend func(keys.MasterKey) storage.Backend
+	NewBackend func(keys.MasterKeys) storage.Backend
 	// NewStaging opens Staging alongside the drive, or alongside a
 	// Compartment when compartment is its ID.
-	NewStaging func(key keys.MasterKey, compartment string) (*staging.Staging, error)
+	NewStaging func(key keys.MasterKeys, compartment string) (*staging.Staging, error)
 	// CompartmentsDir holds what each Compartment keeps on disk (ADR-0010).
 	CompartmentsDir string
 	// UnlockPasskeyPath is where the passkey-sealed Recovery Phrase is kept
@@ -114,7 +114,7 @@ type Config struct {
 	UnlockPasskeyPath string
 	// NewMirror makes the Mirror's backend connection opened once the drive
 	// is open, or is nil for no Mirror (ADR-0011).
-	NewMirror func(keys.MasterKey) storage.Backend
+	NewMirror func(keys.MasterKeys) storage.Backend
 	// Cache is the read cache, or nil for none.
 	Cache *cache.Cache
 }
@@ -139,7 +139,7 @@ func New(config Config) *Vault {
 	}
 }
 
-func mirrorOff(newMirror func(keys.MasterKey) storage.Backend) string {
+func mirrorOff(newMirror func(keys.MasterKeys) storage.Backend) string {
 	if newMirror == nil {
 		return "off"
 	}
@@ -215,7 +215,7 @@ func (vault *Vault) Lock() {
 
 // connect opens the Storage Backend connection for this Unlocked period,
 // then the drive. Callers hold mu.
-func (vault *Vault) connect(key keys.MasterKey) {
+func (vault *Vault) connect(key keys.MasterKeys) {
 	if vault.newBackend == nil {
 		return
 	}
@@ -224,11 +224,11 @@ func (vault *Vault) connect(key keys.MasterKey) {
 	vault.disconnect, vault.period = cancel, ctx
 	vault.connection = "connecting"
 	go func() {
-		defer func() { key = keys.MasterKey{} }() // this copy only lives until the drive is open
+		defer func() { key = keys.MasterKeys{} }() // this copy only lives until the drive is open
 		err := backend.Run(ctx, func(account string) {
 			vault.setConnection(ctx, "connected as "+account)
 			vault.openDrive(ctx, backend, key)
-			key = keys.MasterKey{}
+			key = keys.MasterKeys{}
 		})
 		if err != nil && ctx.Err() == nil {
 			log.Printf("Storage Backend: %v", err)
@@ -251,7 +251,7 @@ func (vault *Vault) setConnection(ctx context.Context, state string) {
 // cleans up after it, then starts Storing, the daily Tidy and the deletion
 // of idle uploads. Staging closes, and every upload in progress is deleted,
 // when this Unlocked period ends.
-func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key keys.MasterKey) {
+func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key keys.MasterKeys) {
 	vault.setDrive(ctx, "rebuilding", nil, nil, nil)
 	staged, err := vault.newStaging(key, "")
 	if err != nil {
@@ -354,7 +354,7 @@ func (vault *Vault) closeAtLock(ctx context.Context, close func()) {
 }
 
 // local is where Compartments keep what they hold on the Gateway's disk.
-func (vault *Vault) local(key keys.MasterKey) compartment.Local {
+func (vault *Vault) local(key keys.MasterKeys) compartment.Local {
 	local := compartment.Local{Dir: vault.compartmentsDir, Staging: func(id string) (*staging.Staging, error) { return vault.newStaging(key, id) }}
 	if vault.cache != nil {
 		local.Cache = vault.cache.Store
@@ -610,12 +610,11 @@ func (vault *Vault) setDrive(ctx context.Context, state string, opened *drive.Dr
 	}
 }
 
-// masterKey copies the Master Key out of pinned memory. Clear the copy when
+// masterKey copies the Master Keys out of pinned memory. Clear the copy when
 // done with it. Callers hold mu, and the Vault is Unlocked.
-func (vault *Vault) masterKey() keys.MasterKey {
-	var key keys.MasterKey
-	if vault.key != nil {
-		copy(key[:], vault.key.Bytes())
+func (vault *Vault) masterKey() keys.MasterKeys {
+	if vault.key == nil {
+		return keys.MasterKeys{}
 	}
-	return key
+	return keys.MasterKeysFrom(vault.key.Bytes())
 }
