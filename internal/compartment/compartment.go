@@ -5,14 +5,16 @@
 //
 // A Compartment's Journal Store holds, besides its Journal, a header "h"
 // sealed under the Master Key, naming the Compartment's ID and its Content
-// Store. The drive's own Journal never mentions a Compartment; a rebuild
-// finds them by opening the headers of every Store.
+// Store, and its name "n" sealed the same way (ADR-0015); the Stores' titles
+// are random. The drive's own Journal never mentions a Compartment; a
+// rebuild finds them by opening the headers of every Store.
 package compartment
 
 import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,6 +39,7 @@ import (
 
 const (
 	headerName = "h"
+	nameName   = "n"
 	// JournalSuffix ends the Journal Store's title, so a Guest who owns the
 	// Stores knows which one to delete to Shred.
 	JournalSuffix = " · Journal"
@@ -53,6 +56,8 @@ type header struct {
 }
 
 var headerContext = seal.Context("compartment-header")
+
+func nameContext(id string) []byte { return seal.Context("compartment-name", []byte(id)) }
 
 // Local is what Compartments keep on the Gateway's own disk.
 type Local struct {
@@ -74,9 +79,10 @@ type Compartment struct {
 	Drive   *drive.Drive
 	Staging *staging.Staging
 
-	name      string // the Content Store's title
+	name      string // sealed in "n", or a Compartment made before ADR-0015's title
 	content   string // Store IDs
 	journalID string
+	stores    [2]storage.StoreInfo // Content, Journal, titles as at opening
 	state     *state
 	failed    chan struct{} // signalled on any Store error
 }
@@ -84,18 +90,29 @@ type Compartment struct {
 // ContentStore is its Content Store's ID.
 func (compartment *Compartment) ContentStore() string { return compartment.content }
 
-// Name is the Compartment's name: its Content Store's title, which the
-// Storage Backend can read and whoever holds the Storage Account rename, so it comes
-// back with control and bidi characters stripped.
+// Name is the Compartment's name. One made before ADR-0015 is named by its
+// Content Store's title, which the Storage Backend can read and whoever
+// holds the Storage Account rename, so it comes back with control and bidi
+// characters stripped.
 func (compartment *Compartment) Name() string { return name.Strip(compartment.name) }
 
-// Create makes a Compartment named name, shared with nobody yet.
+// Stores are its Content Store and Journal Store, with their titles as
+// they were when it was opened.
+func (compartment *Compartment) Stores() (content, journal storage.StoreInfo) {
+	return compartment.stores[0], compartment.stores[1]
+}
+
+// Create makes a Compartment named name, shared with nobody yet. Its Stores
+// get a random title, the same one for both, so a Keeper can still pair them.
 func Create(ctx context.Context, sharing storage.Sharing, key keys.MasterKey, local Local, name string) (*Compartment, error) {
-	contentInfo, contentStore, err := sharing.Create(ctx, name)
+	token := make([]byte, 8)
+	rand.Read(token)
+	title := hex.EncodeToString(token)
+	contentInfo, contentStore, err := sharing.Create(ctx, title)
 	if err != nil {
 		return nil, err
 	}
-	journalInfo, journalStore, err := sharing.Create(ctx, name+JournalSuffix)
+	journalInfo, journalStore, err := sharing.Create(ctx, title+JournalSuffix)
 	if err != nil {
 		return nil, err // the Content Store has no header, so it is never mistaken for a Compartment
 	}
@@ -104,14 +121,24 @@ func Create(ctx context.Context, sharing storage.Sharing, key keys.MasterKey, lo
 	if err != nil {
 		return nil, err
 	}
-	sealed, err := seal.Seal(key.CompartmentHeaderKey(), keys.Epoch, headerContext, plaintext)
+	// The name goes first, so a header is never found without it.
+	if err := put(ctx, journalStore, key, nameName, nameContext(h.ID), []byte(name)); err != nil {
+		return nil, err
+	}
+	if err := put(ctx, journalStore, key, headerName, headerContext, plaintext); err != nil {
+		return nil, err
+	}
+	return open(ctx, key, local, h, name, contentInfo, journalInfo, contentStore, journalStore)
+}
+
+// put seals plaintext under the header key and stores it as object.
+func put(ctx context.Context, store storage.Store, key keys.MasterKey, object string, context, plaintext []byte) error {
+	sealed, err := seal.Seal(key.CompartmentHeaderKey(), keys.Epoch, context, plaintext)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if _, err := journalStore.Put(ctx, headerName, bytes.NewReader(sealed), int64(len(sealed))); err != nil {
-		return nil, err
-	}
-	return open(ctx, key, local, h, contentInfo, journalInfo, contentStore, journalStore)
+	_, err = store.Put(ctx, object, bytes.NewReader(sealed), int64(len(sealed)))
+	return err
 }
 
 // Find opens every Compartment in the Storage Backend, skipping the drive's
@@ -134,7 +161,7 @@ func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKey, loca
 		if err != nil {
 			return nil, err
 		}
-		h, ok, err := readHeader(ctx, journalStore, key)
+		h, named, ok, err := readHeader(ctx, journalStore, key)
 		if err != nil {
 			return nil, err
 		}
@@ -143,8 +170,14 @@ func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKey, loca
 		}
 		contentStore, err := sharing.Open(ctx, h.Content)
 		if err == nil {
+			err = named.err
+		}
+		if err == nil {
+			if !named.found {
+				named.name = byID[h.Content].Title // made before ADR-0015
+			}
 			var opened *Compartment
-			if opened, err = open(ctx, key, local, h, byID[h.Content], info, contentStore, journalStore); err == nil {
+			if opened, err = open(ctx, key, local, h, named.name, byID[h.Content], info, contentStore, journalStore); err == nil {
 				found = append(found, opened)
 				continue
 			}
@@ -154,31 +187,61 @@ func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKey, loca
 	return found, nil
 }
 
+// sealedName is a Compartment's "n": not found in one made before
+// ADR-0015, and an error if it is there but won't open.
+type sealedName struct {
+	name  string
+	found bool
+	err   error
+}
+
 // readHeader finds and opens a Store's header, if it has one that opens
-// under this Master Key.
-func readHeader(ctx context.Context, store storage.Store, key keys.MasterKey) (header, bool, error) {
+// under this Master Key, and the name beside it.
+func readHeader(ctx context.Context, store storage.Store, key keys.MasterKey) (header, sealedName, bool, error) {
 	objects, err := store.List(ctx)
 	if err != nil {
-		return header{}, false, err
+		return header{}, sealedName{}, false, err
 	}
+	var h header
+	found := false
 	for _, object := range objects {
 		if object.Name != headerName {
 			continue
 		}
 		sealed, err := store.Get(ctx, object.Ref, 0, object.Size)
 		if err != nil {
-			return header{}, false, err
+			return header{}, sealedName{}, false, err
 		}
-		var h header
 		plaintext, err := seal.OpenBytes(key.CompartmentHeaderKey(), headerContext, sealed)
-		if err == nil && json.Unmarshal(plaintext, &h) == nil {
-			return h, true, nil
+		if found = err == nil && json.Unmarshal(plaintext, &h) == nil; found {
+			break
 		}
 	}
-	return header{}, false, nil
+	if !found {
+		return header{}, sealedName{}, false, nil
+	}
+	var named sealedName
+	for _, object := range objects {
+		if object.Name != nameName {
+			continue
+		}
+		sealed, err := store.Get(ctx, object.Ref, 0, object.Size)
+		if err != nil {
+			return header{}, sealedName{}, false, err
+		}
+		plaintext, err := seal.OpenBytes(key.CompartmentHeaderKey(), nameContext(h.ID), sealed)
+		named = sealedName{name: string(plaintext), found: true, err: err}
+		if err == nil {
+			break
+		}
+	}
+	if named.err != nil {
+		named.err = fmt.Errorf("its name won't open: %w", named.err)
+	}
+	return h, named, true, nil
 }
 
-func open(ctx context.Context, key keys.MasterKey, local Local, h header, contentInfo, journalInfo storage.StoreInfo, contentStore, journalStore storage.Store) (*Compartment, error) {
+func open(ctx context.Context, key keys.MasterKey, local Local, h header, name string, contentInfo, journalInfo storage.StoreInfo, contentStore, journalStore storage.Store) (*Compartment, error) {
 	staged, err := local.Staging(h.ID)
 	if err != nil {
 		return nil, err
@@ -202,8 +265,8 @@ func open(ctx context.Context, key keys.MasterKey, local Local, h header, conten
 		staged.Close()
 		return nil, err
 	}
-	return &Compartment{ID: h.ID, Drive: opened, Staging: staged, name: contentInfo.Title, content: contentInfo.ID,
-		journalID: journalInfo.ID, state: s, failed: failed}, nil
+	return &Compartment{ID: h.ID, Drive: opened, Staging: staged, name: name, content: contentInfo.ID,
+		journalID: journalInfo.ID, stores: [2]storage.StoreInfo{contentInfo, journalInfo}, state: s, failed: failed}, nil
 }
 
 // Failed is signalled whenever one of the Compartment's Stores fails, as a

@@ -63,6 +63,10 @@ func TestCompartmentsAreCreatedSharedAndHanded(t *testing.T) {
 		listed.Compartments[0].Guests[0] != want[0] || listed.Compartments[0].Guests[1] != want[1] {
 		t.Fatalf("list = %+v", listed)
 	}
+	if stores := listed.Compartments[0].Stores; len(stores) != 2 || stores[0].Role != "content" || stores[1].Title != stores[0].Title+" · Journal" ||
+		strings.Contains(stores[0].Title, "Wedding") {
+		t.Fatalf("Stores = %+v", stores)
+	}
 }
 
 func TestGuestsSeeOnlyTheirCompartments(t *testing.T) {
@@ -98,7 +102,8 @@ func TestGuestsSeeOnlyTheirCompartments(t *testing.T) {
 	if err := g.call(t, "POST", "/compartments/list", nil, func(r Request) ([]byte, error) { return v.ListCompartments(r) }, &listed); err != nil {
 		t.Fatal(err)
 	}
-	if len(listed.Compartments) != 1 || listed.Compartments[0].Name != "Shared" || len(listed.Compartments[0].Guests) != 1 {
+	if len(listed.Compartments) != 1 || listed.Compartments[0].Name != "Shared" || len(listed.Compartments[0].Guests) != 1 ||
+		listed.Compartments[0].Stores != nil {
 		t.Fatalf("Guest's list = %+v", listed)
 	}
 	v.Lock()
@@ -286,8 +291,14 @@ func TestShredFromTheApp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if objects, _ := fake.Named("Kept · Journal").List(t.Context()); len(objects) != 0 {
-		t.Errorf("the Keeper's Journal channel holds %d objects", len(objects))
+	for _, info := range mustStores(t, fake) {
+		if strings.HasSuffix(info.Title, " · Journal") { // the only Compartment left
+			if store, _ := fake.Open(t.Context(), info.ID); store == nil {
+				t.Error("the Keeper's Journal channel is gone")
+			} else if objects, _ := store.List(t.Context()); len(objects) != 0 {
+				t.Errorf("the Keeper's Journal channel holds %d objects", len(objects))
+			}
+		}
 	}
 }
 
@@ -295,7 +306,7 @@ func TestAShredInTelegramIsNoticed(t *testing.T) {
 	v, fake := unlockWithDrive(t)
 	id := shareWith(t, v, "Album", "guest@example.com")
 	for _, info := range mustStores(t, fake) {
-		if info.Title == "Album · Journal" {
+		if strings.HasSuffix(info.Title, " · Journal") {
 			fake.Remove(info.ID) // the Keeper deletes the Journal channel
 		}
 	}

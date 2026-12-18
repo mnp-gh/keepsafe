@@ -532,6 +532,9 @@ textarea[aria-invalid="true"] {
 .sheet .kept {
   margin: 0 -16px;
 }
+.sheet .facts {
+  margin: 0 -16px 16px;
+}
 .kept li {
   display: flex;
   align-items: center;
@@ -1132,4 +1135,8 @@ audio.player-media {
 
 video.player-media {
   width: 100%;
+}
+/* A Store's ID under its title in More details. */
+.facts .row-meta {
+  display: block;
 }

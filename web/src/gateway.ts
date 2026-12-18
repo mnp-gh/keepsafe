@@ -116,6 +116,13 @@ export interface Compartment {
   guests: Guest[];
   size: number;
   versions_size: number;
+  stores?: StoreInfo[]; // the Owner's only
+}
+/** One of a Compartment's Stores as the Storage Backend names it. */
+export interface StoreInfo {
+  role: "content" | "journal";
+  id: string;
+  title: string;
 }
 export interface Copied extends Placed {
   left_out: string[]; // files skipped for having nothing Stored yet
