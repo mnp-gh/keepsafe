@@ -5,7 +5,7 @@ How to bring up a Keepsafe Gateway, in order:
 1. [Build the image](#container-image)
 2. Write the [configuration](#configuration)
 3. Set up [Cloudflare](#cloudflare)
-4. [Create the drive](#first-run-create-the-drive) and write down the Recovery Phrase
+4. [Create the drive](#first-run-create-the-drive) and write down the Recovery Phrases
 5. Log in the [Storage Account](#storage-account-login)
 6. [Run](#running) the Gateway, then [Unlock](#unlock-and-lock) it
 
@@ -96,7 +96,7 @@ Secrets never go in the config file. They are passed as environment variables, a
 keepsafe init /path/to/config.json
 ```
 
-Prints the 24-word **Recovery Phrase** once. Write it on paper and keep it in more than one safe place: it is the only copy, and losing it loses the drive. On disk it leaves a small sealed key check, so a wrong phrase can be rejected at Unlock, and the **Unlock Key** (`data_dir/unlock-key`, ADR-0008), which lets a browser send the phrase to a Locked Gateway without Cloudflare reading it. Running it again refuses.
+Prints two 24-word **Recovery Phrases**, A and B, once (ADR-0016). Write both on paper and keep them in more than one safe place: they are the only copy, and losing either one loses the drive. On disk it leaves two small sealed key checks (`key-check-a`, `key-check-b`), so a wrong phrase can be rejected at Unlock and named, and the **Unlock Key** (`data_dir/unlock-key`, ADR-0008), which lets a browser send the phrase to a Locked Gateway without Cloudflare reading it. Running it again refuses.
 
 It also prints two **fingerprints**: the Unlock Key's, and the transport key's (ADR-0006). Note both down: when a browser connects for the first time, check that it shows the same values; it then pins them, and a changed fingerprint is a hard error. `keepsafe fingerprint /path/to/config.json` (or `docker exec keepsafe /keepsafe fingerprint /data/config.json`) shows them again: the Unlock Key's always, the transport key's only while the Gateway is Unlocked, since it is derived from the Master Key and never changes.
 
@@ -122,9 +122,9 @@ export TELEGRAM_API_ID=... TELEGRAM_API_HASH=...
 keepsafe login /path/to/config.json
 ```
 
-It asks for the Recovery Phrase (hidden), then the Storage Account's phone number, the code Telegram sends, and the 2FA password if set. Only Telegram's session is kept, sealed under a key derived from the Master Key (ADR-0005); the phone, code and password are not stored. Run it once, with `storage.telegram.proxy` configured.
+It asks for the Recovery Phrases (hidden, A then B), then the Storage Account's phone number, the code Telegram sends, and the 2FA password if set. Only Telegram's session is kept, sealed under keys derived from the Master Keys (ADR-0005); the phone, code and password are not stored. Run it once, with `storage.telegram.proxy` configured.
 
-With a `mirror` section, also run `keepsafe login mirror /path/to/config.json`. It asks for the Recovery Phrase and an R2 access key (create one in the Cloudflare dashboard with Object Read & Write on the one bucket), checks it reaches the bucket, and keeps it sealed in `data_dir/r2-access-key` under the `r2` backend key.
+With a `mirror` section, also run `keepsafe login mirror /path/to/config.json`. It asks for the Recovery Phrases and an R2 access key (create one in the Cloudflare dashboard with Object Read & Write on the one bucket), checks it reaches the bucket, and keeps it sealed in `data_dir/r2-access-key` under the `r2` backend key.
 
 Once the Index is ready, the Gateway keeps the Mirror in step (ADR-0011): at once, after every change, and every 5 minutes. It copies the Journal, its Snapshots and the Chunks of every Version under a Mirrored Folder (Trash and older Versions too), reading them through the read cache, and deletes from the bucket what the drive no longer keeps. `GET /status` shows it as `"mirror"`: `"off"` with no `mirror` section, `"connecting"`, `"up to date"`, `"N behind"` while copying or after a failed pass (with the error, which the log repeats; it is retried every 5 minutes), or `"disconnected"` while Locked. A Chunk missing from the Storage Backend stays behind for good, like the damaged Version it belongs to. If the Mirror's Journal is ahead of the drive's, as after Unlocking on a new Storage Account, it shows an error and the Gateway leaves the Mirror untouched: run `keepsafe restore` first.
 
@@ -132,14 +132,14 @@ All Telegram traffic goes through the SOCKS5 `proxy`. Without one the Gateway re
 
 After Unlock the Gateway connects to Telegram, and `GET /status` shows `"storage":"connected as <username>"`. If login hasn't been done it shows an error telling you to run `keepsafe login`. Lock disconnects, so a Locked Gateway has no Telegram connection at all.
 
-Once connected, the Gateway rebuilds the Index from the Storage Backend (ADR-0001, ADR-0007, ADR-0009). On the first Unlock it creates the drive's two Stores, the Content Store and the Journal Store (in Telegram, two private channels); their names look random and are derived from the Recovery Phrase, so don't rename them. `/status` shows `"index":"rebuilding"`, then `"ready"`. `"ready, N damaged Versions"` means Chunks are missing from the Storage Backend (the Gateway log names the Versions; nothing is deleted for them). An `"error: ..."` about a missing, reordered or altered Journal Record means the Journal Store was tampered with, and the Gateway refuses to trust any of it. After each rebuild, Chunks that no Journal Record refers to and that are more than a day old (left by an interrupted upload) are deleted.
+Once connected, the Gateway rebuilds the Index from the Storage Backend (ADR-0001, ADR-0007, ADR-0009). On the first Unlock it creates the drive's two Stores, the Content Store and the Journal Store (in Telegram, two private channels); their names look random and are derived from Recovery Phrase A, so don't rename them. `/status` shows `"index":"rebuilding"`, then `"ready"`. `"ready, N damaged Versions"` means Chunks are missing from the Storage Backend (the Gateway log names the Versions; nothing is deleted for them). An `"error: ..."` about a missing, reordered or altered Journal Record means the Journal Store was tampered with, and the Gateway refuses to trust any of it. After each rebuild, Chunks that no Journal Record refers to and that are more than a day old (left by an interrupted upload) are deleted.
 
 ## Restore from the Mirror
 
 If the Storage Account is banned or lost, the Mirror (ADR-0011) still holds the Journal and every Mirrored Folder. With the Gateway stopped:
 
-1. Create a new Storage Account and log it in: `keepsafe login /path/to/config.json`. The Stores it gets have the same names, derived from the Recovery Phrase.
-2. Run `keepsafe restore /path/to/config.json`. It asks for the Recovery Phrase, rebuilds the Index from the Mirror's Journal, uploads the Mirror's Chunks to the new account, and starts its Journal with a Snapshot recording where they are now. It refuses if the new account already holds a Journal. If it stops part-way, run it again: Chunks already uploaded are reused.
+1. Create a new Storage Account and log it in: `keepsafe login /path/to/config.json`. The Stores it gets have the same names, derived from Recovery Phrase A.
+2. Run `keepsafe restore /path/to/config.json`. It asks for the Recovery Phrases, rebuilds the Index from the Mirror's Journal, uploads the Mirror's Chunks to the new account, and starts its Journal with a Snapshot recording where they are now. It refuses if the new account already holds a Journal. If it stops part-way, run it again: Chunks already uploaded are reused.
 3. Start the Gateway and Unlock. Files outside Mirrored Folders show as damaged, since their Chunks were only in the lost account. The Mirror then follows the new Journal.
 
 Until you restore, a Gateway Unlocked on the new account sees an empty drive, and leaves the Mirror untouched rather than emptying it to match.
@@ -148,18 +148,18 @@ Until you restore, a Gateway Unlocked on the new account sees an empty drive, an
 
 After every start the Gateway is Locked. There are two ways to Unlock:
 
-- **From a browser**, through Cloudflare: the web app's Unlock screen wraps the phrase to the Unlock Key before it leaves the browser, so Cloudflare never sees it (ADR-0008). `POST /unlock` accepts nothing else; a plain phrase is refused.
+- **From a browser**, through Cloudflare: the web app's Unlock screen wraps both phrases to the Unlock Key before it leaves the browser, so Cloudflare never sees it (ADR-0008). `POST /unlock` accepts nothing else; a plain phrase is refused.
 - **On the Gateway host**, never through Cloudflare:
 
   ```sh
   docker exec -it keepsafe /keepsafe unlock /data/config.json
   ```
 
-  It asks for the phrase (hidden) and sends it over the local control socket.
+  It asks for phrase A, then B (hidden), and sends them over the local control socket.
 
-`204` (or `Unlocked`) means Unlocked. `401` is a wrong phrase, `400` a malformed one (a mistyped word is caught by the checksum) or one that wasn't wrapped to the current Unlock Key. After a failed attempt that Device must wait 1s, then 2s, 4s and so on up to 15 minutes (`429` with `Retry-After`).
+`204` (or `Unlocked`) means Unlocked. `401` is a wrong phrase, and its body ends in `A` or `B` to say which; `400` a malformed one (a mistyped word is caught by the checksum) or one that wasn't wrapped to the current Unlock Key. After a failed attempt that Device must wait 1s, then 2s, 4s and so on up to 15 minutes (`429` with `Retry-After`).
 
-To Lock again, `POST /lock` from a Device, or run `docker exec keepsafe /keepsafe lock /data/config.json` on the host (it talks to a local socket, `data_dir/control.sock`, which only the Gateway's user can open). Locking zeroes the key in memory; there is no idle timer, so the drive stays Unlocked until you Lock it or the Gateway restarts.
+To Lock again, `POST /lock` from a Device, or run `docker exec keepsafe /keepsafe lock /data/config.json` on the host (it talks to a local socket, `data_dir/control.sock`, which only the Gateway's user can open). Locking zeroes the keys in memory; there is no idle timer, so the drive stays Unlocked until you Lock it or the Gateway restarts.
 
 ## Memory hardening limits
 
@@ -217,7 +217,7 @@ The Gateway's container has a read-only root filesystem (it writes only to `/dat
 
 CI uses fakes for Cloudflare and Telegram, so run this once against the real services after any change to the Gateway's startup, Access or Telegram code:
 
-- [ ] `init` prints a 24-word phrase and two fingerprints, and leaves `key-check` and `unlock-key` (mode 600) in `data_dir`; a second `init` refuses.
+- [ ] `init` prints two 24-word phrases and two fingerprints, and leaves `key-check-a`, `key-check-b` and `unlock-key` (mode 600) in `data_dir`; a second `init` refuses.
 - [ ] `serve` without `proxy` refuses to start.
 - [ ] `https://<your hostname>/status` returns `{"state":"locked",...}` after you sign in through Access as the Owner.
 - [ ] Signing in as an email not in the Access policy is refused by Access; a request straight to the Gateway's port with no token (or only an identity header) returns `403`.

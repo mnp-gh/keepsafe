@@ -2,6 +2,8 @@
 
 Everything stored in Telegram and the Mirror is encrypted with 256-bit symmetric keys only, with no public-key encryption anywhere in the stored format. Data lives there indefinitely, and quantum computers break public-key schemes (RSA, X25519, age recipients) but only halve the strength of 256-bit symmetric keys. Each 64 KiB segment is encrypted twice, with AES-256-GCM and then XChaCha20-Poly1305 under independent keys, so a future break of either algorithm alone exposes nothing. That costs a few percent of one CPU core at Telegram's upload speeds.
 
+(Superseded in part by [ADR-0016](./0016-two-independent-roots-one-per-cipher-layer.md): the two layers' keys now come from two independent Master Keys, and each Version has two Data Keys, one per layer. Objects written before keep this format, `seal` format 1.)
+
 ## Format rules
 
 - Every saved Version gets a fresh random Data Key, wrapped by the Master Key and stored in its Journal record. A Data Key never encrypts more than one Version, and segment numbers are the nonces, so no key ever sees the same nonce twice.

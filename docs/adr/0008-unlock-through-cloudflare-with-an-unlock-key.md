@@ -4,6 +4,8 @@ A Locked Gateway has no Master Key, so it has no transport key pair ([ADR-0006](
 
 We chose this so the Owner can Unlock from any browser after a restart, not only from home.
 
+(Superseded in part by [ADR-0016](./0016-two-independent-roots-one-per-cipher-layer.md): a migrated drive has two Recovery Phrases, and the browser wraps both together to the Unlock Key.)
+
 ## What this does not protect against
 
 - **The Gateway's disk plus recorded traffic.** Whoever holds the Unlock Key's private half and a recording of an Unlock request gets the Master Key. The Gateway runs on a rented VM, so this is the VM provider and Cloudflare together, or anyone who has compromised both. Either one alone learns nothing. The Unlock Key is ML-KEM hybridised, so a future quantum computer does not open recorded Unlocks without the disk.

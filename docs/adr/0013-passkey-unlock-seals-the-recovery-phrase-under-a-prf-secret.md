@@ -39,3 +39,7 @@ The record is sealed only with symmetric primitives: HMAC-SHA-256 inside the aut
 - **Binding:** a record now has `v: 2`. Its sealed phrase is bound to the credential ID, the Owner's Access email and SHA-256 of the drive's Unlock Key, so it opens only for that identity on that drive. Older records are bound to their credential ID only. They still open, and the browser re-seals them as v2 after the next passkey Unlock. The Gateway accepts only v2 records on `PUT /unlock-passkey`.
 - **Stable user ID:** the passkey's `user.id` is the first 16 bytes of SHA-256(email, 0, SHA-256(Unlock Key)). Replacing the passkey in More overwrites the old one on the device instead of leaving an orphan. A drive that is initialised again gets a separate passkey.
 - **Synced passkeys:** a synced passkey is only as safe as its provider. Whoever controls the Owner's iCloud Keychain, Google Password Manager or Bitwarden account **and** their Access email can Unlock the drive.
+
+## Update (#246, 2026-12-19)
+
+- **Two phrases:** on a drive with two Recovery Phrases ([ADR-0016](./0016-two-independent-roots-one-per-cipher-layer.md)) the record is `v: 3` and holds both, A then B, still sealed with AES-256-GCM alone until #248. The Gateway accepts only `v: 3` on such a drive and `v: 2` on one not yet migrated.
