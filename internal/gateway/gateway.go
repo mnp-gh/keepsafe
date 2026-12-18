@@ -211,7 +211,7 @@ type lockingHandlers struct{ vault Locking }
 // Backend, Index and Mirror, which name accounts and carry raw errors (#202).
 func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 	status := h.vault.Status()
-	state := map[string]any{"state": "unlocked"}
+	state := map[string]any{"state": "unlocked", "phrases": status.Phrases}
 	if status.Locked {
 		state["state"] = "locked"
 	}

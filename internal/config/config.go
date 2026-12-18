@@ -113,8 +113,13 @@ func (cfg Config) validate() error {
 	return nil
 }
 
-// KeyCheckPath is where `keepsafe init` leaves the sealed key check.
+// KeyCheckPath is where a drive not yet on two roots keeps its key check.
 func (cfg Config) KeyCheckPath() string { return filepath.Join(cfg.DataDir, "key-check") }
+
+// KeyCheckAPath and KeyCheckBPath are where `keepsafe init` leaves the key
+// checks for Master Keys A and B (#246).
+func (cfg Config) KeyCheckAPath() string { return filepath.Join(cfg.DataDir, "key-check-a") }
+func (cfg Config) KeyCheckBPath() string { return filepath.Join(cfg.DataDir, "key-check-b") }
 
 // UnlockKeyPath is where `keepsafe init` leaves the Unlock Key, unsealed
 // (ADR-0008).

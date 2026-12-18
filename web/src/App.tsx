@@ -16,7 +16,7 @@ type State =
   | { name: "ask-owner"; locked: boolean } // signed in as someone with nothing to open (ADR-0010)
   | { name: "confirm-pin"; key: PinnedKey; fingerprint: string; keyBytes: Uint8Array<ArrayBuffer> }
   | { name: "pin-changed"; key: PinnedKey; pinned: string; fingerprint: string }
-  | { name: "locked"; unlockKey: Uint8Array<ArrayBuffer>; passkey: PasskeyRecord | null }
+  | { name: "locked"; phrases: 1 | 2; unlockKey: Uint8Array<ArrayBuffer>; passkey: PasskeyRecord | null }
   | { name: "unlocked"; session: gateway.Session };
 
 const keyNames: Record<PinnedKey, string> = { transport: "transport key", unlock: "Unlock Key" };
@@ -30,7 +30,8 @@ export function App() {
   const start = useCallback(async (basics: gateway.Basics, confirmed?: PinnedKey) => {
     setState({ name: "loading" });
     try {
-      const locked = (await gateway.status()).state === "locked";
+      const status = await gateway.status();
+      const locked = status.state === "locked";
       // Only the Owner Unlocks, and while Locked nobody is a Guest yet.
       if (basics.role === "none" || (locked && basics.role !== "owner")) return setState({ name: "ask-owner", locked });
       const key: PinnedKey = locked ? "unlock" : "transport";
@@ -40,7 +41,7 @@ export function App() {
       const check = checkPin(key, fingerprint);
       if (check === "first-use") return setState({ name: "confirm-pin", key, fingerprint, keyBytes });
       if (check === "changed") return setState({ name: "pin-changed", key, fingerprint, pinned: pinned(key) ?? "" });
-      if (locked) return setState({ name: "locked", unlockKey: keyBytes, passkey: await gateway.unlockPasskey().catch(() => null) });
+      if (locked) return setState({ name: "locked", phrases: status.phrases, unlockKey: keyBytes, passkey: await gateway.unlockPasskey().catch(() => null) });
       const session = new gateway.Session(basics, keyBytes);
       await session.open();
       finishUpgrade(session).catch(() => {}); // a v1 passkey record opened just now; it opens the old way until this works
@@ -83,6 +84,7 @@ export function App() {
       {state.name === "locked" && (
         <Unlock
           basics={basics!}
+          phrases={state.phrases}
           unlockKey={state.unlockKey}
           passkey={state.passkey}
           onUnlocked={(typed) => {
@@ -188,26 +190,34 @@ function ConfirmPin({ name, fingerprint, onConfirm, onRefuse }: { name: string; 
   );
 }
 
-function Unlock(props: { basics: gateway.Basics; unlockKey: Uint8Array<ArrayBuffer>; passkey: PasskeyRecord | null; onUnlocked: (typed?: string) => void }) {
+// Each field of the Unlock form: one Recovery Phrase, or A and B on a two-root drive (#246).
+const phraseNames = { 1: [""], 2: ["A", "B"] };
+
+function Unlock(props: { basics: gateway.Basics; phrases: 1 | 2; unlockKey: Uint8Array<ArrayBuffer>; passkey: PasskeyRecord | null; onUnlocked: (typed?: string) => void }) {
   const { basics, unlockKey, passkey, onUnlocked } = props;
+  const names = phraseNames[props.phrases];
   const [typing, setTyping] = useState(!passkey);
-  const [phrase, setPhrase] = useState("");
+  const [phrases, setPhrases] = useState(names.map(() => ""));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const words = phrase.trim() ? phrase.trim().split(/\s+/).length : 0;
+  const [wrong, setWrong] = useState(""); // the phrase the Gateway named as wrong, A or B
+  const counts = phrases.map((phrase) => (phrase.trim() ? phrase.trim().split(/\s+/).length : 0));
 
   // Unlocks with phrase, typed or opened by the passkey, and says what went wrong.
   async function unlockWith(phraseFrom: () => Promise<string>, typed: boolean) {
     setBusy(true);
     setError("");
+    setWrong("");
     try {
       const opened = gateway.normalizePhrase(await phraseFrom());
       await gateway.unlock(basics, unlockKey, opened);
-      setPhrase("");
+      setPhrases(names.map(() => ""));
       onUnlocked(typed ? opened : undefined);
     } catch (err) {
       const status = (err as gateway.GatewayError).status;
       const name = err instanceof DOMException ? err.name : "";
+      const which = status === 401 && typed ? (/ ([AB])$/.exec((err as Error).message)?.[1] ?? "") : "";
+      setWrong(which);
       setError(
         err instanceof NoPRFError
           ? "This passkey can't unlock Keepsafe: its passkey manager doesn't support it. Use your Recovery Phrase."
@@ -216,7 +226,9 @@ function Unlock(props: { basics: gateway.Basics; unlockKey: Uint8Array<ArrayBuff
             : name === "OperationError" || (status === 401 && !typed)
               ? "This passkey doesn't open the saved Recovery Phrase. Use your Recovery Phrase, then set up the passkey again in More."
               : status === 401
-                ? "That Recovery Phrase doesn't open this drive."
+                ? which
+                  ? `Recovery Phrase ${which} doesn't open this drive. Check it's the one labelled ${which}.`
+                  : "That Recovery Phrase doesn't open this drive."
                 : status === 400
                   ? "That isn't a valid Recovery Phrase. Check each word and their order."
                   : status === 429
@@ -235,7 +247,7 @@ function Unlock(props: { basics: gateway.Basics; unlockKey: Uint8Array<ArrayBuff
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    unlockWith(async () => phrase, true);
+    unlockWith(async () => phrases.map(gateway.normalizePhrase).join("\n"), true);
   }
 
   return (
@@ -260,30 +272,37 @@ function Unlock(props: { basics: gateway.Basics; unlockKey: Uint8Array<ArrayBuff
           </>
         ) : (
           <>
-            <p>It restarted, so it holds no keys. Enter your 24-word Recovery Phrase; it is sealed in this browser to the pinned Unlock Key before it is sent.</p>
+            <p>
+              It restarted, so it holds no keys. Enter your {names.length === 2 ? "two 24-word Recovery Phrases, A and B" : "24-word Recovery Phrase"}; {names.length === 2 ? "they are" : "it is"} sealed in this
+              browser to the pinned Unlock Key before {names.length === 2 ? "they are" : "it is"} sent.
+            </p>
             <form onSubmit={submit}>
-              <label htmlFor="phrase">Recovery Phrase</label>
-              <textarea
-                id="phrase"
-                value={phrase}
-                onChange={(event) => setPhrase(event.target.value)}
-                rows={4}
-                autoComplete="off"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                aria-describedby="phrase-count phrase-error"
-                aria-invalid={!!error}
-              />
-              <p id="phrase-count" className="quiet">
-                <span className="number">{words}</span> of 24 words
-              </p>
+              {names.map((name, index) => (
+                <div className="field" key={name}>
+                  <label htmlFor={`phrase${name}`}>Recovery Phrase{name && ` ${name}`}</label>
+                  <textarea
+                    id={`phrase${name}`}
+                    value={phrases[index]}
+                    onChange={(event) => setPhrases(phrases.map((phrase, other) => (other === index ? event.target.value : phrase)))}
+                    rows={4}
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    aria-describedby={`phrase${name}-count phrase-error`}
+                    aria-invalid={!!error && (!wrong || wrong === name)}
+                  />
+                  <p id={`phrase${name}-count`} className="quiet">
+                    <span className="number">{counts[index]}</span> of 24 words
+                  </p>
+                </div>
+              ))}
               {error && (
                 <p id="phrase-error" className="error" role="alert">
                   {error}
                 </p>
               )}
-              <button className="button primary" disabled={busy || words !== 24}>
+              <button className="button primary" disabled={busy || counts.some((count) => count !== 24)}>
                 {busy ? "Unlocking…" : "Unlock"}
               </button>
             </form>

@@ -55,7 +55,7 @@ var (
 
 // Vault holds the Locked/Unlocked state and, while Unlocked, the Master Key.
 type Vault struct {
-	keyCheck        []byte // nil until `keepsafe init` has run
+	keyChecks       keys.KeyChecks // empty until `keepsafe init` has run
 	unlockKey       func() (hpke.PrivateKey, error)
 	newBackend      func(keys.MasterKey) storage.Backend
 	newStaging      func(key keys.MasterKey, compartment string) (*staging.Staging, error)
@@ -97,9 +97,9 @@ type space struct {
 
 // Config is what a Vault is made from.
 type Config struct {
-	// KeyCheck is the sealed key check written by `keepsafe init`, or nil if
-	// the drive has not been initialised.
-	KeyCheck []byte
+	// KeyChecks are the key checks written by `keepsafe init`, empty if the
+	// drive has not been initialised.
+	KeyChecks keys.KeyChecks
 	// UnlockKey reads the Unlock Key each time it is needed.
 	UnlockKey func() (hpke.PrivateKey, error)
 	// NewBackend makes the Storage Backend connection opened on each Unlock.
@@ -122,7 +122,7 @@ type Config struct {
 // New returns a Locked Vault.
 func New(config Config) *Vault {
 	return &Vault{
-		keyCheck:        config.KeyCheck,
+		keyChecks:       config.KeyChecks,
 		unlockKey:       config.UnlockKey,
 		newBackend:      config.NewBackend,
 		newStaging:      config.NewStaging,
@@ -153,12 +153,13 @@ type Status struct {
 	Index   string
 	Mirror  string
 	Stuck   int // Staged Versions Storing has set aside, drive and Compartments (#199)
+	Phrases int // how many Recovery Phrases Unlock takes: 2, or 1 until migrated (#246)
 }
 
 func (vault *Vault) Status() Status {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
-	status := Status{Locked: vault.key == nil, Storage: vault.connection, Index: vault.index, Mirror: vault.mirror}
+	status := Status{Locked: vault.key == nil, Phrases: vault.keyChecks.Phrases(), Storage: vault.connection, Index: vault.index, Mirror: vault.mirror}
 	if vault.files != nil {
 		status.Stuck = vault.files.Stuck()
 	}

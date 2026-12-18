@@ -109,43 +109,66 @@ func main() {
 	}
 }
 
-// initDrive creates the drive's Master Key, shows its Recovery Phrase once and
-// leaves only the sealed key check and the Unlock Key on disk.
+// initDrive creates the drive's Master Keys A and B, shows their Recovery
+// Phrases once and leaves only the key checks and the Unlock Key on disk.
 func initDrive(cfg config.Config) error {
 	if err := cfg.PrepareDataDir(); err != nil {
 		return err
 	}
-	key := keys.NewMasterKey()
-	keyCheck, err := keys.SealKeyCheck(key)
-	if err != nil {
+	if checks, err := readKeyChecks(cfg); err != nil || !checks.Empty() {
+		return errors.Join(errors.New("this drive is already initialised"), err)
+	}
+	roots := keys.NewMasterKeys()
+	checks := keys.SealKeyChecks(roots)
+	if err := writeNew(cfg.KeyCheckAPath(), checks.A); err != nil {
 		return err
 	}
-	file, err := os.OpenFile(cfg.KeyCheckPath(), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if errors.Is(err, os.ErrExist) {
-		return errors.New("this drive is already initialised")
-	}
-	if err != nil {
-		return err
-	}
-	if _, err := file.Write(keyCheck); err != nil {
-		file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
+	if err := writeNew(cfg.KeyCheckBPath(), checks.B); err != nil {
 		return err
 	}
 	unlockFingerprint, err := writeUnlockKey(cfg)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Your Recovery Phrase. Write it down; it is shown only once and cannot be recovered:\n\n%s\n\n", key.RecoveryPhrase())
-	transport, err := key.TransportKey()
+	fmt.Printf("Your two Recovery Phrases. Write both down, labelled A and B; they are shown only once and cannot be recovered. Unlocking takes both.\n\n")
+	fmt.Printf("Recovery Phrase A:\n%s\n\nRecovery Phrase B:\n%s\n\n", roots.A.RecoveryPhrase(), roots.B.RecoveryPhrase())
+	transport, err := roots.A.TransportKey()
 	if err != nil {
 		return err
 	}
 	fmt.Printf("Gateway fingerprints (check both when a browser first connects; `keepsafe fingerprint` shows them again):\n\n")
 	fmt.Printf("Unlock Key:    %s\nTransport key: %s\n\n", unlockFingerprint, keys.Fingerprint(transport.PublicKey().Bytes()))
 	return nil
+}
+
+// writeNew writes data to a file that must not exist yet.
+func writeNew(path string, data []byte) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := file.Write(data); err != nil {
+		file.Close()
+		return err
+	}
+	return file.Close()
+}
+
+// readKeyChecks reads whichever key checks the drive has; none before
+// `keepsafe init`.
+func readKeyChecks(cfg config.Config) (keys.KeyChecks, error) {
+	var checks keys.KeyChecks
+	for _, each := range []struct {
+		path  string
+		check *[]byte
+	}{{cfg.KeyCheckPath(), &checks.V1}, {cfg.KeyCheckAPath(), &checks.A}, {cfg.KeyCheckBPath(), &checks.B}} {
+		read, err := os.ReadFile(each.path)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return keys.KeyChecks{}, err
+		}
+		*each.check = read
+	}
+	return checks, nil
 }
 
 // writeUnlockKey makes a new Unlock Key and puts it in place of any old one
@@ -179,8 +202,8 @@ func readUnlockKey(cfg config.Config) (hpke.PrivateKey, error) {
 // disk leak. The running Gateway uses the new one at once, and every browser
 // must re-pin it (ADR-0008).
 func rotateUnlockKey(cfg config.Config) error {
-	if _, err := os.Stat(cfg.KeyCheckPath()); err != nil {
-		return fmt.Errorf("run `keepsafe init` first: %w", err)
+	if checks, err := readKeyChecks(cfg); err != nil || checks.Empty() {
+		return errors.Join(errors.New("run `keepsafe init` first"), err)
 	}
 	fingerprint, err := writeUnlockKey(cfg)
 	if err != nil {
@@ -212,8 +235,8 @@ func serve(cfg config.Config) error {
 	if err := cfg.PrepareDataDir(); err != nil {
 		return err
 	}
-	keyCheck, err := os.ReadFile(cfg.KeyCheckPath())
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	keyChecks, err := readKeyChecks(cfg)
+	if err != nil {
 		return err
 	}
 	readCache, err := cache.Open(cfg.CacheDir(), cfg.CacheBytes())
@@ -221,7 +244,7 @@ func serve(cfg config.Config) error {
 		return err
 	}
 	keeper := vault.New(vault.Config{
-		KeyCheck:  keyCheck,
+		KeyChecks: keyChecks,
 		UnlockKey: func() (hpke.PrivateKey, error) { return readUnlockKey(cfg) },
 		NewBackend: func(key keys.MasterKey) storage.Backend {
 			backend, err := newBackend(key)
@@ -364,25 +387,48 @@ func readSecret() ([]byte, error) {
 	return term.ReadPassword(int(os.Stdin.Fd()))
 }
 
-// askRecoveryPhrase reads the Recovery Phrase at the terminal and checks it
-// against the drive's key check.
+// askRecoveryPhrase reads the Recovery Phrases at the terminal and checks
+// them against the drive's key checks. Nothing is sealed under B yet, so it
+// returns A; #255 returns both.
 func askRecoveryPhrase(cfg config.Config) (keys.MasterKey, error) {
-	keyCheck, err := os.ReadFile(cfg.KeyCheckPath())
-	if err != nil {
-		return keys.MasterKey{}, fmt.Errorf("run `keepsafe init` first: %w", err)
+	checks, err := readKeyChecks(cfg)
+	if err != nil || checks.Empty() {
+		return keys.MasterKey{}, errors.Join(errors.New("run `keepsafe init` first"), err)
 	}
-	fmt.Print("Recovery Phrase: ")
-	phrase, err := readSecret()
-	fmt.Println()
+	phrases, err := typePhrases(checks.Phrases())
 	if err != nil {
 		return keys.MasterKey{}, err
 	}
-	key, err := keys.ParseRecoveryPhrase(phrase)
-	clear(phrase)
+	roots, err := keys.ParseRecoveryPhrases(phrases)
+	clear(phrases)
 	if err == nil {
-		err = keys.VerifyKeyCheck(key, keyCheck)
+		err = checks.Verify(roots)
 	}
+	key := roots.A
+	roots.Clear()
 	return key, err
+}
+
+// typePhrases reads count Recovery Phrases at the terminal, hidden, and
+// returns them one per line: A, then B.
+func typePhrases(count int) ([]byte, error) {
+	names := []string{"Recovery Phrase"}
+	if count == 2 {
+		names = []string{"Recovery Phrase A", "Recovery Phrase B"}
+	}
+	phrases := make([]byte, 0, 4096) // room enough that append never leaves a copy behind
+	for _, name := range names {
+		fmt.Printf("%s: ", name)
+		phrase, err := readSecret()
+		fmt.Println()
+		phrases = append(append(phrases, phrase...), '\n')
+		clear(phrase)
+		if err != nil {
+			clear(phrases)
+			return nil, err
+		}
+	}
+	return phrases, nil
 }
 
 // restore moves the drive from the Mirror into the Storage Backend, a new
@@ -461,12 +507,14 @@ func controlClient(cfg config.Config) *http.Client {
 }
 
 // unlock Unlocks the running Gateway over its control socket, with the
-// Recovery Phrase typed at this terminal, so it never passes through
+// Recovery Phrases typed at this terminal, so they never pass through
 // Cloudflare.
 func unlock(cfg config.Config) error {
-	fmt.Print("Recovery Phrase: ")
-	phrase, err := term.ReadPassword(int(os.Stdin.Fd()))
-	fmt.Println()
+	checks, err := readKeyChecks(cfg)
+	if err != nil {
+		return err
+	}
+	phrase, err := typePhrases(checks.Phrases())
 	if err != nil {
 		return err
 	}

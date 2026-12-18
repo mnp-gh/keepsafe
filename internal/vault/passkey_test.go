@@ -61,6 +61,21 @@ func TestUnlockPasskeyIsCheckedKeptAndRemoved(t *testing.T) {
 		t.Errorf("mode %v", info.Mode().Perm())
 	}
 
+	// A two-root drive takes v3 records, holding both phrases.
+	roots := keys.NewMasterKeys()
+	v.keyChecks = keys.SealKeyChecks(roots)
+	both := roots.A.RecoveryPhrase() + "\n" + roots.B.RecoveryPhrase()
+	if err := set(b, both); !errors.Is(err, ErrBadRequest) {
+		t.Errorf("v2 record on a two-root drive = %v", err)
+	}
+	record["v"] = 3
+	if err := set(b, roots.A.RecoveryPhrase()); !errors.Is(err, ErrWrongPhrase) {
+		t.Errorf("A alone = %v", err)
+	}
+	if err := set(b, both); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := b.call(t, "DELETE", "/unlock-passkey", nil, func(r Request) ([]byte, error) { return v.RemoveUnlockPasskey(r) }, nil); err != nil {
 		t.Fatal(err)
 	}

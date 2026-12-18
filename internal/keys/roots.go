@@ -1,0 +1,141 @@
+package keys
+
+import (
+	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"errors"
+	"fmt"
+
+	"golang.org/x/crypto/chacha20poly1305"
+)
+
+// MasterKeys are a drive's two roots (#246): A roots every AES-256-GCM layer
+// and B every XChaCha20-Poly1305 layer, so breaking one cipher (and HKDF)
+// reveals nothing sealed under the other. A drive not yet migrated (#257)
+// has only A, its old single Master Key, and Two is false.
+type MasterKeys struct {
+	A, B MasterKey
+	Two  bool
+}
+
+// NewMasterKeys generates both roots for a brand-new drive.
+func NewMasterKeys() MasterKeys {
+	return MasterKeys{A: NewMasterKey(), B: NewMasterKey(), Two: true}
+}
+
+// Clear zeroes both keys.
+func (keys *MasterKeys) Clear() {
+	clear(keys.A[:])
+	clear(keys.B[:])
+}
+
+// ParseRecoveryPhrases reads Recovery Phrase A, then B if there is one: 24
+// or 48 words, with case and whitespace as ParseRecoveryPhrase allows.
+func ParseRecoveryPhrases(phrases []byte) (MasterKeys, error) {
+	lower := bytes.ToLower(phrases)
+	defer clear(lower)
+	words := bytes.Fields(lower)
+	if len(words) != phraseLength && len(words) != 2*phraseLength {
+		return MasterKeys{}, fmt.Errorf("keys: Recovery Phrases have %d or %d words, got %d", phraseLength, 2*phraseLength, len(words))
+	}
+	a, err := parseWords(words[:phraseLength])
+	if err != nil || len(words) == phraseLength {
+		return MasterKeys{A: a}, err
+	}
+	b, err := parseWords(words[phraseLength:])
+	if err != nil {
+		clear(a[:])
+		return MasterKeys{}, fmt.Errorf("phrase B: %w", err)
+	}
+	return MasterKeys{A: a, B: b, Two: true}, nil
+}
+
+// KeyChecks let Unlock tell right Recovery Phrases from wrong ones before
+// doing anything else. A two-root drive has A and B, each sealed with its own
+// cipher only, so neither check involves the other root. A drive not yet
+// migrated has V1, the check SealKeyCheck made.
+type KeyChecks struct{ V1, A, B []byte }
+
+var (
+	// ErrWrongKeyA and ErrWrongKeyB say which of two phrases is wrong.
+	ErrWrongKeyA = fmt.Errorf("%w A", ErrWrongKey)
+	ErrWrongKeyB = fmt.Errorf("%w B", ErrWrongKey)
+	// ErrPhraseCount means one phrase for a two-root drive, or two for one
+	// not yet migrated.
+	ErrPhraseCount = errors.New("keys: wrong number of Recovery Phrases for this drive")
+)
+
+const (
+	checkKeyALabel = "keepsafe/v2/key-check-a"
+	checkKeyBLabel = "keepsafe/v2/key-check-b"
+)
+
+// SealKeyChecks makes the checks `keepsafe init` writes for a two-root drive:
+// A's with AES-256-GCM only, B's with XChaCha20-Poly1305 only, each a random
+// nonce then the sealed keyCheckPlaintext.
+func SealKeyChecks(keys MasterKeys) KeyChecks {
+	return KeyChecks{A: sealCheck(aesGCM(keys.A)), B: sealCheck(xChaCha(keys.B))}
+}
+
+// Empty says `keepsafe init` has not run.
+func (checks KeyChecks) Empty() bool { return checks.V1 == nil && checks.A == nil }
+
+// Phrases is how many Recovery Phrases the drive has.
+func (checks KeyChecks) Phrases() int {
+	if checks.B != nil {
+		return 2
+	}
+	return 1
+}
+
+// Verify reports whether keys are this drive's, naming the wrong phrase on a
+// two-root drive.
+func (checks KeyChecks) Verify(keys MasterKeys) error {
+	switch {
+	case keys.Two != (checks.B != nil):
+		return ErrPhraseCount
+	case !keys.Two:
+		return VerifyKeyCheck(keys.A, checks.V1)
+	case !openCheck(aesGCM(keys.A), checks.A):
+		return ErrWrongKeyA
+	case !openCheck(xChaCha(keys.B), checks.B):
+		return ErrWrongKeyB
+	}
+	return nil
+}
+
+func aesGCM(a MasterKey) cipher.AEAD {
+	block, err := aes.NewCipher(a.derive(checkKeyALabel))
+	if err != nil {
+		panic(err) // a 32-byte key always makes a cipher
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		panic(err)
+	}
+	return aead
+}
+
+func xChaCha(b MasterKey) cipher.AEAD {
+	aead, err := chacha20poly1305.NewX(b.derive(checkKeyBLabel))
+	if err != nil {
+		panic(err)
+	}
+	return aead
+}
+
+func sealCheck(aead cipher.AEAD) []byte {
+	nonce := make([]byte, aead.NonceSize())
+	rand.Read(nonce)
+	return aead.Seal(nonce, nonce, keyCheckPlaintext, nil)
+}
+
+func openCheck(aead cipher.AEAD, sealed []byte) bool {
+	if len(sealed) < aead.NonceSize() {
+		return false
+	}
+	plaintext, err := aead.Open(nil, sealed[:aead.NonceSize()], sealed[aead.NonceSize():], nil)
+	return err == nil && bytes.Equal(plaintext, keyCheckPlaintext)
+}

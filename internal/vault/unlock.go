@@ -21,7 +21,8 @@ var (
 	ErrNotInitialised = errors.New("vault: not initialised; run `keepsafe init` first")
 	// ErrAlreadyUnlocked means Unlock was called while Unlocked.
 	ErrAlreadyUnlocked = errors.New("vault: already Unlocked")
-	// ErrWrongPhrase means a well-formed Recovery Phrase of another drive.
+	// ErrWrongPhrase means a well-formed Recovery Phrase of another drive. On
+	// a two-root drive it names which phrase, A or B.
 	ErrWrongPhrase = keys.ErrWrongKey
 	// ErrMalformedPhrase means what was sent is not a Recovery Phrase, or not
 	// one wrapped to the current Unlock Key.
@@ -54,7 +55,7 @@ func (vault *Vault) UnlockPublicKey() ([]byte, error) {
 	return unlockKey.PublicKey().Bytes(), nil
 }
 
-// UnlockWrapped Unlocks with a Recovery Phrase wrapped to the Unlock Key for
+// UnlockWrapped Unlocks with the Recovery Phrases wrapped to the Unlock Key for
 // identity, the only form that passes through the reverse proxy (ADR-0008).
 // caller names who is guessing, for the backoff.
 func (vault *Vault) UnlockWrapped(wrapped []byte, identity, caller string) error {
@@ -67,7 +68,7 @@ func (vault *Vault) UnlockWrapped(wrapped []byte, identity, caller string) error
 	})
 }
 
-// Unlock Unlocks with a plain Recovery Phrase, as typed at `keepsafe unlock`
+// Unlock Unlocks with the plain Recovery Phrases, A then B, as typed at `keepsafe unlock`
 // on the Gateway host.
 func (vault *Vault) Unlock(phrase []byte, caller string) error {
 	return vault.unlock(caller, func() ([]byte, error) { return phrase, nil })
@@ -77,7 +78,7 @@ func (vault *Vault) Unlock(phrase []byte, caller string) error {
 // recovered counts as a wrong guess, like a wrong phrase. After each one the
 // caller waits 1s, then 2s, 4s and so on up to 15 minutes.
 func (vault *Vault) unlock(caller string, phraseFrom func() ([]byte, error)) error {
-	if vault.keyCheck == nil {
+	if vault.keyChecks.Empty() {
 		return ErrNotInitialised
 	}
 	vault.mu.Lock()
@@ -89,15 +90,18 @@ func (vault *Vault) unlock(caller string, phraseFrom func() ([]byte, error)) err
 		return &TooManyAttempts{wait}
 	}
 
-	var key keys.MasterKey
+	var roots keys.MasterKeys
 	phrase, err := phraseFrom()
 	if err == nil {
-		key, err = keys.ParseRecoveryPhrase(phrase)
+		roots, err = keys.ParseRecoveryPhrases(phrase)
 	}
 	clear(phrase)
 	if err == nil {
-		err = keys.VerifyKeyCheck(key, vault.keyCheck)
+		err = vault.keyChecks.Verify(roots)
 	}
+	// Nothing is sealed under B yet; #255 keeps it.
+	key := roots.A
+	roots.Clear()
 	if err != nil {
 		vault.fail(caller)
 		if errors.Is(err, keys.ErrWrongKey) {

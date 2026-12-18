@@ -61,7 +61,8 @@ export async function setUp(session: Session, identity: string, phrase: string):
 }
 
 async function save(session: Session, credential: Uint8Array, salt: Uint8Array, secret: Uint8Array<ArrayBuffer>, bound: Uint8Array<ArrayBuffer>, phrase: string) {
-  const record: PasskeyRecord = { v: 2, credential: base64(credential), salt: base64(salt), sealed: base64(await seal(secret, bound, phrase)) };
+  // v3 holds both Recovery Phrases, A then B (#246).
+  const record: PasskeyRecord = { v: phrase.split(/\s+/).length > 24 ? 3 : 2, credential: base64(credential), salt: base64(salt), sealed: base64(await seal(secret, bound, phrase)) };
   await session.call("PUT", "/unlock-passkey", { ...record, phrase });
 }
 

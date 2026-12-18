@@ -175,3 +175,63 @@ func TestUnlockKeyRoundTrips(t *testing.T) {
 		t.Error("parsed Unlock Key has a different public key")
 	}
 }
+
+func TestRecoveryPhrases(t *testing.T) {
+	roots := NewMasterKeys()
+	a, b := roots.A.RecoveryPhrase(), roots.B.RecoveryPhrase()
+	got, err := ParseRecoveryPhrases([]byte(a + "\n" + b))
+	if err != nil || got != roots {
+		t.Fatalf("A and B: %v", err)
+	}
+	if got, err := ParseRecoveryPhrases([]byte(" " + strings.ToUpper(a) + " ")); err != nil || got != (MasterKeys{A: roots.A}) {
+		t.Fatalf("A alone: %v", err)
+	}
+	if _, err := ParseRecoveryPhrases([]byte(a + " abandon")); err == nil {
+		t.Error("25 words parsed")
+	}
+	swapped := strings.Fields(b)
+	swapped[0], swapped[1] = swapped[1], swapped[0]
+	if _, err := ParseRecoveryPhrases([]byte(a + " " + strings.Join(swapped, " "))); !errors.Is(err, ErrPhraseChecksum) || !strings.Contains(err.Error(), "phrase B") {
+		t.Errorf("mistyped B: %v", err)
+	}
+}
+
+func TestKeyChecks(t *testing.T) {
+	roots := NewMasterKeys()
+	checks := SealKeyChecks(roots)
+	// Each is one AEAD's nonce, the constant and one tag: single-cipher.
+	if len(checks.A) != 12+len(keyCheckPlaintext)+16 || len(checks.B) != 24+len(keyCheckPlaintext)+16 || checks.Phrases() != 2 {
+		t.Fatalf("checks are %d and %d bytes", len(checks.A), len(checks.B))
+	}
+	other := NewMasterKeys()
+	for name, test := range map[string]struct {
+		roots MasterKeys
+		want  error
+	}{
+		"right":   {roots, nil},
+		"wrong A": {MasterKeys{A: other.A, B: roots.B, Two: true}, ErrWrongKeyA},
+		"wrong B": {MasterKeys{A: roots.A, B: other.B, Two: true}, ErrWrongKeyB},
+		"swapped": {MasterKeys{A: roots.B, B: roots.A, Two: true}, ErrWrongKeyA},
+		"A alone": {MasterKeys{A: roots.A}, ErrPhraseCount},
+	} {
+		if err := checks.Verify(test.roots); err != test.want {
+			t.Errorf("%s: %v, want %v", name, err, test.want)
+		}
+	}
+	if ErrWrongKeyB.Error() != "keys: wrong recovery phrase B" || !errors.Is(ErrWrongKeyB, ErrWrongKey) {
+		t.Errorf("ErrWrongKeyB = %q", ErrWrongKeyB)
+	}
+
+	// A drive not yet migrated checks A alone against its old check.
+	v1, _ := SealKeyCheck(roots.A)
+	old := KeyChecks{V1: v1}
+	if err := old.Verify(MasterKeys{A: roots.A}); err != nil || old.Phrases() != 1 || old.Empty() {
+		t.Errorf("old drive: %v", err)
+	}
+	if err := old.Verify(roots); err != ErrPhraseCount {
+		t.Errorf("two phrases for an old drive: %v", err)
+	}
+	if !(KeyChecks{}).Empty() {
+		t.Error("no checks is not Empty")
+	}
+}
