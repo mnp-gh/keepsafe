@@ -131,7 +131,7 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		status = http.StatusNotFound
 	case errors.Is(err, vault.ErrBadRequest), errors.Is(err, vault.ErrInvalidName):
 		status = http.StatusBadRequest
-	case errors.Is(err, vault.ErrConflict), errors.Is(err, vault.ErrOffset), errors.Is(err, vault.ErrRefused), errors.Is(err, vault.ErrOwned):
+	case errors.Is(err, vault.ErrConflict), errors.Is(err, vault.ErrOffset), errors.Is(err, vault.ErrRefused), errors.Is(err, vault.ErrOwned), errors.Is(err, vault.ErrNoKeyB):
 		status = http.StatusConflict
 	case errors.Is(err, vault.ErrHandRefused), errors.Is(err, vault.ErrWrongPhrase):
 		status = http.StatusUnprocessableEntity

@@ -36,6 +36,10 @@ type Locking interface {
 	UnlockPasskey() ([]byte, error)
 	SetUnlockPasskey(request vault.Request) ([]byte, error)
 	RemoveUnlockPasskey(request vault.Request) ([]byte, error)
+	NewKeyB(request vault.Request) ([]byte, error)
+	ConfirmKeyB(request vault.Request) ([]byte, error)
+	NewKeyBLocal() (string, error)
+	ConfirmKeyBLocal(words map[int]string) error
 }
 
 // Sessions is what the session handlers need.
@@ -77,6 +81,9 @@ func Handler(v Vault, app fs.FS) http.Handler {
 	owner("GET /unlock-passkey", locking.unlockPasskey)
 	owner("PUT /unlock-passkey", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.SetUnlockPasskey(q) }))
 	owner("DELETE /unlock-passkey", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.RemoveUnlockPasskey(q) }))
+	// Master Key B for a drive not yet migrated (#265).
+	owner("POST /key-b", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.NewKeyB(q) }))
+	owner("POST /key-b/confirm", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.ConfirmKeyB(q) }))
 	guests("GET /transport-key", locking.transportKey)
 	guests("POST /session", sessions.open)
 	guests("DELETE /session", sessions.end)
@@ -194,14 +201,16 @@ func appFiles(app fs.FS, next http.HandlerFunc) http.HandlerFunc {
 }
 
 // ControlHandler serves the local control socket, reachable only by the user
-// the Gateway runs as. It can Unlock with a plain Recovery Phrase, Lock, and
-// show the transport public key.
+// the Gateway runs as. It can Unlock with a plain Recovery Phrase, Lock, show
+// the transport public key, and add Master Key B.
 func ControlHandler(v Locking) http.Handler {
 	locking := lockingHandlers{v}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /unlock", locking.localUnlock)
 	mux.HandleFunc("POST /lock", locking.lock)
 	mux.HandleFunc("GET /transport-key", locking.transportKey)
+	mux.HandleFunc("POST /key-b", locking.newKeyB)
+	mux.HandleFunc("POST /key-b/confirm", locking.confirmKeyB)
 	return mux
 }
 
@@ -275,6 +284,33 @@ func caller(r *http.Request) string {
 
 func (h lockingHandlers) lock(w http.ResponseWriter, r *http.Request) {
 	h.vault.Lock()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// newKeyB answers a new phrase B as plain text, for `keepsafe migrate` over
+// the control socket.
+func (h lockingHandlers) newKeyB(w http.ResponseWriter, r *http.Request) {
+	phrase, err := h.vault.NewKeyBLocal()
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain")
+	io.WriteString(w, phrase)
+}
+
+// confirmKeyB takes the words of phrase B typed back at `keepsafe migrate`,
+// as JSON by position.
+func (h lockingHandlers) confirmKeyB(w http.ResponseWriter, r *http.Request) {
+	var words map[int]string
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&words); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if err := h.vault.ConfirmKeyBLocal(words); err != nil {
+		fail(w, r, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

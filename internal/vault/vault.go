@@ -55,11 +55,12 @@ var (
 
 // Vault holds the Locked/Unlocked state and, while Unlocked, the Master Key.
 type Vault struct {
-	keyChecks       keys.KeyChecks // empty until `keepsafe init` has run
+	keyChecks       keys.KeyChecks // empty until `keepsafe init` has run; guarded by mu once Unlocked
 	unlockKey       func() (hpke.PrivateKey, error)
 	newBackend      func(keys.MasterKeys) storage.Backend
 	newStaging      func(key keys.MasterKeys, compartment string) (*staging.Staging, error)
 	compartmentsDir string
+	writeKeyChecks  func(keys.KeyChecks) error
 	passkeyPath     string
 	shredInterval   time.Duration
 	newMirror       func(keys.MasterKeys) storage.Backend // nil for no Mirror
@@ -71,6 +72,7 @@ type Vault struct {
 	transport []byte         // the transport public key, nil while Locked
 	seed      *guard.Secret  // the transport key pair's seed, nil while Locked (#204)
 	sessions  *session.Store // browser sessions, nil while Locked
+	keyB      *guard.Secret  // a new Master Key B waiting to be confirmed (#265), or nil
 	failures  map[string]*failure
 
 	disconnect func()        // ends the Storage Backend connection, nil while Locked
@@ -109,6 +111,9 @@ type Config struct {
 	NewStaging func(key keys.MasterKeys, compartment string) (*staging.Staging, error)
 	// CompartmentsDir holds what each Compartment keeps on disk (ADR-0010).
 	CompartmentsDir string
+	// WriteKeyChecks saves the key checks when a drive gets Master Key B
+	// (#265): key-check-a, then key-check-b, which makes it two-root.
+	WriteKeyChecks func(keys.KeyChecks) error
 	// UnlockPasskeyPath is where the passkey-sealed Recovery Phrase is kept
 	// (ADR-0013).
 	UnlockPasskeyPath string
@@ -127,6 +132,7 @@ func New(config Config) *Vault {
 		newBackend:      config.NewBackend,
 		newStaging:      config.NewStaging,
 		compartmentsDir: config.CompartmentsDir,
+		writeKeyChecks:  config.WriteKeyChecks,
 		passkeyPath:     config.UnlockPasskeyPath,
 		shredInterval:   shredInterval,
 		newMirror:       config.NewMirror,
@@ -198,6 +204,16 @@ func (vault *Vault) Lock() {
 		vault.sessions.Destroy() // every Session Secret is wiped
 		vault.sessions = nil
 	}
+	if vault.keyB != nil {
+		vault.keyB.Destroy()
+		vault.keyB = nil
+	}
+	vault.closeDrive()
+}
+
+// closeDrive disconnects and closes the drive, its Staging and Compartments.
+// Callers hold mu.
+func (vault *Vault) closeDrive() {
 	if vault.disconnect != nil {
 		vault.disconnect()
 		vault.disconnect = nil

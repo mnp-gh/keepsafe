@@ -15,14 +15,17 @@ import (
 	"bytes"
 	"context"
 	"crypto/hpke"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -54,6 +57,7 @@ const usage = `usage:
   keepsafe restore <config.json>
   keepsafe unlock <config.json>
   keepsafe lock  <config.json>
+  keepsafe migrate <config.json>
   keepsafe fingerprint <config.json>
   keepsafe unlock-key rotate <config.json>`
 
@@ -96,6 +100,8 @@ func main() {
 		err = unlock(cfg)
 	case "lock":
 		err = lock(cfg)
+	case "migrate":
+		err = migrate(cfg)
 	case "fingerprint":
 		err = fingerprint(cfg)
 	case "unlock-key rotate":
@@ -264,6 +270,12 @@ func serve(cfg config.Config) error {
 		UnlockPasskeyPath: cfg.UnlockPasskeyPath(),
 		NewMirror:         newMirrorBackend,
 		Cache:             readCache,
+		WriteKeyChecks: func(checks keys.KeyChecks) error {
+			if err := atomicfile.Write(cfg.KeyCheckAPath(), checks.A); err != nil {
+				return err
+			}
+			return atomicfile.Write(cfg.KeyCheckBPath(), checks.B) // the drive is two-root from here
+		},
 	})
 
 	os.Remove(cfg.ControlSocketPath())
@@ -541,6 +553,61 @@ func lock(cfg config.Config) error {
 	}
 	fmt.Println("Locked")
 	return nil
+}
+
+// migrate gives an Unlocked drive not yet migrated its Master Key B (#265),
+// over the control socket, so phrase B never passes through Cloudflare. The
+// Owner types a few of its words back before it takes effect.
+func migrate(cfg config.Config) error {
+	client := controlClient(cfg)
+	response, err := client.Post("http://gateway/key-b", "", nil)
+	if err != nil {
+		return fmt.Errorf("is the Gateway running? %w", err)
+	}
+	phrase, _ := io.ReadAll(response.Body)
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("migrate failed: %s: %s", response.Status, strings.TrimSpace(string(phrase)))
+	}
+	fmt.Printf("Your new Recovery Phrase B. Write it down, labelled B, next to phrase A; it is shown only once. Unlocking will take both.\n\nRecovery Phrase B:\n%s\n\n", phrase)
+	words := map[int]string{}
+	for _, position := range slices.Sorted(slices.Values(rand.Perm(24)[:3])) {
+		fmt.Printf("Word %d of phrase B: ", position+1)
+		word, err := readLine()
+		if err != nil {
+			return err
+		}
+		words[position+1] = word
+	}
+	body, _ := json.Marshal(words)
+	response, err = client.Post("http://gateway/key-b/confirm", "application/json", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	reason, _ := io.ReadAll(response.Body)
+	response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("phrase B not added: %s: %s", response.Status, strings.TrimSpace(string(reason)))
+	}
+	fmt.Println("Phrase B added. From now on, Unlocking takes both phrases.")
+	if _, err := os.Stat(cfg.UnlockPasskeyPath()); err == nil {
+		fmt.Println("Passkey Unlock holds phrase A only, so it no longer Unlocks: set it up again in More.")
+	}
+	return nil
+}
+
+// readLine reads one line typed at the terminal.
+func readLine() (string, error) {
+	var line []byte
+	for buffer := make([]byte, 1); ; {
+		if _, err := os.Stdin.Read(buffer); err != nil {
+			return "", err
+		}
+		if buffer[0] == '\n' {
+			return strings.TrimSpace(string(line)), nil
+		}
+		line = append(line, buffer[0])
+	}
 }
 
 // fingerprint shows the Unlock Key's fingerprint, read from disk, and the

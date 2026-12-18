@@ -41,17 +41,20 @@ func (vault *Vault) SetUnlockPasskey(request Request) ([]byte, error) {
 	defer func() { clear(body.Phrase) }()
 	return vault.respond(request, &body, func(session opened) (any, error) {
 		record := body.passkeyRecord
+		vault.mu.Lock()
+		checks := vault.keyChecks // Master Key B may change it (#265)
+		vault.mu.Unlock()
 		switch {
 		case session.by != "" || session.compartment:
 			return nil, ErrForbidden
-		case record.Version != 1+vault.keyChecks.Phrases() || len(record.Credential) == 0 || len(record.Credential) > 1023 || len(record.Salt) != 32 || len(record.Sealed) < 12+16 || len(record.Sealed) > 1024:
+		case record.Version != 1+checks.Phrases() || len(record.Credential) == 0 || len(record.Credential) > 1023 || len(record.Salt) != 32 || len(record.Sealed) < 12+16 || len(record.Sealed) > 1024:
 			return nil, ErrBadRequest
 		}
 		roots, err := keys.ParseRecoveryPhrases(body.Phrase)
 		if err != nil {
 			return nil, ErrBadRequest
 		}
-		err = vault.keyChecks.Verify(roots)
+		err = checks.Verify(roots)
 		roots.Clear()
 		if err != nil {
 			return nil, ErrWrongPhrase

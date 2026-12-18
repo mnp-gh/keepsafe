@@ -55,6 +55,9 @@ type fakeVault struct {
 
 	passkey    []byte // the stored record, nil for none
 	passkeyErr error  // what changing it answers
+
+	keyBErr error          // what adding Master Key B answers
+	words   map[int]string // the words of phrase B confirmed
 }
 
 func (f *fakeVault) Status() vault.Status { return f.status }
@@ -74,6 +77,13 @@ func (f *fakeVault) UnlockPasskey() ([]byte, error) {
 		return nil, vault.ErrNotFound
 	}
 	return f.passkey, nil
+}
+func (f *fakeVault) NewKeyB(request vault.Request) ([]byte, error)     { return nil, f.keyBErr }
+func (f *fakeVault) ConfirmKeyB(request vault.Request) ([]byte, error) { return nil, f.keyBErr }
+func (f *fakeVault) NewKeyBLocal() (string, error)                     { return "phrase b", f.keyBErr }
+func (f *fakeVault) ConfirmKeyBLocal(words map[int]string) error {
+	f.words = words
+	return f.keyBErr
 }
 func (f *fakeVault) SetUnlockPasskey(request vault.Request) ([]byte, error) {
 	f.request = request
@@ -247,6 +257,28 @@ func TestUnlockPassesIdentityAndCaller(t *testing.T) {
 	}
 	if do(v, "POST", "/lock", ""); v.locks != 1 {
 		t.Error("POST /lock did not Lock")
+	}
+}
+
+func TestControlAddsKeyB(t *testing.T) {
+	v := &fakeVault{}
+	control := func(path, body string) *httptest.ResponseRecorder {
+		return serve(ControlHandler(v), httptest.NewRequest("POST", path, strings.NewReader(body)))
+	}
+	if rec := control("/key-b", ""); rec.Code != http.StatusOK || rec.Body.String() != "phrase b" {
+		t.Errorf("new = %d %q", rec.Code, rec.Body)
+	}
+	if rec := control("/key-b/confirm", `{"3":"three","24":"last"}`); rec.Code != http.StatusNoContent || v.words[3] != "three" || v.words[24] != "last" {
+		t.Errorf("confirm = %d, words %v", rec.Code, v.words)
+	}
+	if rec := control("/key-b/confirm", "not json"); rec.Code != http.StatusBadRequest {
+		t.Errorf("malformed confirm = %d", rec.Code)
+	}
+	for err, want := range map[error]int{vault.ErrWrongPhrase: http.StatusUnprocessableEntity, vault.ErrNoKeyB: http.StatusConflict, vault.ErrLocked: http.StatusLocked} {
+		v.keyBErr = err
+		if rec := control("/key-b/confirm", `{}`); rec.Code != want {
+			t.Errorf("%v = %d, want %d", err, rec.Code, want)
+		}
 	}
 }
 
