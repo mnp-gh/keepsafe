@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	// Capacity is how many sessions fit in the pinned page.
+	// Capacity is how many sessions fit in the pinned pages.
 	Capacity = 128
 	// OwnerSlots of them are the Owner's alone; Guests share the rest
 	// (#200). When a share is full, opening one more session ends that
