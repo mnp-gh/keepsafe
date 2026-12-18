@@ -85,6 +85,20 @@ export async function openPhrase(record: PasskeyRecord, identity: string, unlock
   return phrase;
 }
 
+/**
+ * Re-seals record, which holds phrase A only, to hold A and the new phrase B
+ * (#265): one passkey tap opens A, and the same passkey seals both.
+ */
+export async function addPhraseB(session: Session, record: PasskeyRecord, phraseB: string): Promise<void> {
+  const credential = fromBase64(record.credential);
+  const salt = fromBase64(record.salt);
+  const unlockKeyBytes = await unlockKey();
+  const secret = await prfSecret(credential, salt);
+  const bound = boundTo(credential, session.identity, await sha256(unlockKeyBytes));
+  const phraseA = record.v === 2 ? await open(secret, bound, fromBase64(record.sealed)) : await open(secret, credential, fromBase64(record.sealed));
+  await save(session, credential, salt, secret, bound, phraseA + "\n" + phraseB);
+}
+
 /** Re-seals the record openPhrase just opened the old way, if it did; call it once Unlocked. */
 export async function finishUpgrade(session: Session): Promise<void> {
   const pending = upgrade;

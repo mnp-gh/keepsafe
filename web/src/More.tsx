@@ -8,6 +8,7 @@ import { useAsking } from "./Shared";
 import { pinned } from "./pins";
 import { Confirm, Fingerprint, explain, useNotice } from "./ui";
 import { PasskeySection } from "./PasskeyUnlock";
+import { PhraseBSection } from "./PhraseB";
 
 export function More(props: { session: Session; onLocked: () => void; onLoggedOut: () => void; kept: Kept[]; onClearKept: () => void }) {
   const { session, onLocked, onLoggedOut } = props;
@@ -35,6 +36,8 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
           </>
         )}
       </dl>
+
+      {owner && gateway.data?.phrases === 1 && <PhraseBSection session={session} />}
 
       {owner && <PasskeySection session={session} />}
 
@@ -98,7 +101,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
       {locking && (
         <Confirm
           title="Lock the Gateway?"
-          body="Every session ends and the Gateway forgets its keys. You'll need your 24-word Recovery Phrase, or your passkey if Passkey Unlock is on, to Unlock it again."
+          body={`Every session ends and the Gateway forgets its keys. You'll need ${gateway.data?.phrases === 2 ? "both Recovery Phrases" : "your 24-word Recovery Phrase"}, or your passkey if Passkey Unlock is on, to Unlock it again.`}
           action="Lock"
           danger
           onConfirm={() => session.lock().then(onLocked, (err) => notice({ text: explain(err) }))}
