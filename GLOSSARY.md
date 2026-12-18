@@ -29,15 +29,15 @@ The Gateway's two states. After any restart it is Locked, holding no key and ser
 _Avoid_: Sealed, offline, logged out
 
 **Recovery Phrase**:
-The 24 words that are the drive's Master Key, held only by the Owner. Nothing stored in the Storage Backend, the Mirror or on the Gateway's disk can be decrypted without it.
+The 24 words that are one of the drive's Master Keys, held only by the Owner. A drive has two, Recovery Phrase A and Recovery Phrase B, and Unlocks with both; one made before #246 has only A until it is migrated. Nothing stored in the Storage Backend, the Mirror or on the Gateway's disk can be decrypted without them.
 _Avoid_: Passphrase, password, seed, secret
 
 **Master Key**:
-The single random key from which all of the drive's encryption ultimately derives. Its only lasting form is the Recovery Phrase.
+One of the drive's two independent random roots: Master Key A, from which every AES-256-GCM layer's keys derive, and Master Key B, from which every XChaCha20-Poly1305 layer's keys derive, so breaking one cipher reveals nothing sealed under the other (ADR-0016). Each one's only lasting form is its Recovery Phrase.
 _Avoid_: Root key, main key, drive key
 
 **Data Key**:
-The random key that encrypts one Version's Chunks and nothing else. It is stored only in wrapped form, in that Version's Journal Record.
+One of the two random keys that encrypt one Version's Chunks and nothing else, one per cipher layer. They are stored only in wrapped form, in that Version's Journal Record, each wrapped under its own Master Key.
 _Avoid_: File key, content key
 
 **Session Secret**:
