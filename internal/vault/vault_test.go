@@ -44,7 +44,7 @@ func newVault(t *testing.T) *testVault {
 	dir := stagingDir(t)
 	v := &testVault{master: key, unlockKey: unlockKey, clock: time.Unix(1_000_000, 0), staging: filepath.Join(dir, "staging")}
 	v.Vault = New(Config{
-		KeyCheck:  keyCheck,
+		KeyChecks: keys.KeyChecks{V1: keyCheck},
 		UnlockKey: func() (hpke.PrivateKey, error) { return v.unlockKey, nil },
 		NewStaging: func(key keys.MasterKey, compartment string) (*staging.Staging, error) {
 			if compartment != "" {
@@ -313,5 +313,41 @@ func TestStagedVersionsAreStoredAfterTheNextUnlock(t *testing.T) {
 			t.Fatal("the Staged Version was not Stored after Unlock")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestUnlockTwoRootDrive(t *testing.T) {
+	v := newVault(t)
+	roots := keys.NewMasterKeys()
+	v.keyChecks = keys.SealKeyChecks(roots)
+	a, b := roots.A.RecoveryPhrase(), roots.B.RecoveryPhrase()
+	other := keys.NewMasterKey().RecoveryPhrase()
+	if v.Status().Phrases != 2 {
+		t.Errorf("Phrases = %d", v.Status().Phrases)
+	}
+	for name, test := range map[string]struct {
+		phrases string
+		want    error
+	}{
+		"wrong A": {other + "\n" + b, keys.ErrWrongKeyA},
+		"wrong B": {a + "\n" + other, keys.ErrWrongKeyB},
+		"A alone": {a, ErrMalformedPhrase},
+	} {
+		if err := v.unlock(test.phrases, name); !errors.Is(err, test.want) {
+			t.Errorf("%s: %v, want %v", name, err, test.want)
+		}
+	}
+	if err := v.unlock(a+"\n"+b, "right"); err != nil || v.Status().Locked {
+		t.Fatalf("Unlock = %v", err)
+	}
+}
+
+func TestOldDriveRefusesTwoPhrases(t *testing.T) {
+	v := newVault(t)
+	if v.Status().Phrases != 1 {
+		t.Errorf("Phrases = %d", v.Status().Phrases)
+	}
+	if err := v.unlock(v.master.RecoveryPhrase()+"\n"+keys.NewMasterKey().RecoveryPhrase(), "a"); !errors.Is(err, ErrMalformedPhrase) {
+		t.Errorf("Unlock = %v", err)
 	}
 }

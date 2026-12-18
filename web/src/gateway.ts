@@ -41,6 +41,8 @@ async function text(path: string): Promise<string> {
 
 export interface Status {
   state: "locked" | "unlocked";
+  /** How many Recovery Phrases Unlock takes: 2, or 1 on a drive not yet migrated (#246). */
+  phrases: 1 | 2;
   /** The rest is the Owner's only (#202). */
   storage?: string;
   index?: string;

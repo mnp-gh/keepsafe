@@ -362,7 +362,7 @@ func TestEndToEnd(t *testing.T) {
 	key := keys.NewMasterKey()
 	keyCheck, _ := keys.SealKeyCheck(key)
 	unlockKey, _ := keys.NewUnlockKey()
-	real := vault.New(vault.Config{KeyCheck: keyCheck, UnlockKey: func() (hpke.PrivateKey, error) { return unlockKey, nil }})
+	real := vault.New(vault.Config{KeyChecks: keys.KeyChecks{V1: keyCheck}, UnlockKey: func() (hpke.PrivateKey, error) { return unlockKey, nil }})
 	t.Cleanup(real.Lock)
 
 	wrapped, err := transport.WrapRecoveryPhrase(do(real, "GET", "/unlock-key", "").Body.Bytes(), key.RecoveryPhrase(), owner)
@@ -423,11 +423,11 @@ func TestUnlockPasskeyIsServedLockedAndChangedSealed(t *testing.T) {
 }
 
 func TestOnlyTheOwnerSeesStorageDetails(t *testing.T) {
-	v := &fakeVault{status: vault.Status{Storage: "connected as @someone", Index: "ready", Mirror: "up to date"}}
+	v := &fakeVault{status: vault.Status{Storage: "connected as @someone", Index: "ready", Mirror: "up to date", Phrases: 2}}
 	for email, want := range map[string]string{
-		owner:                  `{"index":"ready","mirror":"up to date","state":"unlocked","storage":"connected as @someone","stuck":0}`,
-		guest:                  `{"state":"unlocked"}`,
-		"stranger@example.com": `{"state":"unlocked"}`,
+		owner:                  `{"index":"ready","mirror":"up to date","phrases":2,"state":"unlocked","storage":"connected as @someone","stuck":0}`,
+		guest:                  `{"phrases":2,"state":"unlocked"}`,
+		"stranger@example.com": `{"phrases":2,"state":"unlocked"}`,
 	} {
 		rec := serveAs(email, Handler(v, app), httptest.NewRequest("GET", "/status", nil))
 		if got := strings.TrimSpace(rec.Body.String()); got != want {

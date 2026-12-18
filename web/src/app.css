@@ -263,6 +263,13 @@ code {
 .page.form form .button {
   margin-top: 8px;
 }
+.page.form form .field {
+  display: grid;
+  gap: 8px;
+}
+.page.form form .field + .field {
+  margin-top: 16px;
+}
 .section {
   display: flex;
   justify-content: space-between;

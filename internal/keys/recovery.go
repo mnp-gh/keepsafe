@@ -75,7 +75,11 @@ func ParseRecoveryPhrase(phrase []byte) (MasterKey, error) {
 	if len(words) != phraseLength {
 		return MasterKey{}, fmt.Errorf("keys: a recovery phrase has %d words, got %d", phraseLength, len(words))
 	}
+	return parseWords(words)
+}
 
+// parseWords turns 24 lowercase words into the Master Key they encode.
+func parseWords(words [][]byte) (MasterKey, error) {
 	number := new(big.Int)
 	for wordNumber, word := range words {
 		position, known := wordPosition[string(word)]
