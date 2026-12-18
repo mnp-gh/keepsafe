@@ -1,6 +1,7 @@
 package compartment
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 	"keepsafe/internal/drive"
 	"keepsafe/internal/journal"
 	"keepsafe/internal/keys"
+	"keepsafe/internal/seal"
 	"keepsafe/internal/staging"
 	"keepsafe/internal/storage"
 	"keepsafe/internal/storage/storagetest"
@@ -31,7 +33,9 @@ func TestCreateFindAndHand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if names := backend.Names(); !slices.Contains(names, "Wedding") || !slices.Contains(names, "Wedding · Journal") {
+	content, journal := created.Stores()
+	if names := backend.Names(); !slices.Contains(names, content.Title) || journal.Title != content.Title+JournalSuffix ||
+		len(content.Title) != 16 || slices.ContainsFunc(names, func(n string) bool { return strings.Contains(n, "Wedding") }) {
 		t.Fatalf("Stores = %q", names)
 	}
 	if err := created.AddGuest(ctx, "member@example.com"); err != nil {
@@ -64,9 +68,54 @@ func TestCreateFindAndHand(t *testing.T) {
 		t.Fatalf("Keeper = %+v %v, Guests = %+v", keeper, kept, found[0].Guests())
 	}
 	for _, info := range mustStores(t, backend) {
-		if want := "@guest"; (info.Title == "Wedding" || info.Title == "Wedding · Journal") && backend.Owner(info.ID) != want {
+		if want := "@guest"; (info.ID == content.ID || info.ID == journal.ID) && backend.Owner(info.ID) != want {
 			t.Errorf("%s owner = %q, want %q", info.Title, backend.Owner(info.ID), want)
 		}
+	}
+}
+
+func TestName(t *testing.T) {
+	ctx := context.Background()
+	key := keys.NewMasterKey()
+	backend := &storagetest.Backend{}
+	created, err := Create(ctx, backend, key, local(t), "Wedding")
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, journal := created.Stores()
+	store, err := backend.Open(ctx, journal.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replaceName := func(sealed []byte) {
+		t.Helper()
+		objects, _ := store.List(ctx)
+		for _, object := range objects {
+			if object.Name == nameName {
+				if err := store.Delete(ctx, object.Ref); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if sealed != nil {
+			if _, err := store.Put(ctx, nameName, bytes.NewReader(sealed), int64(len(sealed))); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	// A name sealed for another Compartment doesn't open: it is left out.
+	other, _ := seal.Seal(key.CompartmentHeaderKey(), keys.Epoch, nameContext("other"), []byte("Planted"))
+	replaceName(other)
+	if found, err := Find(ctx, backend, key, local(t)); err != nil || len(found) != 0 {
+		t.Fatalf("Find with a foreign name = %v, %v", found, err)
+	}
+
+	// One made before ADR-0015 has no "n" and is named by its title.
+	replaceName(nil)
+	found, err := Find(ctx, backend, key, local(t))
+	if err != nil || len(found) != 1 || found[0].Name() != content.Title {
+		t.Fatalf("Find without a name = %v, %v", found, err)
 	}
 }
 
@@ -144,9 +193,14 @@ func TestShred(t *testing.T) {
 	if err := kept.Shred(ctx, backend, here.Dir); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"Kept", "Kept · Journal"} {
-		if objects, _ := backend.Named(name).List(ctx); len(objects) != 0 {
-			t.Errorf("%s holds %d objects", name, len(objects))
+	keptContent, keptJournal := kept.Stores()
+	for _, info := range []storage.StoreInfo{keptContent, keptJournal} {
+		store, err := backend.Open(ctx, info.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if objects, _ := store.List(ctx); len(objects) != 0 {
+			t.Errorf("%s holds %d objects", info.Title, len(objects))
 		}
 	}
 	if found, _ := Find(ctx, backend, key, here); len(found) != 0 {
@@ -163,7 +217,7 @@ func TestAShredInTheStorageBackendIsNoticed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	contentStore := backend.Named("Album")
+	contentStore, _ := backend.Open(ctx, opened.content)
 	contentStore.Put(ctx, "chunk", strings.NewReader("x"), 1)
 
 	backend.Remove(opened.journalID) // the Keeper deletes the Journal channel

@@ -35,8 +35,16 @@ type compartmentItem struct {
 	ID           string      `json:"id"`
 	Name         string      `json:"name"`
 	Guests       []guestItem `json:"guests"`
-	Size         int64       `json:"size"`          // its files' newest Versions, the Trash left out
-	VersionsSize int64       `json:"versions_size"` // every Version its files keep
+	Size         int64       `json:"size"`             // its files' newest Versions, the Trash left out
+	VersionsSize int64       `json:"versions_size"`    // every Version its files keep
+	Stores       []storeItem `json:"stores,omitempty"` // the Owner's only
+}
+
+// storeItem is one of a Compartment's Stores as the Storage Backend names it.
+type storeItem struct {
+	Role  string `json:"role"` // content or journal
+	ID    string `json:"id"`
+	Title string `json:"title"`
 }
 
 // guestItem is a listed Guest. Telegram is set only for the Keeper, who owns
@@ -103,6 +111,10 @@ func (vault *Vault) ListCompartments(request Request) ([]byte, error) {
 			}
 			totals := listed.Drive.Index.Totals("")
 			item := compartmentItem{ID: listed.ID, Name: listed.Name(), Guests: []guestItem{}, Size: totals.Size, VersionsSize: totals.VersionsSize}
+			if request.Owner {
+				content, journal := listed.Stores()
+				item.Stores = []storeItem{{"content", content.ID, name.Strip(content.Title)}, {"journal", journal.ID, name.Strip(journal.Title)}}
+			}
 			keeper, kept := listed.Keeper()
 			for _, guest := range listed.Guests() {
 				shown := guestItem{Email: guest.Email}

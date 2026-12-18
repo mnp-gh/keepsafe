@@ -119,7 +119,7 @@ The one Guest of a Compartment whom its Stores were handed to in the Storage Bac
 _Avoid_: Owner (that is the drive's Owner), admin, creator
 
 **Compartment**:
-A top-level part of the drive with its own Content Store and Journal Store, so it can be destroyed without touching the rest. The rest of the drive never mentions it. A Compartment with a Guest is how the Owner shares.
+A top-level part of the drive with its own Content Store and Journal Store, so it can be destroyed without touching the rest. The rest of the drive never mentions it. A Compartment with a Guest is how the Owner shares. Its name is sealed under the Master Key, and its Stores have a random title (ADR-0015).
 _Avoid_: Shared channel, shared album, shared folder, vault
 
 **Shred**:

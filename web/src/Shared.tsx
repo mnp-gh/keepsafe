@@ -1,7 +1,7 @@
 // The Shared tab: Compartments (ADR-0010), each opened like a folder, and
 // the sheets that share, hand over and Shred one.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { GatewayError, asking, compartments, keeper, setAsking, type Compartment, type Session } from "./gateway";
 import { Icon, Sheet, explain, formatSize, useNotice, type IconName } from "./ui";
 
@@ -124,7 +124,7 @@ export function Barred({ label, reason, danger, icon }: { label: string; reason:
 }
 
 function CompartmentActions({ session, compartment }: { session: Session; compartment: Compartment }) {
-  const [sheet, setSheet] = useState<"menu" | "guests" | "keeper" | "shred" | null>(null);
+  const [sheet, setSheet] = useState<"menu" | "guests" | "keeper" | "shred" | "details" | null>(null);
   const close = () => setSheet(null);
   const owner = session.role === "owner";
   const kept = keeper(compartment);
@@ -141,6 +141,11 @@ function CompartmentActions({ session, compartment }: { session: Session; compar
               Guests
             </button>
             {owner && <AskingToggle session={session.in(compartment.id)} spaceKey={compartment.id} />}
+            {owner && compartment.stores && (
+              <button className="sheet-item" onClick={() => setSheet("details")}>
+                More details
+              </button>
+            )}
             {!kept &&
               (owner ? (
                 <button className="sheet-item" onClick={() => setSheet("keeper")}>
@@ -162,7 +167,34 @@ function CompartmentActions({ session, compartment }: { session: Session; compar
       {sheet === "guests" && <GuestsSheet session={session} compartment={compartment} onClose={close} />}
       {sheet === "keeper" && <KeeperSheet session={session} compartment={compartment} onClose={close} />}
       {sheet === "shred" && <ShredSheet session={session} compartment={compartment} onClose={close} />}
+      {sheet === "details" && <DetailsSheet compartment={compartment} onClose={close} />}
     </>
+  );
+}
+
+/** Where the Compartment lives in the Storage Backend, for the Owner. */
+function DetailsSheet({ compartment, onClose }: { compartment: Compartment; onClose: () => void }) {
+  const stores = compartment.stores ?? [];
+  const legacy = stores.some((store) => store.role === "content" && store.title === compartment.name);
+  return (
+    <Sheet title={compartment.name} onClose={onClose}>
+      <p className="sheet-body quiet">
+        {legacy
+          ? "Made before names were sealed: the Storage Backend sees this Compartment's name as its title."
+          : "The Storage Backend sees only these titles. The name is sealed under your Recovery Phrase."}
+      </p>
+      <dl className="facts">
+        {stores.map((store) => (
+          <Fragment key={store.id}>
+            <dt>{store.role === "content" ? "Content Store" : "Journal Store"}</dt>
+            <dd>
+              <code>{store.title}</code>
+              <span className="row-meta">ID {store.id}</span>
+            </dd>
+          </Fragment>
+        ))}
+      </dl>
+    </Sheet>
   );
 }
 
