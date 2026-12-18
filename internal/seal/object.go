@@ -134,6 +134,14 @@ func OpenBytes(key, context, sealed []byte) ([]byte, error) {
 		return nil, err
 	}
 
+	if object.Size() == 0 {
+		// Reading nothing would decrypt nothing: open the one empty final
+		// segment, so the key, the Context and the tags are still checked.
+		if _, err := object.segment(0); err != nil {
+			return nil, err
+		}
+		return []byte{}, nil
+	}
 	plaintext := make([]byte, object.Size())
 	if _, err := object.ReadAt(plaintext, 0); err != nil && !errors.Is(err, io.EOF) {
 		return nil, err

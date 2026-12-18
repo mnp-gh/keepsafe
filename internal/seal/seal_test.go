@@ -116,6 +116,26 @@ func TestEveryByteIsAuthenticated(t *testing.T) {
 	}
 }
 
+func TestAnEmptyObjectIsAuthenticated(t *testing.T) {
+	sealed := mustSeal(t, testKey, testContext, nil)
+	if got, err := OpenBytes(testKey, testContext, sealed); err != nil || len(got) != 0 {
+		t.Fatalf("OpenBytes = %q, %v", got, err)
+	}
+	for name, open := range map[string]func() ([]byte, error){
+		"another key":     func() ([]byte, error) { return OpenBytes(bytes.Repeat([]byte{1}, KeySize), testContext, sealed) },
+		"another Context": func() ([]byte, error) { return OpenBytes(testKey, Context("other"), sealed) },
+		"a flipped tag": func() ([]byte, error) {
+			tampered := bytes.Clone(sealed)
+			tampered[len(tampered)-1] ^= 1
+			return OpenBytes(testKey, testContext, tampered)
+		},
+	} {
+		if _, err := open(); !errors.Is(err, ErrAuth) {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+}
+
 func TestStructuralAttacks(t *testing.T) {
 	plaintext := pattern(3 * SegmentSize)
 	sealed := mustSeal(t, testKey, testContext, plaintext)
