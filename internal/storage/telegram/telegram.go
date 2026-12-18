@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"keepsafe/internal/seal"
 	"net"
 	"os"
 	"path/filepath"
@@ -77,7 +78,7 @@ var (
 
 // New prepares a connection whose session on disk is sealed under
 // credentialKey.
-func (settings Settings) New(credentialKey []byte) (*Backend, error) {
+func (settings Settings) New(credentialKey seal.Keys) (*Backend, error) {
 	options := telegram.Options{
 		SessionStorage: sealedSession{filepath.Join(settings.dataDir, "telegram-session"), credentialKey},
 		Middlewares:    []telegram.Middleware{waitOutFloodWait(sleep)},

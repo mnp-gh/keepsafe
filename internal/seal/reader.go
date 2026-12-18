@@ -49,7 +49,7 @@ func (reader *Reader) start() error {
 		return err
 	}
 	reader.ciphers, err = newSegmentCiphers(reader.keys, header, reader.context)
-	reader.keys.clear()
+	reader.keys.Clear()
 	reader.sealed = make([]byte, sealedSegmentSize)
 	return err
 }

@@ -21,8 +21,8 @@ func TestReadsGoThroughTheCacheAndSurviveABadBlock(t *testing.T) {
 	}
 	v.cache = readCache
 	fake := newFakeBackend()
-	v.newBackend = func(keys.MasterKey) storage.Backend { return fake }
-	v.unlock(v.master.RecoveryPhrase(), "a")
+	v.newBackend = func(keys.MasterKeys) storage.Backend { return fake }
+	v.unlock(v.master.RecoveryPhrases(), "a")
 	<-fake.connected
 
 	version := v.storeFile(t, "f", "hello, cached world")
@@ -57,8 +57,8 @@ func TestUnlockDropsCachedChunksNoVersionRefersTo(t *testing.T) {
 	dir := t.TempDir()
 	v.cache, _ = cache.Open(dir, 1<<30)
 	fake := newFakeBackend()
-	v.newBackend = func(keys.MasterKey) storage.Backend { return fake }
-	v.unlock(v.master.RecoveryPhrase(), "a")
+	v.newBackend = func(keys.MasterKeys) storage.Backend { return fake }
+	v.unlock(v.master.RecoveryPhrases(), "a")
 	<-fake.connected
 
 	orphan, _ := v.drive.Content.Put(t.Context(), "orphan", strings.NewReader("sealed"), 6)
@@ -71,7 +71,7 @@ func TestUnlockDropsCachedChunksNoVersionRefersTo(t *testing.T) {
 	v.Lock()
 	<-stopped
 	fake.connected, fake.stopped = make(chan struct{}), make(chan struct{})
-	v.unlock(v.master.RecoveryPhrase(), "a")
+	v.unlock(v.master.RecoveryPhrases(), "a")
 	<-fake.connected
 	if cached, _ := filepath.Glob(filepath.Join(dir, "*.data")); len(cached) != 0 {
 		t.Errorf("after Unlock, %d unreferenced Chunks still cached", len(cached))
@@ -86,8 +86,8 @@ func TestListingSaysHowMuchIsCached(t *testing.T) {
 	}
 	v.cache = readCache
 	fake := newFakeBackend()
-	v.newBackend = func(keys.MasterKey) storage.Backend { return fake }
-	v.unlock(v.master.RecoveryPhrase(), "a")
+	v.newBackend = func(keys.MasterKeys) storage.Backend { return fake }
+	v.unlock(v.master.RecoveryPhrases(), "a")
 	<-fake.connected
 
 	version := v.storeFile(t, "f", "hello, cached world")

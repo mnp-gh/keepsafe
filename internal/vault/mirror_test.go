@@ -39,9 +39,9 @@ func TestMirrorFollowsMirroredFolders(t *testing.T) {
 	v := newVault(t)
 	fake := newFakeBackend()
 	mirror := &storagetest.Backend{}
-	v.newBackend = func(keys.MasterKey) storage.Backend { return fake }
-	v.newMirror = func(keys.MasterKey) storage.Backend { return mirror }
-	if err := v.unlock(v.master.RecoveryPhrase(), "a"); err != nil {
+	v.newBackend = func(keys.MasterKeys) storage.Backend { return fake }
+	v.newMirror = func(keys.MasterKeys) storage.Backend { return mirror }
+	if err := v.unlock(v.master.RecoveryPhrases(), "a"); err != nil {
 		t.Fatal(err)
 	}
 	<-fake.connected
@@ -97,9 +97,9 @@ func TestAMirrorAheadOfTheDriveIsLeftAlone(t *testing.T) {
 	}
 	put(toJournal, "s-00000000000000000042") // the lost Storage Account's Journal
 	put(toContent, "chunk")
-	v.newBackend = func(keys.MasterKey) storage.Backend { return fake }
-	v.newMirror = func(keys.MasterKey) storage.Backend { return mirror }
-	if err := v.unlock(v.master.RecoveryPhrase(), "a"); err != nil {
+	v.newBackend = func(keys.MasterKeys) storage.Backend { return fake }
+	v.newMirror = func(keys.MasterKeys) storage.Backend { return mirror }
+	if err := v.unlock(v.master.RecoveryPhrases(), "a"); err != nil {
 		t.Fatal(err)
 	}
 	<-fake.connected
@@ -125,9 +125,9 @@ func TestAMirrorOfAnotherDriveIsLeftAloneOnceTheJournalCatchesUp(t *testing.T) {
 	}
 	put(toJournal, "r-00000000000000000001") // the lost Storage Account's Journal
 	put(toContent, "chunk")
-	v.newBackend = func(keys.MasterKey) storage.Backend { return fake }
-	v.newMirror = func(keys.MasterKey) storage.Backend { return mirror }
-	if err := v.unlock(v.master.RecoveryPhrase(), "a"); err != nil {
+	v.newBackend = func(keys.MasterKeys) storage.Backend { return fake }
+	v.newMirror = func(keys.MasterKeys) storage.Backend { return mirror }
+	if err := v.unlock(v.master.RecoveryPhrases(), "a"); err != nil {
 		t.Fatal(err)
 	}
 	<-fake.connected

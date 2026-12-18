@@ -218,13 +218,13 @@ func serve(cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	var newMirrorBackend func(keys.MasterKey) storage.Backend // nil for no Mirror
+	var newMirrorBackend func(keys.MasterKeys) storage.Backend // nil for no Mirror
 	if len(cfg.Mirror) > 0 {
 		newMirror, err := newMirror(cfg)
 		if err != nil {
 			return err
 		}
-		newMirrorBackend = func(key keys.MasterKey) storage.Backend {
+		newMirrorBackend = func(key keys.MasterKeys) storage.Backend {
 			backend, err := newMirror(key)
 			if err != nil {
 				return failedBackend{err}
@@ -246,14 +246,14 @@ func serve(cfg config.Config) error {
 	keeper := vault.New(vault.Config{
 		KeyChecks: keyChecks,
 		UnlockKey: func() (hpke.PrivateKey, error) { return readUnlockKey(cfg) },
-		NewBackend: func(key keys.MasterKey) storage.Backend {
+		NewBackend: func(key keys.MasterKeys) storage.Backend {
 			backend, err := newBackend(key)
 			if err != nil {
 				return failedBackend{err}
 			}
 			return backend
 		},
-		NewStaging: func(key keys.MasterKey, compartment string) (*staging.Staging, error) {
+		NewStaging: func(key keys.MasterKeys, compartment string) (*staging.Staging, error) {
 			dir := cfg.StagingDir()
 			if compartment != "" {
 				dir = cfg.CompartmentStagingDir(compartment)
@@ -318,7 +318,7 @@ func newIdentity(cfg config.Auth) (auth.Identity, error) {
 // newStorage checks the Storage Backend's config section when the Gateway
 // starts, and returns what connects to it on each Unlock, with its
 // credentials sealed under a key of its own.
-func newStorage(cfg config.Config) (func(keys.MasterKey) (storage.Backend, error), error) {
+func newStorage(cfg config.Config) (func(keys.MasterKeys) (storage.Backend, error), error) {
 	name, section := cfg.Storage.Only()
 	switch name {
 	case "telegram":
@@ -326,13 +326,13 @@ func newStorage(cfg config.Config) (func(keys.MasterKey) (storage.Backend, error
 		if err != nil {
 			return nil, err
 		}
-		return func(key keys.MasterKey) (storage.Backend, error) { return settings.New(key.BackendKey(name)) }, nil
+		return func(key keys.MasterKeys) (storage.Backend, error) { return settings.New(key.BackendKeys(name)) }, nil
 	}
 	return nil, fmt.Errorf("config: unknown Storage Backend %q", name)
 }
 
 // newMirror is newStorage for the Mirror's backend (ADR-0011).
-func newMirror(cfg config.Config) (func(keys.MasterKey) (storage.Backend, error), error) {
+func newMirror(cfg config.Config) (func(keys.MasterKeys) (storage.Backend, error), error) {
 	name, section := cfg.Mirror.Only()
 	switch name {
 	case "":
@@ -342,7 +342,7 @@ func newMirror(cfg config.Config) (func(keys.MasterKey) (storage.Backend, error)
 		if err != nil {
 			return nil, err
 		}
-		return func(key keys.MasterKey) (storage.Backend, error) { return settings.New(key.BackendKey(name)) }, nil
+		return func(key keys.MasterKeys) (storage.Backend, error) { return settings.New(key.BackendKeys(name)) }, nil
 	}
 	return nil, fmt.Errorf("config: unknown Mirror backend %q", name)
 }
@@ -358,7 +358,7 @@ func (backend failedBackend) Store(context.Context, string) (storage.Store, erro
 // login does the one-time login for the Storage Backend, or the Mirror's,
 // when it needs one. It asks for the Recovery Phrase itself, so the
 // credentials can be sealed without the Gateway running.
-func login(cfg config.Config, configure func(config.Config) (func(keys.MasterKey) (storage.Backend, error), error)) error {
+func login(cfg config.Config, configure func(config.Config) (func(keys.MasterKeys) (storage.Backend, error), error)) error {
 	newBackend, err := configure(cfg)
 	if err != nil {
 		return err
@@ -388,25 +388,22 @@ func readSecret() ([]byte, error) {
 }
 
 // askRecoveryPhrase reads the Recovery Phrases at the terminal and checks
-// them against the drive's key checks. Nothing is sealed under B yet, so it
-// returns A; #255 returns both.
-func askRecoveryPhrase(cfg config.Config) (keys.MasterKey, error) {
+// them against the drive's key checks.
+func askRecoveryPhrase(cfg config.Config) (keys.MasterKeys, error) {
 	checks, err := readKeyChecks(cfg)
 	if err != nil || checks.Empty() {
-		return keys.MasterKey{}, errors.Join(errors.New("run `keepsafe init` first"), err)
+		return keys.MasterKeys{}, errors.Join(errors.New("run `keepsafe init` first"), err)
 	}
 	phrases, err := typePhrases(checks.Phrases())
 	if err != nil {
-		return keys.MasterKey{}, err
+		return keys.MasterKeys{}, err
 	}
 	roots, err := keys.ParseRecoveryPhrases(phrases)
 	clear(phrases)
 	if err == nil {
 		err = checks.Verify(roots)
 	}
-	key := roots.A
-	roots.Clear()
-	return key, err
+	return roots, err
 }
 
 // typePhrases reads count Recovery Phrases at the terminal, hidden, and
@@ -477,7 +474,7 @@ func restore(cfg config.Config) error {
 	return restoreErr
 }
 
-func restoreStores(ctx context.Context, key keys.MasterKey, backend, mirrored storage.Backend) error {
+func restoreStores(ctx context.Context, key keys.MasterKeys, backend, mirrored storage.Backend) error {
 	var stores [4]storage.Store
 	for i, open := range []struct {
 		backend storage.Backend

@@ -40,7 +40,7 @@ func TestLoginThenStore(t *testing.T) {
 	server := httptest.NewServer(bucket)
 	defer server.Close()
 	settings := Settings{dataDir: t.TempDir(), endpoint: strings.TrimPrefix(server.URL, "http://"), bucket: "drive"}
-	credentialKey := keys.NewMasterKey().BackendKey("r2")
+	credentialKey := keys.NewMasterKeys().BackendKeys("r2")
 	backend, _ := settings.New(credentialKey)
 
 	if err := backend.Run(ctx, func(string) {}); !errors.Is(err, ErrNotLoggedIn) {
@@ -85,7 +85,7 @@ func TestLoginThenStore(t *testing.T) {
 		t.Errorf("after Delete: %+v", list)
 	}
 
-	other, _ := Settings{dataDir: settings.dataDir}.New(keys.NewMasterKey().BackendKey("r2"))
+	other, _ := Settings{dataDir: settings.dataDir}.New(keys.NewMasterKeys().BackendKeys("r2"))
 	if err := other.Run(ctx, func(string) {}); err == nil {
 		t.Error("another drive's key opened the access key")
 	}

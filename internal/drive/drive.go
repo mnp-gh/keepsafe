@@ -5,6 +5,7 @@ package drive
 
 import (
 	"context"
+	"keepsafe/internal/seal"
 	"slices"
 	"sync"
 	"time"
@@ -37,7 +38,7 @@ type Drive struct {
 // Stores. staged are the Versions waiting in Staging: Cleanup keeps the
 // Chunks they have already uploaded, though no Journal Record refers to them
 // yet.
-func Open(ctx context.Context, backend storage.Backend, key keys.MasterKey, staged []content.Version) (*Drive, error) {
+func Open(ctx context.Context, backend storage.Backend, key keys.MasterKeys, staged []content.Version) (*Drive, error) {
 	contentStore, err := backend.Store(ctx, key.ContentStoreName())
 	if err != nil {
 		return nil, err
@@ -47,13 +48,13 @@ func Open(ctx context.Context, backend storage.Backend, key keys.MasterKey, stag
 		return nil, err
 	}
 	built := index.New()
-	return OpenStores(ctx, contentStore, journalStore, key.JournalKey(), built, built, staged)
+	return OpenStores(ctx, contentStore, journalStore, key.JournalKeys(), built, built, staged)
 }
 
 // OpenStores opens a drive from its two Stores, as a Compartment does
 // (ADR-0010). state is what replaying the Journal rebuilds: built itself,
 // or a State that keeps built in step along with more of its own.
-func OpenStores(ctx context.Context, contentStore, journalStore storage.Store, journalKey []byte, built *index.Index, state journal.State, staged []content.Version) (*Drive, error) {
+func OpenStores(ctx context.Context, contentStore, journalStore storage.Store, journalKey seal.Keys, built *index.Index, state journal.State, staged []content.Version) (*Drive, error) {
 	drive := &Drive{Index: built, Content: contentStore}
 	var err error
 	if drive.Journal, err = journal.Open(ctx, journalStore, journalKey, state); err != nil {

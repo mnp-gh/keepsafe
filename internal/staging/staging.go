@@ -92,7 +92,7 @@ type Staging struct {
 	ready chan struct{}
 
 	mu       sync.Mutex
-	key      []byte    // the staging key; nil once closed
+	key      seal.Keys // the staging keys; zero once closed
 	versions []Version // the Staging Manifest, oldest first
 	reserved int64     // sealed bytes of every Staged Version and every upload in progress
 }
@@ -100,15 +100,15 @@ type Staging struct {
 // Open reads the Staging Manifest in dir, creating dir if needed, and
 // deletes uploads that were never committed. Staging holds at most cap
 // sealed bytes.
-func Open(dir string, cap int64, key keys.MasterKey) (*Staging, error) {
+func Open(dir string, cap int64, key keys.MasterKeys) (*Staging, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	staging := &Staging{dir: dir, cap: cap, ready: make(chan struct{}, 1), key: key.StagingKey()}
+	staging := &Staging{dir: dir, cap: cap, ready: make(chan struct{}, 1), key: key.StagingKeys()}
 	sealed, err := os.ReadFile(filepath.Join(dir, manifestName))
 	if err == nil {
 		var plaintext []byte
-		if plaintext, err = seal.OpenBytes(seal.Keys{V1: staging.key}, manifestContext, sealed); err == nil {
+		if plaintext, err = seal.OpenBytes(staging.key, manifestContext, sealed); err == nil {
 			err = json.Unmarshal(plaintext, &staging.versions)
 		}
 	} else if errors.Is(err, fs.ErrNotExist) {
@@ -145,8 +145,8 @@ func Open(dir string, cap int64, key keys.MasterKey) (*Staging, error) {
 func (staging *Staging) Close() {
 	staging.mu.Lock()
 	defer staging.mu.Unlock()
-	clear(staging.key)
-	staging.key = nil
+	staging.key.Clear()
+	staging.key = seal.Keys{}
 }
 
 // Ready receives when a Version has been Staged.
@@ -288,7 +288,7 @@ func (staging *Staging) release(size int64) {
 func (staging *Staging) edit(change func([]Version) ([]Version, error)) error {
 	staging.mu.Lock()
 	defer staging.mu.Unlock()
-	if staging.key == nil {
+	if staging.key.V1 == nil {
 		return ErrClosed
 	}
 	versions, err := change(slices.Clone(staging.versions))
@@ -299,7 +299,7 @@ func (staging *Staging) edit(change func([]Version) ([]Version, error)) error {
 	if err != nil {
 		return err
 	}
-	sealed, err := seal.Seal(seal.Keys{V1: staging.key}, keys.Epoch, manifestContext, plaintext)
+	sealed, err := seal.Seal(staging.key, keys.Epoch, manifestContext, plaintext)
 	if err != nil {
 		return err
 	}
@@ -315,7 +315,7 @@ func (staging *Staging) edit(change func([]Version) ([]Version, error)) error {
 // Staging Manifest. version says what it is; its content fields other than
 // Protected are filled in here. Begin refuses with ErrFull if the Version
 // would take Staging over its cap, counting uploads in progress.
-func (staging *Staging) Begin(masterKey keys.MasterKey, version Version, size int64, thumbnail []byte) (*Upload, error) {
+func (staging *Staging) Begin(masterKey keys.MasterKeys, version Version, size int64, thumbnail []byte) (*Upload, error) {
 	if len(thumbnail) > content.MaxThumbnail {
 		return nil, content.ErrThumbnailTooLarge
 	}
@@ -330,7 +330,7 @@ func (staging *Staging) Begin(masterKey keys.MasterKey, version Version, size in
 
 	staging.mu.Lock()
 	switch {
-	case staging.key == nil:
+	case staging.key.V1 == nil:
 		err = ErrClosed
 	case staging.reserved+version.sealedSize() > staging.cap:
 		err = ErrFull

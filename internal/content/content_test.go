@@ -30,7 +30,7 @@ func pattern(size int) []byte {
 	return data
 }
 
-func store(t *testing.T, contentStore *storagetest.Store, key keys.MasterKey, plaintext []byte) Version {
+func store(t *testing.T, contentStore *storagetest.Store, key keys.MasterKeys, plaintext []byte) Version {
 	t.Helper()
 	version, err := Store(ctx, contentStore, key, bytes.NewReader(plaintext), int64(len(plaintext)))
 	if err != nil {
@@ -47,7 +47,7 @@ func TestFullSizeChunksFitTheLimit(t *testing.T) {
 
 func TestMultiChunkVersionRoundTrips(t *testing.T) {
 	smallChunks(t)
-	contentStore, key := &storagetest.Store{}, keys.NewMasterKey()
+	contentStore, key := &storagetest.Store{}, keys.NewMasterKeys()
 	want := pattern(int(2*chunkPlaintext + 1000))
 
 	version := store(t, contentStore, key, want)
@@ -68,7 +68,7 @@ func TestMultiChunkVersionRoundTrips(t *testing.T) {
 
 func TestRangeReadDownloadsOnlyItsSegment(t *testing.T) {
 	smallChunks(t)
-	contentStore, key := &storagetest.Store{}, keys.NewMasterKey()
+	contentStore, key := &storagetest.Store{}, keys.NewMasterKeys()
 	want := pattern(int(2 * chunkPlaintext))
 	version := store(t, contentStore, key, want)
 
@@ -84,7 +84,7 @@ func TestRangeReadDownloadsOnlyItsSegment(t *testing.T) {
 
 func TestMissingChunkGivesNoData(t *testing.T) {
 	smallChunks(t)
-	contentStore, key := &storagetest.Store{}, keys.NewMasterKey()
+	contentStore, key := &storagetest.Store{}, keys.NewMasterKeys()
 	version := store(t, contentStore, key, pattern(int(2*chunkPlaintext)))
 	contentStore.Delete(ctx, version.Chunks[1].Ref)
 
@@ -96,7 +96,7 @@ func TestMissingChunkGivesNoData(t *testing.T) {
 
 func TestSwappedChunksFailToOpen(t *testing.T) {
 	smallChunks(t)
-	contentStore, key := &storagetest.Store{}, keys.NewMasterKey()
+	contentStore, key := &storagetest.Store{}, keys.NewMasterKeys()
 	version := store(t, contentStore, key, pattern(int(2*chunkPlaintext)))
 	version.Chunks[0], version.Chunks[1] = version.Chunks[1], version.Chunks[0]
 
@@ -106,7 +106,7 @@ func TestSwappedChunksFailToOpen(t *testing.T) {
 }
 
 func TestShortInputFailsTheStore(t *testing.T) {
-	contentStore, key := &storagetest.Store{}, keys.NewMasterKey()
+	contentStore, key := &storagetest.Store{}, keys.NewMasterKeys()
 	if _, err := Store(ctx, contentStore, key, bytes.NewReader(pattern(10)), 20); err == nil {
 		t.Error("stored 10 bytes as a 20-byte Version")
 	}
@@ -114,7 +114,7 @@ func TestShortInputFailsTheStore(t *testing.T) {
 
 func TestRestoredVersionReadsTheSameChunks(t *testing.T) {
 	smallChunks(t)
-	contentStore, key := &storagetest.Store{}, keys.NewMasterKey()
+	contentStore, key := &storagetest.Store{}, keys.NewMasterKeys()
 	data := pattern(int(2*chunkPlaintext + 10))
 	original := store(t, contentStore, key, data)
 	restored := original.Restored().Restored() // a restore of a restore still opens
@@ -135,7 +135,7 @@ func (nopCloser) Close() error { return nil }
 
 func TestWriterSealsWhatReadOpensOnceUploaded(t *testing.T) {
 	smallChunks(t)
-	contentStore, key := &storagetest.Store{}, keys.NewMasterKey()
+	contentStore, key := &storagetest.Store{}, keys.NewMasterKeys()
 	want := pattern(int(2*chunkPlaintext + 1000))
 	var sealed []*bytes.Buffer
 	writer, err := NewWriter(key, int64(len(want)), func(number int) (io.WriteCloser, error) {
@@ -173,7 +173,7 @@ func TestWriterSealsWhatReadOpensOnceUploaded(t *testing.T) {
 
 func TestWriterRefusesTheWrongSize(t *testing.T) {
 	discard := func(int) (io.WriteCloser, error) { return nopCloser{&bytes.Buffer{}}, nil }
-	writer, _ := NewWriter(keys.NewMasterKey(), 10, discard)
+	writer, _ := NewWriter(keys.NewMasterKeys(), 10, discard)
 	if _, err := writer.Write(pattern(11)); err == nil {
 		t.Error("wrote 11 bytes into a 10-byte Version")
 	}
@@ -182,14 +182,14 @@ func TestWriterRefusesTheWrongSize(t *testing.T) {
 		t.Error("closed a 10-byte Version after 5 bytes")
 	}
 
-	empty, _ := NewWriter(keys.NewMasterKey(), 0, discard)
+	empty, _ := NewWriter(keys.NewMasterKeys(), 0, discard)
 	if err := empty.Close(); err != nil || len(empty.Version().Chunks) != 0 {
 		t.Errorf("empty Version: %+v, %v", empty.Version(), err)
 	}
 }
 
 func TestSamePlaintextGetsTheSameKeyedHash(t *testing.T) {
-	key, data := keys.NewMasterKey(), pattern(1000)
+	key, data := keys.NewMasterKeys(), pattern(1000)
 	stored := store(t, &storagetest.Store{}, key, data)
 	writer, _ := NewWriter(key, int64(len(data)), func(int) (io.WriteCloser, error) { return nopCloser{&bytes.Buffer{}}, nil })
 	writer.Write(data)
@@ -199,7 +199,7 @@ func TestSamePlaintextGetsTheSameKeyedHash(t *testing.T) {
 	if !stored.Same(writer.Version()) || stored.ID == writer.Version().ID {
 		t.Error("the same plaintext stored and Staged does not match")
 	}
-	if other := store(t, &storagetest.Store{}, keys.NewMasterKey(), data); stored.Same(other) {
+	if other := store(t, &storagetest.Store{}, keys.NewMasterKeys(), data); stored.Same(other) {
 		t.Error("another drive's hash matches: the hash is not keyed")
 	}
 	if changed := store(t, &storagetest.Store{}, key, pattern(999)); stored.Same(changed) {
@@ -207,5 +207,22 @@ func TestSamePlaintextGetsTheSameKeyedHash(t *testing.T) {
 	}
 	if (Version{}).Same(Version{}) {
 		t.Error("Versions without a hash match")
+	}
+}
+
+// A Version stored before migration, in format 1 under A alone, reads once
+// the drive has B; new Versions are format 2.
+func TestFormat1VersionReadsAfterMigration(t *testing.T) {
+	contentStore, roots := &storagetest.Store{}, keys.NewMasterKeys()
+	want := pattern(int(chunkPlaintext) + 10)
+	old := store(t, contentStore, keys.MasterKeys{A: roots.A}, want)
+	if got, err := Read(ctx, contentStore, roots, old, 0, old.Size); err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("old Version: %v", err)
+	}
+	if contentStore.Data(old.Chunks[0].Ref)[0] != seal.FormatV1 {
+		t.Error("old drive did not write format 1")
+	}
+	if contentStore.Data(store(t, contentStore, roots, want).Chunks[0].Ref)[0] != seal.FormatV2 {
+		t.Error("two-root drive did not write format 2")
 	}
 }

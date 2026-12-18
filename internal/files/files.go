@@ -112,7 +112,7 @@ func (files *Files) Entries() []Entry {
 // NewFile starts Staging a new file of size bytes in parent, with an
 // optional thumbnail. protected says the browser sealed it under a File
 // Password; by is the Guest saving it, or empty for the Owner.
-func (files *Files) NewFile(masterKey keys.MasterKey, parent journal.EntryID, name string, size int64, thumbnail []byte, protected bool, by string) (*staging.Upload, error) {
+func (files *Files) NewFile(masterKey keys.MasterKeys, parent journal.EntryID, name string, size int64, thumbnail []byte, protected bool, by string) (*staging.Upload, error) {
 	if !files.isFolder(parent) {
 		return nil, ErrNotFolder
 	}
@@ -124,7 +124,7 @@ func (files *Files) NewFile(masterKey keys.MasterKey, parent journal.EntryID, na
 
 // NewVersion starts Staging a new Version of size bytes of a file, saved
 // from its Version starting, as NewFile does.
-func (files *Files) NewVersion(masterKey keys.MasterKey, entry journal.EntryID, starting string, size int64, thumbnail []byte, protected bool, by string) (*staging.Upload, error) {
+func (files *Files) NewVersion(masterKey keys.MasterKeys, entry journal.EntryID, starting string, size int64, thumbnail []byte, protected bool, by string) (*staging.Upload, error) {
 	stored, ok := files.drive.Index.Entry(entry)
 	if ok && stored.Folder || !ok && !files.onlyStaged(entry) {
 		return nil, ErrNotFound
@@ -520,7 +520,7 @@ func (chunk stagedChunk) ReadAt(buffer []byte, offset int64) (int, error) {
 }
 
 // Thumbnail returns the thumbnail of a Version of a file, Staged or Stored.
-func (files *Files) Thumbnail(ctx context.Context, masterKey keys.MasterKey, id journal.EntryID, versionID string) ([]byte, error) {
+func (files *Files) Thumbnail(ctx context.Context, masterKey keys.MasterKeys, id journal.EntryID, versionID string) ([]byte, error) {
 	version, ok := files.Version(id, versionID)
 	if !ok {
 		return nil, ErrNotFound

@@ -18,7 +18,7 @@ import (
 
 var ctx = context.Background()
 
-func mustOpen(t *testing.T, backend *storagetest.Backend, key keys.MasterKey) *Drive {
+func mustOpen(t *testing.T, backend *storagetest.Backend, key keys.MasterKeys) *Drive {
 	t.Helper()
 	drive, err := Open(ctx, backend, key, nil)
 	if err != nil {
@@ -34,7 +34,7 @@ func record(t *testing.T, drive *Drive, changes ...journal.Change) {
 	}
 }
 
-func storeFile(t *testing.T, drive *Drive, key keys.MasterKey, id journal.EntryID, name, text string) {
+func storeFile(t *testing.T, drive *Drive, key keys.MasterKeys, id journal.EntryID, name, text string) {
 	t.Helper()
 	version, err := content.Store(ctx, drive.Content, key, strings.NewReader(text), int64(len(text)))
 	if err != nil {
@@ -68,7 +68,7 @@ func forceSnapshot(t *testing.T, drive *Drive) {
 // Phrase and the Storage Account, the Index comes back exactly, and the
 // content is readable.
 func TestIndexRebuildsOnAnEmptyDisk(t *testing.T) {
-	backend, key := &storagetest.Backend{}, keys.NewMasterKey()
+	backend, key := &storagetest.Backend{}, keys.NewMasterKeys()
 	original := mustOpen(t, backend, key)
 	if titles := backend.Names(); len(titles) != 2 {
 		t.Fatalf("Stores %v, want the Content and Journal Stores", titles)
@@ -80,7 +80,7 @@ func TestIndexRebuildsOnAnEmptyDisk(t *testing.T) {
 	storeFile(t, original, key, "b", "b.txt", "second file")
 	record(t, original, journal.Change{Kind: journal.Move, Entry: "b", Parent: "folder"})
 
-	rebuilt := mustOpen(t, backend, mustParse(t, key.RecoveryPhrase()))
+	rebuilt := mustOpen(t, backend, mustParse(t, key.RecoveryPhrases()))
 	if got, want := snapshotOf(t, rebuilt), snapshotOf(t, original); got != want {
 		t.Fatalf("rebuilt Index differs:\n got %s\nwant %s", got, want)
 	}
@@ -94,9 +94,9 @@ func TestIndexRebuildsOnAnEmptyDisk(t *testing.T) {
 	}
 }
 
-func mustParse(t *testing.T, phrase string) keys.MasterKey {
+func mustParse(t *testing.T, phrase string) keys.MasterKeys {
 	t.Helper()
-	key, err := keys.ParseRecoveryPhrase([]byte(phrase))
+	key, err := keys.ParseRecoveryPhrases([]byte(phrase))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func mustParse(t *testing.T, phrase string) keys.MasterKey {
 }
 
 func TestTrimmingForgetsAPurgedName(t *testing.T) {
-	backend, key := &storagetest.Backend{}, keys.NewMasterKey()
+	backend, key := &storagetest.Backend{}, keys.NewMasterKeys()
 	drive := mustOpen(t, backend, key)
 	record(t, drive, journal.Change{Kind: journal.Create, Entry: "folder", Folder: true})
 	storeFile(t, drive, key, "secret", "tax-return-2026.pdf", "private")
@@ -126,7 +126,7 @@ func TestTrimmingForgetsAPurgedName(t *testing.T) {
 // openAll opens every object left in the Journal Store, walking the
 // chain from the oldest, which trimming leaves as a Snapshot. The Contexts
 // mirror the stored format in package journal.
-func openAll(t *testing.T, key keys.MasterKey, store *storagetest.Store) [][]byte {
+func openAll(t *testing.T, key keys.MasterKeys, store *storagetest.Store) [][]byte {
 	t.Helper()
 	messages, _ := store.List(ctx)
 	var opened [][]byte
@@ -134,7 +134,7 @@ func openAll(t *testing.T, key keys.MasterKey, store *storagetest.Store) [][]byt
 	var hash [32]byte
 	for i, message := range messages {
 		sealed := store.Data(message.Ref)
-		if snapshot, err := seal.OpenBytes(seal.Keys{V1: key.JournalKey()}, seal.Context("journal-snapshot"), sealed); err == nil {
+		if snapshot, err := seal.OpenBytes(key.JournalKeys(), seal.Context("journal-snapshot"), sealed); err == nil {
 			sequence = binary.BigEndian.Uint64(snapshot[:8])
 			copy(hash[:], snapshot[8:40])
 			opened = append(opened, snapshot)
@@ -144,7 +144,7 @@ func openAll(t *testing.T, key keys.MasterKey, store *storagetest.Store) [][]byt
 			t.Fatal("the oldest object left is not a Snapshot")
 		}
 		sequence++
-		record, err := seal.OpenBytes(seal.Keys{V1: key.JournalKey()}, seal.Context("journal-record", binary.BigEndian.AppendUint64(nil, sequence), hash[:]), sealed)
+		record, err := seal.OpenBytes(key.JournalKeys(), seal.Context("journal-record", binary.BigEndian.AppendUint64(nil, sequence), hash[:]), sealed)
 		if err != nil {
 			t.Fatalf("object %s: %v", message.Ref, err)
 		}
@@ -155,7 +155,7 @@ func openAll(t *testing.T, key keys.MasterKey, store *storagetest.Store) [][]byt
 }
 
 func TestOpenKeepsChunksAStagedVersionUploaded(t *testing.T) {
-	backend, key := &storagetest.Backend{}, keys.NewMasterKey()
+	backend, key := &storagetest.Backend{}, keys.NewMasterKeys()
 	contentStore := backend.Named(key.ContentStoreName())
 	contentStore.Now = func() time.Time { return time.Now().Add(-2 * content.OrphanAge) }
 	staged, _ := contentStore.Put(ctx, "staged", strings.NewReader("sealed"), 6)

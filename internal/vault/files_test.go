@@ -20,8 +20,8 @@ func unlockWithDrive(t *testing.T) (*testVault, *fakeBackend) {
 	t.Helper()
 	v := newVault(t)
 	fake := newFakeBackend()
-	v.newBackend = func(keys.MasterKey) storage.Backend { return fake }
-	if err := v.unlock(v.master.RecoveryPhrase(), "a"); err != nil {
+	v.newBackend = func(keys.MasterKeys) storage.Backend { return fake }
+	if err := v.unlock(v.master.RecoveryPhrases(), "a"); err != nil {
 		t.Fatal(err)
 	}
 	<-fake.connected
@@ -163,7 +163,7 @@ func TestSessionsEndOnLogoutAndLock(t *testing.T) {
 		t.Errorf("while Locked: %v", err)
 	}
 	v.newBackend = nil // the session check comes before the Index is needed
-	v.unlock(v.master.RecoveryPhrase(), "a")
+	v.unlock(v.master.RecoveryPhrases(), "a")
 	if _, err := v.download(t, beforeLock, "f", version, all); !errors.Is(err, ErrNoSession) {
 		t.Errorf("session from before Lock: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestDownloadBeforeTheIndexIsReady(t *testing.T) {
 	if _, err := v.OpenSession(nil, owner, true, time.Now()); !errors.Is(err, ErrLocked) {
 		t.Errorf("OpenSession while Locked: %v", err)
 	}
-	v.unlock(v.master.RecoveryPhrase(), "a") // no Storage Backend, so the Index never gets ready
+	v.unlock(v.master.RecoveryPhrases(), "a") // no Storage Backend, so the Index never gets ready
 	id, _ := v.openSession(t)
 	if _, err := v.download(t, id, "f", content.Version{ID: "v"}, Range{Start: 0, End: -1}); !errors.Is(err, ErrNotReady) {
 		t.Errorf("before the Index is ready: %v", err)

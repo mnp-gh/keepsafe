@@ -21,7 +21,7 @@ import (
 // many Versions are left damaged, their Chunks having been only in the lost
 // Storage Backend. Run again after a failure, it reuses the Chunks already
 // uploaded.
-func Restore(ctx context.Context, key keys.MasterKey, fromContent, fromJournal, toContent, toJournal storage.Store) (damaged int, err error) {
+func Restore(ctx context.Context, key keys.MasterKeys, fromContent, fromJournal, toContent, toJournal storage.Store) (damaged int, err error) {
 	if existing, err := toJournal.List(ctx); err != nil || len(existing) > 0 {
 		return 0, cmp.Or(err, errors.New("mirror: the new Storage Backend already holds a Journal"))
 	}
@@ -33,7 +33,7 @@ func Restore(ctx context.Context, key keys.MasterKey, fromContent, fromJournal, 
 		return 0, errors.New("mirror: the Mirror holds no Journal")
 	}
 	state := index.New()
-	opened, err := journal.Open(ctx, readOnly{fromJournal}, key.JournalKey(), state)
+	opened, err := journal.Open(ctx, readOnly{fromJournal}, key.JournalKeys(), state)
 	if err != nil {
 		return 0, err
 	}

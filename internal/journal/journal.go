@@ -109,7 +109,7 @@ type State interface {
 // Journal appends to the Journal Store and keeps State in step with it.
 type Journal struct {
 	store  storage.Store
-	key    []byte
+	key    seal.Keys
 	state  State
 	window time.Duration
 	now    func() time.Time
@@ -132,7 +132,7 @@ type batch struct {
 }
 
 // Open rebuilds state from the newest Snapshot and the records after it.
-func Open(ctx context.Context, store storage.Store, key []byte, state State) (*Journal, error) {
+func Open(ctx context.Context, store storage.Store, key seal.Keys, state State) (*Journal, error) {
 	journal := &Journal{store: store, key: key, state: state, window: Window, now: time.Now}
 
 	objects, err := store.List(ctx)
@@ -164,7 +164,7 @@ func Open(ctx context.Context, store storage.Store, key []byte, state State) (*J
 
 // replay applies the next record after the starting Snapshot.
 func (journal *Journal) replay(sealed []byte) error {
-	if plaintext, err := seal.OpenBytes(seal.Keys{V1: journal.key}, recordContext(journal.sequence+1, journal.lastHash), sealed); err == nil {
+	if plaintext, err := seal.OpenBytes(journal.key, recordContext(journal.sequence+1, journal.lastHash), sealed); err == nil {
 		var record Record
 		if err := json.Unmarshal(plaintext, &record); err != nil {
 			return err
@@ -244,7 +244,7 @@ func (journal *Journal) write(ctx context.Context, changes []Change) error {
 		return err
 	}
 	sequence := journal.sequence + 1
-	sealed, err := seal.Seal(seal.Keys{V1: journal.key}, keys.Epoch, recordContext(sequence, journal.lastHash), plaintext)
+	sealed, err := seal.Seal(journal.key, keys.Epoch, recordContext(sequence, journal.lastHash), plaintext)
 	if err != nil {
 		return err
 	}

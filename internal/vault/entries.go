@@ -210,7 +210,7 @@ func (vault *Vault) cacheStore(session opened) string {
 	vault.mu.Lock()
 	masterKey := vault.masterKey()
 	vault.mu.Unlock()
-	defer clear(masterKey[:])
+	defer masterKey.Clear()
 	return masterKey.ContentStoreName()
 }
 

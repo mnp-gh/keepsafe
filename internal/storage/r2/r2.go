@@ -56,7 +56,7 @@ func Configure(dataDir string, section json.RawMessage) (Settings, error) {
 // Backend is an R2 connection for one Unlocked period.
 type Backend struct {
 	settings Settings
-	key      []byte
+	key      seal.Keys
 
 	mu     sync.Mutex
 	client *minio.Client // set while Run is connected
@@ -69,7 +69,7 @@ var (
 
 // New prepares a connection whose access key on disk is sealed under
 // credentialKey.
-func (settings Settings) New(credentialKey []byte) (*Backend, error) {
+func (settings Settings) New(credentialKey seal.Keys) (*Backend, error) {
 	return &Backend{settings: settings, key: credentialKey}, nil
 }
 
@@ -103,7 +103,7 @@ func (backend *Backend) Run(ctx context.Context, connected func(account string))
 	if err != nil {
 		return err
 	}
-	plain, err := seal.OpenBytes(seal.Keys{V1: backend.key}, accessKeyContext, sealed)
+	plain, err := seal.OpenBytes(backend.key, accessKeyContext, sealed)
 	if err != nil {
 		return err
 	}
@@ -165,7 +165,7 @@ func (backend *Backend) Login(ctx context.Context, in io.Reader, out io.Writer, 
 	if err != nil {
 		return err
 	}
-	sealed, err := seal.Seal(seal.Keys{V1: backend.key}, keys.Epoch, accessKeyContext, plain)
+	sealed, err := seal.Seal(backend.key, keys.Epoch, accessKeyContext, plain)
 	if err != nil {
 		return err
 	}

@@ -11,7 +11,7 @@ import (
 
 func TestCleanupDeletesOldOrphansOnly(t *testing.T) {
 	now := time.Now()
-	contentStore, key := &storagetest.Store{Now: func() time.Time { return now }}, keys.NewMasterKey()
+	contentStore, key := &storagetest.Store{Now: func() time.Time { return now }}, keys.NewMasterKeys()
 	kept := store(t, contentStore, key, pattern(100))
 	// An upload interrupted before its Journal Record was written.
 	interrupted, _ := contentStore.Put(ctx, "orphan", bytes.NewReader([]byte("sealed")), 6)
@@ -39,7 +39,7 @@ func TestCleanupDeletesOldOrphansOnly(t *testing.T) {
 func TestCleanupReportsDamagedVersionsAndDeletesNothing(t *testing.T) {
 	smallChunks(t)
 	now := time.Now()
-	contentStore, key := &storagetest.Store{Now: func() time.Time { return now }}, keys.NewMasterKey()
+	contentStore, key := &storagetest.Store{Now: func() time.Time { return now }}, keys.NewMasterKeys()
 	healthy := store(t, contentStore, key, pattern(10))
 	broken := store(t, contentStore, key, pattern(int(2*chunkPlaintext)))
 	contentStore.Delete(ctx, broken.Chunks[0].Ref) // deleted by hand in the backend
@@ -58,7 +58,7 @@ func TestCleanupReportsDamagedVersionsAndDeletesNothing(t *testing.T) {
 
 func TestCleanupKeepsChunksOnlyARestoredVersionUses(t *testing.T) {
 	now := time.Now()
-	contentStore, key := &storagetest.Store{Now: func() time.Time { return now }}, keys.NewMasterKey()
+	contentStore, key := &storagetest.Store{Now: func() time.Time { return now }}, keys.NewMasterKeys()
 	original := store(t, contentStore, key, pattern(100))
 
 	// The original has Expired; only its restored copy is left in the Index.

@@ -359,13 +359,12 @@ func TestBadRangesNeverReachTheVault(t *testing.T) {
 // TestEndToEnd runs the HTTP API over a real Vault: Unlock as a browser
 // does, then open a session.
 func TestEndToEnd(t *testing.T) {
-	key := keys.NewMasterKey()
-	keyCheck, _ := keys.SealKeyCheck(key)
+	key := keys.NewMasterKeys()
 	unlockKey, _ := keys.NewUnlockKey()
-	real := vault.New(vault.Config{KeyChecks: keys.KeyChecks{V1: keyCheck}, UnlockKey: func() (hpke.PrivateKey, error) { return unlockKey, nil }})
+	real := vault.New(vault.Config{KeyChecks: keys.SealKeyChecks(key), UnlockKey: func() (hpke.PrivateKey, error) { return unlockKey, nil }})
 	t.Cleanup(real.Lock)
 
-	wrapped, err := transport.WrapRecoveryPhrase(do(real, "GET", "/unlock-key", "").Body.Bytes(), key.RecoveryPhrase(), owner)
+	wrapped, err := transport.WrapRecoveryPhrase(do(real, "GET", "/unlock-key", "").Body.Bytes(), key.RecoveryPhrases(), owner)
 	if err != nil {
 		t.Fatal(err)
 	}

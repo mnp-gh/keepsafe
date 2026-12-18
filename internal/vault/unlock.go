@@ -99,10 +99,8 @@ func (vault *Vault) unlock(caller string, phraseFrom func() ([]byte, error)) err
 	if err == nil {
 		err = vault.keyChecks.Verify(roots)
 	}
-	// Nothing is sealed under B yet; #255 keeps it.
-	key := roots.A
-	roots.Clear()
 	if err != nil {
+		roots.Clear()
 		vault.fail(caller)
 		if errors.Is(err, keys.ErrWrongKey) {
 			return err
@@ -110,12 +108,13 @@ func (vault *Vault) unlock(caller string, phraseFrom func() ([]byte, error)) err
 		return fmt.Errorf("%w: %v", ErrMalformedPhrase, err)
 	}
 
-	seedBytes := key.TransportSeed()
+	key := roots.Bytes()
+	seedBytes := roots.TransportSeed()
 	transportPair, err := keys.TransportKeyFrom(seedBytes)
 	var secret, seed *guard.Secret
 	var sessions *session.Store
 	if err == nil {
-		secret, err = guard.NewSecret(key[:])
+		secret, err = guard.NewSecret(key)
 	}
 	if err == nil {
 		if seed, err = guard.NewSecret(seedBytes); err != nil {
@@ -130,9 +129,10 @@ func (vault *Vault) unlock(caller string, phraseFrom func() ([]byte, error)) err
 		}
 	}
 	if err == nil {
-		vault.connect(key)
+		vault.connect(roots)
 	}
-	key = keys.MasterKey{}
+	clear(key)
+	roots.Clear()
 	if err != nil {
 		return fmt.Errorf("vault: cannot Unlock: %w", err)
 	}

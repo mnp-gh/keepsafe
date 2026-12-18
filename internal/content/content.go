@@ -87,7 +87,7 @@ func (version Version) Same(other Version) bool {
 	return version.Hash != nil && version.Size == other.Size && hmac.Equal(version.Hash, other.Hash)
 }
 
-func newHash(masterKey keys.MasterKey) hash.Hash { return hmac.New(sha256.New, masterKey.DedupKey()) }
+func newHash(masterKey keys.MasterKeys) hash.Hash { return hmac.New(sha256.New, masterKey.DedupKey()) }
 
 // sealedID is the Version ID the Data Key and Chunks were sealed with.
 func (version Version) sealedID() string {
@@ -100,11 +100,11 @@ func (version Version) sealedID() string {
 // Store seals size bytes of plaintext under a fresh Data Key and uploads
 // them as Chunks, one at a time, streaming. If it fails, the Chunks already
 // uploaded are left for Cleanup.
-func Store(ctx context.Context, store storage.Store, masterKey keys.MasterKey, plaintext io.Reader, size int64) (Version, error) {
+func Store(ctx context.Context, store storage.Store, masterKey keys.MasterKeys, plaintext io.Reader, size int64) (Version, error) {
 	version := Version{ID: rand.Text(), Size: size}
-	dataKey := keys.NewDataKey()
-	defer clear(dataKey[:])
-	wrapped, err := keys.WrapDataKey(masterKey, []byte(version.ID), dataKey)
+	dataKey := keys.NewDataKeys(masterKey)
+	defer dataKey.Clear()
+	wrapped, err := keys.WrapDataKeys(masterKey, []byte(version.ID), dataKey)
 	if err != nil {
 		return Version{}, err
 	}
@@ -140,7 +140,7 @@ func thumbnailContext(versionID string) []byte {
 
 // ReadThumbnail returns the Version's thumbnail, read with get from
 // wherever its sealed bytes are.
-func ReadThumbnail(masterKey keys.MasterKey, version Version, get func(Chunk) ([]byte, error)) ([]byte, error) {
+func ReadThumbnail(masterKey keys.MasterKeys, version Version, get func(Chunk) ([]byte, error)) ([]byte, error) {
 	if version.Thumbnail == nil {
 		return nil, ErrNoThumbnail
 	}
@@ -148,12 +148,12 @@ func ReadThumbnail(masterKey keys.MasterKey, version Version, get func(Chunk) ([
 	if err != nil {
 		return nil, err
 	}
-	dataKey, err := keys.UnwrapDataKey(masterKey, []byte(version.sealedID()), version.WrappedKey)
+	dataKey, err := keys.UnwrapDataKeys(masterKey, []byte(version.sealedID()), version.WrappedKey)
 	if err != nil {
 		return nil, err
 	}
-	defer clear(dataKey[:])
-	return seal.OpenBytes(seal.Keys{V1: dataKey[:]}, thumbnailContext(version.sealedID()), sealed)
+	defer dataKey.Clear()
+	return seal.OpenBytes(dataKey, thumbnailContext(version.sealedID()), sealed)
 }
 
 // Writer seals a Version's plaintext into its Chunks as it arrives, each
@@ -161,7 +161,7 @@ func ReadThumbnail(masterKey keys.MasterKey, version Version, get func(Chunk) ([
 // Staging keeps them on disk and uploads them later as they are.
 type Writer struct {
 	version Version
-	dataKey keys.DataKey
+	dataKey seal.Keys
 	hash    hash.Hash
 	create  func(number int) (io.WriteCloser, error)
 
@@ -174,9 +174,9 @@ type Writer struct {
 
 // NewWriter begins a Version of size bytes under a fresh Data Key. create
 // gives the destination for each Chunk, in order, as it is reached.
-func NewWriter(masterKey keys.MasterKey, size int64, create func(number int) (io.WriteCloser, error)) (*Writer, error) {
-	writer := &Writer{version: Version{ID: rand.Text(), Size: size}, dataKey: keys.NewDataKey(), hash: newHash(masterKey), create: create}
-	wrapped, err := keys.WrapDataKey(masterKey, []byte(writer.version.ID), writer.dataKey)
+func NewWriter(masterKey keys.MasterKeys, size int64, create func(number int) (io.WriteCloser, error)) (*Writer, error) {
+	writer := &Writer{version: Version{ID: rand.Text(), Size: size}, dataKey: keys.NewDataKeys(masterKey), hash: newHash(masterKey), create: create}
+	wrapped, err := keys.WrapDataKeys(masterKey, []byte(writer.version.ID), writer.dataKey)
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +222,7 @@ func (writer *Writer) nextChunk() error {
 		return err
 	}
 	writer.destination = destination
-	if writer.chunk, err = seal.NewWriter(destination, seal.Keys{V1: writer.dataKey[:]}, keys.Epoch, chunkContext(writer.version.ID, writer.number)); err != nil {
+	if writer.chunk, err = seal.NewWriter(destination, writer.dataKey, keys.Epoch, chunkContext(writer.version.ID, writer.number)); err != nil {
 		return err
 	}
 	writer.left = min(chunkPlaintext, writer.version.Size-int64(writer.number)*chunkPlaintext)
@@ -249,7 +249,7 @@ func (writer *Writer) SealThumbnail(thumbnail []byte, destination io.WriteCloser
 		destination.Close()
 		return ErrThumbnailTooLarge
 	}
-	sealed, err := seal.Seal(seal.Keys{V1: writer.dataKey[:]}, keys.Epoch, thumbnailContext(writer.version.ID), thumbnail)
+	sealed, err := seal.Seal(writer.dataKey, keys.Epoch, thumbnailContext(writer.version.ID), thumbnail)
 	if err == nil {
 		_, err = destination.Write(sealed)
 	}
@@ -274,7 +274,7 @@ func (writer *Writer) Version() Version {
 // Close finishes the last Chunk. It fails if fewer bytes than the size were
 // written. Either way the Data Key is wiped.
 func (writer *Writer) Close() error {
-	defer clear(writer.dataKey[:])
+	defer writer.dataKey.Clear()
 	if writer.written != writer.version.Size {
 		writer.closeChunk()
 		return io.ErrUnexpectedEOF
@@ -286,8 +286,8 @@ func (writer *Writer) Close() error {
 	return nil
 }
 
-func sealChunk(destination io.Writer, dataKey keys.DataKey, context []byte, plaintext io.Reader, size int64) error {
-	writer, err := seal.NewWriter(destination, seal.Keys{V1: dataKey[:]}, keys.Epoch, context)
+func sealChunk(destination io.Writer, dataKey seal.Keys, context []byte, plaintext io.Reader, size int64) error {
+	writer, err := seal.NewWriter(destination, dataKey, keys.Epoch, context)
 	if err != nil {
 		return err
 	}
@@ -311,7 +311,7 @@ func chunkContext(versionID string, number int) []byte {
 //
 // shortcut: the whole range is held in memory; stream it once M4 serves
 // large HTTP ranges.
-func Read(ctx context.Context, store storage.Store, masterKey keys.MasterKey, version Version, offset, length int64) ([]byte, error) {
+func Read(ctx context.Context, store storage.Store, masterKey keys.MasterKeys, version Version, offset, length int64) ([]byte, error) {
 	return ReadFrom(FromStore(ctx, store), masterKey, version, offset, length)
 }
 
@@ -322,15 +322,15 @@ func FromStore(ctx context.Context, store storage.Store) func(number int, chunk 
 
 // ReadFrom is Read with each Chunk's sealed bytes read from source, such as
 // Staging's disk for a Version not yet Stored.
-func ReadFrom(source func(number int, chunk Chunk) io.ReaderAt, masterKey keys.MasterKey, version Version, offset, length int64) ([]byte, error) {
+func ReadFrom(source func(number int, chunk Chunk) io.ReaderAt, masterKey keys.MasterKeys, version Version, offset, length int64) ([]byte, error) {
 	if offset < 0 || length < 0 || offset+length > version.Size {
 		return nil, fmt.Errorf("content: range %d+%d outside a %d-byte Version", offset, length, version.Size)
 	}
-	dataKey, err := keys.UnwrapDataKey(masterKey, []byte(version.sealedID()), version.WrappedKey)
+	dataKey, err := keys.UnwrapDataKeys(masterKey, []byte(version.sealedID()), version.WrappedKey)
 	if err != nil {
 		return nil, err
 	}
-	defer clear(dataKey[:])
+	defer dataKey.Clear()
 
 	out := make([]byte, length)
 	for filled := int64(0); filled < length; {
@@ -341,7 +341,7 @@ func ReadFrom(source func(number int, chunk Chunk) io.ReaderAt, masterKey keys.M
 		}
 		chunk := version.Chunks[number]
 
-		object, err := seal.Open(source(number, chunk), chunk.Size, seal.Keys{V1: dataKey[:]}, chunkContext(version.sealedID(), number))
+		object, err := seal.Open(source(number, chunk), chunk.Size, dataKey, chunkContext(version.sealedID(), number))
 		if err != nil {
 			return nil, err
 		}

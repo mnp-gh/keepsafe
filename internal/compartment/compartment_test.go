@@ -22,7 +22,7 @@ import (
 
 func TestCreateFindAndHand(t *testing.T) {
 	ctx := context.Background()
-	key := keys.NewMasterKey()
+	key := keys.NewMasterKeys()
 	backend := &storagetest.Backend{Password: "2fa"}
 	here := local(t)
 	if _, err := drive.Open(ctx, backend, key, nil); err != nil {
@@ -53,7 +53,7 @@ func TestCreateFindAndHand(t *testing.T) {
 
 	// Another Unlock finds the same Compartment, Guests and all, and skips a
 	// header sealed under another Master Key.
-	if _, err := Create(ctx, backend, keys.NewMasterKey(), local(t), "Not ours"); err != nil {
+	if _, err := Create(ctx, backend, keys.NewMasterKeys(), local(t), "Not ours"); err != nil {
 		t.Fatal(err)
 	}
 	found, err := Find(ctx, backend, key, here)
@@ -76,7 +76,7 @@ func TestCreateFindAndHand(t *testing.T) {
 
 func TestName(t *testing.T) {
 	ctx := context.Background()
-	key := keys.NewMasterKey()
+	key := keys.NewMasterKeys()
 	backend := &storagetest.Backend{}
 	created, err := Create(ctx, backend, key, local(t), "Wedding")
 	if err != nil {
@@ -105,7 +105,7 @@ func TestName(t *testing.T) {
 	}
 
 	// A name sealed for another Compartment doesn't open: it is left out.
-	other, _ := seal.Seal(seal.Keys{V1: key.CompartmentHeaderKey()}, keys.Epoch, nameContext("other"), []byte("Planted"))
+	other, _ := seal.Seal(key.CompartmentHeaderKeys(), keys.Epoch, nameContext("other"), []byte("Planted"))
 	replaceName(other)
 	if found, err := Find(ctx, backend, key, local(t)); err != nil || len(found) != 0 {
 		t.Fatalf("Find with a foreign name = %v, %v", found, err)
@@ -121,7 +121,7 @@ func TestName(t *testing.T) {
 
 func TestHandRetriesOnlyWhatIsLeft(t *testing.T) {
 	ctx := context.Background()
-	key := keys.NewMasterKey()
+	key := keys.NewMasterKeys()
 	backend := &storagetest.Backend{Password: "2fa"}
 	created, err := Create(ctx, backend, key, local(t), "Album")
 	if err != nil {
@@ -149,7 +149,7 @@ func TestHandRetriesOnlyWhatIsLeft(t *testing.T) {
 func local(t *testing.T) Local {
 	dir := t.TempDir()
 	return Local{Dir: dir, Staging: func(id string) (*staging.Staging, error) {
-		return staging.Open(filepath.Join(dir, id, "staging"), 1<<30, keys.MasterKey{})
+		return staging.Open(filepath.Join(dir, id, "staging"), 1<<30, keys.MasterKeys{})
 	}}
 }
 
@@ -163,7 +163,7 @@ func mustStores(t *testing.T, backend *storagetest.Backend) []storage.StoreInfo 
 
 func TestShred(t *testing.T) {
 	ctx := context.Background()
-	key := keys.NewMasterKey()
+	key := keys.NewMasterKeys()
 	backend := &storagetest.Backend{Password: "2fa"}
 	here := local(t)
 
@@ -210,7 +210,7 @@ func TestShred(t *testing.T) {
 
 func TestAShredInTheStorageBackendIsNoticed(t *testing.T) {
 	ctx := context.Background()
-	key := keys.NewMasterKey()
+	key := keys.NewMasterKeys()
 	backend := &storagetest.Backend{Password: "2fa"}
 	here := local(t)
 	opened, err := Create(ctx, backend, key, here, "Album")
