@@ -3,13 +3,17 @@
 // is uploaded, so the Gateway stores what it cannot read. It runs in the
 // browser's WebAssembly; the Gateway never calls it.
 //
-// A protected file is laid out like this (format 2, #175):
+// A protected file is laid out like this (format 3, #256):
 //
-//	"KSFP" │ 2 │ Argon2id memory KiB (4) │ passes (1) │ lanes (1) │ scrypt log2 N (1) │ r (1) │ p (1) │ salt (16)
-//	a seal object (its header, then segments) under scrypt(Argon2id(password, salt), salt)
+//	"KSFP" │ 3 │ Argon2id memory KiB (4) │ passes (1) │ lanes (1) │ scrypt log2 N (1) │ r (1) │ p (1) │ salt (16)
+//	a seal format 2 object (its header, then segments) under two keys split
+//	from scrypt(Argon2id(password, salt), salt) by HKDF, one per layer
 //
-// Format 1 files, still opened, have only Argon2id: memory KiB (4), passes
-// (4) and lanes (1) before the same salt, so both prefixes are 30 bytes.
+// The File Password stays one root (#246): splitting the password itself
+// would let each part be guessed alone. Format 2 files, still opened, are
+// the same but sealed in seal format 1 under the key itself. Format 1 files
+// have only Argon2id: memory KiB (4), passes (4) and lanes (1) before the
+// same salt, so every prefix is 30 bytes.
 //
 // The browser seals and opens it a segment run at a time (seal.Segments), so
 // uploads resume from any part and media reads any range.
@@ -17,7 +21,9 @@ package protect
 
 import (
 	"bytes"
+	"crypto/hkdf"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"unicode/utf8"
@@ -32,7 +38,7 @@ const (
 	// MinPassword is the shortest File Password, in characters.
 	MinPassword = 8
 
-	format     = 2
+	format     = 3
 	saltSize   = 16
 	prefixSize = 4 + 1 + 4 + 1 + 1 + 3 + saltSize
 
@@ -57,8 +63,11 @@ const (
 )
 
 var (
-	magic   = []byte("KSFP")
-	context = seal.Context("file-password")
+	magic = []byte("KSFP")
+
+	aesLabel     = "keepsafe/v2/file-password/aes"
+	xChaChaLabel = "keepsafe/v2/file-password/xchacha"
+	context      = seal.Context("file-password")
 
 	ErrShortPassword = errors.New("protect: a File Password needs at least 8 characters")
 	ErrNotProtected  = errors.New("protect: not a password-protected file")
@@ -74,7 +83,7 @@ func NewHeader() []byte {
 	salt := make([]byte, saltSize)
 	rand.Read(salt)
 	header = append(header, salt...)
-	return append(header, seal.NewHeader(seal.FormatV1, 0)...)
+	return append(header, seal.NewHeader(seal.FormatV2, 0)...)
 }
 
 // Key derives the key a protected file is sealed under from the File
@@ -95,7 +104,7 @@ func Key(password string, header []byte) ([]byte, error) {
 			return nil, ErrNotProtected
 		}
 		return argon2.IDKey([]byte(password), salt, time, memory, threads, seal.KeySize), nil
-	case 2:
+	case 2, 3:
 		time, threads, logN, r, p := uint32(header[9]), header[10], header[11], int(header[12]), int(header[13])
 		// logN ≤ 21 first, so 1<<logN can't overflow; 128·2^21 is already the limit.
 		if !argon2OK(memory, time, threads) || logN == 0 || logN > 21 || r == 0 || 128<<logN*r > maxScryptMemory || p == 0 || p > maxScryptP {
@@ -116,7 +125,19 @@ func Segments(key, header []byte) (*seal.Segments, error) {
 	if len(header) < HeaderSize {
 		return nil, ErrNotProtected
 	}
-	return seal.NewSegments(seal.Keys{V1: key}, header[prefixSize:HeaderSize], context)
+	keys := seal.Keys{V1: key}
+	if header[4] == 3 {
+		aesKey, err := hkdf.Key(sha256.New, key, nil, aesLabel, seal.KeySize)
+		if err != nil {
+			return nil, err
+		}
+		xChaChaKey, err := hkdf.Key(sha256.New, key, nil, xChaChaLabel, seal.KeySize)
+		if err != nil {
+			return nil, err
+		}
+		keys = seal.Keys{AES: aesKey, XChaCha: xChaChaKey}
+	}
+	return seal.NewSegments(keys, header[prefixSize:HeaderSize], context)
 }
 
 // Size is how long a protected file of plaintext bytes is.

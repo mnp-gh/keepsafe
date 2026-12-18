@@ -76,6 +76,36 @@ func TestKeyOpensFormat1(t *testing.T) {
 	}
 }
 
+// Format 2 files, sealed in seal format 1 under the key itself, still open;
+// format 3 seals in seal format 2, and its prefix can't be passed off as 2.
+func TestFormat2StillOpens(t *testing.T) {
+	header := NewHeader()
+	if header[4] != 3 || header[prefixSize] != seal.FormatV2 {
+		t.Fatalf("new header is format %d over seal format %d", header[4], header[prefixSize])
+	}
+	key, _ := Key("correct horse battery", header)
+	sealed, _ := mustSegments(t, key, header).Seal(0, []byte("new"), true)
+	downgraded := bytes.Clone(header)
+	downgraded[4] = 2
+	if segments, err := Segments(key, downgraded); err == nil {
+		if _, err := segments.Open(0, sealed, true); err == nil {
+			t.Error("format 3 opened as format 2")
+		}
+	}
+
+	old := append(bytes.Clone(header[:prefixSize]), seal.NewHeader(seal.FormatV1, 0)...)
+	old[4] = 2
+	oldKey, _ := Key("correct horse battery", old)
+	segments, err := seal.NewSegments(seal.Keys{V1: oldKey}, old[prefixSize:], context)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, _ = segments.Seal(0, []byte("old"), true)
+	if opened, err := mustSegments(t, oldKey, old).Open(0, sealed, true); err != nil || string(opened) != "old" {
+		t.Errorf("format 2 file: %v", err)
+	}
+}
+
 func mustSegments(t *testing.T, key, header []byte) *seal.Segments {
 	segments, err := Segments(key, header)
 	if err != nil {
