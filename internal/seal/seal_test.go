@@ -10,7 +10,8 @@ import (
 )
 
 var (
-	testKey     = bytes.Repeat([]byte{0x42}, KeySize)
+	testKey     = Keys{AES: bytes.Repeat([]byte{0x42}, KeySize), XChaCha: bytes.Repeat([]byte{0x24}, KeySize)}
+	v1Key       = Keys{V1: bytes.Repeat([]byte{0x42}, KeySize)}
 	testContext = Context("chunk", []byte("version-1"), []byte{0, 0, 0, 3})
 )
 
@@ -22,7 +23,7 @@ func pattern(size int) []byte {
 	return data
 }
 
-func mustSeal(tb testing.TB, key, context, plaintext []byte) []byte {
+func mustSeal(tb testing.TB, key Keys, context, plaintext []byte) []byte {
 	tb.Helper()
 	sealed, err := Seal(key, 1, context, plaintext)
 	if err != nil {
@@ -148,9 +149,13 @@ func TestStructuralAttacks(t *testing.T) {
 	other := mustSeal(t, testKey, Context("chunk", []byte("version-2"), []byte{0, 0, 0, 3}), plaintext)
 
 	cases := map[string]struct {
-		key, context, sealed []byte
+		key             Keys
+		context, sealed []byte
 	}{
-		"wrong key":            {bytes.Repeat([]byte{0x43}, KeySize), testContext, sealed},
+		"wrong AES key":        {Keys{AES: bytes.Repeat([]byte{0x43}, KeySize), XChaCha: testKey.XChaCha}, testContext, sealed},
+		"wrong XChaCha key":    {Keys{AES: testKey.AES, XChaCha: bytes.Repeat([]byte{0x43}, KeySize)}, testContext, sealed},
+		"layer keys swapped":   {Keys{AES: testKey.XChaCha, XChaCha: testKey.AES}, testContext, sealed},
+		"format 1 key":         {v1Key, testContext, sealed},
 		"wrong context":        {testKey, Context("chunk", []byte("version-1"), []byte{0, 0, 0, 4}), sealed},
 		"swapped object":       {testKey, testContext, other},
 		"segments reordered":   {testKey, testContext, join(header, segment(1), segment(0), segment(2))},
@@ -173,11 +178,14 @@ func TestHeader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if header.Format != FormatV1 || header.Suite != SuiteAESGCMXChaCha || header.Epoch != 1 {
+	if header.Format != FormatV2 || header.Suite != SuiteAESGCMXChaCha || header.Epoch != 1 {
 		t.Fatalf("unexpected header %+v", header)
 	}
+	if header, _ := parseHeader(mustSeal(t, v1Key, testContext, []byte("x"))); header.Format != FormatV1 {
+		t.Fatalf("V1 alone sealed format %d", header.Format)
+	}
 	future := bytes.Clone(sealed)
-	future[0] = 2
+	future[0] = 3
 	if _, err := OpenBytes(testKey, testContext, future); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("future format: got %v, want ErrUnsupported", err)
 	}
@@ -193,32 +201,54 @@ func TestContextIsUnambiguous(t *testing.T) {
 	}
 }
 
+// Format 1 objects, written under V1 alone, still open.
+func TestFormatV1RoundTrip(t *testing.T) {
+	want := pattern(SegmentSize + 10)
+	got, err := OpenBytes(v1Key, testContext, mustSeal(t, v1Key, testContext, want))
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("format 1 did not round-trip: %v", err)
+	}
+	if _, err := OpenBytes(Keys{AES: v1Key.V1, XChaCha: v1Key.V1}, testContext, mustSeal(t, v1Key, testContext, want)); err == nil {
+		t.Fatal("format 1 opened under format 2 keys")
+	}
+}
+
 // TestFormatIsFrozen pins the exact bytes produced for a fixed key, salt and
-// input. If it fails, the on-storage format changed and existing data in
-// Telegram would no longer open: bump FormatV1 instead of editing the digest.
+// input, in each format; testdata/format_v1.py and format_v2.py compute the
+// same digests independently. If it fails, the on-storage format changed and
+// existing data in Telegram would no longer open: add a format instead of
+// editing a digest.
 func TestFormatIsFrozen(t *testing.T) {
-	salt := bytes.Repeat([]byte{0x5a}, saltSize)
-	var out bytes.Buffer
-	writer, err := newWriter(&out, testKey, 7, testContext, bytes.NewReader(salt))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := writer.Write(pattern(SegmentSize + 10)); err != nil {
-		t.Fatal(err)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	digest := sha256.Sum256(out.Bytes())
-	const want = "89df96e47cae92e7c547fdc88db9957355c831f80acd5fbc9ed1c6e8475a6981"
-	if got := hex.EncodeToString(digest[:]); got != want {
-		t.Fatalf("format digest changed:\n got %s\nwant %s", got, want)
+	for _, format := range []struct {
+		key  Keys
+		want string
+	}{
+		{v1Key, "89df96e47cae92e7c547fdc88db9957355c831f80acd5fbc9ed1c6e8475a6981"},
+		{testKey, "2e71fd589cfcd53c2dd61262f92ab02b77384731596d028643cf8df4a13b0305"},
+	} {
+		salt := bytes.Repeat([]byte{0x5a}, saltSize)
+		var out bytes.Buffer
+		writer, err := newWriter(&out, format.key, 7, testContext, bytes.NewReader(salt))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.Write(pattern(SegmentSize + 10)); err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		digest := sha256.Sum256(out.Bytes())
+		if got := hex.EncodeToString(digest[:]); got != format.want {
+			t.Errorf("format %d digest changed:\n got %s\nwant %s", out.Bytes()[0], got, format.want)
+		}
 	}
 }
 
 func FuzzOpenNeverPanics(f *testing.F) {
 	f.Add(mustSeal(f, testKey, testContext, []byte("hello")))
 	f.Add([]byte{FormatV1, SuiteAESGCMXChaCha, 0, 0, 0, 1})
+	f.Add(mustSeal(f, v1Key, testContext, []byte("hello")))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		object, err := Open(bytes.NewReader(data), int64(len(data)), testKey, testContext)
 		if err != nil {

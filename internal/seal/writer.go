@@ -18,19 +18,19 @@ type Writer struct {
 }
 
 // NewWriter starts a sealed object in destination by writing its header.
-func NewWriter(destination io.Writer, key []byte, epoch uint32, context []byte) (*Writer, error) {
-	return newWriter(destination, key, epoch, context, rand.Reader)
+func NewWriter(destination io.Writer, keys Keys, epoch uint32, context []byte) (*Writer, error) {
+	return newWriter(destination, keys, epoch, context, rand.Reader)
 }
 
 // newWriter takes the salt source as a parameter so tests can make output repeatable.
-func newWriter(destination io.Writer, key []byte, epoch uint32, context []byte, saltSource io.Reader) (*Writer, error) {
+func newWriter(destination io.Writer, keys Keys, epoch uint32, context []byte, saltSource io.Reader) (*Writer, error) {
 	var salt [saltSize]byte
 	if _, err := io.ReadFull(saltSource, salt[:]); err != nil {
 		return nil, err
 	}
-	header := newHeader(epoch, salt)
+	header := newHeader(keys.format(), epoch, salt)
 
-	ciphers, err := newSegmentCiphers(key, header, context)
+	ciphers, err := newSegmentCiphers(keys, header, context)
 	if err != nil {
 		return nil, err
 	}
@@ -90,9 +90,9 @@ func (writer *Writer) sealPending(isFinal bool) error {
 
 // Seal seals a small plaintext in one call. It's meant for Journal records and
 // wrapped keys; stream large content through NewWriter instead.
-func Seal(key []byte, epoch uint32, context, plaintext []byte) ([]byte, error) {
+func Seal(keys Keys, epoch uint32, context, plaintext []byte) ([]byte, error) {
 	var sealed bytes.Buffer
-	writer, err := NewWriter(&sealed, key, epoch, context)
+	writer, err := NewWriter(&sealed, keys, epoch, context)
 	if err != nil {
 		return nil, err
 	}

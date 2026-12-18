@@ -1,6 +1,7 @@
 package seal
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
@@ -25,7 +26,37 @@ const (
 
 	aesKeyLabel     = "keepsafe/v1/layer/aes-256-gcm"
 	xChaChaKeyLabel = "keepsafe/v1/layer/xchacha20-poly1305"
+
+	aesKeyLabelV2     = "keepsafe/v2/layer/aes-256-gcm"
+	xChaChaKeyLabelV2 = "keepsafe/v2/layer/xchacha20-poly1305"
 )
+
+// Keys are what an object is sealed under. A format 2 object takes AES and
+// XChaCha, one per layer, from independent roots (#246), so breaking one
+// cipher reveals nothing about the other layer's key. A format 1 object
+// takes V1 alone and splits it into both layer keys. Writers write format 2
+// when AES or XChaCha is set, and format 1 from V1 otherwise.
+type Keys struct {
+	AES, XChaCha []byte
+	V1           []byte
+}
+
+func (keys Keys) format() uint8 {
+	if keys.AES != nil || keys.XChaCha != nil {
+		return FormatV2
+	}
+	return FormatV1
+}
+
+func (keys Keys) clone() Keys {
+	return Keys{AES: bytes.Clone(keys.AES), XChaCha: bytes.Clone(keys.XChaCha), V1: bytes.Clone(keys.V1)}
+}
+
+func (keys Keys) clear() {
+	clear(keys.AES)
+	clear(keys.XChaCha)
+	clear(keys.V1)
+}
 
 // segmentCiphers encrypts and decrypts the segments of one object.
 type segmentCiphers struct {
@@ -36,17 +67,17 @@ type segmentCiphers struct {
 }
 
 // newSegmentCiphers derives this object's two layer keys from the caller's
-// key and the object's salt, and sets up both ciphers.
-func newSegmentCiphers(key []byte, header Header, context []byte) (*segmentCiphers, error) {
-	if len(key) != KeySize {
-		return nil, fmt.Errorf("seal: key must be %d bytes, got %d", KeySize, len(key))
+// keys and the object's salt, and sets up both ciphers.
+func newSegmentCiphers(keys Keys, header Header, context []byte) (*segmentCiphers, error) {
+	aesRoot, xChaChaRoot, aesLabel, xChaChaLabel := keys.V1, keys.V1, aesKeyLabel, xChaChaKeyLabel
+	if header.Format == FormatV2 {
+		aesRoot, xChaChaRoot, aesLabel, xChaChaLabel = keys.AES, keys.XChaCha, aesKeyLabelV2, xChaChaKeyLabelV2
 	}
-
-	aesKey, err := hkdf.Key(sha256.New, key, header.Salt[:], aesKeyLabel, KeySize)
+	aesKey, err := layerKey(aesRoot, header, aesLabel)
 	if err != nil {
 		return nil, err
 	}
-	xChaChaKey, err := hkdf.Key(sha256.New, key, header.Salt[:], xChaChaKeyLabel, KeySize)
+	xChaChaKey, err := layerKey(xChaChaRoot, header, xChaChaLabel)
 	if err != nil {
 		return nil, err
 	}
@@ -65,6 +96,14 @@ func newSegmentCiphers(key []byte, header Header, context []byte) (*segmentCiphe
 	}
 
 	return &segmentCiphers{aesGCM: aesGCM, xChaCha: xChaCha, header: header.bytes(), context: context}, nil
+}
+
+// layerKey derives one layer's key for this object from the caller's key.
+func layerKey(key []byte, header Header, label string) ([]byte, error) {
+	if len(key) != KeySize {
+		return nil, fmt.Errorf("seal: format %d key must be %d bytes, got %d", header.Format, KeySize, len(key))
+	}
+	return hkdf.Key(sha256.New, key, header.Salt[:], label, KeySize)
 }
 
 // encrypt seals one segment: AES-256-GCM first, then XChaCha20-Poly1305 over the result.

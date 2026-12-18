@@ -149,7 +149,7 @@ var keyCheckPlaintext = []byte("keepsafe key check")
 // SealKeyCheck makes the small file `keepsafe init` writes so that Unlock can
 // tell a wrong Recovery Phrase from a right one before doing anything else.
 func SealKeyCheck(key MasterKey) ([]byte, error) {
-	return seal.Seal(key.derive(checkKeyLabel), Epoch, seal.Context(purposeKeyCheck), keyCheckPlaintext)
+	return seal.Seal(seal.Keys{V1: key.derive(checkKeyLabel)}, Epoch, seal.Context(purposeKeyCheck), keyCheckPlaintext)
 }
 
 // ErrWrongKey means the key does not open the key check.
@@ -157,7 +157,7 @@ var ErrWrongKey = errors.New("keys: wrong recovery phrase")
 
 // VerifyKeyCheck reports whether key is the Master Key that sealed sealed.
 func VerifyKeyCheck(key MasterKey, sealed []byte) error {
-	plaintext, err := seal.OpenBytes(key.derive(checkKeyLabel), seal.Context(purposeKeyCheck), sealed)
+	plaintext, err := seal.OpenBytes(seal.Keys{V1: key.derive(checkKeyLabel)}, seal.Context(purposeKeyCheck), sealed)
 	if err != nil || !bytes.Equal(plaintext, keyCheckPlaintext) {
 		return ErrWrongKey
 	}
@@ -179,12 +179,12 @@ func NewDataKey() DataKey {
 // Journal record. The result names the Master Key Epoch in its header and only
 // unwraps for the same versionID.
 func WrapDataKey(masterKey MasterKey, versionID []byte, dataKey DataKey) ([]byte, error) {
-	return seal.Seal(masterKey.derive(wrapKeyLabel), Epoch, seal.Context(purposeDataKey, versionID), dataKey[:])
+	return seal.Seal(seal.Keys{V1: masterKey.derive(wrapKeyLabel)}, Epoch, seal.Context(purposeDataKey, versionID), dataKey[:])
 }
 
 // UnwrapDataKey reverses WrapDataKey.
 func UnwrapDataKey(masterKey MasterKey, versionID, wrapped []byte) (DataKey, error) {
-	plaintext, err := seal.OpenBytes(masterKey.derive(wrapKeyLabel), seal.Context(purposeDataKey, versionID), wrapped)
+	plaintext, err := seal.OpenBytes(seal.Keys{V1: masterKey.derive(wrapKeyLabel)}, seal.Context(purposeDataKey, versionID), wrapped)
 	if err != nil {
 		return DataKey{}, err
 	}

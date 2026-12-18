@@ -84,7 +84,7 @@ func (journal *Journal) sealSnapshot() ([]byte, error) {
 	}
 	plaintext := binary.BigEndian.AppendUint64(nil, journal.sequence)
 	plaintext = append(plaintext, journal.lastHash[:]...)
-	return seal.Seal(journal.key, keys.Epoch, snapshotContext, append(plaintext, state...))
+	return seal.Seal(seal.Keys{V1: journal.key}, keys.Epoch, snapshotContext, append(plaintext, state...))
 }
 
 // SnapshotTo saves state as of the newest record into another, empty
@@ -123,7 +123,7 @@ func (journal *Journal) trimBefore(ctx context.Context, sequence uint64) error {
 // openSnapshot reports whether sealed is a Snapshot and, if so, the record
 // it covers and the State it saved.
 func (journal *Journal) openSnapshot(sealed []byte) (sequence uint64, hash [32]byte, state []byte, ok bool) {
-	plaintext, err := seal.OpenBytes(journal.key, snapshotContext, sealed)
+	plaintext, err := seal.OpenBytes(seal.Keys{V1: journal.key}, snapshotContext, sealed)
 	if err != nil || len(plaintext) < 8+32 {
 		return 0, hash, nil, false
 	}

@@ -88,10 +88,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install --require-hashes -r internal/seal/testdata/requirements.txt
-      - name: Python implementation matches the frozen Go digest
+      - name: Python implementation matches the frozen Go digests
         run: |
           want=$(grep -o '"[0-9a-f]\{64\}"' internal/seal/seal_test.go | tr -d '"')
-          got=$(python internal/seal/testdata/format_v1.py)
+          got=$(python internal/seal/testdata/format_v1.py && python internal/seal/testdata/format_v2.py)
           echo "want $want"; echo "got  $got"
           test "$got" = "$want"
 

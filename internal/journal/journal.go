@@ -164,7 +164,7 @@ func Open(ctx context.Context, store storage.Store, key []byte, state State) (*J
 
 // replay applies the next record after the starting Snapshot.
 func (journal *Journal) replay(sealed []byte) error {
-	if plaintext, err := seal.OpenBytes(journal.key, recordContext(journal.sequence+1, journal.lastHash), sealed); err == nil {
+	if plaintext, err := seal.OpenBytes(seal.Keys{V1: journal.key}, recordContext(journal.sequence+1, journal.lastHash), sealed); err == nil {
 		var record Record
 		if err := json.Unmarshal(plaintext, &record); err != nil {
 			return err
@@ -244,7 +244,7 @@ func (journal *Journal) write(ctx context.Context, changes []Change) error {
 		return err
 	}
 	sequence := journal.sequence + 1
-	sealed, err := seal.Seal(journal.key, keys.Epoch, recordContext(sequence, journal.lastHash), plaintext)
+	sealed, err := seal.Seal(seal.Keys{V1: journal.key}, keys.Epoch, recordContext(sequence, journal.lastHash), plaintext)
 	if err != nil {
 		return err
 	}

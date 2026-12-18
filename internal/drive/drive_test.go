@@ -134,7 +134,7 @@ func openAll(t *testing.T, key keys.MasterKey, store *storagetest.Store) [][]byt
 	var hash [32]byte
 	for i, message := range messages {
 		sealed := store.Data(message.Ref)
-		if snapshot, err := seal.OpenBytes(key.JournalKey(), seal.Context("journal-snapshot"), sealed); err == nil {
+		if snapshot, err := seal.OpenBytes(seal.Keys{V1: key.JournalKey()}, seal.Context("journal-snapshot"), sealed); err == nil {
 			sequence = binary.BigEndian.Uint64(snapshot[:8])
 			copy(hash[:], snapshot[8:40])
 			opened = append(opened, snapshot)
@@ -144,7 +144,7 @@ func openAll(t *testing.T, key keys.MasterKey, store *storagetest.Store) [][]byt
 			t.Fatal("the oldest object left is not a Snapshot")
 		}
 		sequence++
-		record, err := seal.OpenBytes(key.JournalKey(), seal.Context("journal-record", binary.BigEndian.AppendUint64(nil, sequence), hash[:]), sealed)
+		record, err := seal.OpenBytes(seal.Keys{V1: key.JournalKey()}, seal.Context("journal-record", binary.BigEndian.AppendUint64(nil, sequence), hash[:]), sealed)
 		if err != nil {
 			t.Fatalf("object %s: %v", message.Ref, err)
 		}

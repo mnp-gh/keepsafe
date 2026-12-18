@@ -133,7 +133,7 @@ func Create(ctx context.Context, sharing storage.Sharing, key keys.MasterKey, lo
 
 // put seals plaintext under the header key and stores it as object.
 func put(ctx context.Context, store storage.Store, key keys.MasterKey, object string, context, plaintext []byte) error {
-	sealed, err := seal.Seal(key.CompartmentHeaderKey(), keys.Epoch, context, plaintext)
+	sealed, err := seal.Seal(seal.Keys{V1: key.CompartmentHeaderKey()}, keys.Epoch, context, plaintext)
 	if err != nil {
 		return err
 	}
@@ -212,7 +212,7 @@ func readHeader(ctx context.Context, store storage.Store, key keys.MasterKey) (h
 		if err != nil {
 			return header{}, sealedName{}, false, err
 		}
-		plaintext, err := seal.OpenBytes(key.CompartmentHeaderKey(), headerContext, sealed)
+		plaintext, err := seal.OpenBytes(seal.Keys{V1: key.CompartmentHeaderKey()}, headerContext, sealed)
 		if found = err == nil && json.Unmarshal(plaintext, &h) == nil; found {
 			break
 		}
@@ -229,7 +229,7 @@ func readHeader(ctx context.Context, store storage.Store, key keys.MasterKey) (h
 		if err != nil {
 			return header{}, sealedName{}, false, err
 		}
-		plaintext, err := seal.OpenBytes(key.CompartmentHeaderKey(), nameContext(h.ID), sealed)
+		plaintext, err := seal.OpenBytes(seal.Keys{V1: key.CompartmentHeaderKey()}, nameContext(h.ID), sealed)
 		named = sealedName{name: string(plaintext), found: true, err: err}
 		if err == nil {
 			break
@@ -374,7 +374,7 @@ func writeNote(dir string, key keys.MasterKey, id string, n note) error {
 	if err != nil {
 		return err
 	}
-	sealed, err := seal.Seal(key.CompartmentHeaderKey(), keys.Epoch, seal.Context("compartment-note", []byte(id)), plaintext)
+	sealed, err := seal.Seal(seal.Keys{V1: key.CompartmentHeaderKey()}, keys.Epoch, seal.Context("compartment-note", []byte(id)), plaintext)
 	if err != nil {
 		return err
 	}
@@ -389,7 +389,7 @@ func readNote(dir string, key keys.MasterKey, id string) (note, error) {
 	if err != nil {
 		return note{}, err
 	}
-	plaintext, err := seal.OpenBytes(key.CompartmentHeaderKey(), seal.Context("compartment-note", []byte(id)), sealed)
+	plaintext, err := seal.OpenBytes(seal.Keys{V1: key.CompartmentHeaderKey()}, seal.Context("compartment-note", []byte(id)), sealed)
 	if err != nil {
 		return note{}, err
 	}

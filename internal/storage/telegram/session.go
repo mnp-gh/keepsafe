@@ -30,11 +30,11 @@ func (storage sealedSession) LoadSession(context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return seal.OpenBytes(storage.key, sessionContext, sealed)
+	return seal.OpenBytes(seal.Keys{V1: storage.key}, sessionContext, sealed)
 }
 
 func (storage sealedSession) StoreSession(_ context.Context, data []byte) error {
-	sealed, err := seal.Seal(storage.key, keys.Epoch, sessionContext, data)
+	sealed, err := seal.Seal(seal.Keys{V1: storage.key}, keys.Epoch, sessionContext, data)
 	if err != nil {
 		return err
 	}

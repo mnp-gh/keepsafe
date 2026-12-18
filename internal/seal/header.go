@@ -6,8 +6,11 @@ import (
 )
 
 const (
-	// FormatV1 is the only format version this package writes or reads.
+	// FormatV1 objects split one caller key into both layer keys. They are
+	// still read, and written only for callers not yet on two roots.
 	FormatV1 = 1
+	// FormatV2 objects take one caller key per layer (#246).
+	FormatV2 = 2
 	// SuiteAESGCMXChaCha means AES-256-GCM inside XChaCha20-Poly1305.
 	SuiteAESGCMXChaCha = 1
 
@@ -39,8 +42,8 @@ type Header struct {
 	Salt [saltSize]byte
 }
 
-func newHeader(epoch uint32, salt [saltSize]byte) Header {
-	return Header{Format: FormatV1, Suite: SuiteAESGCMXChaCha, Epoch: epoch, Salt: salt}
+func newHeader(format uint8, epoch uint32, salt [saltSize]byte) Header {
+	return Header{Format: format, Suite: SuiteAESGCMXChaCha, Epoch: epoch, Salt: salt}
 }
 
 func (header Header) bytes() []byte {
@@ -61,7 +64,7 @@ func parseHeader(data []byte) (Header, error) {
 	}
 	copy(header.Salt[:], data[6:HeaderSize])
 
-	if header.Format != FormatV1 || header.Suite != SuiteAESGCMXChaCha {
+	if header.Format != FormatV1 && header.Format != FormatV2 || header.Suite != SuiteAESGCMXChaCha {
 		return Header{}, ErrUnsupported
 	}
 	return header, nil

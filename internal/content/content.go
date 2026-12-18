@@ -153,7 +153,7 @@ func ReadThumbnail(masterKey keys.MasterKey, version Version, get func(Chunk) ([
 		return nil, err
 	}
 	defer clear(dataKey[:])
-	return seal.OpenBytes(dataKey[:], thumbnailContext(version.sealedID()), sealed)
+	return seal.OpenBytes(seal.Keys{V1: dataKey[:]}, thumbnailContext(version.sealedID()), sealed)
 }
 
 // Writer seals a Version's plaintext into its Chunks as it arrives, each
@@ -222,7 +222,7 @@ func (writer *Writer) nextChunk() error {
 		return err
 	}
 	writer.destination = destination
-	if writer.chunk, err = seal.NewWriter(destination, writer.dataKey[:], keys.Epoch, chunkContext(writer.version.ID, writer.number)); err != nil {
+	if writer.chunk, err = seal.NewWriter(destination, seal.Keys{V1: writer.dataKey[:]}, keys.Epoch, chunkContext(writer.version.ID, writer.number)); err != nil {
 		return err
 	}
 	writer.left = min(chunkPlaintext, writer.version.Size-int64(writer.number)*chunkPlaintext)
@@ -249,7 +249,7 @@ func (writer *Writer) SealThumbnail(thumbnail []byte, destination io.WriteCloser
 		destination.Close()
 		return ErrThumbnailTooLarge
 	}
-	sealed, err := seal.Seal(writer.dataKey[:], keys.Epoch, thumbnailContext(writer.version.ID), thumbnail)
+	sealed, err := seal.Seal(seal.Keys{V1: writer.dataKey[:]}, keys.Epoch, thumbnailContext(writer.version.ID), thumbnail)
 	if err == nil {
 		_, err = destination.Write(sealed)
 	}
@@ -287,7 +287,7 @@ func (writer *Writer) Close() error {
 }
 
 func sealChunk(destination io.Writer, dataKey keys.DataKey, context []byte, plaintext io.Reader, size int64) error {
-	writer, err := seal.NewWriter(destination, dataKey[:], keys.Epoch, context)
+	writer, err := seal.NewWriter(destination, seal.Keys{V1: dataKey[:]}, keys.Epoch, context)
 	if err != nil {
 		return err
 	}
@@ -341,7 +341,7 @@ func ReadFrom(source func(number int, chunk Chunk) io.ReaderAt, masterKey keys.M
 		}
 		chunk := version.Chunks[number]
 
-		object, err := seal.Open(source(number, chunk), chunk.Size, dataKey[:], chunkContext(version.sealedID(), number))
+		object, err := seal.Open(source(number, chunk), chunk.Size, seal.Keys{V1: dataKey[:]}, chunkContext(version.sealedID(), number))
 		if err != nil {
 			return nil, err
 		}

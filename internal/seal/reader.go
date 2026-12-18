@@ -1,7 +1,6 @@
 package seal
 
 import (
-	"bytes"
 	"errors"
 	"io"
 )
@@ -12,7 +11,8 @@ import (
 // bad segment fails there, after the segments before it.
 type Reader struct {
 	source        io.Reader
-	key, context  []byte // until the header is read
+	keys          Keys // until the header is read
+	context       []byte
 	ciphers       *segmentCiphers
 	segmentCount  uint64
 	segmentNumber uint64
@@ -24,21 +24,21 @@ type Reader struct {
 
 // NewReader prepares to open the sealedSize-byte object in source. Nothing
 // is read from source until the first Read.
-func NewReader(source io.Reader, sealedSize int64, key []byte, context []byte) (*Reader, error) {
+func NewReader(source io.Reader, sealedSize int64, keys Keys, context []byte) (*Reader, error) {
 	segmentCount, plaintextSize, err := measureSegments(sealedSize - HeaderSize)
 	if err != nil {
 		return nil, err
 	}
 	return &Reader{
 		source:        source,
-		key:           bytes.Clone(key),
+		keys:          keys.clone(),
 		context:       context,
 		segmentCount:  segmentCount,
 		plaintextSize: plaintextSize,
 	}, nil
 }
 
-// start reads the header and clears the key once the ciphers hold it.
+// start reads the header and clears the keys once the ciphers hold them.
 func (reader *Reader) start() error {
 	headerBytes := make([]byte, HeaderSize)
 	if _, err := io.ReadFull(reader.source, headerBytes); err != nil {
@@ -48,8 +48,8 @@ func (reader *Reader) start() error {
 	if err != nil {
 		return err
 	}
-	reader.ciphers, err = newSegmentCiphers(reader.key, header, reader.context)
-	clear(reader.key)
+	reader.ciphers, err = newSegmentCiphers(reader.keys, header, reader.context)
+	reader.keys.clear()
 	reader.sealed = make([]byte, sealedSegmentSize)
 	return err
 }

@@ -108,7 +108,7 @@ func Open(dir string, cap int64, key keys.MasterKey) (*Staging, error) {
 	sealed, err := os.ReadFile(filepath.Join(dir, manifestName))
 	if err == nil {
 		var plaintext []byte
-		if plaintext, err = seal.OpenBytes(staging.key, manifestContext, sealed); err == nil {
+		if plaintext, err = seal.OpenBytes(seal.Keys{V1: staging.key}, manifestContext, sealed); err == nil {
 			err = json.Unmarshal(plaintext, &staging.versions)
 		}
 	} else if errors.Is(err, fs.ErrNotExist) {
@@ -299,7 +299,7 @@ func (staging *Staging) edit(change func([]Version) ([]Version, error)) error {
 	if err != nil {
 		return err
 	}
-	sealed, err := seal.Seal(staging.key, keys.Epoch, manifestContext, plaintext)
+	sealed, err := seal.Seal(seal.Keys{V1: staging.key}, keys.Epoch, manifestContext, plaintext)
 	if err != nil {
 		return err
 	}
