@@ -84,3 +84,10 @@ The 128 session slots are no longer one shared pool where anyone's new session c
 - **Cap per identity:** each identity holds at most 8 sessions. Opening a ninth ends that identity's own least recently used session. Only when the Guests' share is full does a Guest's new session end the least recently used Guest session.
 - **Rate limit:** each identity, the Owner included, may open 10 sessions a minute. Past that, `POST /session` answers `429` with `Retry-After`.
 - **Logout (#201):** `DELETE /session` ends a session only if it belongs to the caller's Access email.
+
+## Update (#247, 2026-12-19)
+
+- **Two transport key pairs on a two-root drive (ADR-0016).** They're random, not derived from a Master Key, and kept on disk sealed: `transport-a` with AES-256-GCM alone under a key from Master Key A, and `transport-b` with XChaCha20-Poly1305 alone under one from B. They're made at `keepsafe init`, or at the first Unlock after phrase B is added. `GET /transport-key` serves A's public key, then B's. One fingerprint over both is pinned.
+- **Two export-only HPKE exchanges per session**, one with each pair. Nothing random is sent. The Session Secret is the two exports, 64 bytes: transit AES-256-GCM keys come from A's half (`keepsafe/v2/session-secret/aes`), XChaCha20-Poly1305 keys from B's (`/xchacha`). A third export from each seals a short confirmation, so the Gateway refuses a handoff made with other keys or for another identity. Breaking one cipher, or stealing one private key, opens no recorded session.
+- **A two-root Gateway refuses single-key handoffs.** A drive not yet migrated keeps its derived pair and the single exchange.
+- Every browser re-pins once after migration, as after `keepsafe unlock-key rotate`.

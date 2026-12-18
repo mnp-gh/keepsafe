@@ -23,11 +23,15 @@ func main() {
 		"fingerprint": fn(func(args []js.Value) (any, error) {
 			return keys.Fingerprint(bytes(args[0])), nil
 		}),
-		"wrapSessionSecret": fn(func(args []js.Value) (any, error) {
-			return transport.Wrap(bytes(args[0]), bytes(args[1]), args[2].String())
+		"newHandoff": fn(func(args []js.Value) (any, error) {
+			wrapped, secret, err := transport.NewHandoff(bytes(args[0]), args[1].String())
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"wrapped": array(wrapped), "secret": array(secret)}, nil
 		}),
 		"wrapRecoveryPhrase": fn(func(args []js.Value) (any, error) {
-			return transport.WrapRecoveryPhrase(bytes(args[0]), args[1].String(), args[2].String())
+			return transport.WrapRecoveryPhrases(bytes(args[0]), args[1].String(), args[2].String())
 		}),
 		"protectHeader": fn(func(args []js.Value) (any, error) {
 			return protect.NewHeader(), nil
@@ -81,12 +85,17 @@ func fn(body func(args []js.Value) (any, error)) js.Func {
 			return js.Global().Get("Error").New(err.Error())
 		}
 		if data, ok := result.([]byte); ok {
-			array := js.Global().Get("Uint8Array").New(len(data))
-			js.CopyBytesToJS(array, data)
-			return array
+			return array(data)
 		}
 		return result
 	})
+}
+
+// array copies data into a new Uint8Array.
+func array(data []byte) js.Value {
+	copied := js.Global().Get("Uint8Array").New(len(data))
+	js.CopyBytesToJS(copied, data)
+	return copied
 }
 
 func bytes(array js.Value) []byte {

@@ -47,13 +47,17 @@ type Store struct {
 	now func() time.Time
 
 	mu       sync.Mutex
-	page     *guard.Secret // Capacity slots of transport.SecretSize bytes
+	page     *guard.Secret // Capacity slots of slotSize bytes
 	sessions map[string]*session
 	opened   map[string][]time.Time // by identity, in the last minute
 }
 
+// slotSize fits a two-key Session Secret (#247); a single one fills half.
+const slotSize = 2 * transport.SecretSize
+
 type session struct {
 	slot     int
+	size     int // the Session Secret's length
 	identity string
 	expires  time.Time
 	used     time.Time
@@ -61,22 +65,22 @@ type session struct {
 
 // New pins the page the Session Secrets will live in.
 func New() (*Store, error) {
-	page, err := guard.NewSecret(make([]byte, Capacity*transport.SecretSize))
+	page, err := guard.NewSecret(make([]byte, Capacity*slotSize))
 	if err != nil {
 		return nil, err
 	}
 	return &Store{now: time.Now, page: page, sessions: map[string]*session{}, opened: map[string][]time.Time{}}, nil
 }
 
-// Open unwraps a Session Secret the browser wrapped to the transport key for
-// identity, and keeps it until expires, the end of the Access session behind
+// Open unwraps a Session Secret the browser handed off to the transport key
+// pairs for identity (one, or A then B), and keeps it until expires, the end of the Access session behind
 // it. owner says identity is the Owner's. It returns the new session's ID,
 // which is not secret, or TooMany.
-func (store *Store) Open(transportKey hpke.PrivateKey, wrapped []byte, identity string, owner bool, expires time.Time) (string, error) {
+func (store *Store) Open(transportKeys []hpke.PrivateKey, wrapped []byte, identity string, owner bool, expires time.Time) (string, error) {
 	if err := store.count(identity); err != nil {
 		return "", err
 	}
-	secret, err := transport.Unwrap(transportKey, wrapped, identity)
+	secret, err := transport.OpenHandoff(transportKeys, wrapped, identity)
 	if err != nil {
 		return "", err
 	}
@@ -88,7 +92,7 @@ func (store *Store) Open(transportKey hpke.PrivateKey, wrapped []byte, identity 
 		return "", ErrNoSession
 	}
 	id := rand.Text()
-	opened := &session{slot: store.freeSlot(identity, owner), identity: identity, expires: expires, used: store.now()}
+	opened := &session{slot: store.freeSlot(identity, owner), size: len(secret), identity: identity, expires: expires, used: store.now()}
 	copy(store.slot(opened.slot), secret)
 	store.sessions[id] = opened
 	return id, nil
@@ -163,7 +167,7 @@ func (store *Store) Secret(id, identity string) ([]byte, error) {
 		return nil, ErrNoSession
 	}
 	held.used = store.now()
-	return append([]byte(nil), store.slot(held.slot)...), nil
+	return append([]byte(nil), store.slot(held.slot)[:held.size]...), nil
 }
 
 // End ends a session of identity's, as on logout. Ending an unknown one, or
@@ -185,7 +189,7 @@ func (store *Store) end(id string) {
 }
 
 func (store *Store) slot(number int) []byte {
-	return store.page.Bytes()[number*transport.SecretSize : (number+1)*transport.SecretSize]
+	return store.page.Bytes()[number*slotSize : (number+1)*slotSize]
 }
 
 // Destroy ends every session and releases the page, as on Lock.

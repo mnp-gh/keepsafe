@@ -146,6 +146,8 @@ Until you restore, a Gateway Unlocked on the new account sees an empty drive, an
 
 ## Unlock and Lock
 
+A drive with Recovery Phrase B (ADR-0016) has two Unlock Keys and two transport key pairs. `keepsafe fingerprint` shows one fingerprint for each pair of keys. After the first restart once phrase B is added, each browser shows the new fingerprints once to confirm, as after `keepsafe unlock-key rotate`.
+
 After every start the Gateway is Locked. There are two ways to Unlock:
 
 - **From a browser**, through Cloudflare: the web app's Unlock screen wraps both phrases to the Unlock Key before it leaves the browser, so Cloudflare never sees it (ADR-0008). `POST /unlock` accepts nothing else; a plain phrase is refused.

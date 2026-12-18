@@ -52,12 +52,11 @@ func (v *testVault) openSession(t *testing.T) (id string, secret []byte) {
 
 func (v *testVault) openSessionAs(t *testing.T, email string) (id string, secret []byte) {
 	t.Helper()
-	secret = bytes.Repeat([]byte{5}, transport.SecretSize)
 	public, err := v.TransportPublicKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	wrapped, err := transport.Wrap(public, secret, email)
+	wrapped, secret, err := transport.NewHandoff(public, email)
 	if err != nil {
 		t.Fatal(err)
 	}

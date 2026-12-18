@@ -25,6 +25,9 @@ function peer(args: (string | number)[], input: Uint8Array = new Uint8Array()): 
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 
+/** A two-key Session Secret, as a handoff to a two-root drive gives. */
+const newSecret = () => crypto.getRandomValues(new Uint8Array(64));
+
 /** Node has no Web Worker, so the wasm is served in-process over a MessageChannel. */
 function channel() {
   const { port1, port2 } = new MessageChannel();
@@ -32,37 +35,37 @@ function channel() {
   return port1;
 }
 
-describe("Session Secret", () => {
-  it("is 32 random bytes", () => {
-    const [a, b] = [keepsafe.newSessionSecret(), keepsafe.newSessionSecret()];
-    expect(a).toHaveLength(32);
-    expect(hex(a)).not.toBe(hex(b));
-  });
+describe("Session handoff", () => {
+  for (const [keys, size] of [["", 32], ["2", 64]] as const) {
+    it(`to ${keys ? "two transport keys" : "one transport key"} opens on the Gateway only for its identity, with a ${size}-byte secret`, async () => {
+      const [privateKeys, publicKeys] = new TextDecoder().decode(peer(["keypair", ...(keys ? [keys] : [])])).trim().split("\n");
+      const { wrapped, secret } = await keepsafe.newHandoff(Buffer.from(publicKeys, "hex"), "owner@example.com");
+      const again = await keepsafe.newHandoff(Buffer.from(publicKeys, "hex"), "owner@example.com");
 
-  it("unwraps on the Gateway only for the identity it was wrapped for", async () => {
-    const [privateKey, publicKey] = new TextDecoder().decode(peer(["keypair"])).trim().split("\n");
-    const secret = keepsafe.newSessionSecret();
-    const wrapped = await keepsafe.wrapSessionSecret(Buffer.from(publicKey, "hex"), secret, "owner@example.com");
+      expect(secret).toHaveLength(size);
+      expect(hex(again.secret)).not.toBe(hex(secret));
+      expect(hex(peer(["unwrap-session-secret", privateKeys, "owner@example.com"], wrapped))).toBe(hex(secret));
+      expect(() => peer(["unwrap-session-secret", privateKeys, "someone@example.com"], wrapped)).toThrow();
+    });
+  }
 
-    expect(hex(peer(["unwrap-session-secret", privateKey, "owner@example.com"], wrapped))).toBe(hex(secret));
-    expect(() => peer(["unwrap-session-secret", privateKey, "someone@example.com"], wrapped)).toThrow();
-  });
-
-  it("refuses a public key that isn't one", async () => {
-    await expect(keepsafe.wrapSessionSecret(new Uint8Array(10), keepsafe.newSessionSecret(), "owner@example.com")).rejects.toThrow();
+  it("refuses public keys that aren't one or two", async () => {
+    await expect(keepsafe.newHandoff(new Uint8Array(10), "owner@example.com")).rejects.toThrow();
   });
 });
 
 describe("Recovery Phrase", () => {
-  it("unwraps with the Unlock Key only for the identity it was wrapped for, and never as a Session Secret", async () => {
-    const [privateKey, publicKey] = new TextDecoder().decode(peer(["keypair"])).trim().split("\n");
-    const phrase = "abandon ability able about above absent";
-    const wrapped = await keepsafe.wrapRecoveryPhrase(Buffer.from(publicKey, "hex"), phrase, "owner@example.com");
+  for (const keys of ["", "2"]) {
+    it(`unwraps with ${keys ? "both Unlock Keys" : "the Unlock Key"} only for the identity it was wrapped for, and never as a Session Secret`, async () => {
+      const [privateKeys, publicKeys] = new TextDecoder().decode(peer(["keypair", ...(keys ? [keys] : [])])).trim().split("\n");
+      const phrase = "abandon ability able about above absent";
+      const wrapped = await keepsafe.wrapRecoveryPhrase(Buffer.from(publicKeys, "hex"), phrase, "owner@example.com");
 
-    expect(new TextDecoder().decode(peer(["unwrap-recovery-phrase", privateKey, "owner@example.com"], wrapped))).toBe(phrase);
-    expect(() => peer(["unwrap-recovery-phrase", privateKey, "someone@example.com"], wrapped)).toThrow();
-    expect(() => peer(["unwrap-session-secret", privateKey, "owner@example.com"], wrapped)).toThrow();
-  });
+      expect(new TextDecoder().decode(peer(["unwrap-recovery-phrase", privateKeys, "owner@example.com"], wrapped))).toBe(phrase);
+      expect(() => peer(["unwrap-recovery-phrase", privateKeys, "someone@example.com"], wrapped)).toThrow();
+      expect(() => peer(["unwrap-session-secret", privateKeys, "owner@example.com"], wrapped)).toThrow();
+    });
+  }
 });
 
 describe("fingerprint", () => {
@@ -83,7 +86,7 @@ describe("Upload Parts", () => {
   }
 
   it("cover the file and open on the Gateway at their own offset only", async () => {
-    const secret = keepsafe.newSessionSecret();
+    const secret = newSecret();
     const parts = await partsOf(secret);
     expect(parts.map((part) => part.offset)).toEqual([0, UPLOAD_PART_SIZE, 2 * UPLOAD_PART_SIZE]);
 
@@ -93,7 +96,7 @@ describe("Upload Parts", () => {
   });
 
   it("resume from an offset, in a new session", async () => {
-    const parts = await partsOf(keepsafe.newSessionSecret(), UPLOAD_PART_SIZE);
+    const parts = await partsOf(newSecret(), UPLOAD_PART_SIZE);
     expect(parts.map((part) => part.offset)).toEqual([UPLOAD_PART_SIZE, 2 * UPLOAD_PART_SIZE]);
   });
 });
@@ -103,7 +106,7 @@ describe("File Password", () => {
   const file = new Uint8Array(UPLOAD_PART_SIZE + 70_000).map((_, i) => (i * 7) % 253);
 
   it("protects a file in Upload Parts that the Gateway's Go code opens, and resumes between Parts", async () => {
-    const secret = keepsafe.newSessionSecret();
+    const secret = newSecret();
     const header = await keepsafe.newProtectedHeader();
     const key = await keepsafe.protectedKey(password, header);
     const parts: UploadPart[] = [];
@@ -155,7 +158,7 @@ describe("downloads", () => {
 
 describe("request and response bodies", () => {
   it("open on the other side only for their request", async () => {
-    const secret = keepsafe.newSessionSecret();
+    const secret = newSecret();
     const requestID = keepsafe.newRequestID();
     const body = new TextEncoder().encode('{"name":"report.pdf"}');
 

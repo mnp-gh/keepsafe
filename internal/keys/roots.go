@@ -167,3 +167,65 @@ func (keys MasterKeys) RecoveryPhrases() string {
 	}
 	return keys.A.RecoveryPhrase() + "\n" + keys.B.RecoveryPhrase()
 }
+
+const (
+	transportSeedALabel = "keepsafe/v2/transport-seed-a"
+	transportSeedBLabel = "keepsafe/v2/transport-seed-b"
+)
+
+var transportSeedContext = []byte("keepsafe transport seed")
+
+// NewTransportSeeds makes the seeds of a two-root drive's transport key
+// pairs A and B (#247): random, so nothing used for connections from outside
+// descends from a Master Key.
+func NewTransportSeeds() (a, b []byte) { return random32(), random32() }
+
+// SealTransportSeeds seals pair A's seed with AES-256-GCM alone under a key
+// from Master Key A, and B's with XChaCha20-Poly1305 alone under a key from
+// B, as each is kept on disk.
+func SealTransportSeeds(keys MasterKeys, a, b []byte) (sealedA, sealedB []byte) {
+	return sealWith(transportAEAD(aes256(keys.A.derive(transportSeedALabel))), a), sealWith(transportAEAD(chacha(keys.B.derive(transportSeedBLabel))), b)
+}
+
+// OpenTransportSeeds reverses SealTransportSeeds, giving A's seed then B's.
+// Clear them when done.
+func OpenTransportSeeds(keys MasterKeys, sealedA, sealedB []byte) ([]byte, error) {
+	a, errA := openWith(transportAEAD(aes256(keys.A.derive(transportSeedALabel))), sealedA)
+	b, errB := openWith(transportAEAD(chacha(keys.B.derive(transportSeedBLabel))), sealedB)
+	if err := errors.Join(errA, errB); err != nil || len(a) != 32 || len(b) != 32 {
+		clear(a)
+		clear(b)
+		return nil, errors.Join(errors.New("keys: transport seeds don't open"), err)
+	}
+	return append(a, b...), nil
+}
+
+func transportAEAD(aead cipher.AEAD, err error) cipher.AEAD {
+	if err != nil {
+		panic(err) // a 32-byte key always makes a cipher
+	}
+	return aead
+}
+
+func aes256(key []byte) (cipher.AEAD, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
+func chacha(key []byte) (cipher.AEAD, error) { return chacha20poly1305.NewX(key) }
+
+func sealWith(aead cipher.AEAD, plaintext []byte) []byte {
+	nonce := make([]byte, aead.NonceSize())
+	rand.Read(nonce)
+	return aead.Seal(nonce, nonce, plaintext, transportSeedContext)
+}
+
+func openWith(aead cipher.AEAD, sealed []byte) ([]byte, error) {
+	if len(sealed) < aead.NonceSize() {
+		return nil, errors.New("keys: too short")
+	}
+	return aead.Open(nil, sealed[:aead.NonceSize()], sealed[aead.NonceSize():], transportSeedContext)
+}

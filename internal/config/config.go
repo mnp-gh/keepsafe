@@ -125,6 +125,13 @@ func (cfg Config) KeyCheckBPath() string { return filepath.Join(cfg.DataDir, "ke
 // (ADR-0008).
 func (cfg Config) UnlockKeyPath() string { return filepath.Join(cfg.DataDir, "unlock-key") }
 
+// UnlockKeyBPath is a two-root drive's Unlock Key B, unsealed like A, and
+// TransportAPath and TransportBPath its transport key pairs' seeds, each
+// sealed with one cipher under its own Master Key (#247).
+func (cfg Config) UnlockKeyBPath() string { return filepath.Join(cfg.DataDir, "unlock-key-b") }
+func (cfg Config) TransportAPath() string { return filepath.Join(cfg.DataDir, "transport-a") }
+func (cfg Config) TransportBPath() string { return filepath.Join(cfg.DataDir, "transport-b") }
+
 // UnlockPasskeyPath is where the Recovery Phrase sealed under a passkey's
 // PRF secret is kept (ADR-0013).
 func (cfg Config) UnlockPasskeyPath() string { return filepath.Join(cfg.DataDir, "unlock-passkey") }
