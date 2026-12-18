@@ -63,6 +63,8 @@ type Vault struct {
 	writeKeyChecks  func(keys.KeyChecks) error
 	passkeyPath     string
 	shredInterval   time.Duration
+	resealPause     time.Duration
+	resealRetry     time.Duration
 	newMirror       func(keys.MasterKeys) storage.Backend // nil for no Mirror
 	cache           *cache.Cache                          // nil for none
 	now             func() time.Time
@@ -82,6 +84,7 @@ type Vault struct {
 	uploads    *upload.Table // the uploads in progress, nil with drive
 	index      string        // "not loaded", "rebuilding", "ready ..." or an error
 	mirror     string        // "off", "disconnected", "connecting", "up to date", "N behind" or an error
+	resealing  string        // the re-seal into format 2 (#266): "" until it starts, what is left, or "done"
 
 	period       context.Context // this Unlocked period, nil while Locked
 	sharing      storage.Sharing // nil while Locked, or if the Storage Backend can't share
@@ -135,6 +138,8 @@ func New(config Config) *Vault {
 		writeKeyChecks:  config.WriteKeyChecks,
 		passkeyPath:     config.UnlockPasskeyPath,
 		shredInterval:   shredInterval,
+		resealPause:     resealPause,
+		resealRetry:     resealRetry,
 		newMirror:       config.NewMirror,
 		cache:           config.Cache,
 		now:             time.Now,
@@ -158,14 +163,15 @@ type Status struct {
 	Storage string // the Storage Backend connection
 	Index   string
 	Mirror  string
-	Stuck   int // Staged Versions Storing has set aside, drive and Compartments (#199)
-	Phrases int // how many Recovery Phrases Unlock takes: 2, or 1 until migrated (#246)
+	Stuck   int    // Staged Versions Storing has set aside, drive and Compartments (#199)
+	Phrases int    // how many Recovery Phrases Unlock takes: 2, or 1 until migrated (#246)
+	Reseal  string // the re-seal into format 2 on a migrated drive (#266), "" until it starts
 }
 
 func (vault *Vault) Status() Status {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
-	status := Status{Locked: vault.key == nil, Phrases: vault.keyChecks.Phrases(), Storage: vault.connection, Index: vault.index, Mirror: vault.mirror}
+	status := Status{Locked: vault.key == nil, Phrases: vault.keyChecks.Phrases(), Storage: vault.connection, Index: vault.index, Mirror: vault.mirror, Reseal: vault.resealing}
 	if vault.files != nil {
 		status.Stuck = vault.files.Stuck()
 	}
@@ -227,6 +233,7 @@ func (vault *Vault) closeDrive() {
 	vault.period, vault.sharing, vault.compartments = nil, nil, nil
 	vault.index = "not loaded"
 	vault.mirror = mirrorOff(vault.newMirror)
+	vault.resealing = ""
 }
 
 // connect opens the Storage Backend connection for this Unlocked period,
@@ -353,6 +360,9 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	withStaging.Source = vault.source
 	vault.setDrive(ctx, state, opened, withStaging, uploads)
 	go vault.tidyDaily(ctx, opened)
+	if key.Two {
+		go vault.keepResealing(ctx, opened)
+	}
 	go withStaging.Run(ctx)
 	go uploads.Run(ctx)
 }

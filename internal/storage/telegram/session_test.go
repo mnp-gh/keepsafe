@@ -41,3 +41,20 @@ func TestSealedSession(t *testing.T) {
 		t.Error("another drive's key opened the session")
 	}
 }
+
+func TestAnOldSessionIsSealedAgainOnAMigratedDrive(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "telegram-session")
+	roots := keys.NewMasterKeys()
+	old := sealedSession{path, keys.MasterKeys{A: roots.A}.BackendKeys("telegram")}
+	if err := old.StoreSession(ctx, []byte("auth key")); err != nil {
+		t.Fatal(err)
+	}
+	migrated := sealedSession{path, roots.BackendKeys("telegram")}
+	if got, err := migrated.LoadSession(ctx); err != nil || string(got) != "auth key" {
+		t.Fatalf("load = %q, %v", got, err)
+	}
+	if onDisk, _ := os.ReadFile(path); onDisk[0] != 2 {
+		t.Errorf("session still in format %d", onDisk[0])
+	}
+}

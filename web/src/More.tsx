@@ -33,6 +33,12 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
             <dd>{gateway.data?.index ?? waiting}</dd>
             <dt>Mirror</dt>
             <dd>{gateway.data?.mirror ?? waiting}</dd>
+            {gateway.data?.reseal && (
+              <>
+                <dt>Re-seal</dt>
+                <dd>{gateway.data.reseal}</dd>
+              </>
+            )}
           </>
         )}
       </dl>

@@ -22,7 +22,7 @@ type sealedSession struct {
 
 var sessionContext = seal.Context("telegram-session")
 
-func (storage sealedSession) LoadSession(context.Context) ([]byte, error) {
+func (storage sealedSession) LoadSession(ctx context.Context) ([]byte, error) {
 	sealed, err := os.ReadFile(storage.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, session.ErrNotFound
@@ -30,7 +30,11 @@ func (storage sealedSession) LoadSession(context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return seal.OpenBytes(storage.key, sessionContext, sealed)
+	data, err := seal.OpenBytes(storage.key, sessionContext, sealed)
+	if err == nil && storage.key.Outdated(sealed) {
+		err = storage.StoreSession(ctx, data) // sealed again in the drive's newer format (#266)
+	}
+	return data, err
 }
 
 func (storage sealedSession) StoreSession(_ context.Context, data []byte) error {

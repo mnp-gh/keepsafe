@@ -334,3 +334,41 @@ func TestASnapshotFromBeforeTotalsIsTotaled(t *testing.T) {
 		t.Errorf("after a round trip: docs %+v, root %+v", again.Totals("docs"), again.Totals(""))
 	}
 }
+
+func TestResealReachesEveryVersionSharingChunks(t *testing.T) {
+	index := New()
+	old := content.Version{ID: "v1", Size: 5, WrappedKey: []byte{1}, Chunks: []content.Chunk{{ID: "c1", Ref: "r1"}}}
+	restored := old.Shared("v2")
+	index.Apply(journal.Record{Changes: []journal.Change{
+		{Kind: journal.Create, Entry: "a", Name: "a"},
+		{Kind: journal.NewVersion, Entry: "a", Version: &old},
+		{Kind: journal.Create, Entry: "b", Name: "b"},
+		{Kind: journal.NewVersion, Entry: "b", Version: &restored},
+	}})
+	before := index.Totals("")
+	resealed := old
+	resealed.WrappedKey, resealed.Chunks = []byte{2}, []content.Chunk{{ID: "c2", Ref: "r2"}}
+	reseal := journal.Change{Kind: journal.Reseal, Version: &resealed}
+
+	if _, err := index.Fits(reseal); err != nil {
+		t.Fatal(err)
+	}
+	if index.entries["a"].Versions[0].Chunks[0].Ref != "r1" {
+		t.Error("Fits changed the Index")
+	}
+	if err := index.Apply(journal.Record{Changes: []journal.Change{reseal}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []journal.EntryID{"a", "b"} {
+		if got := index.entries[id].Versions[0]; got.Chunks[0].Ref != "r2" || got.WrappedKey[0] != 2 || got.ID == "" {
+			t.Errorf("%s = %+v", id, got)
+		}
+	}
+	if index.entries["b"].Versions[0].ID != "v2" || index.Totals("") != before {
+		t.Error("the Version's ID or the Totals changed")
+	}
+	gone := content.Version{ID: "gone"}
+	if _, err := index.Fits(journal.Change{Kind: journal.Reseal, Version: &gone}); !errors.Is(err, ErrDoesNotFit) {
+		t.Errorf("re-sealing a Version no longer there = %v", err)
+	}
+}

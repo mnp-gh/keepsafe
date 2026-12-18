@@ -237,7 +237,11 @@ func (journal *Journal) Append(ctx context.Context, changes ...Change) error {
 func (journal *Journal) write(ctx context.Context, changes []Change) error {
 	journal.writeMu.Lock()
 	defer journal.writeMu.Unlock()
+	return journal.writeLocked(ctx, changes)
+}
 
+// writeLocked is write for callers holding writeMu.
+func (journal *Journal) writeLocked(ctx context.Context, changes []Change) error {
 	record := Record{Time: journal.now().UTC(), Changes: changes}
 	plaintext, err := json.Marshal(record)
 	if err != nil {

@@ -83,6 +83,7 @@ type Compartment struct {
 	content   string // Store IDs
 	journalID string
 	stores    [2]storage.StoreInfo // Content, Journal, titles as at opening
+	journal   storage.Store        // its Journal Store, which also holds "h" and "n"
 	state     *state
 	failed    chan struct{} // signalled on any Store error
 }
@@ -266,7 +267,48 @@ func open(ctx context.Context, key keys.MasterKeys, local Local, h header, name 
 		return nil, err
 	}
 	return &Compartment{ID: h.ID, Drive: opened, Staging: staged, name: name, content: contentInfo.ID,
-		journalID: journalInfo.ID, stores: [2]storage.StoreInfo{contentInfo, journalInfo}, state: s, failed: failed}, nil
+		journalID: journalInfo.ID, stores: [2]storage.StoreInfo{contentInfo, journalInfo}, journal: journalStore, state: s, failed: failed}, nil
+}
+
+// ResealHeader seals "h" and "n" again if either is in an older format than
+// key seals (#266): the new ones are put first, then the old ones deleted,
+// so the Compartment is always found with its name.
+func (compartment *Compartment) ResealHeader(ctx context.Context, key keys.MasterKeys) error {
+	objects, err := compartment.journal.List(ctx)
+	if err != nil {
+		return err
+	}
+	var old []string
+	hasName := false
+	for _, object := range objects {
+		if object.Name != headerName && object.Name != nameName {
+			continue
+		}
+		first, err := compartment.journal.Get(ctx, object.Ref, 0, 1)
+		if err != nil {
+			return err
+		}
+		if key.CompartmentHeaderKeys().Outdated(first) {
+			old = append(old, object.Ref)
+			hasName = hasName || object.Name == nameName
+		}
+	}
+	if len(old) == 0 {
+		return nil
+	}
+	if hasName {
+		if err := put(ctx, compartment.journal, key, nameName, nameContext(compartment.ID), []byte(compartment.name)); err != nil {
+			return err
+		}
+	}
+	plaintext, err := json.Marshal(header{ID: compartment.ID, Content: compartment.content})
+	if err != nil {
+		return err
+	}
+	if err := put(ctx, compartment.journal, key, headerName, headerContext, plaintext); err != nil {
+		return err
+	}
+	return compartment.journal.Delete(ctx, old...)
 }
 
 // Failed is signalled whenever one of the Compartment's Stores fails, as a

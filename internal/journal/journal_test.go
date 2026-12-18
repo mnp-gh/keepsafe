@@ -237,3 +237,33 @@ func TestSnapshotAfterADay(t *testing.T) {
 		t.Error("no Snapshot a day after the first uncovered Change")
 	}
 }
+
+func TestTwoSnapshotsLeaveNothingOutdated(t *testing.T) {
+	objects, roots := &storagetest.Store{}, keys.NewMasterKeys()
+	old, err := open(t, objects, keys.MasterKeys{A: roots.A}.JournalKeys())
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.create(t, "a")
+	old.Snapshot(ctx)
+	old.create(t, "b")
+
+	migrated, err := open(t, objects, roots.JournalKeys())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outdated, err := migrated.Outdated(ctx); !outdated || err != nil {
+		t.Fatalf("Outdated = %v, %v", outdated, err)
+	}
+	for range 2 {
+		if err := migrated.Snapshot(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if outdated, err := migrated.Outdated(ctx); outdated || err != nil {
+		t.Errorf("after two Snapshots: Outdated = %v, %v", outdated, err)
+	}
+	if again, err := migrated.reopen(t); err != nil || !slices.Equal(again.state.IDs, []EntryID{"a", "b"}) {
+		t.Errorf("replayed %v, %v", again.state.IDs, err)
+	}
+}

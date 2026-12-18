@@ -134,6 +134,11 @@ func Open(dir string, cap int64, key keys.MasterKeys) (*Staging, error) {
 			}
 		}
 	}
+	if staging.key.Outdated(sealed) {
+		if err := staging.edit(func(versions []Version) ([]Version, error) { return versions, nil }); err != nil {
+			return nil, err // sealed again in the drive's newer format (#266)
+		}
+	}
 	if len(staging.versions) > 0 {
 		staging.ready <- struct{}{}
 	}

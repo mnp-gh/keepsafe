@@ -160,3 +160,18 @@ func TestClosedStagingTakesNothing(t *testing.T) {
 		t.Errorf("Begin after Close: %v", err)
 	}
 }
+
+func TestAnOldManifestIsSealedAgainOnAMigratedDrive(t *testing.T) {
+	dir, roots := t.TempDir(), keys.NewMasterKeys()
+	old := keys.MasterKeys{A: roots.A}
+	staging := open(t, dir, old)
+	stage(t, staging, old, Version{Entry: "f", New: true, Name: "a.txt"}, []byte("hello"))
+	staging.Close()
+
+	reopened := open(t, dir, roots)
+	defer reopened.Close()
+	manifest, _ := os.ReadFile(filepath.Join(dir, manifestName))
+	if manifest[0] != seal.FormatV2 || len(reopened.Versions()) != 1 {
+		t.Errorf("manifest format %d with %d Versions; want format 2 with the Staged one", manifest[0], len(reopened.Versions()))
+	}
+}

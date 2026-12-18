@@ -226,3 +226,55 @@ func TestFormat1VersionReadsAfterMigration(t *testing.T) {
 		t.Error("two-root drive did not write format 2")
 	}
 }
+
+func TestResealMovesAVersionToFormat2(t *testing.T) {
+	smallChunks(t)
+	contentStore := &storagetest.Store{}
+	roots := keys.NewMasterKeys()
+	old := keys.MasterKeys{A: roots.A}
+	want := pattern(int(2*chunkPlaintext + 1000))
+	version := store(t, contentStore, old, want)
+	thumbnail, _ := seal.Seal(mustUnwrap(t, old, version), keys.Epoch, thumbnailContext(version.ID), []byte("jpeg"))
+	ref, _ := contentStore.Put(ctx, "thumb", bytes.NewReader(thumbnail), int64(len(thumbnail)))
+	version.Thumbnail = &Chunk{ID: "thumb", Ref: ref, Size: int64(len(thumbnail))}
+	if !version.Outdated() {
+		t.Fatal("a format 1 Version isn't outdated")
+	}
+
+	resealed, err := Reseal(ctx, contentStore, roots, version, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resealed.Outdated() || resealed.ID != version.ID || resealed.Size != version.Size || !bytes.Equal(resealed.Hash, version.Hash) || len(resealed.Chunks) != 3 {
+		t.Fatalf("resealed = %+v", resealed)
+	}
+	for i, chunk := range resealed.Chunks {
+		sealed, _ := contentStore.Get(ctx, chunk.Ref, 0, 1)
+		if chunk.Ref == version.Chunks[i].Ref || sealed[0] != seal.FormatV2 {
+			t.Errorf("Chunk %d not sealed again in format 2", i)
+		}
+	}
+	if got, err := Read(ctx, contentStore, roots, resealed, 0, resealed.Size); err != nil || !bytes.Equal(got, want) {
+		t.Errorf("content after re-seal: %v", err)
+	}
+	if got, err := ReadThumbnail(roots, resealed, func(chunk Chunk) ([]byte, error) { return contentStore.Get(ctx, chunk.Ref, 0, chunk.Size) }); err != nil || string(got) != "jpeg" {
+		t.Errorf("thumbnail after re-seal = %q, %v", got, err)
+	}
+	if got, err := Read(ctx, contentStore, roots, version, 0, version.Size); err != nil || !bytes.Equal(got, want) {
+		t.Errorf("the old Chunks are gone: %v", err)
+	}
+
+	contentStore.Delete(ctx, ref)
+	if resealed, err := Reseal(ctx, contentStore, roots, version, 1000); err != nil || resealed.Thumbnail != nil {
+		t.Errorf("a lost thumbnail: %+v, %v", resealed.Thumbnail, err)
+	}
+}
+
+func mustUnwrap(t *testing.T, key keys.MasterKeys, version Version) seal.Keys {
+	t.Helper()
+	dataKey, err := keys.UnwrapDataKeys(key, []byte(version.ID), version.WrappedKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dataKey
+}

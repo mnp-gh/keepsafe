@@ -50,6 +50,8 @@ export interface Status {
   mirror?: string;
   /** Staged Versions that keep failing to Store, set aside so others go first (#199). */
   stuck?: number;
+  /** The re-seal into format 2 after phrase B is added (#266): what is left, or "done". */
+  reseal?: string;
 }
 
 export const status = async (): Promise<Status> => JSON.parse(await text("/status"));

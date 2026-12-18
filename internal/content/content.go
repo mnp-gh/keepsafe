@@ -7,6 +7,8 @@
 package content
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -89,6 +91,16 @@ func (version Version) Same(other Version) bool {
 
 func newHash(masterKey keys.MasterKeys) hash.Hash { return hmac.New(sha256.New, masterKey.DedupKey()) }
 
+// Outdated says whether the Version's Chunks were sealed in format 1 under
+// one Data Key, so a two-root drive re-seals them (#266).
+func (version Version) Outdated() bool {
+	return len(version.WrappedKey) > 0 && version.WrappedKey[0] != 2
+}
+
+// SealedID is the Version ID the Data Key and Chunks were sealed with,
+// shared by every Version restored from it.
+func (version Version) SealedID() string { return version.sealedID() }
+
 // sealedID is the Version ID the Data Key and Chunks were sealed with.
 func (version Version) sealedID() string {
 	if version.SealedAs != "" {
@@ -129,6 +141,64 @@ func Store(ctx context.Context, store storage.Store, masterKey keys.MasterKeys, 
 	}
 	version.Hash = hashed.Sum(nil)
 	return version, nil
+}
+
+// Reseal copies the Version's Chunks and thumbnail into store under fresh
+// Data Keys, sealed as masterKey seals now, and returns the Version with
+// their new wrapped keys and Chunks; the old Chunks are left for Cleanup.
+// Each Chunk streams through, buffer bytes at a time.
+func Reseal(ctx context.Context, store storage.Store, masterKey keys.MasterKeys, version Version, buffer int) (Version, error) {
+	id := version.sealedID()
+	oldKey, err := keys.UnwrapDataKeys(masterKey, []byte(id), version.WrappedKey)
+	if err != nil {
+		return Version{}, err
+	}
+	defer oldKey.Clear()
+	newKey := keys.NewDataKeys(masterKey)
+	defer newKey.Clear()
+	resealed := version
+	if resealed.WrappedKey, err = keys.WrapDataKeys(masterKey, []byte(id), newKey); err != nil {
+		return Version{}, err
+	}
+	resealed.Chunks = nil
+	for number, chunk := range version.Chunks {
+		object, err := seal.Open(chunkReader{ctx, store, chunk.Ref}, chunk.Size, oldKey, chunkContext(id, number))
+		if err != nil {
+			return Version{}, err
+		}
+		moved := Chunk{ID: rand.Text(), Size: seal.SealedSize(object.Size())}
+		sealed, sealing := io.Pipe()
+		go func() {
+			plaintext := bufio.NewReaderSize(io.NewSectionReader(object, 0, object.Size()), buffer)
+			sealing.CloseWithError(sealChunk(sealing, newKey, chunkContext(id, number), plaintext, object.Size()))
+		}()
+		moved.Ref, err = store.Put(ctx, moved.ID, sealed, moved.Size)
+		sealed.CloseWithError(err)
+		if err != nil {
+			return Version{}, fmt.Errorf("content: re-sealing Chunk %d: %w", number, err)
+		}
+		resealed.Chunks = append(resealed.Chunks, moved)
+	}
+	if version.Thumbnail != nil {
+		thumbnail, err := ReadThumbnail(masterKey, version, func(chunk Chunk) ([]byte, error) { return store.Get(ctx, chunk.Ref, 0, chunk.Size) })
+		if errors.Is(err, storage.ErrNotFound) {
+			resealed.Thumbnail = nil // a lost thumbnail doesn't hold the Version back
+			return resealed, nil
+		}
+		if err != nil {
+			return Version{}, err
+		}
+		sealed, err := seal.Seal(newKey, keys.Epoch, thumbnailContext(id), thumbnail)
+		if err != nil {
+			return Version{}, err
+		}
+		moved := Chunk{ID: rand.Text(), Size: int64(len(sealed))}
+		if moved.Ref, err = store.Put(ctx, moved.ID, bytes.NewReader(sealed), moved.Size); err != nil {
+			return Version{}, err
+		}
+		resealed.Thumbnail = &moved
+	}
+	return resealed, nil
 }
 
 // MaxThumbnail is the largest thumbnail a Version keeps.

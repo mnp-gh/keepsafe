@@ -87,6 +87,40 @@ func (journal *Journal) sealSnapshot() ([]byte, error) {
 	return seal.Seal(journal.key, keys.Epoch, snapshotContext, append(plaintext, state...))
 }
 
+// Outdated says whether the Journal Store still holds a record or Snapshot
+// sealed in an older format than the Journal writes now (#266). It reads
+// only each object's first byte.
+func (journal *Journal) Outdated(ctx context.Context) (bool, error) {
+	objects, err := journal.store.List(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, object := range parseNames(objects) {
+		first, err := journal.store.Get(ctx, object.Ref, 0, 1)
+		if err != nil {
+			return false, err
+		}
+		if journal.key.Outdated(first) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// Snapshot takes a Snapshot now, after an empty record if no record has
+// come since the last one, so it never reuses that one's name. Twice in a
+// row, it trims every record and Snapshot from before the first.
+func (journal *Journal) Snapshot(ctx context.Context) error {
+	journal.writeMu.Lock()
+	defer journal.writeMu.Unlock()
+	if journal.sequence == journal.snapshotAt {
+		if err := journal.writeLocked(ctx, nil); err != nil {
+			return err
+		}
+	}
+	return journal.snapshot(ctx)
+}
+
 // SnapshotTo saves state as of the newest record into another, empty
 // Journal Store, which then continues this Journal's chain. `keepsafe
 // restore` uses it to move the drive to a new Storage Backend.

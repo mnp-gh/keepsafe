@@ -107,6 +107,14 @@ func (backend *Backend) Run(ctx context.Context, connected func(account string))
 	if err != nil {
 		return err
 	}
+	if backend.key.Outdated(sealed) { // sealed again in the drive's newer format (#266)
+		if sealed, err = seal.Seal(backend.key, keys.Epoch, accessKeyContext, plain); err == nil {
+			err = atomicfile.Write(backend.accessKeyPath(), sealed)
+		}
+		if err != nil {
+			return err
+		}
+	}
 	var key accessKey
 	if err := json.Unmarshal(plain, &key); err != nil {
 		return err

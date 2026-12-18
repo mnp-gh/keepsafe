@@ -47,7 +47,7 @@ func (drive *Drive) record(ctx context.Context, changes []journal.Change) error 
 	after := drive.referencedChunks()
 	var unused []string
 	for ref := range before {
-		if !after[ref] {
+		if !after[ref] && changes[0].Kind != journal.Reseal { // a re-sealed Version's old Chunks are left for Cleanup (#266)
 			unused = append(unused, ref)
 		}
 	}
