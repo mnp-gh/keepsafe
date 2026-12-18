@@ -2,6 +2,7 @@ package guard
 
 import (
 	"bytes"
+	"os"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -33,5 +34,17 @@ func TestDisableDumps(t *testing.T) {
 	var limit unix.Rlimit
 	if err := unix.Getrlimit(unix.RLIMIT_CORE, &limit); err != nil || limit.Cur != 0 {
 		t.Errorf("core limit = %+v, %v", limit, err)
+	}
+}
+
+func TestASecretLargerThanAPageFits(t *testing.T) {
+	value := bytes.Repeat([]byte{7}, 2*os.Getpagesize()+1)
+	secret, err := NewSecret(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer secret.Destroy()
+	if !bytes.Equal(secret.Bytes(), value) {
+		t.Errorf("kept %d of %d bytes", len(secret.Bytes()), len(value))
 	}
 }

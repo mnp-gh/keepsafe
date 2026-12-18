@@ -18,15 +18,18 @@ func DisableDumps() error {
 	return makeUndumpable()
 }
 
-// Secret is bytes held in their own memory page that is pinned out of swap.
+// Secret is bytes held in their own memory pages, pinned out of swap.
 type Secret struct {
 	page []byte
 	size int
 }
 
-// NewSecret copies value into pinned memory. The caller should zero its own copy.
+// NewSecret copies value into pinned memory, as many whole pages as it
+// needs. The caller should zero its own copy.
 func NewSecret(value []byte) (*Secret, error) {
-	page, err := unix.Mmap(-1, 0, os.Getpagesize(), unix.PROT_READ|unix.PROT_WRITE, unix.MAP_ANON|unix.MAP_PRIVATE)
+	pageSize := os.Getpagesize()
+	length := max(1, (len(value)+pageSize-1)/pageSize) * pageSize
+	page, err := unix.Mmap(-1, 0, length, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_ANON|unix.MAP_PRIVATE)
 	if err != nil {
 		return nil, err
 	}
