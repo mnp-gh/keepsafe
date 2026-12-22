@@ -3,7 +3,7 @@ module keepsafe
 go 1.27.5
 
 require (
-	github.com/gotd/td v0.179.0
+	github.com/gotd/td v0.180.0
 	github.com/minio/minio-go/v7 v7.4.1
 	golang.org/x/crypto v0.61.0
 	golang.org/x/net v0.65.0
