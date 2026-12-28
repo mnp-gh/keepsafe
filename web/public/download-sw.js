@@ -45,7 +45,7 @@ function streamed({ name, size, port }) {
   return new Response(stream, {
     headers: {
       "Content-Type": "application/octet-stream",
-      "Content-Length": String(size),
+      ...(size !== undefined && { "Content-Length": String(size) }), // a zip being written has no length yet
       "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
       ...guarded,
     },
