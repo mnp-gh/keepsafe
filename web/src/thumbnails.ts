@@ -1,5 +1,7 @@
 // Thumbnails, made in the browser for unprotected images and video: a JPEG
 // of at most 64 KB that the Gateway keeps with the Version (#67).
+import { isHeic, toJPEG } from "./heic";
+
 const MAX_BYTES = 64 << 10;
 const EDGE = 240; // longest side in pixels: a 40px row square at up to 6x
 
@@ -22,6 +24,8 @@ const mediaTypes: Record<string, string> = {
   gif: "image/gif",
   webp: "image/webp",
   avif: "image/avif",
+  heic: "image/heic",
+  heif: "image/heif",
   mp4: "video/mp4",
   m4v: "video/mp4",
   mov: "video/quicktime",
@@ -40,7 +44,13 @@ const mediaTypes: Record<string, string> = {
 /** A thumbnail for file as base64 JPEG, or undefined if it isn't an image or video the browser can draw. */
 export async function makeThumbnail(file: Blob): Promise<string | undefined> {
   try {
-    const picture = file.type.startsWith("video/") ? await videoFrame(file) : file.type.startsWith("image/") ? await createImageBitmap(file) : null;
+    const picture = file.type.startsWith("video/")
+      ? await videoFrame(file)
+      : isHeic(file)
+        ? await createImageBitmap(file).catch(async () => createImageBitmap(await toJPEG(file)))
+        : file.type.startsWith("image/")
+          ? await createImageBitmap(file)
+          : null;
     if (!picture) return undefined;
     const scale = Math.min(1, EDGE / Math.max(picture.width, picture.height));
     const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(picture.width * scale), height: Math.round(picture.height * scale) });

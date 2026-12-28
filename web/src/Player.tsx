@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Source } from "./crypto/keepsafe";
 import { play } from "./download";
+import { drawable, isHeic } from "./heic";
 import { Icon, explain } from "./ui";
 
 const SLIDE_MS = 220;
@@ -45,8 +46,9 @@ export function Player(props: {
     setURL(undefined);
     setError("");
     const opened = type.startsWith("image")
-      ? source.slice(0, source.size).arrayBuffer().then((bytes) => {
-          const url = URL.createObjectURL(new Blob([bytes], { type }));
+      ? source.slice(0, source.size).arrayBuffer().then(async (bytes) => {
+          const image = new Blob([bytes], { type });
+          const url = URL.createObjectURL(isHeic(image) ? await drawable(image) : image);
           return { url, stop: () => URL.revokeObjectURL(url) };
         })
       : play(source, type);
