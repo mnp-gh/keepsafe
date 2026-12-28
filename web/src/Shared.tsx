@@ -2,7 +2,8 @@
 // the sheets that share, hand over and Shred one.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
-import { GatewayError, asking, compartments, keeper, setAsking, type Compartment, type Session } from "./gateway";
+import { GatewayError, asking, compartments, keeper, setAsking, status, type Compartment, type Session } from "./gateway";
+import { MakePhraseC, OpenSecure } from "./Secure";
 import { Icon, Sheet, explain, formatSize, useNotice, type IconName } from "./ui";
 
 /** Names are compared as the Gateway compares file names: NFC, case-folded. */
@@ -10,20 +11,50 @@ const same = (a: string, b: string) => a.normalize("NFC").toLowerCase() === b.no
 
 export const sameEmail = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
+/** The Compartments that can be opened: a closed secure one has no name until phrase C is typed. */
 export function useCompartments(session: Session) {
-  return useQuery({ queryKey: ["compartments"], queryFn: () => compartments(session) });
+  return useQuery({ queryKey: ["compartments"], queryFn: () => compartments(session), select: (all: Compartment[]) => all.filter((each) => !each.closed) });
 }
 
-/** The Compartments, as rows that open like folders. */
+/** The Compartments, as rows that open like folders; closed secure ones as one row that asks for phrase C. */
 export function SharedList({ session, onOpen }: { session: Session; onOpen: (compartment: Compartment) => void }) {
-  const list = useCompartments(session);
+  const all = useQuery({ queryKey: ["compartments"], queryFn: () => compartments(session) });
+  const list = { ...all, data: all.data?.filter((each) => !each.closed) };
+  const closed = all.data?.filter((each) => each.closed).length ?? 0;
   const owner = session.role === "owner";
+  const gateway = useQuery({ queryKey: ["status"], queryFn: status, enabled: owner });
+  const [opening, setOpening] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const client = useQueryClient();
+  const notice = useNotice();
+
+  async function closeSecure() {
+    setClosing(true);
+    try {
+      await session.in().call("POST", "/secure/close");
+      await Promise.all([client.invalidateQueries({ queryKey: ["status"] }), client.invalidateQueries({ queryKey: ["compartments"] })]);
+      notice({ text: "Secure Compartments closed. Phrase C opens them again." });
+    } catch (err) {
+      notice({ text: explain(err) });
+    } finally {
+      setClosing(false);
+    }
+  }
+
   return (
     <>
       <h1 className="section">
         Shared
-        {list.data && <span className="number">{list.data.length}</span>}
+        {all.data && <span className="number">{all.data.length}</span>}
       </h1>
+      {owner && gateway.data?.secure === "open" && list.data?.some((each) => each.secure) && (
+        <div className="list-action">
+          <button className="link" disabled={closing} onClick={closeSecure}>
+            <Icon name="lock" size={16} />
+            {closing ? "Closing…" : "Close secure"}
+          </button>
+        </div>
+      )}
       {list.isPending && (
         <ul className="rows" aria-busy="true" aria-label="Loading">
           {[0, 1].map((i) => (
@@ -39,22 +70,38 @@ export function SharedList({ session, onOpen }: { session: Session; onOpen: (com
           </button>
         </p>
       )}
-      {list.data?.length === 0 && (
+      {all.data?.length === 0 && (
         <p className="quiet empty">
           {owner
             ? "Nothing shared yet. Make a Compartment with the + button, then share it with a Guest from its ⋯ menu."
             : "Nothing is shared with you yet."}
         </p>
       )}
-      {!!list.data?.length && (
+      {!!all.data?.length && (
         <ul className="rows">
-          {list.data.map((compartment) => (
+          {closed > 0 && (
+            <li className="row">
+              <button className="row-main" onClick={() => setOpening(true)}>
+                <Icon name="lock" />
+                <span className="row-text">
+                  <span className="row-name">
+                    <span className="number">{closed}</span> secure Compartment{closed === 1 ? "" : "s"}
+                  </span>
+                  <span className="row-meta">Closed · type phrase C to open</span>
+                </span>
+              </button>
+            </li>
+          )}
+          {(list.data ?? []).map((compartment) => (
             <li key={compartment.id} className="row">
               <button className="row-main" onClick={() => onOpen(compartment)}>
                 <Icon name="compartment" />
                 <span className="row-text">
                   <span className="row-name">{compartment.name}</span>
-                  <span className="row-meta">{["Compartment", compartment.size > 0 && formatSize(compartment.size)].filter(Boolean).join(" · ")}</span>
+                  <span className="row-meta">
+                    {compartment.secure && <Icon name="lock" size={16} />}
+                    {[compartment.secure ? "Secure Compartment" : "Compartment", compartment.size > 0 && formatSize(compartment.size)].filter(Boolean).join(" · ")}
+                  </span>
                 </span>
                 <SharingWord compartment={compartment} viewer={session.identity} />
               </button>
@@ -63,6 +110,7 @@ export function SharedList({ session, onOpen }: { session: Session; onOpen: (com
           ))}
         </ul>
       )}
+      {opening && <OpenSecure session={session} onClose={() => setOpening(false)} onOpened={() => (setOpening(false), notice({ text: "Secure Compartments open until you close them or Lock." }))} />}
     </>
   );
 }
@@ -407,26 +455,52 @@ function ShredSheet({ session, compartment, onClose }: { session: Session; compa
 export function NewCompartment({ session, onClose }: { session: Session; onClose: () => void }) {
   const [name, setName] = useState("");
   const [always, setAlways] = useState(true);
+  const [secure, setSecure] = useState(false);
+  const [needs, setNeeds] = useState<"make" | "open">(); // phrase C, before a secure one is made
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const client = useQueryClient();
   const notice = useNotice();
+  const gateway = useQuery({ queryKey: ["status"], queryFn: status });
 
-  async function make(event: React.FormEvent) {
-    event.preventDefault();
+  async function make(event?: React.FormEvent) {
+    event?.preventDefault();
+    if (secure && !gateway.data?.secure) return setNeeds("make");
+    if (secure && gateway.data?.secure === "closed") return setNeeds("open");
+    setNeeds(undefined);
     setBusy(true);
     setError("");
     try {
-      const made = (await session.in().call<{ id: string }>("POST", "/compartments", { name: name.trim() }))!;
+      const made = (await session.in().call<{ id: string }>("POST", "/compartments", { name: name.trim(), secure }))!;
       if (!always) await setAsking(session.in(made.id), "optional");
       await client.invalidateQueries({ queryKey: ["compartments"] });
       notice({ text: `Made ${name.trim()}. Share it from its ⋯ menu.` });
       onClose();
     } catch (err) {
+      setBusy(false);
+      if (err instanceof GatewayError && err.status === 423) return setNeeds("open"); // closed since
+      setError(explain(err));
+    }
+  }
+
+  // Phrase C first, then the secure Compartment is made with the name typed.
+  const ready = async () => {
+    await client.invalidateQueries({ queryKey: ["status"] });
+    setNeeds(undefined);
+    setBusy(true);
+    try {
+      const made = (await session.in().call<{ id: string }>("POST", "/compartments", { name: name.trim(), secure: true }))!;
+      if (!always) await setAsking(session.in(made.id), "optional");
+      await client.invalidateQueries({ queryKey: ["compartments"] });
+      notice({ text: `Made ${name.trim()}, sealed under phrase C too. Share it from its ⋯ menu.` });
+      onClose();
+    } catch (err) {
       setError(explain(err));
       setBusy(false);
     }
-  }
+  };
+  if (needs === "make") return <MakePhraseC session={session} onMade={ready} onClose={() => setNeeds(undefined)} />;
+  if (needs === "open") return <OpenSecure session={session} onOpened={ready} onClose={() => setNeeds(undefined)} />;
 
   return (
     <Sheet title="New Compartment" onClose={onClose}>
@@ -434,12 +508,20 @@ export function NewCompartment({ session, onClose }: { session: Session; onClose
         <label htmlFor="compartment-name">Name</label>
         <input id="compartment-name" value={name} onChange={(event) => setName(event.target.value)} autoFocus autoComplete="off" aria-describedby="compartment-note compartment-error" />
         <p id="compartment-note" className="quiet">
-          Telegram can read this name: it titles the Compartment's two channels. Everything inside stays encrypted.
+          {secure
+            ? "Sealed under Recovery Phrase C too, name included. It stays closed after each Unlock until phrase C is typed."
+            : "Telegram can read this name: it titles the Compartment's two channels. Everything inside stays encrypted."}
         </p>
         <label className="check">
           <input type="checkbox" checked={always} onChange={(event) => setAlways(event.target.checked)} />
           Ask for a File Password on every upload
         </label>
+        {gateway.data?.phrases === 2 && (
+          <label className="check">
+            <input type="checkbox" checked={secure} onChange={(event) => setSecure(event.target.checked)} />
+            Secure: needs phrase C to open
+          </label>
+        )}
         {error && (
           <p id="compartment-error" className="error" role="alert">
             {error}
@@ -450,7 +532,7 @@ export function NewCompartment({ session, onClose }: { session: Session; onClose
             Cancel
           </button>
           <button className="button primary" disabled={busy || !name.trim()}>
-            {busy ? "Making…" : "Make Compartment"}
+            {busy ? "Making…" : secure && !gateway.data?.secure ? "Next: phrase C" : "Make Compartment"}
           </button>
         </div>
       </form>

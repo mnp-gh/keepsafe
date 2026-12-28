@@ -990,6 +990,27 @@ textarea[aria-invalid="true"] {
   font-weight: 500;
   line-height: 24px;
 }
+/* Phrase C prints as two halves, each under its label. */
+.phrase-half {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+/* An action over a list, such as Close secure: right-aligned, unboxed. */
+.list-action {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 8px;
+}
+.list-action .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
 .phrase-words .number {
   min-width: 2ch;
   text-align: right;
