@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"slices"
 	"time"
 
@@ -76,35 +77,66 @@ func (drive *Drive) referencedChunks() map[string]bool {
 // above it that are also in the Trash. Each one whose name has been taken
 // since is renamed Keep Both style, with no prompt.
 func (drive *Drive) Restore(ctx context.Context, id journal.EntryID) error {
+	failed, err := drive.RestoreEach(ctx, []journal.EntryID{id})
+	if err != nil {
+		return err
+	}
+	return failed[id]
+}
+
+// RestoreEach is Restore for many Entries in one Journal append (#287). It
+// restores every one it can and answers why each of the others couldn't be.
+func (drive *Drive) RestoreEach(ctx context.Context, ids []journal.EntryID) (map[journal.EntryID]error, error) {
 	drive.mu.Lock()
 	defer drive.mu.Unlock()
-	entry, ok := drive.Index.Entry(id)
-	if !ok {
-		return ErrNotFound
-	}
-	path := []index.Entry{entry}
-	for _, ancestor := range drive.Index.Ancestors(id) {
-		if !ancestor.Trashed.IsZero() {
-			path = append(path, ancestor)
-		}
-	}
-
 	entries := drive.Index.Entries()
+	failed := map[journal.EntryID]error{}
 	var changes []journal.Change
-	for _, restored := range slices.Backward(path) { // outermost folder first
-		newName := name.KeepBoth(restored.Name, restored.Folder, func(candidate string) bool {
-			return slices.ContainsFunc(entries, func(sibling index.Entry) bool {
-				return sibling.Parent == restored.Parent && sibling.ID != restored.ID &&
-					sibling.Trashed.IsZero() && name.Same(sibling.Name, candidate)
-			})
-		})
-		change := journal.Change{Kind: journal.Restore, Entry: restored.ID}
-		if newName != restored.Name {
-			change.Name = newName
+	back := map[journal.EntryID]string{} // Entries this append restores, by the name each comes back as
+	for _, id := range ids {
+		entry, ok := drive.Index.Entry(id)
+		if !ok {
+			failed[id] = ErrNotFound
+			continue
 		}
-		changes = append(changes, change)
+		path := []index.Entry{entry}
+		for _, ancestor := range drive.Index.Ancestors(id) {
+			if !ancestor.Trashed.IsZero() {
+				path = append(path, ancestor)
+			}
+		}
+		names := maps.Clone(back)
+		var group []journal.Change
+		for _, restored := range slices.Backward(path) { // outermost folder first
+			if _, done := names[restored.ID]; done {
+				continue // already coming back with an Entry before it
+			}
+			newName := name.KeepBoth(restored.Name, restored.Folder, func(candidate string) bool {
+				return slices.ContainsFunc(entries, func(sibling index.Entry) bool {
+					if sibling.Parent != restored.Parent || sibling.ID == restored.ID {
+						return false
+					}
+					if returning, ok := names[sibling.ID]; ok {
+						return name.Same(returning, candidate)
+					}
+					return sibling.Trashed.IsZero() && name.Same(sibling.Name, candidate)
+				})
+			})
+			change := journal.Change{Kind: journal.Restore, Entry: restored.ID}
+			if newName != restored.Name {
+				change.Name = newName
+			}
+			group = append(group, change)
+			names[restored.ID] = newName
+		}
+		if _, err := drive.Index.Fits(append(slices.Clip(changes), group...)...); err != nil {
+			failed[id] = err
+			continue
+		}
+		changes = append(changes, group...)
+		back = names
 	}
-	return drive.record(ctx, changes)
+	return failed, drive.record(ctx, changes)
 }
 
 // RestoreVersion makes an earlier Version the newest again, as a new Version

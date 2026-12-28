@@ -128,6 +128,11 @@ export interface StoreInfo {
   id: string;
   title: string;
 }
+/** A bulk Delete or Restore's answer: the Entries it left alone, and why (#287). */
+export interface LeftAlone {
+  failed: { entry: string; error: "not_found" | "forbidden" | "refused" }[];
+}
+
 export interface Copied extends Placed {
   left_out: string[]; // files skipped for having nothing Stored yet
 }

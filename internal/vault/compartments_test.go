@@ -188,6 +188,20 @@ func TestGuestsChangeOnlyWhatTheyAdded(t *testing.T) {
 	if !errors.Is(err, ErrForbidden) {
 		t.Errorf("a stranger listing the Compartment = %v", err)
 	}
+	// A Guest's bulk Delete moves their own and names the Owner's (#287).
+	extra := g.mkdir(t, "root", "Guest's extra")
+	var answer failedBody
+	trashEach := func(r Request) ([]byte, error) { sealed, _, err := v.TrashEach(t.Context(), r); return sealed, err }
+	if err := g.call(t, "POST", "/entries/trash", map[string]any{"entries": []string{extra, mine}}, trashEach, &answer); err != nil {
+		t.Fatal(err)
+	}
+	if len(answer.Failed) != 1 || answer.Failed[0] != (failedEntry{journal.EntryID(mine), "forbidden"}) {
+		t.Errorf("a Guest's bulk Delete left alone %+v, want only the Owner's folder, forbidden", answer.Failed)
+	}
+	restoreEach := func(r Request) ([]byte, error) { sealed, _, err := v.RestoreEach(t.Context(), r); return sealed, err }
+	if err := g.call(t, "POST", "/entries/restore", map[string]any{"entries": []string{extra}}, restoreEach, &answer); err != nil || len(answer.Failed) != 0 {
+		t.Errorf("a Guest's bulk Restore = %v, left alone %+v", err, answer.Failed)
+	}
 }
 
 func TestWhoeverSavedLastMayChangeAFile(t *testing.T) {

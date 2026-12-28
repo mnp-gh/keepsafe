@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Camera } from "./Camera";
 import { plaintextSize, protectedSize, type Source } from "./crypto/keepsafe";
 import { download } from "./download";
-import { GatewayError, asking, type Compartment, type Copied, type Entry, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
+import { GatewayError, asking, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
 import { More } from "./More";
 import { KeptPasswords, PasswordSheet, UploadSheet, type Kept, type PasswordQuestion } from "./Password";
 import { Player } from "./Player";
@@ -69,6 +69,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const [adding, setAdding] = useState(false);
   const [upload, setUpload] = useState<{ name: string; sent: number; size: number; left: number } | null>(null);
   const [downloading, setDownloading] = useState<{ name: string; done: number; total: number } | null>(null);
+  const [trashing, setTrashing] = useState(0); // items on their way to the Trash
   const [password, setPassword] = useState<PasswordQuestion | null>(null);
   const [kept, setKept] = useState<Kept[]>([]); // File Passwords set this session, newest first; gone on Lock or reload
   const [seeingKept, setSeeingKept] = useState(false);
@@ -299,19 +300,43 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
     setDownloading(null);
   }
 
+  /** Moves entries to the Trash in one request, each one it can, with Undo (#287). */
   async function remove(entries: Entry[]) {
-    for (const entry of entries) await here.call("DELETE", `/entries/${entry.id}`).catch((err) => notice({ text: `${entry.name}: ${explain(err)}` }));
-    refresh();
-    notice({
-      text: entries.length === 1 ? `${entries[0].name} moved to Trash` : `${entries.length} items moved to Trash`,
-      action: {
-        label: "Undo",
-        run: () =>
-          Promise.all(entries.map((entry) => here.call("POST", `/entries/${entry.id}/restore`)))
-            .catch((err) => notice({ text: explain(err) }))
-            .finally(refresh),
-      },
-    });
+    setTrashing(entries.length);
+    try {
+      const { failed } = (await here.call<LeftAlone>("POST", "/entries/trash", { entries: entries.map((entry) => entry.id) }))!;
+      const moved = entries.filter((entry) => !failed.some((left) => left.entry === entry.id));
+      const text = [moved.length > 0 && (moved.length === 1 ? `${moved[0].name} moved to Trash.` : `${moved.length} items moved to Trash.`), stayed(entries, failed)];
+      notice({
+        text: text.filter(Boolean).join(" "),
+        action: moved.length
+          ? {
+              label: "Undo",
+              run: () =>
+                here
+                  .call<LeftAlone>("POST", "/entries/restore", { entries: moved.map((entry) => entry.id) })
+                  .then(
+                    (answer) => answer!.failed.length && notice({ text: stayed(moved, answer!.failed) }),
+                    (err) => notice({ text: explain(err) }),
+                  )
+                  .finally(refresh),
+            }
+          : undefined,
+      });
+    } catch (err) {
+      notice({ text: explain(err) });
+    } finally {
+      setTrashing(0);
+      refresh();
+    }
+  }
+
+  /** Says which entries a bulk change left alone, and why the first one was. */
+  function stayed(entries: Entry[], failed: LeftAlone["failed"]): string {
+    if (!failed.length) return "";
+    const status = { not_found: 404, forbidden: 403, refused: 409 }[failed[0].error];
+    const who = failed.length === 1 ? (entries.find((entry) => entry.id === failed[0].entry)?.name ?? "1 item") : `${failed.length} items`;
+    return `${who} stayed: ${explain({ status })}`;
   }
 
   /** Copies entries into a folder of another space, in the background. */
@@ -455,6 +480,12 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
       {preparing && !upload && (
         <section className="upload" role="status">
           <span>Preparing your files…</span>
+          <span className="sweep" />
+        </section>
+      )}
+      {trashing > 0 && !upload && !downloading && (
+        <section className="upload" role="status">
+          <span>Moving {trashing === 1 ? "1 item" : `${trashing} items`} to Trash…</span>
           <span className="sweep" />
         </section>
       )}
