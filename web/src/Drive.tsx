@@ -68,6 +68,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const [making, setMaking] = useState(false); // naming a new Compartment
   const [adding, setAdding] = useState(false);
   const [upload, setUpload] = useState<{ name: string; sent: number; size: number; left: number } | null>(null);
+  const [downloading, setDownloading] = useState<{ name: string; done: number; total: number } | null>(null);
   const [password, setPassword] = useState<PasswordQuestion | null>(null);
   const [kept, setKept] = useState<Kept[]>([]); // File Passwords set this session, newest first; gone on Lock or reload
   const [seeingKept, setSeeingKept] = useState(false);
@@ -78,7 +79,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const picker = useRef<HTMLInputElement>(null);
   const client = useQueryClient();
   const notice = useNotice();
-  useWakeLock(preparing || !!pending || !!upload);
+  useWakeLock(preparing || !!pending || !!upload || !!downloading);
   useEffect(() => {
     const input = picker.current!;
     const cancelled = () => setPreparing(false);
@@ -282,6 +283,22 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
     setUpload(null);
   }
 
+  /** Saves the files among entries one after another; folders are left out. */
+  async function downloadAll(entries: Entry[]) {
+    const files = entries.filter((entry) => !entry.folder);
+    if (files.length < entries.length) notice({ text: "Folders were left out; Download saves files only." });
+    for (const [i, entry] of files.entries()) {
+      setDownloading({ name: entry.name, done: i, total: files.length });
+      try {
+        const source = await readable({ entry: entry.id, version: entry.version!, size: entry.size }, entry.protected, entry.name);
+        if (source) await download(source, entry.name);
+      } catch (err) {
+        notice({ text: `${entry.name}: ${explain(err)}` });
+      }
+    }
+    setDownloading(null);
+  }
+
   async function remove(entries: Entry[]) {
     for (const entry of entries) await here.call("DELETE", `/entries/${entry.id}`).catch((err) => notice({ text: `${entry.name}: ${explain(err)}` }));
     refresh();
@@ -324,11 +341,19 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const folderSize = useQuery({ ...listed, select: (listed: Listed) => listed.size }).data;
   const selecting = selected !== null && browsingFiles;
   const chosen = (listing.data ?? []).filter((entry) => selected?.has(entry.id));
+  const allChosen = !!listing.data?.length && chosen.length === listing.data.length;
 
   return (
     <>
       <Header
         locked={false}
+        lead={
+          selecting ? (
+            <button className="band-action band-lead" disabled={!listing.data?.length} onClick={() => setSelected(new Set(allChosen ? [] : listing.data!.map((entry) => entry.id)))}>
+              {allChosen ? "Deselect All" : "Select All"}
+            </button>
+          ) : undefined
+        }
         actions={
           browsingFiles && (
             <button className="band-action" onClick={() => setSelected(selecting ? null : new Set())}>
@@ -337,7 +362,12 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           )
         }
       >
-        {(tab === "drive" || tab === "shared") && (
+        {selecting && (
+          <p className="crumbs" role="status">
+            <span className="number">{chosen.length}</span>&nbsp;selected
+          </p>
+        )}
+        {!selecting && (tab === "drive" || tab === "shared") && (
           <nav className="crumbs" aria-label="Folders">
             {trail.map((crumb, i) =>
               i === trail.length - 1 ? (
@@ -428,6 +458,18 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           <span className="sweep" />
         </section>
       )}
+      {downloading && !upload && (
+        <section className="upload" aria-label="Download progress">
+          <span>
+            Downloading <b>{downloading.name}</b>
+            {downloading.total - downloading.done > 1 && <span className="quiet"> and {downloading.total - downloading.done - 1} more</span>}
+          </span>
+          <span className="number">
+            {downloading.done + 1} of {downloading.total}
+          </span>
+          <progress max={downloading.total} value={downloading.done} aria-label="Files downloaded" />
+        </section>
+      )}
       {upload && (
         <section className="upload" aria-label="Upload progress">
           <span>
@@ -442,16 +484,19 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
       {selecting ? (
         <nav className="tabs" aria-label="Selection">
           <button className="tab" disabled={!chosen.length} onClick={() => setMoving(chosen)}>
-            Move <span className="number">{chosen.length || ""}</span>
+            Move
           </button>
           {owner && (
             <button className="tab" disabled={!chosen.length} onClick={() => setCopying(chosen)}>
-              Copy <span className="number">{chosen.length || ""}</span>
+              Copy
             </button>
           )}
+          <button className="tab" disabled={!chosen.length || !!downloading} onClick={() => downloadAll(chosen)}>
+            Download
+          </button>
           <button className="tab danger" disabled={!chosen.length} onClick={() => (remove(chosen), setSelected(new Set()))}>
             <Icon name="trash" />
-            Delete <span className="number">{chosen.length || ""}</span>
+            Delete
           </button>
         </nav>
       ) : (

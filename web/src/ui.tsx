@@ -170,12 +170,12 @@ export function explain(err: unknown): string {
   return message;
 }
 
-/** The intaglio band: the wordmark, the Gateway's state in words, and whatever the screen adds. */
-export function Header({ locked, actions, children }: { locked?: boolean; actions?: ReactNode; children?: ReactNode }) {
+/** The intaglio band: the wordmark (or lead in its place, as Select All), the Gateway's state in words, and whatever the screen adds. */
+export function Header({ locked, lead, actions, children }: { locked?: boolean; lead?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
   return (
     <header className="band">
       <div className="band-bar">
-        <span className="wordmark">Keepsafe</span>
+        {lead ?? <span className="wordmark">Keepsafe</span>}
         {actions}
         {locked !== undefined && (
           <span className="lock-state">
