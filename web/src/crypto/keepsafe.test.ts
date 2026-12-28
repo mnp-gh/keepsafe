@@ -54,6 +54,27 @@ describe("Session handoff", () => {
   });
 });
 
+describe("phrase C", () => {
+  it("comes from the Gateway only for the handoff's identity, and goes back to it wrapped", async () => {
+    const [privateKeys, publicKeys] = new TextDecoder().decode(peer(["keypair", "2"])).trim().split("\n");
+    const { handoff, keys } = await keepsafe.newPhraseCHandoff(Buffer.from(publicKeys, "hex"), "owner@example.com");
+    const sealed = peer(["send-phrase-c", privateKeys, "owner@example.com", "c1 words\nc2 words"], handoff);
+
+    expect(keys).toHaveLength(128);
+    expect(await keepsafe.openPhraseC(keys, "owner@example.com", sealed)).toBe("c1 words\nc2 words");
+    await expect(keepsafe.openPhraseC(keys, "someone@example.com", sealed)).rejects.toThrow();
+
+    const wrapped = await keepsafe.wrapPhraseC(Buffer.from(publicKeys, "hex"), "typed words", "owner@example.com");
+    expect(new TextDecoder().decode(peer(["unwrap-phrase-c", privateKeys, "owner@example.com"], wrapped))).toBe("typed words");
+    expect(() => peer(["unwrap-phrase-c", privateKeys, "someone@example.com"], wrapped)).toThrow();
+  });
+
+  it("needs both transport keys", async () => {
+    const [, publicKeys] = new TextDecoder().decode(peer(["keypair"])).trim().split("\n");
+    await expect(keepsafe.newPhraseCHandoff(Buffer.from(publicKeys, "hex"), "owner@example.com")).rejects.toThrow();
+  });
+});
+
 describe("Recovery Phrase", () => {
   for (const keys of ["", "2"]) {
     it(`unwraps with ${keys ? "both Unlock Keys" : "the Unlock Key"} only for the identity it was wrapped for, and never as a Session Secret`, async () => {

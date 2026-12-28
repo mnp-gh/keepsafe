@@ -52,6 +52,8 @@ export interface Status {
   stuck?: number;
   /** The re-seal into format 2 after phrase B is added (#266): what is left, or "done". */
   reseal?: string;
+  /** The secure Compartments (#250): "open", "closed", or absent until phrase C is made. */
+  secure?: "open" | "closed";
 }
 
 export const status = async (): Promise<Status> => JSON.parse(await text("/status"));
@@ -78,6 +80,9 @@ export const unlockKey = () => bytes("/unlock-key");
 export const transportKey = () => bytes("/transport-key");
 
 /** A Recovery Phrase as typed, in the form the Gateway reads: lowercase words, one space apart. */
+const toBase64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+const fromBase64 = (text: string) => Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
+
 export const normalizePhrase = (phrase: string) => phrase.trim().toLowerCase().split(/\s+/).join(" ");
 
 /** Unlocks with the Recovery Phrase, wrapped to the pinned Unlock Key. */
@@ -121,6 +126,10 @@ export interface Compartment {
   size: number;
   versions_size: number;
   stores?: StoreInfo[]; // the Owner's only
+  /** Sealed under phrase C too (#250). */
+  secure?: boolean;
+  /** A secure Compartment while phrase C isn't typed: the Owner's only, with no name. */
+  closed?: boolean;
 }
 /** One of a Compartment's Stores as the Storage Backend names it. */
 export interface StoreInfo {
@@ -238,6 +247,24 @@ export class Session {
     const { wrapped, secret } = await crypto.newHandoff(this.transportKey, identity);
     this.shared.secret = secret;
     this.shared.id = await (await check(await fetch("/session", { method: "POST", headers: this.headers(), body: wrapped }))).text();
+  }
+
+  /** Makes phrase C (#250): the 48 words, C1 then C2, shown once. It takes effect at confirmKeyC. */
+  async newKeyC(): Promise<string> {
+    const { crypto, identity } = this.basics;
+    const { handoff, keys } = await crypto.newPhraseCHandoff(this.transportKey, identity);
+    try {
+      const { phrase } = (await this.call<{ phrase: string }>("POST", "/key-c", { handoff: toBase64(handoff) }))!;
+      return await crypto.openPhraseC(keys, identity, fromBase64(phrase));
+    } finally {
+      keys.fill(0);
+    }
+  }
+
+  /** Opens the secure Compartments with phrase C as typed. */
+  async openSecure(phrase: string): Promise<void> {
+    const { crypto, identity } = this.basics;
+    await this.call("POST", "/secure/open", { phrase: toBase64(await crypto.wrapPhraseC(this.transportKey, normalizePhrase(phrase), identity)) });
   }
 
   /** Logs out: ends this session; the Gateway stays Unlocked. */

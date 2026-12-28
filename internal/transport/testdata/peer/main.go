@@ -5,6 +5,8 @@
 //	peer keypair [2]                                      → private keys hex, comma-separated; newline; public keys hex, one after the other
 //	peer unwrap-session-secret <private> <identity>       wrapped → secret
 //	peer unwrap-recovery-phrase <private> <identity>      wrapped → phrase
+//	peer send-phrase-c <private> <identity> <phrase>      handoff → sealed phrase C
+//	peer unwrap-phrase-c <private> <identity>             wrapped → phrase C
 //	peer seal-protected <password>                       plaintext → protected file
 //	peer open-protected <password>                       protected file → plaintext
 //	peer open-upload-part <secret> <upload> <offset>      sealed → plaintext
@@ -52,6 +54,14 @@ func main() {
 		check(err)
 	case "unwrap-recovery-phrase":
 		out, err = transport.UnwrapRecoveryPhrases(privateKeys(args[1]), stdin, args[2])
+		check(err)
+	case "send-phrase-c":
+		keys, err := transport.ReceivePhraseCHandoff(privateKeys(args[1]), stdin, args[2])
+		check(err)
+		out, err = transport.SealPhraseC(keys, args[2], transport.Download, []byte(args[3]))
+		check(err)
+	case "unwrap-phrase-c":
+		out, err = transport.UnwrapPhraseC(privateKeys(args[1]), stdin, args[2])
 		check(err)
 	case "seal-protected":
 		header := protect.NewHeader()
