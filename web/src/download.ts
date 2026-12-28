@@ -24,23 +24,50 @@ async function register(message: object): Promise<MessagePort> {
   return port1;
 }
 
+const PART = 8 << 20; // plaintext bytes read at a time
+
 /** Saves source as name. It resolves when the last byte is handed over. */
 export async function download(source: Source, name: string): Promise<void> {
+  await save(name, source.size, sourceStream(source).getReader());
+}
+
+/** Saves a stream whose length isn't known yet, such as a zip being written; the browser shows no total. */
+export async function downloadStream(stream: ReadableStream<Uint8Array>, name: string): Promise<void> {
+  await save(name, undefined, stream.getReader());
+}
+
+/** source as a stream, read PART bytes at a time as it is pulled, so it is never whole in memory. */
+export function sourceStream(source: Source): ReadableStream<Uint8Array> {
+  let offset = 0;
+  return new ReadableStream(
+    {
+      async pull(controller) {
+        if (offset >= source.size) return controller.close();
+        const chunk = await source.slice(offset, Math.min(source.size, offset + PART)).arrayBuffer();
+        offset += chunk.byteLength;
+        controller.enqueue(new Uint8Array(chunk));
+      },
+    },
+    { highWaterMark: 0 },
+  );
+}
+
+/** Hands reader's bytes to the worker as the download named name pulls them. */
+async function save(name: string, size: number | undefined, reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
   const id = randomID();
-  const port = await register({ id, name, size: source.size });
+  const port = await register({ id, name, size });
   const frame = Object.assign(document.createElement("iframe"), { hidden: true, src: `/download/${id}` });
   document.body.append(frame);
-  let offset = 0;
   await new Promise<void>((finished, failed) => {
     port.onmessage = async ({ data }) => {
-      if (data.cancel) return finished();
+      if (data.cancel) return reader.cancel().then(finished, finished);
       try {
-        if (offset >= source.size) {
+        const { value, done } = await reader.read();
+        if (done) {
           port.postMessage({ done: true });
           return finished();
         }
-        const chunk = await source.slice(offset, Math.min(source.size, offset + (8 << 20))).arrayBuffer();
-        offset += chunk.byteLength;
+        const chunk = value.byteOffset === 0 && value.byteLength === value.buffer.byteLength ? value.buffer : value.slice().buffer;
         port.postMessage({ chunk }, [chunk]);
       } catch (err) {
         port.postMessage({ error: String(err) });

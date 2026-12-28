@@ -2,9 +2,10 @@
 // an Entry.
 import { useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { makeZip } from "client-zip";
 import { Camera } from "./Camera";
 import { plaintextSize, protectedSize, type Source } from "./crypto/keepsafe";
-import { download } from "./download";
+import { download, downloadStream, sourceStream } from "./download";
 import { GatewayError, asking, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
 import { More } from "./More";
 import { KeptPasswords, PasswordSheet, UploadSheet, type Kept, type PasswordQuestion } from "./Password";
@@ -284,20 +285,33 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
     setUpload(null);
   }
 
-  /** Saves the files among entries one after another; folders are left out. */
+  /** Saves the files among entries as one zip named after the folder, read one file at a time; folders are left out. */
   async function downloadAll(entries: Entry[]) {
     const files = entries.filter((entry) => !entry.folder);
     if (files.length < entries.length) notice({ text: "Folders were left out; Download saves files only." });
-    for (const [i, entry] of files.entries()) {
-      setDownloading({ name: entry.name, done: i, total: files.length });
-      try {
-        const source = await readable({ entry: entry.id, version: entry.version!, size: entry.size }, entry.protected, entry.name);
-        if (source) await download(source, entry.name);
-      } catch (err) {
-        notice({ text: `${entry.name}: ${explain(err)}` });
+    const zip = `${folder.name}.zip`;
+    const leftOut: string[] = []; // protected files whose File Password wasn't given
+    async function* zipped() {
+      for (const [i, entry] of files.entries()) {
+        setDownloading({ name: entry.name, done: i, total: files.length });
+        let source: Source | null;
+        try {
+          source = await readable({ entry: entry.id, version: entry.version!, size: entry.size }, entry.protected, entry.name);
+        } catch (err) {
+          notice({ text: `${entry.name}: ${explain(err)}` });
+          continue;
+        }
+        if (!source) leftOut.push(entry.name);
+        else yield { name: entry.name, input: sourceStream(source), size: source.size, lastModified: entry.modified && new Date(entry.modified) };
       }
     }
+    try {
+      await downloadStream(makeZip(zipped()), zip);
+    } catch (err) {
+      notice({ text: `${zip}: ${explain(err)}` });
+    }
     setDownloading(null);
+    if (leftOut.length) notice({ text: `Left out of ${zip} without their File Password: ${leftOut.join(", ")}` });
   }
 
   /** Moves entries to the Trash in one request, each one it can, with Undo (#287). */
