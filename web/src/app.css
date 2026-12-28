@@ -674,14 +674,14 @@ textarea[aria-invalid="true"] {
 .upload progress::-moz-progress-bar {
   background: var(--ink);
 }
-/* No size yet while the picker prepares files: an ink segment crosses the rule instead of filling it. */
-.upload .sweep {
+/* No size yet (the picker preparing files, a photo opening): an ink segment crosses the rule instead of filling it. */
+.sweep {
   grid-column: 1 / -1;
   height: 2px;
   overflow: hidden;
   background: var(--hair);
 }
-.upload .sweep::after {
+.sweep::after {
   content: "";
   display: block;
   width: 30%;
@@ -1121,6 +1121,17 @@ textarea[aria-invalid="true"] {
 .player-media {
   max-width: 100%;
   max-height: 100%;
+}
+/* The row's 240px thumbnail, filling the photo's own box and blurred, until the photo itself arrives (#292). */
+.player-placeholder {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: blur(10px);
+}
+.player-stage > .sweep {
+  position: absolute;
+  inset: auto 16px 16px; /* on the stage's gutters, clear of the home indicator */
 }
 .player-failed {
   display: grid;

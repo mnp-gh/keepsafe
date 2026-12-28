@@ -9,7 +9,7 @@ import { download, downloadStream, sourceStream } from "./download";
 import { GatewayError, asking, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
 import { More } from "./More";
 import { KeptPasswords, PasswordSheet, UploadSheet, type Kept, type PasswordQuestion } from "./Password";
-import { Player } from "./Player";
+import { Player, imageURL } from "./Player";
 import { Barred, NewCompartment, SharedList, sameEmail, useCompartments } from "./Shared";
 import { plaintext, protect, unlockFile, type Stored } from "./protection";
 import { makeThumbnail, mediaType, thumbnailURL } from "./thumbnails";
@@ -79,6 +79,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const [pending, setPending] = useState<File[] | null>(null); // picked or captured, waiting for the File Password choice
   const [preparing, setPreparing] = useState(false); // the picker is open: iOS copies every picked item before handing any over
   const picker = useRef<HTMLInputElement>(null);
+  const near = useRef(new Map<string, Promise<string>>()); // photos read around the one open, by Entry and Version (#292)
   const client = useQueryClient();
   const notice = useNotice();
   useWakeLock(preparing || !!pending || !!upload || !!downloading);
@@ -204,6 +205,33 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
         },
       }),
     );
+
+  /** The open photo, or one beside it, read in the background; never one with a File Password, which would ask. */
+  function nearPhoto(entry: Entry | undefined): Promise<string> | undefined {
+    if (!entry || entry.protected || !mediaType(entry.name)?.startsWith("image")) return undefined;
+    const key = `${entry.id}:${entry.version}`;
+    let photo = near.current.get(key);
+    if (!photo) {
+      photo = imageURL(plaintext(here, { entry: entry.id, version: entry.version!, size: entry.size }), mediaType(entry.name)!);
+      photo.catch(() => {}); // a neighbour that fails says so only if it's opened
+      near.current.set(key, photo);
+    }
+    return photo;
+  }
+
+  // Keeps the photos either side of the open one ready, so a swipe shows the next at once; lets the rest go.
+  useEffect(() => {
+    const keep = new Set<string>();
+    for (const by of [0, -1, 1]) {
+      const entry = playing?.media[playing.at + by];
+      if (nearPhoto(entry)) keep.add(`${entry!.id}:${entry!.version}`);
+    }
+    for (const [key, photo] of near.current)
+      if (!keep.has(key)) {
+        near.current.delete(key);
+        photo.then(URL.revokeObjectURL, () => {});
+      }
+  }, [playing]);
 
   /** A Version's plaintext, asking for its File Password if it has one; null if cancelled. */
   async function readable(stored: Stored, isProtected: boolean, name: string): Promise<Source | null> {
@@ -621,6 +649,8 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           name={playing.name}
           type={playing.type}
           source={playing.source}
+          thumbnail={playing.media[playing.at] && client.getQueryData<string>(["thumbnail", playing.media[playing.at].id, playing.media[playing.at].version])}
+          image={nearPhoto(playing.media[playing.at])}
           at={playing.at}
           count={playing.media.length}
           onStep={async (by) => {
