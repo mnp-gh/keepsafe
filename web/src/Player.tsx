@@ -16,6 +16,8 @@ export function Player(props: {
   name: string;
   type: string;
   source: Source;
+  thumbnail?: string; // shown blurred, and as a video's poster, until the media is ready
+  image?: Promise<string>; // the photo, already being read by the caller (#292)
   at: number; // its place among the folder's media, from 0
   count: number;
   /** Opens the media by away; false if a File Password was cancelled or it failed. */
@@ -23,7 +25,7 @@ export function Player(props: {
   onClose: () => void;
   onDownload: () => void;
 }) {
-  const { name, type, source, at, count, onClose } = props;
+  const { name, type, source, thumbnail, image: ready, at, count, onClose } = props;
   const [url, setURL] = useState<string>();
   const [error, setError] = useState("");
   const [drag, setDrag] = useState(0); // px the finger has pulled the media
@@ -45,19 +47,17 @@ export function Player(props: {
     let gone = false;
     setURL(undefined);
     setError("");
-    const opened = type.startsWith("image")
-      ? source.slice(0, source.size).arrayBuffer().then(async (bytes) => {
-          const image = new Blob([bytes], { type });
-          const url = URL.createObjectURL(isHeic(image) ? await drawable(image) : image);
-          return { url, stop: () => URL.revokeObjectURL(url) };
-        })
-      : play(source, type);
+    const opened = ready
+      ? ready.then((url) => ({ url, stop: () => {} })) // the caller lets it go
+      : type.startsWith("image")
+        ? imageURL(source, type).then((url) => ({ url, stop: () => URL.revokeObjectURL(url) }))
+        : play(source, type);
     opened.then(
       (playing) => (gone ? playing.stop() : ((stop = playing.stop), setURL(playing.url))),
       (err) => gone || setError(explain(err)),
     );
     return () => ((gone = true), stop());
-  }, [source, type]);
+  }, [source, type, ready]);
 
   // An entry of its own in history, so Back closes the player and not the folder. Pushed once:
   // a push on a later render would cancel a Back already on its way.
@@ -179,8 +179,8 @@ export function Player(props: {
           style={{ transform: `translateX(calc(${parked}% + ${drag}px))`, transition: gliding ? `transform ${SLIDE_MS}ms cubic-bezier(0.16, 1, 0.3, 1)` : "none" }}
         >
           {url && !error && image && <img className="player-media" src={url} alt={name} draggable={false} onError={() => setError("This browser can't show this file.")} />}
-          {url && !error && !image && <Media className="player-media" src={url} controls {...{ controlsList: "nodownload" }} autoPlay playsInline onError={() => setError("This browser can't play this file.")} />}
-          {!url && !error && <p className="quiet">Opening…</p>}
+          {url && !error && !image && <Media className="player-media" src={url} controls {...{ controlsList: "nodownload", poster: Media === "video" ? thumbnail : undefined }} autoPlay playsInline onError={() => setError("This browser can't play this file.")} />}
+          {!url && !error && (thumbnail ? <img className="player-media player-placeholder" src={thumbnail} alt="" draggable={false} /> : <p className="quiet">Opening…</p>)}
           {error && (
             <div className="player-failed">
               <p className="error" role="alert">
@@ -192,6 +192,7 @@ export function Player(props: {
             </div>
           )}
         </div>
+        {!url && !error && <span className="sweep" role="status" aria-label="Opening" />}
         {hasPrev && (
           <button className="player-step previous" aria-label="Previous" onClick={() => step(-1)}>
             <Icon name="back" />
@@ -205,4 +206,10 @@ export function Player(props: {
       </div>
     </div>
   );
+}
+
+/** An object URL showing a photo read whole from source, HEIC decoded where the browser can't. */
+export async function imageURL(source: Source, type: string): Promise<string> {
+  const image = new Blob([await source.slice(0, source.size).arrayBuffer()], { type });
+  return URL.createObjectURL(isHeic(image) ? await drawable(image) : image);
 }
