@@ -89,7 +89,7 @@ func (vault *Vault) ConfirmKeyBLocal(words map[int]string) error {
 		return ErrNoKeyB
 	}
 	roots := keys.MasterKeysFrom(vault.key.Bytes())
-	roots.B, roots.Two = keys.MasterKey(vault.keyB.Bytes()), true
+	roots.B, roots.Roots = keys.MasterKey(vault.keyB.Bytes()), 2
 	defer roots.Clear()
 	phrase := strings.Fields(roots.B.RecoveryPhrase())
 	if len(words) < confirmWords {

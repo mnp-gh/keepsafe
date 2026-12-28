@@ -215,7 +215,7 @@ func TestSamePlaintextGetsTheSameKeyedHash(t *testing.T) {
 func TestFormat1VersionReadsAfterMigration(t *testing.T) {
 	contentStore, roots := &storagetest.Store{}, keys.NewMasterKeys()
 	want := pattern(int(chunkPlaintext) + 10)
-	old := store(t, contentStore, keys.MasterKeys{A: roots.A}, want)
+	old := store(t, contentStore, keys.MasterKeys{A: roots.A, Roots: 1}, want)
 	if got, err := Read(ctx, contentStore, roots, old, 0, old.Size); err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("old Version: %v", err)
 	}
@@ -231,7 +231,7 @@ func TestResealMovesAVersionToFormat2(t *testing.T) {
 	smallChunks(t)
 	contentStore := &storagetest.Store{}
 	roots := keys.NewMasterKeys()
-	old := keys.MasterKeys{A: roots.A}
+	old := keys.MasterKeys{A: roots.A, Roots: 1}
 	want := pattern(int(2*chunkPlaintext + 1000))
 	version := store(t, contentStore, old, want)
 	thumbnail, _ := seal.Seal(mustUnwrap(t, old, version), keys.Epoch, thumbnailContext(version.ID), []byte("jpeg"))

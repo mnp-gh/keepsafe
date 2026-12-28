@@ -34,7 +34,7 @@ func sealedIn(t *testing.T, store storage.Store) (formats []byte) {
 
 func TestMigratedDriveIsResealed(t *testing.T) {
 	v := newVault(t)
-	v.master = keys.MasterKeys{A: v.master.A}
+	v.master = keys.MasterKeys{A: v.master.A, Roots: 1}
 	v1, _ := keys.SealKeyCheck(v.master.A)
 	v.keyChecks = keys.KeyChecks{V1: v1}
 	v.writeKeyChecks = func(keys.KeyChecks) error { return nil }

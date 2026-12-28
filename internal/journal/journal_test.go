@@ -240,7 +240,7 @@ func TestSnapshotAfterADay(t *testing.T) {
 
 func TestTwoSnapshotsLeaveNothingOutdated(t *testing.T) {
 	objects, roots := &storagetest.Store{}, keys.NewMasterKeys()
-	old, err := open(t, objects, keys.MasterKeys{A: roots.A}.JournalKeys())
+	old, err := open(t, objects, keys.MasterKeys{A: roots.A, Roots: 1}.JournalKeys())
 	if err != nil {
 		t.Fatal(err)
 	}
