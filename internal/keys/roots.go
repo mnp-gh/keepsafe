@@ -9,6 +9,8 @@ import (
 	"fmt"
 
 	"golang.org/x/crypto/chacha20poly1305"
+
+	"keepsafe/internal/seal"
 )
 
 // MasterKeys are a drive's roots (#246): A roots every AES-256-GCM layer
@@ -17,13 +19,47 @@ import (
 // 1 on a drive not yet migrated (#257), which has only A, its old single
 // Master Key. It is explicit, never inferred from a length, so a third root
 // (#250) can't be mistaken for another.
+//
+// A secure Compartment (#250) is opened with Roots 3: A, B and Master Key
+// C, which adds a Keccak key to each of its purposes, so it seals in suite 2.
+// The drive itself is never given C.
 type MasterKeys struct {
 	A, B  MasterKey
+	C     MasterKeyC
 	Roots int
 }
 
 // Two says the drive has both A and B.
 func (keys MasterKeys) Two() bool { return keys.Roots >= 2 }
+
+// Three says the keys hold C too, for a secure Compartment.
+func (keys MasterKeys) Three() bool { return keys.Roots == 3 }
+
+// WithC is keys, which must be two-root, with Master Key C added: the keys
+// of a secure Compartment. Clear the result when done.
+func (keys MasterKeys) WithC(c MasterKeyC) MasterKeys {
+	if keys.Roots != 2 {
+		panic("keys: Master Key C needs both A and B")
+	}
+	keys.C, keys.Roots = c, 3
+	return keys
+}
+
+// drive is keys without C, for what stays under A and B alone.
+func (keys MasterKeys) drive() MasterKeys {
+	if keys.Three() {
+		keys.C, keys.Roots = MasterKeyC{}, 2
+	}
+	return keys
+}
+
+// Suite is the seal cipher suite these keys write: 2 with C, else 1.
+func (keys MasterKeys) Suite() uint8 {
+	if keys.Three() {
+		return seal.SuiteKeccak
+	}
+	return seal.SuiteAESGCMXChaCha
+}
 
 // NewMasterKeys generates both roots for a brand-new drive.
 func NewMasterKeys() MasterKeys {
@@ -34,6 +70,7 @@ func NewMasterKeys() MasterKeys {
 func (keys *MasterKeys) Clear() {
 	clear(keys.A[:])
 	clear(keys.B[:])
+	clear(keys.C[:])
 }
 
 // ParseRecoveryPhrases reads Recovery Phrase A, then B if there is one: 24
@@ -147,12 +184,15 @@ func openCheck(aead cipher.AEAD, sealed []byte) bool {
 }
 
 // Bytes is the root count in one byte, then A, then B on a two-root drive,
-// for guarded memory. Clear it after.
+// then C for a secure Compartment, for guarded memory. Clear it after.
 func (keys MasterKeys) Bytes() []byte {
-	stored := append(make([]byte, 0, 1+2*len(keys.A)), byte(keys.Roots))
+	stored := append(make([]byte, 0, 1+2*len(keys.A)+len(keys.C)), byte(keys.Roots))
 	stored = append(stored, keys.A[:]...)
 	if keys.Two() {
 		stored = append(stored, keys.B[:]...)
+	}
+	if keys.Three() {
+		stored = append(stored, keys.C[:]...)
 	}
 	return stored
 }
@@ -161,12 +201,16 @@ func (keys MasterKeys) Bytes() []byte {
 // error, since Bytes' output never leaves the process.
 func MasterKeysFrom(stored []byte) MasterKeys {
 	keys := MasterKeys{Roots: int(stored[0])}
-	if keys.Roots < 1 || keys.Roots > 2 || len(stored) != 1+keys.Roots*len(keys.A) {
+	size := map[int]int{1: 32, 2: 64, 3: 128}[keys.Roots]
+	if size == 0 || len(stored) != 1+size {
 		panic("keys: not the Bytes of MasterKeys")
 	}
 	copy(keys.A[:], stored[1:])
 	if keys.Two() {
-		copy(keys.B[:], stored[1+len(keys.A):])
+		copy(keys.B[:], stored[33:])
+	}
+	if keys.Three() {
+		copy(keys.C[:], stored[65:])
 	}
 	return keys
 }
