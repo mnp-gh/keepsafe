@@ -4,7 +4,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"keepsafe/internal/keys"
 	"keepsafe/internal/storage"
@@ -99,7 +98,9 @@ func TestKeyCOpensAndClosesSecureCompartments(t *testing.T) {
 	if err := b.openSecure(t, phrase); !errors.As(err, &tooMany) {
 		t.Errorf("right phrase straight after a wrong one = %v, want a wait", err)
 	}
-	v.clock = v.clock.Add(2 * time.Second)
+	v.mu.Lock()
+	clear(v.failures) // the wait is over (moving v.clock would race with the drive's Tidy)
+	v.mu.Unlock()
 	if err := b.openSecure(t, phrase); err != nil || v.Status().Secure != "open" {
 		t.Fatalf("open: %v, Secure %q", err, v.Status().Secure)
 	}
