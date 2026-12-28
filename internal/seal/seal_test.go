@@ -216,8 +216,8 @@ func TestFormatV1RoundTrip(t *testing.T) {
 }
 
 // TestFormatIsFrozen pins the exact bytes produced for a fixed key, salt and
-// input, in each format; testdata/format_v1.py and format_v2.py compute the
-// same digests independently. If it fails, the on-storage format changed and
+// input, in each format and suite; testdata/format_v1.py and format_v2.py
+// compute the same digests independently. If it fails, the on-storage format changed and
 // existing data in Telegram would no longer open: add a format instead of
 // editing a digest.
 func TestFormatIsFrozen(t *testing.T) {
@@ -227,6 +227,7 @@ func TestFormatIsFrozen(t *testing.T) {
 	}{
 		{v1Key, "89df96e47cae92e7c547fdc88db9957355c831f80acd5fbc9ed1c6e8475a6981"},
 		{testKey, "2e71fd589cfcd53c2dd61262f92ab02b77384731596d028643cf8df4a13b0305"},
+		{keccakKey, "dac76d31fdc34a7e5b01f6a95b240864348ebc67fbdb8706e51745a098ba55c6"},
 	} {
 		salt := bytes.Repeat([]byte{0x5a}, saltSize)
 		var out bytes.Buffer
@@ -242,7 +243,7 @@ func TestFormatIsFrozen(t *testing.T) {
 		}
 		digest := sha256.Sum256(out.Bytes())
 		if got := hex.EncodeToString(digest[:]); got != format.want {
-			t.Errorf("format %d digest changed:\n got %s\nwant %s", out.Bytes()[0], got, format.want)
+			t.Errorf("format %d suite %d digest changed:\n got %s\nwant %s", out.Bytes()[0], out.Bytes()[1], got, format.want)
 		}
 	}
 }
@@ -278,7 +279,7 @@ func TestMeasureSegments(t *testing.T) {
 		{"full segment plus one byte", sealedSegmentSize + SegmentOverhead + 1, 2, SegmentSize + 1},
 	}
 	for _, test := range cases {
-		segments, size, err := measureSegments(test.bodySize)
+		segments, size, err := measureSegments(test.bodySize, SegmentOverhead)
 		if test.wantSize == -1 {
 			if !errors.Is(err, ErrMalformed) {
 				t.Errorf("%s: got err %v, want ErrMalformed", test.name, err)

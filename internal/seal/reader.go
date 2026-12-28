@@ -23,9 +23,10 @@ type Reader struct {
 }
 
 // NewReader prepares to open the sealedSize-byte object in source. Nothing
-// is read from source until the first Read.
+// is read from source until the first Read. The suite is the one keys open,
+// so its size can be measured before the header arrives.
 func NewReader(source io.Reader, sealedSize int64, keys Keys, context []byte) (*Reader, error) {
-	segmentCount, plaintextSize, err := measureSegments(sealedSize - HeaderSize)
+	segmentCount, plaintextSize, err := measureSegments(sealedSize-HeaderSize, Overhead(keys.suite()))
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +51,10 @@ func (reader *Reader) start() error {
 	}
 	reader.ciphers, err = newSegmentCiphers(reader.keys, header, reader.context)
 	reader.keys.Clear()
-	reader.sealed = make([]byte, sealedSegmentSize)
+	if err != nil {
+		return err
+	}
+	reader.sealed = make([]byte, SegmentSize+reader.ciphers.overhead())
 	return err
 }
 
@@ -70,9 +74,9 @@ func (reader *Reader) Read(buffer []byte) (int, error) {
 			return 0, io.EOF
 		}
 		isFinal := reader.segmentNumber == reader.segmentCount-1
-		sealedLength := int64(sealedSegmentSize)
+		sealedLength := int64(len(reader.sealed))
 		if isFinal {
-			sealedLength = reader.plaintextSize - int64(reader.segmentNumber)*SegmentSize + SegmentOverhead
+			sealedLength = reader.plaintextSize - int64(reader.segmentNumber)*SegmentSize + reader.ciphers.overhead()
 		}
 		sealedSegment := reader.sealed[:sealedLength]
 		if _, err := io.ReadFull(reader.source, sealedSegment); err != nil {

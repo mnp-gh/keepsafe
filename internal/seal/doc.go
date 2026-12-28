@@ -17,6 +17,12 @@
 // per layer, from independent roots; format 1 derived both layer keys from a
 // single caller key and is still read (see Keys).
 //
+// Cipher suite 2, for secure Compartments (#250), adds a third layer from a
+// third family, the Keccak sponge, under its own 512-bit key: inside to
+// outside, Keccak, XChaCha20-Poly1305, AES-256-GCM. The Keccak layer XORs a
+// cSHAKE256 keystream and appends an HMAC-SHA3-512 tag, so a segment carries
+// 96 bytes of tags instead of 32 (see Overhead).
+//
 // Every segment is also bound (as authenticated "associated data") to the
 // header, to whether it is the final segment, and to a caller-supplied Context
 // naming what the object is. As a result an object refuses to open if any

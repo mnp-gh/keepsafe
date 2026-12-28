@@ -13,12 +13,12 @@ type Segments struct {
 	ciphers *segmentCiphers
 }
 
-// NewHeader returns a fresh header in format for an object Segments will
-// seal.
-func NewHeader(format uint8, epoch uint32) []byte {
+// NewHeader returns a fresh header in format and suite for an object
+// Segments will seal.
+func NewHeader(format, suite uint8, epoch uint32) []byte {
 	var salt [saltSize]byte
 	rand.Read(salt[:])
-	return newHeader(format, epoch, salt).bytes()
+	return newHeader(format, suite, epoch, salt).bytes()
 }
 
 // NewSegments prepares to seal or open the segments of the object that
@@ -59,7 +59,7 @@ func (segments *Segments) Seal(first uint64, plaintext []byte, final bool) ([]by
 func (segments *Segments) Open(first uint64, sealed []byte, final bool) ([]byte, error) {
 	var plaintext []byte
 	for number := first; len(sealed) > 0; number++ {
-		take := min(sealedSegmentSize, len(sealed))
+		take := min(int(SegmentSize+segments.ciphers.overhead()), len(sealed))
 		opened, err := segments.ciphers.decrypt(sealed[:take], number, final && take == len(sealed))
 		if err != nil {
 			return nil, err

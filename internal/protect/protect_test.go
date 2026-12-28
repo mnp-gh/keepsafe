@@ -93,7 +93,7 @@ func TestFormat2StillOpens(t *testing.T) {
 		}
 	}
 
-	old := append(bytes.Clone(header[:prefixSize]), seal.NewHeader(seal.FormatV1, 0)...)
+	old := append(bytes.Clone(header[:prefixSize]), seal.NewHeader(seal.FormatV1, seal.SuiteAESGCMXChaCha, 0)...)
 	old[4] = 2
 	oldKey, _ := Key("correct horse battery", old)
 	segments, err := seal.NewSegments(seal.Keys{V1: oldKey}, old[prefixSize:], context)

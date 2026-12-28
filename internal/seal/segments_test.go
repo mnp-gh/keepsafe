@@ -12,7 +12,7 @@ func TestSegmentsMatchWriter(t *testing.T) {
 	context := Context("test")
 	plaintext := bytes.Repeat([]byte("segments "), 3*SegmentSize/9+100)
 
-	header := NewHeader(FormatV2, 0)
+	header := NewHeader(FormatV2, SuiteAESGCMXChaCha, 0)
 	var written bytes.Buffer
 	writer, err := newWriter(&written, key, 0, context, bytes.NewReader(header[HeaderSize-saltSize:]))
 	if err != nil {

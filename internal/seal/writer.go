@@ -28,7 +28,7 @@ func newWriter(destination io.Writer, keys Keys, epoch uint32, context []byte, s
 	if _, err := io.ReadFull(saltSource, salt[:]); err != nil {
 		return nil, err
 	}
-	header := newHeader(keys.format(), epoch, salt)
+	header := newHeader(keys.format(), keys.suite(), epoch, salt)
 
 	ciphers, err := newSegmentCiphers(keys, header, context)
 	if err != nil {
