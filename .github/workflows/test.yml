@@ -11,6 +11,13 @@ on:
 permissions:
   contents: read
 
+# A newer push to main cancels the older run, so the last image pushed as
+# :main is the newest commit's. Per run, not per job: an older run can reach
+# the image job after a newer one (#285 hit this).
+concurrency:
+  group: ${{ github.event_name == 'push' && 'main' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
 jobs:
   go:
     runs-on: ubuntu-latest
