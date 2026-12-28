@@ -6,7 +6,10 @@
 // A Compartment's Journal Store holds, besides its Journal, a header "h"
 // sealed under the Master Key, naming the Compartment's ID and its Content
 // Store, and its name "n" sealed the same way (ADR-0015); the Stores' titles
-// are random. The drive's own Journal never mentions a Compartment; a
+// are random. A secure Compartment (#300) says so in "h", which stays under
+// A and B so it is found without Master Key C; its name and everything else
+// it stores is sealed in suite 2, under C too, so it stays Closed until C is
+// given. The drive's own Journal never mentions a Compartment; a
 // rebuild finds them by opening the headers of every Store.
 package compartment
 
@@ -52,7 +55,21 @@ var ErrOwned = errors.New("compartment: already handed to another Guest")
 // header is the plaintext of "h". Its JSON form is part of the stored format.
 type header struct {
 	ID      string `json:"id"`
-	Content string `json:"content"` // the Content Store's ID
+	Content string `json:"content"`          // the Content Store's ID
+	Secure  bool   `json:"secure,omitempty"` // sealed in suite 2, under Master Key C too
+}
+
+// ErrNeedsC means a secure Compartment was to be made or opened without
+// Master Key C.
+var ErrNeedsC = errors.New("compartment: a secure Compartment needs Master Key C")
+
+// Closed is a secure Compartment found without Master Key C: its header
+// read, nothing else.
+type Closed struct {
+	ID                         string
+	header                     header
+	contentInfo, journalInfo   storage.StoreInfo
+	contentStore, journalStore storage.Store
 }
 
 var headerContext = seal.Context("compartment-header")
@@ -86,7 +103,15 @@ type Compartment struct {
 	journal   storage.Store        // its Journal Store, which also holds "h" and "n"
 	state     *state
 	failed    chan struct{} // signalled on any Store error
+	closed    Closed        // what Close gives back, for a secure Compartment
 }
+
+// Secure says it is sealed under Master Key C too.
+func (compartment *Compartment) Secure() bool { return compartment.closed.header.Secure }
+
+// Closed is what is known of a secure Compartment once its keys are gone,
+// for opening it again with OpenClosed.
+func (compartment *Compartment) Closed() Closed { return compartment.closed }
 
 // ContentStore is its Content Store's ID.
 func (compartment *Compartment) ContentStore() string { return compartment.content }
@@ -105,7 +130,11 @@ func (compartment *Compartment) Stores() (content, journal storage.StoreInfo) {
 
 // Create makes a Compartment named name, shared with nobody yet. Its Stores
 // get a random title, the same one for both, so a Keeper can still pair them.
-func Create(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, local Local, name string) (*Compartment, error) {
+// A secure one takes key with Master Key C; an ordinary one, key without.
+func Create(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, local Local, name string, secure bool) (*Compartment, error) {
+	if secure != key.Three() {
+		return nil, ErrNeedsC
+	}
 	token := make([]byte, 8)
 	rand.Read(token)
 	title := hex.EncodeToString(token)
@@ -117,24 +146,24 @@ func Create(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, l
 	if err != nil {
 		return nil, err // the Content Store has no header, so it is never mistaken for a Compartment
 	}
-	h := header{ID: rand.Text(), Content: contentInfo.ID}
+	h := header{ID: rand.Text(), Content: contentInfo.ID, Secure: secure}
 	plaintext, err := json.Marshal(h)
 	if err != nil {
 		return nil, err
 	}
 	// The name goes first, so a header is never found without it.
-	if err := put(ctx, journalStore, key, nameName, nameContext(h.ID), []byte(name)); err != nil {
+	if err := put(ctx, journalStore, key.CompartmentNameKeys(), nameName, nameContext(h.ID), []byte(name)); err != nil {
 		return nil, err
 	}
-	if err := put(ctx, journalStore, key, headerName, headerContext, plaintext); err != nil {
+	if err := put(ctx, journalStore, key.CompartmentHeaderKeys(), headerName, headerContext, plaintext); err != nil {
 		return nil, err
 	}
-	return open(ctx, key, local, h, name, contentInfo, journalInfo, contentStore, journalStore)
+	return open(ctx, key, local, Closed{h.ID, h, contentInfo, journalInfo, contentStore, journalStore}, name)
 }
 
-// put seals plaintext under the header key and stores it as object.
-func put(ctx context.Context, store storage.Store, key keys.MasterKeys, object string, context, plaintext []byte) error {
-	sealed, err := seal.Seal(key.CompartmentHeaderKeys(), keys.Epoch, context, plaintext)
+// put seals plaintext under sealKeys and stores it as object.
+func put(ctx context.Context, store storage.Store, sealKeys seal.Keys, object string, context, plaintext []byte) error {
+	sealed, err := seal.Seal(sealKeys, keys.Epoch, context, plaintext)
 	if err != nil {
 		return err
 	}
@@ -142,34 +171,40 @@ func put(ctx context.Context, store storage.Store, key keys.MasterKeys, object s
 	return err
 }
 
-// Find opens every Compartment in the Storage Backend, skipping the drive's
-// own Stores. A Compartment that can't be opened is logged and left out.
-func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, local Local) ([]*Compartment, error) {
+// Find opens every Compartment in the Storage Backend under the drive's
+// key, skipping the drive's own Stores, and returns the secure ones Closed.
+// A Compartment that can't be opened is logged and left out.
+func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, local Local) ([]*Compartment, []Closed, error) {
 	infos, err := sharing.Stores(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	byID := map[string]storage.StoreInfo{}
 	for _, info := range infos {
 		byID[info.ID] = info
 	}
 	var found []*Compartment
+	var closed []Closed
 	for _, info := range infos {
 		if info.Title == key.ContentStoreName() || info.Title == key.JournalStoreName() {
 			continue
 		}
 		journalStore, err := sharing.Open(ctx, info.ID)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		h, named, ok, err := readHeader(ctx, journalStore, key)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !ok {
 			continue // a Content Store, or not Keepsafe's
 		}
 		contentStore, err := sharing.Open(ctx, h.Content)
+		if err == nil && h.Secure {
+			closed = append(closed, Closed{h.ID, h, byID[h.Content], info, contentStore, journalStore})
+			continue
+		}
 		if err == nil {
 			err = named.err
 		}
@@ -178,14 +213,30 @@ func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, loc
 				named.name = byID[h.Content].Title // made before ADR-0015
 			}
 			var opened *Compartment
-			if opened, err = open(ctx, key, local, h, named.name, byID[h.Content], info, contentStore, journalStore); err == nil {
+			if opened, err = open(ctx, key, local, Closed{h.ID, h, byID[h.Content], info, contentStore, journalStore}, named.name); err == nil {
 				found = append(found, opened)
 				continue
 			}
 		}
 		log.Printf("Compartment %q: %v", info.Title, err)
 	}
-	return found, nil
+	return found, closed, nil
+}
+
+// OpenClosed opens a secure Compartment Find left Closed, with key holding
+// Master Key C.
+func OpenClosed(ctx context.Context, key keys.MasterKeys, local Local, closed Closed) (*Compartment, error) {
+	if !key.Three() {
+		return nil, ErrNeedsC
+	}
+	named, err := readName(ctx, closed.journalStore, key, closed.header)
+	if err == nil {
+		err = named.err
+	}
+	if err != nil {
+		return nil, err
+	}
+	return open(ctx, key, local, closed, named.name)
 }
 
 // sealedName is a Compartment's "n": not found in one made before
@@ -221,6 +272,20 @@ func readHeader(ctx context.Context, store storage.Store, key keys.MasterKeys) (
 	if !found {
 		return header{}, sealedName{}, false, nil
 	}
+	if h.Secure {
+		return h, sealedName{}, true, nil // its name waits for C
+	}
+	named, err := readName(ctx, store, key, h)
+	return h, named, err == nil, err
+}
+
+// readName opens the name beside header h, under the name keys: the
+// header's, and C's too for a secure Compartment.
+func readName(ctx context.Context, store storage.Store, key keys.MasterKeys, h header) (sealedName, error) {
+	objects, err := store.List(ctx)
+	if err != nil {
+		return sealedName{}, err
+	}
 	var named sealedName
 	for _, object := range objects {
 		if object.Name != nameName {
@@ -228,9 +293,9 @@ func readHeader(ctx context.Context, store storage.Store, key keys.MasterKeys) (
 		}
 		sealed, err := store.Get(ctx, object.Ref, 0, object.Size)
 		if err != nil {
-			return header{}, sealedName{}, false, err
+			return sealedName{}, err
 		}
-		plaintext, err := seal.OpenBytes(key.CompartmentHeaderKeys(), nameContext(h.ID), sealed)
+		plaintext, err := seal.OpenBytes(key.CompartmentNameKeys(), nameContext(h.ID), sealed)
 		named = sealedName{name: string(plaintext), found: true, err: err}
 		if err == nil {
 			break
@@ -239,10 +304,11 @@ func readHeader(ctx context.Context, store storage.Store, key keys.MasterKeys) (
 	if named.err != nil {
 		named.err = fmt.Errorf("its name won't open: %w", named.err)
 	}
-	return h, named, true, nil
+	return named, nil
 }
 
-func open(ctx context.Context, key keys.MasterKeys, local Local, h header, name string, contentInfo, journalInfo storage.StoreInfo, contentStore, journalStore storage.Store) (*Compartment, error) {
+func open(ctx context.Context, key keys.MasterKeys, local Local, closed Closed, name string) (*Compartment, error) {
+	h, contentInfo, journalInfo, contentStore, journalStore := closed.header, closed.contentInfo, closed.journalInfo, closed.contentStore, closed.journalStore
 	staged, err := local.Staging(h.ID)
 	if err != nil {
 		return nil, err
@@ -267,7 +333,7 @@ func open(ctx context.Context, key keys.MasterKeys, local Local, h header, name 
 		return nil, err
 	}
 	return &Compartment{ID: h.ID, Drive: opened, Staging: staged, name: name, content: contentInfo.ID,
-		journalID: journalInfo.ID, stores: [2]storage.StoreInfo{contentInfo, journalInfo}, journal: journalStore, state: s, failed: failed}, nil
+		journalID: journalInfo.ID, stores: [2]storage.StoreInfo{contentInfo, journalInfo}, journal: journalStore, state: s, failed: failed, closed: closed}, nil
 }
 
 // ResealHeader seals "h" and "n" again if either is in an older format than
@@ -297,15 +363,15 @@ func (compartment *Compartment) ResealHeader(ctx context.Context, key keys.Maste
 		return nil
 	}
 	if hasName {
-		if err := put(ctx, compartment.journal, key, nameName, nameContext(compartment.ID), []byte(compartment.name)); err != nil {
+		if err := put(ctx, compartment.journal, key.CompartmentNameKeys(), nameName, nameContext(compartment.ID), []byte(compartment.name)); err != nil {
 			return err
 		}
 	}
-	plaintext, err := json.Marshal(header{ID: compartment.ID, Content: compartment.content})
+	plaintext, err := json.Marshal(compartment.closed.header)
 	if err != nil {
 		return err
 	}
-	if err := put(ctx, compartment.journal, key, headerName, headerContext, plaintext); err != nil {
+	if err := put(ctx, compartment.journal, key.CompartmentHeaderKeys(), headerName, headerContext, plaintext); err != nil {
 		return err
 	}
 	return compartment.journal.Delete(ctx, old...)

@@ -90,10 +90,11 @@ type Vault struct {
 	mirror     string        // "off", "disconnected", "connecting", "up to date", "N behind" or an error
 	resealing  string        // the re-seal into format 2 (#266): "" until it starts, what is left, or "done"
 
-	period       context.Context // this Unlocked period, nil while Locked
-	sharing      storage.Sharing // nil while Locked, or if the Storage Backend can't share
-	compartments []*space        // opened with drive
-	closers      []func()        // Staging to close at Lock, so no Staging key outlives it
+	period       context.Context      // this Unlocked period, nil while Locked
+	sharing      storage.Sharing      // nil while Locked, or if the Storage Backend can't share
+	compartments []*space             // opened with drive
+	closed       []compartment.Closed // the secure Compartments while Master Key C is not given (#300)
+	closers      []func()             // Staging to close at Lock, so no Staging key outlives it
 }
 
 // space is an opened Compartment with its Staging on top and its uploads.
@@ -250,7 +251,7 @@ func (vault *Vault) closeDrive() {
 	}
 	vault.closers = nil
 	vault.drive, vault.files, vault.uploads = nil, nil, nil
-	vault.period, vault.sharing, vault.compartments = nil, nil, nil
+	vault.period, vault.sharing, vault.compartments, vault.closed = nil, nil, nil, nil
 	vault.index = "not loaded"
 	vault.mirror = mirrorOff(vault.newMirror)
 	vault.resealing = ""
@@ -313,8 +314,9 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	}
 	opened, err := drive.Open(ctx, backend, key, stagedVersions)
 	var found []*compartment.Compartment
+	var closed []compartment.Closed
 	if err == nil && sharing != nil {
-		found, err = compartment.Find(ctx, sharing, key, vault.local(key))
+		found, closed, err = compartment.Find(ctx, sharing, key, vault.local(key))
 	}
 	if err != nil {
 		log.Printf("Index: %v", err)
@@ -332,9 +334,10 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	}
 	vault.mu.Lock()
 	if ctx.Err() == nil {
-		vault.sharing, vault.compartments = sharing, spaces
+		vault.sharing, vault.compartments, vault.closed = sharing, spaces, closed
 	}
 	vault.mu.Unlock()
+	vault.openClosed(ctx)   // if phrase C was typed while the drive was opening
 	if vault.cache != nil { // a crash between a Purge and its cache removal leaves nothing behind
 		referenced := map[string]bool{}
 		keep := func(store string, versions []content.Version) {
@@ -472,22 +475,23 @@ func (vault *Vault) dropSpace(each *space) {
 	}
 }
 
-// spaceFiles finds a space's Files: the drive's for "", or a Compartment's.
-func (vault *Vault) spaceFiles(id string) (*files.Files, error) {
+// spaceFiles finds a space's Files: the drive's for "", or a Compartment's,
+// and whether it is a secure Compartment.
+func (vault *Vault) spaceFiles(id string) (*files.Files, bool, error) {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
 	if id == "" {
 		if vault.files == nil {
-			return nil, ErrNotReady
+			return nil, false, ErrNotReady
 		}
-		return vault.files, nil
+		return vault.files, false, nil
 	}
 	for _, each := range vault.compartments {
 		if each.ID == id {
-			return each.files, nil
+			return each.files, each.Secure(), nil
 		}
 	}
-	return nil, ErrNotFound
+	return nil, false, ErrNotFound
 }
 
 // source finds the Content Store a copy comes from.
@@ -654,6 +658,22 @@ func (vault *Vault) setDrive(ctx context.Context, state string, opened *drive.Dr
 	if ctx.Err() == nil {
 		vault.index, vault.drive, vault.files, vault.uploads = state, opened, withStaging, uploads
 	}
+}
+
+// keyFor is the key a session's requests work with: the Master Keys, with
+// Master Key C for a secure Compartment's. Clear it when done.
+func (vault *Vault) keyFor(session opened) (keys.MasterKeys, error) {
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	key := vault.masterKey()
+	if !session.secure {
+		return key, nil
+	}
+	if vault.keyC == nil {
+		key.Clear()
+		return keys.MasterKeys{}, ErrSecureClosed
+	}
+	return key.WithC(keys.MasterKeyC(vault.keyC.Bytes())), nil
 }
 
 // masterKey copies the Master Keys out of pinned memory. Clear the copy when

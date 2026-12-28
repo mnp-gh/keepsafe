@@ -696,7 +696,11 @@ func (files *Files) stored(id journal.EntryID, change func() error) error {
 // Staged as a copy, which Storing completes without decrypting anything.
 // space names from for Source. It returns the new Entry, or "" if id is a
 // file with nothing Stored yet, and the files left out for that reason.
-func (files *Files) Copy(ctx context.Context, from *Files, space string, id, parent journal.EntryID, name string) (journal.EntryID, []journal.EntryID, error) {
+//
+// With reseal, between a secure Compartment and anywhere else (#300), each
+// file is instead decrypted and sealed again for here, in the background:
+// it appears once it is Staged.
+func (files *Files) Copy(ctx context.Context, from *Files, space string, id, parent journal.EntryID, name string, reseal *Reseal) (journal.EntryID, []journal.EntryID, error) {
 	entry, ok := from.Entry(id)
 	if !ok || !entry.Trashed.IsZero() {
 		return "", nil, ErrNotFound
@@ -709,6 +713,15 @@ func (files *Files) Copy(ctx context.Context, from *Files, space string, id, par
 			return "", nil, ErrNotFolder
 		}
 		newest := entry.Versions[len(entry.Versions)-1].Version
+		if reseal != nil {
+			copyID := journal.EntryID(rand.Text())
+			reseal.Run(func(ctx context.Context) {
+				if err := files.copyResealed(ctx, from, reseal, id, newest, copyID, parent, name); err != nil {
+					log.Printf("Copy of %s, sealed again: %v", id, err)
+				}
+			})
+			return copyID, nil, nil
+		}
 		copied := &staging.Copy{From: space}
 		version := staging.Version{Version: newest.Shared(rand.Text()), Entry: journal.EntryID(rand.Text()), New: true, Parent: parent, Name: name, Copy: copied}
 		version.Chunks = slices.Clone(version.Chunks)
@@ -733,13 +746,59 @@ func (files *Files) Copy(ctx context.Context, from *Files, space string, id, par
 	}
 	var leftOut []journal.EntryID
 	for _, child := range children {
-		_, left, err := files.Copy(ctx, from, space, child.ID, folder, child.Name)
+		_, left, err := files.Copy(ctx, from, space, child.ID, folder, child.Name, reseal)
 		if err != nil {
 			return "", nil, err
 		}
 		leftOut = append(leftOut, left...)
 	}
 	return folder, leftOut, nil
+}
+
+// Reseal is how Copy seals again what it copies between spaces sealed
+// differently: Keys gives the source's and this space's keys when a file's
+// turn comes (clear both), and Run runs each file's copy in the background.
+type Reseal struct {
+	Keys func() (from, to keys.MasterKeys, err error)
+	Run  func(func(context.Context))
+}
+
+// resealPiece is how much plaintext a re-sealing Copy reads at a time.
+const resealPiece = 4 << 20
+
+// copyResealed Stages version of Entry id in from as a new file copyID in
+// parent here: read and opened under from's keys, sealed under this
+// space's, as an upload would be.
+func (files *Files) copyResealed(ctx context.Context, from *Files, reseal *Reseal, id journal.EntryID, version content.Version, copyID, parent journal.EntryID, name string) error {
+	fromKey, toKey, err := reseal.Keys()
+	if err != nil {
+		return err
+	}
+	defer fromKey.Clear()
+	defer toKey.Clear()
+	thumbnail, err := from.Thumbnail(ctx, fromKey, id, version.ID)
+	if err != nil {
+		thumbnail = nil // none, or it won't open: the copy goes without
+	}
+	if !files.isFolder(parent) {
+		return ErrNotFolder
+	}
+	upload, err := files.staging.Begin(toKey, staging.Version{Entry: copyID, New: true, Parent: parent, Name: name, Version: content.Version{Protected: version.Protected}}, version.Size, thumbnail)
+	if err != nil {
+		return err
+	}
+	for offset := int64(0); offset < version.Size; offset += resealPiece {
+		plaintext, err := content.ReadFrom(from.Chunks(ctx, version.ID), fromKey, version, offset, min(resealPiece, version.Size-offset))
+		if err == nil {
+			_, err = upload.Write(plaintext)
+		}
+		clear(plaintext)
+		if err != nil {
+			upload.Abort()
+			return err
+		}
+	}
+	return upload.Commit()
 }
 
 // Asking is how uploads here ask for a File Password.

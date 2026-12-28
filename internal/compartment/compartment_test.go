@@ -29,7 +29,7 @@ func TestCreateFindAndHand(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	created, err := Create(ctx, backend, key, here, "Wedding")
+	created, err := Create(ctx, backend, key, here, "Wedding", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,10 +53,10 @@ func TestCreateFindAndHand(t *testing.T) {
 
 	// Another Unlock finds the same Compartment, Guests and all, and skips a
 	// header sealed under another Master Key.
-	if _, err := Create(ctx, backend, keys.NewMasterKeys(), local(t), "Not ours"); err != nil {
+	if _, err := Create(ctx, backend, keys.NewMasterKeys(), local(t), "Not ours", false); err != nil {
 		t.Fatal(err)
 	}
-	found, err := Find(ctx, backend, key, here)
+	found, _, err := Find(ctx, backend, key, here)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestName(t *testing.T) {
 	ctx := context.Background()
 	key := keys.NewMasterKeys()
 	backend := &storagetest.Backend{}
-	created, err := Create(ctx, backend, key, local(t), "Wedding")
+	created, err := Create(ctx, backend, key, local(t), "Wedding", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,13 +107,13 @@ func TestName(t *testing.T) {
 	// A name sealed for another Compartment doesn't open: it is left out.
 	other, _ := seal.Seal(key.CompartmentHeaderKeys(), keys.Epoch, nameContext("other"), []byte("Planted"))
 	replaceName(other)
-	if found, err := Find(ctx, backend, key, local(t)); err != nil || len(found) != 0 {
+	if found, _, err := Find(ctx, backend, key, local(t)); err != nil || len(found) != 0 {
 		t.Fatalf("Find with a foreign name = %v, %v", found, err)
 	}
 
 	// One made before ADR-0015 has no "n" and is named by its title.
 	replaceName(nil)
-	found, err := Find(ctx, backend, key, local(t))
+	found, _, err := Find(ctx, backend, key, local(t))
 	if err != nil || len(found) != 1 || found[0].Name() != content.Title {
 		t.Fatalf("Find without a name = %v, %v", found, err)
 	}
@@ -123,7 +123,7 @@ func TestHandRetriesOnlyWhatIsLeft(t *testing.T) {
 	ctx := context.Background()
 	key := keys.NewMasterKeys()
 	backend := &storagetest.Backend{Password: "2fa"}
-	created, err := Create(ctx, backend, key, local(t), "Album")
+	created, err := Create(ctx, backend, key, local(t), "Album", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestShred(t *testing.T) {
 	here := local(t)
 
 	// Without a Keeper, the Storage Account deletes both channels.
-	unshared, err := Create(ctx, backend, key, here, "Unshared")
+	unshared, err := Create(ctx, backend, key, here, "Unshared", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestShred(t *testing.T) {
 	}
 
 	// With a Keeper, both channels stay, emptied.
-	kept, err := Create(ctx, backend, key, here, "Kept")
+	kept, err := Create(ctx, backend, key, here, "Kept", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestShred(t *testing.T) {
 			t.Errorf("%s holds %d objects", info.Title, len(objects))
 		}
 	}
-	if found, _ := Find(ctx, backend, key, here); len(found) != 0 {
+	if found, _, _ := Find(ctx, backend, key, here); len(found) != 0 {
 		t.Errorf("found after a Shred: %v", found)
 	}
 }
@@ -213,7 +213,7 @@ func TestAShredInTheStorageBackendIsNoticed(t *testing.T) {
 	key := keys.NewMasterKeys()
 	backend := &storagetest.Backend{Password: "2fa"}
 	here := local(t)
-	opened, err := Create(ctx, backend, key, here, "Album")
+	opened, err := Create(ctx, backend, key, here, "Album", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestAShredInTheStorageBackendIsNoticed(t *testing.T) {
 	}
 
 	// A later Unlock finds nothing, and cleans up what is left.
-	found, err := Find(ctx, backend, key, here)
+	found, _, err := Find(ctx, backend, key, here)
 	if err != nil || len(found) != 0 {
 		t.Fatalf("Find = %v, %v", found, err)
 	}
