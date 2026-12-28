@@ -121,6 +121,10 @@ func (cfg Config) KeyCheckPath() string { return filepath.Join(cfg.DataDir, "key
 func (cfg Config) KeyCheckAPath() string { return filepath.Join(cfg.DataDir, "key-check-a") }
 func (cfg Config) KeyCheckBPath() string { return filepath.Join(cfg.DataDir, "key-check-b") }
 
+// KeyCheckCPath is where the key check for Master Key C is left when the
+// drive gets its first secure Compartment (#299).
+func (cfg Config) KeyCheckCPath() string { return filepath.Join(cfg.DataDir, "key-check-c") }
+
 // UnlockKeyPath is where `keepsafe init` leaves the Unlock Key, unsealed
 // (ADR-0008).
 func (cfg Config) UnlockKeyPath() string { return filepath.Join(cfg.DataDir, "unlock-key") }

@@ -158,3 +158,30 @@ func TestMeasureSegmentsSuiteKeccak(t *testing.T) {
 		t.Fatalf("too short: %v", err)
 	}
 }
+
+func TestSealKeccak(t *testing.T) {
+	key, context := keccakKey.Keccak, Context("key-check")
+	sealed, err := SealKeccak(key, context, []byte("check"))
+	if err != nil || len(sealed) != len("check")+KeccakWrapSize {
+		t.Fatalf("SealKeccak: %d bytes, %v", len(sealed), err)
+	}
+	if got, err := OpenKeccak(key, context, sealed); err != nil || string(got) != "check" {
+		t.Fatalf("OpenKeccak: %q, %v", got, err)
+	}
+	if again, _ := SealKeccak(key, context, []byte("check")); bytes.Equal(again, sealed) {
+		t.Fatal("no fresh salt")
+	}
+	tampered := bytes.Clone(sealed)
+	tampered[3] ^= 1 // in the salt
+	for name, attempt := range map[string]func() ([]byte, error){
+		"another key":     func() ([]byte, error) { return OpenKeccak(bytes.Repeat([]byte{1}, KeccakKeySize), context, sealed) },
+		"another Context": func() ([]byte, error) { return OpenKeccak(key, Context("other"), sealed) },
+		"another salt":    func() ([]byte, error) { return OpenKeccak(key, context, tampered) },
+		"too short":       func() ([]byte, error) { return OpenKeccak(key, context, sealed[:KeccakWrapSize-1]) },
+		"a short key":     func() ([]byte, error) { return OpenKeccak(key[:KeySize], context, sealed) },
+	} {
+		if _, err := attempt(); err == nil {
+			t.Errorf("%s: opened", name)
+		}
+	}
+}

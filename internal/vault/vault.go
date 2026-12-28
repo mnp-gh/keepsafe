@@ -62,6 +62,7 @@ type Vault struct {
 	newStaging      func(key keys.MasterKeys, compartment string) (*staging.Staging, error)
 	compartmentsDir string
 	writeKeyChecks  func(keys.KeyChecks) error
+	writeKeyCheckC  func([]byte) error
 	passkeyPath     string
 	shredInterval   time.Duration
 	resealPause     time.Duration
@@ -76,6 +77,8 @@ type Vault struct {
 	seed      *guard.Secret  // the transport key pairs' seeds, one or A's then B's, nil while Locked (#204, #247)
 	sessions  *session.Store // browser sessions, nil while Locked
 	keyB      *guard.Secret  // a new Master Key B waiting to be confirmed (#265), or nil
+	newKeyC   *guard.Secret  // a new Master Key C waiting to be confirmed (#299), or nil
+	keyC      *guard.Secret  // Master Key C while the secure Compartments are open, else nil
 	failures  map[string]*failure
 
 	disconnect func()        // ends the Storage Backend connection, nil while Locked
@@ -123,6 +126,9 @@ type Config struct {
 	// WriteKeyChecks saves the key checks when a drive gets Master Key B
 	// (#265): key-check-a, then key-check-b, which makes it two-root.
 	WriteKeyChecks func(keys.KeyChecks) error
+	// WriteKeyCheckC saves key-check-c when the drive gets Master Key C
+	// (#299).
+	WriteKeyCheckC func([]byte) error
 	// UnlockPasskeyPath is where the passkey-sealed Recovery Phrase is kept
 	// (ADR-0013).
 	UnlockPasskeyPath string
@@ -143,6 +149,7 @@ func New(config Config) *Vault {
 		newStaging:      config.NewStaging,
 		compartmentsDir: config.CompartmentsDir,
 		writeKeyChecks:  config.WriteKeyChecks,
+		writeKeyCheckC:  config.WriteKeyCheckC,
 		passkeyPath:     config.UnlockPasskeyPath,
 		shredInterval:   shredInterval,
 		resealPause:     resealPause,
@@ -173,12 +180,13 @@ type Status struct {
 	Stuck   int    // Staged Versions Storing has set aside, drive and Compartments (#199)
 	Phrases int    // how many Recovery Phrases Unlock takes: 2, or 1 until migrated (#246)
 	Reseal  string // the re-seal into format 2 on a migrated drive (#266), "" until it starts
+	Secure  string // the secure Compartments: "open", "closed", or "" with no Master Key C (#299)
 }
 
 func (vault *Vault) Status() Status {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
-	status := Status{Locked: vault.key == nil, Phrases: vault.keyChecks.Phrases(), Storage: vault.connection, Index: vault.index, Mirror: vault.mirror, Reseal: vault.resealing}
+	status := Status{Locked: vault.key == nil, Phrases: vault.keyChecks.Phrases(), Storage: vault.connection, Index: vault.index, Mirror: vault.mirror, Reseal: vault.resealing, Secure: vault.secureState()}
 	if vault.files != nil {
 		status.Stuck = vault.files.Stuck()
 	}
@@ -221,6 +229,11 @@ func (vault *Vault) Lock() {
 		vault.keyB.Destroy()
 		vault.keyB = nil
 	}
+	if vault.newKeyC != nil {
+		vault.newKeyC.Destroy()
+		vault.newKeyC = nil
+	}
+	vault.closeSecure()
 	vault.closeDrive()
 }
 
