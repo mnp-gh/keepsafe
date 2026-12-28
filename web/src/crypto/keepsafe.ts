@@ -130,6 +130,24 @@ export class KeepsafeCrypto {
   }
 
   /**
+   * Starts a phrase C handoff (#250) with both transport keys: what to send
+   * as POST /key-c's handoff, and the keys to open the new phrase C with.
+   */
+  newPhraseCHandoff(transportKeys: Uint8Array, identity: string): Promise<{ handoff: Uint8Array<ArrayBuffer>; keys: Uint8Array<ArrayBuffer> }> {
+    return this.call("newPhraseCHandoff", transportKeys, identity);
+  }
+
+  /** Opens the new phrase C that POST /key-c sent, under newPhraseCHandoff's keys. */
+  openPhraseC(keys: Uint8Array, identity: string, sealed: Uint8Array): Promise<string> {
+    return this.call("openPhraseC", keys, identity, sealed);
+  }
+
+  /** Seals phrase C, as the Owner typed it, for POST /secure/open. */
+  wrapPhraseC(transportKeys: Uint8Array, phrase: string, identity: string): Promise<Uint8Array<ArrayBuffer>> {
+    return this.call("wrapPhraseC", transportKeys, phrase, identity);
+  }
+
+  /**
    * Reads file in Upload Parts from fromOffset, sealing each for its upload
    * and offset. One Part is in memory at a time. Pass the offset the Gateway
    * last accepted to resume, even in a new session.

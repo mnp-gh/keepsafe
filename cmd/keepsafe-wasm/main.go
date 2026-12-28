@@ -10,11 +10,13 @@
 package main
 
 import (
+	"errors"
 	"syscall/js"
 
 	"keepsafe/internal/keys"
 	"keepsafe/internal/passkey"
 	"keepsafe/internal/protect"
+	"keepsafe/internal/seal"
 	"keepsafe/internal/transport"
 )
 
@@ -32,6 +34,28 @@ func main() {
 		}),
 		"wrapRecoveryPhrase": fn(func(args []js.Value) (any, error) {
 			return transport.WrapRecoveryPhrases(bytes(args[0]), args[1].String(), args[2].String())
+		}),
+		"newPhraseCHandoff": fn(func(args []js.Value) (any, error) {
+			encs, sealKeys, err := transport.NewPhraseCHandoff(bytes(args[0]), args[1].String())
+			if err != nil {
+				return nil, err
+			}
+			defer sealKeys.Clear()
+			joined := append(append(append([]byte(nil), sealKeys.AES...), sealKeys.XChaCha...), sealKeys.Keccak...)
+			return map[string]any{"handoff": array(encs), "keys": array(joined)}, nil
+		}),
+		"openPhraseC": fn(func(args []js.Value) (any, error) {
+			joined := bytes(args[0])
+			if len(joined) != 2*seal.KeySize+seal.KeccakKeySize {
+				return nil, errors.New("keepsafe: phrase C keys of the wrong size")
+			}
+			sealKeys := seal.Keys{AES: joined[:seal.KeySize], XChaCha: joined[seal.KeySize : 2*seal.KeySize], Keccak: joined[2*seal.KeySize:]}
+			defer sealKeys.Clear()
+			phrase, err := transport.OpenPhraseC(sealKeys, args[1].String(), transport.Download, bytes(args[2]))
+			return string(phrase), err
+		}),
+		"wrapPhraseC": fn(func(args []js.Value) (any, error) {
+			return transport.WrapPhraseC(bytes(args[0]), []byte(args[1].String()), args[2].String())
 		}),
 		"protectHeader": fn(func(args []js.Value) (any, error) {
 			return protect.NewHeader(), nil
