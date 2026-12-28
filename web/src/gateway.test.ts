@@ -130,7 +130,8 @@ describe("Session", () => {
     expect(progress).toEqual([file.length]);
   });
 
-  it("reads back any range of a protected upload, remembering its File Password", async () => {
+  for (const secure of [false, true])
+  it(`reads back any range of a protected upload, remembering its File Password${secure ? ", in suite 2" : ""}`, async () => {
     const file = new Uint8Array(UPLOAD_PART_SIZE + 100_000).map((_, i) => (i * 13) % 251);
     let stored = new Uint8Array();
     const fake = gateway((method, path, body, headers) => {
@@ -148,7 +149,7 @@ describe("Session", () => {
     });
     const session = newSession();
     await session.open();
-    const protection = await protect(session, "a long File Password");
+    const protection = await protect(session, "a long File Password", secure);
     await session.upload(new Blob([file]), { parent: "", name: "a.bin", size: 0, on_clash: "", protected: true }, () => {}, protection);
 
     const version = { entry: "e1", version: "v1", size: stored.length };

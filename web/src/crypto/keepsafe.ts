@@ -12,9 +12,17 @@ export const UPLOAD_PART_SIZE = 16 << 20;
 /** The File Password header and the seal header after it. */
 export const PROTECT_HEADER_SIZE = 30 + 22;
 const SEGMENT_SIZE = 64 << 10;
-const SEALED_SEGMENT_SIZE = SEGMENT_SIZE + 32;
+/** Where the seal header's suite byte is: after the 30-byte File Password prefix and the seal format. */
+const SUITE_AT = 31;
+/**
+ * The bytes each 64 KiB segment of a protected file gains, from its header:
+ * 32, or 96 for one made in a secure Compartment (seal suite 2, #250).
+ */
+export const overheadOf = (header: Uint8Array) => (header[SUITE_AT] === 2 ? 96 : 32);
+/** The overhead to assume with no header to hand, for a size shown rounded: within 0.1%. */
+const SHOWN_OVERHEAD = 32;
 /** Protected bytes per Upload Part's worth of plaintext. */
-const PROTECTED_BLOCK_SIZE = (UPLOAD_PART_SIZE / SEGMENT_SIZE) * SEALED_SEGMENT_SIZE;
+const protectedBlockSize = (overhead: number) => (UPLOAD_PART_SIZE / SEGMENT_SIZE) * (SEGMENT_SIZE + overhead);
 /** The shortest File Password, in characters. */
 export const MIN_FILE_PASSWORD = 8;
 
@@ -33,22 +41,23 @@ export function generateFilePassword(): string {
   return chars.join("").match(/.{4}/g)!.join("-");
 }
 
-/** How long a protected file of plaintext bytes is. */
-export function protectedSize(plaintext: number): number {
-  return PROTECT_HEADER_SIZE + plaintext + Math.max(1, Math.ceil(plaintext / SEGMENT_SIZE)) * 32;
+/** How long a protected file of plaintext bytes is, with overheadOf its header. */
+export function protectedSize(plaintext: number, overhead: number): number {
+  return PROTECT_HEADER_SIZE + plaintext + Math.max(1, Math.ceil(plaintext / SEGMENT_SIZE)) * overhead;
 }
 
 /**
  * The protected bytes to fetch for plaintext [start, end) of a file of
  * size plaintext bytes, and where the plaintext starts in what they open to.
  */
-export function protectedRange(start: number, end: number, size: number) {
+export function protectedRange(start: number, end: number, size: number, overhead: number) {
+  const sealedSegment = SEGMENT_SIZE + overhead;
   const first = Math.floor(start / SEGMENT_SIZE);
   const last = Math.max(first, Math.ceil(Math.min(end, size) / SEGMENT_SIZE) - 1);
   const segments = Math.max(1, Math.ceil(size / SEGMENT_SIZE));
   return {
-    from: PROTECT_HEADER_SIZE + first * SEALED_SEGMENT_SIZE,
-    to: Math.min(protectedSize(size), PROTECT_HEADER_SIZE + (last + 1) * SEALED_SEGMENT_SIZE), // exclusive
+    from: PROTECT_HEADER_SIZE + first * sealedSegment,
+    to: Math.min(protectedSize(size, overhead), PROTECT_HEADER_SIZE + (last + 1) * sealedSegment), // exclusive
     firstSegment: first,
     final: last === segments - 1,
     skip: start - first * SEGMENT_SIZE,
@@ -64,10 +73,13 @@ export interface Source {
   slice(start: number, end: number): { arrayBuffer(): Promise<ArrayBuffer> };
 }
 
-/** How much plaintext a protected file of protectedBytes holds. */
-export function plaintextSize(protectedBytes: number): number {
+/**
+ * How much plaintext a protected file of protectedBytes holds, with
+ * overheadOf its header; without one, near enough to show rounded.
+ */
+export function plaintextSize(protectedBytes: number, overhead = SHOWN_OVERHEAD): number {
   const body = protectedBytes - PROTECT_HEADER_SIZE;
-  return body - Math.max(1, Math.ceil(body / SEALED_SEGMENT_SIZE)) * 32;
+  return body - Math.max(1, Math.ceil(body / (SEGMENT_SIZE + overhead))) * overhead;
 }
 
 export interface UploadPart {
@@ -159,9 +171,9 @@ export class KeepsafeCrypto {
     }
   }
 
-  /** A fresh File Password header for a file about to be protected. */
-  newProtectedHeader(): Promise<Uint8Array<ArrayBuffer>> {
-    return this.call("protectHeader");
+  /** A fresh File Password header for a file about to be protected; secure for one in a secure Compartment. */
+  newProtectedHeader(secure = false): Promise<Uint8Array<ArrayBuffer>> {
+    return this.call("protectHeader", secure);
   }
 
   /** Derives a protected file's key from its File Password (Argon2id, then scrypt for format 2; slow on purpose). */
@@ -177,13 +189,14 @@ export class KeepsafeCrypto {
    */
   async *sealProtectedParts(sessionSecret: Uint8Array, uploadID: string, file: Source, key: Uint8Array, header: Uint8Array, fromOffset = 0): AsyncGenerator<UploadPart> {
     const blocks = Math.max(1, Math.ceil(file.size / UPLOAD_PART_SIZE));
-    const firstBlock = fromOffset === 0 ? 0 : (fromOffset - PROTECT_HEADER_SIZE) / PROTECTED_BLOCK_SIZE;
+    const blockSize = protectedBlockSize(overheadOf(header));
+    const firstBlock = fromOffset === 0 ? 0 : (fromOffset - PROTECT_HEADER_SIZE) / blockSize;
     if (!Number.isInteger(firstBlock)) throw new Error("keepsafe: an offset between protected Parts");
     for (let block = firstBlock; block < blocks; block++) {
       const plaintext = new Uint8Array(await file.slice(block * UPLOAD_PART_SIZE, (block + 1) * UPLOAD_PART_SIZE).arrayBuffer());
       const sealed = await this.call("protectSeal", key, header, (block * UPLOAD_PART_SIZE) / SEGMENT_SIZE, plaintext, block === blocks - 1);
       const part = block === 0 ? concat(header, sealed) : sealed;
-      const offset = block === 0 ? 0 : PROTECT_HEADER_SIZE + block * PROTECTED_BLOCK_SIZE;
+      const offset = block === 0 ? 0 : PROTECT_HEADER_SIZE + block * blockSize;
       yield { offset, sealed: await this.call("sealUploadPart", sessionSecret, uploadID, offset, part) };
     }
   }

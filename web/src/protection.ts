@@ -1,10 +1,11 @@
 // Reading a Version's plaintext by range, through its File Password layer if
 // it has one, and the File Passwords entered this session. They live in
 // this module's memory only, never in browser storage, and go with the tab.
-import { PROTECT_HEADER_SIZE, plaintextSize, protectedRange, type Source } from "./crypto/keepsafe";
+import { PROTECT_HEADER_SIZE, overheadOf, plaintextSize, protectedRange, type Source } from "./crypto/keepsafe";
 import type { Protection, Session } from "./gateway";
 
-const SEALED_SEGMENT_SIZE = (64 << 10) + 32;
+/** A protected file's first sealed segment, in either suite: 64 KiB and at most 96 bytes. */
+const FIRST_SEGMENT_MAX = (64 << 10) + 96;
 
 /** File Passwords that opened a file this session, tried first on the next one. */
 const remembered: string[] = [];
@@ -31,14 +32,15 @@ async function readStored(session: Session, stored: Stored, start: number, end: 
 /** The Version's plaintext, as a Source that reads any range of it. */
 export function plaintext(session: Session, stored: Stored, protection?: Protection): Source {
   if (!protection) return { size: stored.size, slice: (start, end) => ({ arrayBuffer: async () => (await readStored(session, stored, start, end)).buffer }) };
-  const size = plaintextSize(stored.size);
+  const overhead = overheadOf(protection.header);
+  const size = plaintextSize(stored.size, overhead);
   return {
     size,
     slice: (start, end) => ({
       arrayBuffer: async () => {
         end = Math.min(end, size);
         if (end <= start) return new ArrayBuffer(0);
-        const range = protectedRange(start, end, size);
+        const range = protectedRange(start, end, size, overhead);
         const sealed = await readStored(session, stored, range.from, range.to);
         const opened = await session.crypto.openProtected(protection.key, protection.header, range.firstSegment, sealed, range.final);
         return opened.slice(range.skip, range.skip + end - start).buffer;
@@ -64,10 +66,11 @@ async function tryPassword(session: Session, password: string, header: Uint8Arra
  * answers null to give up.
  */
 export async function unlockFile(session: Session, stored: Stored, ask: (wrong: boolean) => Promise<string | null>): Promise<Protection | null> {
-  const start = await readStored(session, stored, 0, Math.min(stored.size, PROTECT_HEADER_SIZE + SEALED_SEGMENT_SIZE));
+  const start = await readStored(session, stored, 0, Math.min(stored.size, PROTECT_HEADER_SIZE + FIRST_SEGMENT_MAX));
   const header = start.slice(0, PROTECT_HEADER_SIZE);
-  const first = start.slice(PROTECT_HEADER_SIZE);
-  const final = stored.size <= PROTECT_HEADER_SIZE + SEALED_SEGMENT_SIZE;
+  const sealedSegment = (64 << 10) + overheadOf(header);
+  const first = start.slice(PROTECT_HEADER_SIZE, PROTECT_HEADER_SIZE + sealedSegment);
+  const final = stored.size <= PROTECT_HEADER_SIZE + sealedSegment;
   for (const password of remembered) {
     const protection = await tryPassword(session, password, header, first, final);
     if (protection) return protection;
@@ -87,9 +90,9 @@ export function remember(password: string) {
   if (!remembered.includes(password)) remembered.push(password);
 }
 
-/** A new File Password's protection for a file about to be uploaded. */
-export async function protect(session: Session, password: string): Promise<Protection> {
-  const header = await session.crypto.newProtectedHeader();
+/** A new File Password's protection for a file about to be uploaded; secure in a secure Compartment (#250). */
+export async function protect(session: Session, password: string, secure: boolean): Promise<Protection> {
+  const header = await session.crypto.newProtectedHeader(secure);
   const protection = { header, key: await session.crypto.protectedKey(password, header) };
   remember(password);
   return protection;

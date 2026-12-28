@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"keepsafe/internal/auth"
+	"keepsafe/internal/protect"
 	"keepsafe/internal/seal"
 	"keepsafe/internal/transport"
 	"keepsafe/internal/vault"
@@ -30,8 +31,9 @@ const (
 )
 
 // maxPart is the largest sealed Upload Part taken: a whole Part as the
-// browser seals it.
-var maxPart = seal.SealedSize(transport.UploadPartSize)
+// browser seals it. The largest is a protected file's first Part, its File
+// Password header then a Part's plaintext sealed in suite 2 (#250).
+var maxPart = seal.SealedSize(protect.HeaderSize + seal.SealedSizeIn(seal.SuiteKeccak, transport.UploadPartSize) - seal.HeaderSize)
 
 // Uploads is what the upload handlers need.
 type Uploads interface {

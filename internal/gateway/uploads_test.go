@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"keepsafe/internal/protect"
+	"keepsafe/internal/seal"
+	"keepsafe/internal/transport"
 	"keepsafe/internal/vault"
 )
 
@@ -102,6 +105,30 @@ func TestUploadStatuses(t *testing.T) {
 		rec := serve(Handler(&fakeVault{uploadErr: err}, app), uploadRequest("POST", "/uploads", "x", nil))
 		if rec.Code != want {
 			t.Errorf("%v: %d, want %d", err, rec.Code, want)
+		}
+	}
+}
+
+// The biggest Part a browser sends is a protected file's first, in a secure
+// Compartment: its File Password header, then a whole Part sealed in suite 2.
+func TestMaxPartTakesTheBiggestProtectedPart(t *testing.T) {
+	for _, suite := range []uint8{seal.SuiteAESGCMXChaCha, seal.SuiteKeccak} {
+		header := protect.NewHeader(suite)
+		key, _ := protect.Key("correct horse battery", header)
+		segments, err := protect.Segments(key, header)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sealed, err := segments.Seal(0, make([]byte, transport.UploadPartSize), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		part, err := transport.SealUploadPart(make([]byte, 64), "u", 0, append(header, sealed...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if int64(len(part)) > maxPart {
+			t.Errorf("suite %d: a first protected Part is %d bytes, over maxPart %d", suite, len(part), maxPart)
 		}
 	}
 }

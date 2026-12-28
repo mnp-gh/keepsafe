@@ -9,6 +9,9 @@
 //	a seal format 2 object (its header, then segments) under two keys split
 //	from scrypt(Argon2id(password, salt), salt) by HKDF, one per layer
 //
+// In a secure Compartment (#250) the seal header says suite 2, and HKDF-
+// SHA3-512 also takes a 512-bit Keccak key from the same password key.
+//
 // The File Password stays one root (#246): splitting the password itself
 // would let each part be guessed alone. Format 2 files, still opened, are
 // the same but sealed in seal format 1 under the key itself. Format 1 files
@@ -24,6 +27,7 @@ import (
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/sha3"
 	"encoding/binary"
 	"errors"
 	"unicode/utf8"
@@ -67,6 +71,7 @@ var (
 
 	aesLabel     = "keepsafe/v2/file-password/aes"
 	xChaChaLabel = "keepsafe/v2/file-password/xchacha"
+	keccakLabel  = "keepsafe/v2/file-password/keccak"
 	context      = seal.Context("file-password")
 
 	ErrShortPassword = errors.New("protect: a File Password needs at least 8 characters")
@@ -74,8 +79,9 @@ var (
 )
 
 // NewHeader returns a fresh header: today's cost, a random salt and a new
-// seal header.
-func NewHeader() []byte {
+// seal header in suite: seal.SuiteKeccak for a file in a secure
+// Compartment, else seal.SuiteAESGCMXChaCha.
+func NewHeader(suite uint8) []byte {
 	header := append([]byte(nil), magic...)
 	header = append(header, format)
 	header = binary.BigEndian.AppendUint32(header, memoryKiB)
@@ -83,7 +89,7 @@ func NewHeader() []byte {
 	salt := make([]byte, saltSize)
 	rand.Read(salt)
 	header = append(header, salt...)
-	return append(header, seal.NewHeader(seal.FormatV2, seal.SuiteAESGCMXChaCha, 0)...)
+	return append(header, seal.NewHeader(seal.FormatV2, suite, 0)...)
 }
 
 // Key derives the key a protected file is sealed under from the File
@@ -136,9 +142,14 @@ func Segments(key, header []byte) (*seal.Segments, error) {
 			return nil, err
 		}
 		keys = seal.Keys{AES: aesKey, XChaCha: xChaChaKey}
+		if header[prefixSize+1] == seal.SuiteKeccak {
+			if keys.Keccak, err = hkdf.Key(sha3.New512, key, nil, keccakLabel, seal.KeccakKeySize); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return seal.NewSegments(keys, header[prefixSize:HeaderSize], context)
 }
 
-// Size is how long a protected file of plaintext bytes is.
-func Size(plaintext int64) int64 { return prefixSize + seal.SealedSize(plaintext) }
+// Size is how long a protected file of plaintext bytes is, in suite.
+func Size(suite uint8, plaintext int64) int64 { return prefixSize + seal.SealedSizeIn(suite, plaintext) }

@@ -7,7 +7,7 @@
 //	peer unwrap-recovery-phrase <private> <identity>      wrapped → phrase
 //	peer send-phrase-c <private> <identity> <phrase>      handoff → sealed phrase C
 //	peer unwrap-phrase-c <private> <identity>             wrapped → phrase C
-//	peer seal-protected <password>                       plaintext → protected file
+//	peer seal-protected <password> [2]                   plaintext → protected file, in seal suite 2 with "2"
 //	peer open-protected <password>                       protected file → plaintext
 //	peer open-upload-part <secret> <upload> <offset>      sealed → plaintext
 //	peer seal-download <secret> <path> <version> <start>  plaintext → sealed
@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	"keepsafe/internal/protect"
+	"keepsafe/internal/seal"
 	"keepsafe/internal/transport"
 )
 
@@ -64,7 +65,11 @@ func main() {
 		out, err = transport.UnwrapPhraseC(privateKeys(args[1]), stdin, args[2])
 		check(err)
 	case "seal-protected":
-		header := protect.NewHeader()
+		suite := uint8(seal.SuiteAESGCMXChaCha)
+		if len(args) > 2 && args[2] == "2" {
+			suite = seal.SuiteKeccak
+		}
+		header := protect.NewHeader(suite)
 		key, err := protect.Key(args[1], header)
 		check(err)
 		segments, err := protect.Segments(key, header)
