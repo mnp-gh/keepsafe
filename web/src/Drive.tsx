@@ -13,6 +13,7 @@ import { Barred, NewCompartment, SharedList, sameEmail, useCompartments } from "
 import { plaintext, protect, unlockFile, type Stored } from "./protection";
 import { makeThumbnail, mediaType, thumbnailURL } from "./thumbnails";
 import { Confirm, Header, Icon, Notices, Seal, Sheet, explain, formatDate, formatSize, useNotice, type IconName } from "./ui";
+import { useWakeLock } from "./wakeLock";
 import { PasskeyOffer } from "./PasskeyUnlock";
 
 type Tab = "drive" | "shared" | "trash" | "more";
@@ -73,9 +74,17 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const [playing, setPlaying] = useState<{ name: string; type: string; source: Source; media: Entry[]; at: number } | null>(null); // media: the folder's, when opened
   const [camera, setCamera] = useState(false);
   const [pending, setPending] = useState<File[] | null>(null); // picked or captured, waiting for the File Password choice
+  const [preparing, setPreparing] = useState(false); // the picker is open: iOS copies every picked item before handing any over
   const picker = useRef<HTMLInputElement>(null);
   const client = useQueryClient();
   const notice = useNotice();
+  useWakeLock(preparing || !!pending || !!upload);
+  useEffect(() => {
+    const input = picker.current!;
+    const cancelled = () => setPreparing(false);
+    input.addEventListener("cancel", cancelled); // React doesn't pass on cancel from an input
+    return () => input.removeEventListener("cancel", cancelled);
+  }, []);
   const tabRef = useRef(tab);
   tabRef.current = tab;
   const browsing = tab === "shared" ? "shared" : "drive";
@@ -399,11 +408,24 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           <Icon name="plus" />
         </button>
       )}
-      <input ref={picker} type="file" multiple hidden onChange={(event) => (event.target.files?.length && setPending([...event.target.files]), (event.target.value = ""))} />
+      <input
+        ref={picker}
+        type="file"
+        accept="*/*" // any type, so iOS hands over originals instead of converting HEIC and compressing video
+        multiple
+        hidden
+        onChange={(event) => (setPreparing(false), event.target.files?.length && setPending([...event.target.files]), (event.target.value = ""))}
+      />
 
       {full && !upload && (
         <section className="upload full" role="status">
           The Gateway is catching up and has no room for new files yet. Try again in a little while.
+        </section>
+      )}
+      {preparing && !upload && (
+        <section className="upload" role="status">
+          <span>Preparing your files…</span>
+          <span className="sweep" />
         </section>
       )}
       {upload && (
@@ -459,7 +481,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
         <AddSheet
           title={`Add to ${folder.name}`}
           onClose={() => setAdding(false)}
-          onUpload={() => (setAdding(false), picker.current!.click())}
+          onUpload={() => (setAdding(false), setPreparing(true), picker.current!.click())}
           onCamera={() => (setAdding(false), setCamera(true))}
           onFolder={(name) =>
             each([{ name }], ["keep_both", "skip"], (item, onClash) => here.call("POST", `/entries/${folder.id}/folders`, { name: item.name, on_clash: onClash }))
