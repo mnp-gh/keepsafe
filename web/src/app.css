@@ -667,6 +667,29 @@ textarea[aria-invalid="true"] {
 .upload progress::-moz-progress-bar {
   background: var(--ink);
 }
+/* No size yet while the picker prepares files: an ink segment crosses the rule instead of filling it. */
+.upload .sweep {
+  grid-column: 1 / -1;
+  height: 2px;
+  overflow: hidden;
+  background: var(--hair);
+}
+.upload .sweep::after {
+  content: "";
+  display: block;
+  width: 30%;
+  height: 100%;
+  background: var(--ink);
+  animation: sweep 1.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
 .notice:empty {
   display: none;
 }
