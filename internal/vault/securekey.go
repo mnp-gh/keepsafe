@@ -1,11 +1,15 @@
 package vault
 
 import (
+	"context"
 	"crypto/hpke"
 	"errors"
 	"fmt"
+	"log"
+	"slices"
 	"strings"
 
+	"keepsafe/internal/compartment"
 	"keepsafe/internal/guard"
 	"keepsafe/internal/keys"
 	"keepsafe/internal/seal"
@@ -19,6 +23,9 @@ var (
 	// ErrNeedsKeyB means a drive not yet migrated asked for Master Key C,
 	// which only a two-root drive can have.
 	ErrNeedsKeyB = errors.New("vault: add Recovery Phrase B before phrase C")
+	// ErrSecureClosed means a secure Compartment was asked for while phrase
+	// C has not been given since the last Unlock, or was closed.
+	ErrSecureClosed = errors.New("vault: the secure Compartments are closed; type phrase C to open them")
 )
 
 // keyCBody carries phrase C between the browser and the Gateway: the
@@ -94,9 +101,13 @@ func (vault *Vault) OpenSecure(request Request) ([]byte, error) {
 		if session.by != "" || session.compartment {
 			return nil, ErrForbidden
 		}
-		return nil, vault.openSecure(request.Email, func(pairs []hpke.PrivateKey) ([]byte, error) {
+		err := vault.openSecure(request.Email, func(pairs []hpke.PrivateKey) ([]byte, error) {
 			return transport.UnwrapPhraseC(pairs, body.Phrase, request.Email)
 		})
+		if err == nil {
+			vault.openClosed(vault.periodNow())
+		}
+		return nil, err
 	})
 }
 
@@ -184,7 +195,11 @@ func typedBack(phrase []string, words map[int]string) bool {
 // OpenSecureLocal is OpenSecure for `keepsafe open-secure`, with the plain
 // phrase C typed on the Gateway host. Clear phrase after.
 func (vault *Vault) OpenSecureLocal(phrase []byte, caller string) error {
-	return vault.openSecure(caller, func([]hpke.PrivateKey) ([]byte, error) { return phrase, nil })
+	err := vault.openSecure(caller, func([]hpke.PrivateKey) ([]byte, error) { return phrase, nil })
+	if err == nil {
+		vault.openClosed(vault.periodNow())
+	}
+	return err
 }
 
 // openSecure checks phrase C against key-check-c and keeps it, so the
@@ -223,13 +238,57 @@ func (vault *Vault) openSecure(caller string, phraseFrom func([]hpke.PrivateKey)
 		return fmt.Errorf("%w: %v", ErrMalformedPhrase, err)
 	}
 	delete(vault.failures, caller)
+	if vault.keyC != nil {
+		return nil // already open
+	}
 	secret, err := guard.NewSecret(keyC[:])
 	if err != nil {
 		return err
 	}
-	vault.closeSecure()
 	vault.keyC = secret
 	return nil
+}
+
+// periodNow is this Unlocked period, or nil while Locked.
+func (vault *Vault) periodNow() context.Context {
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	return vault.period
+}
+
+// openClosed opens the secure Compartments found Closed, once Master Key C
+// is given. One that won't open is logged and stays Closed.
+func (vault *Vault) openClosed(ctx context.Context) {
+	vault.mu.Lock()
+	closed, period := vault.closed, vault.period
+	if vault.keyC == nil || ctx == nil || period != ctx || len(closed) == 0 {
+		vault.mu.Unlock()
+		return
+	}
+	key := vault.masterKey().WithC(keys.MasterKeyC(vault.keyC.Bytes()))
+	vault.closed = nil
+	vault.mu.Unlock()
+	defer key.Clear()
+	var still []compartment.Closed
+	for _, each := range closed {
+		opened, err := compartment.OpenClosed(ctx, key, vault.local(key), each)
+		if err != nil {
+			log.Printf("secure Compartment %s: %v", each.ID, err)
+			still = append(still, each)
+			continue
+		}
+		each := vault.openSpace(ctx, opened) // until Lock, or closeSecure
+		vault.mu.Lock()
+		if vault.period == ctx {
+			vault.compartments = append(vault.compartments, each)
+		}
+		vault.mu.Unlock()
+	}
+	vault.mu.Lock()
+	if vault.period == ctx {
+		vault.closed = append(vault.closed, still...)
+	}
+	vault.mu.Unlock()
 }
 
 // CloseSecureLocal closes the secure Compartments and wipes Master Key C.
@@ -240,12 +299,23 @@ func (vault *Vault) CloseSecureLocal() {
 	vault.closeSecure()
 }
 
-// closeSecure wipes Master Key C. Callers hold mu.
+// closeSecure wipes Master Key C and closes the secure Compartments: their
+// background work and Staging stop, and they are listed Closed again.
+// Callers hold mu.
 func (vault *Vault) closeSecure() {
 	if vault.keyC != nil {
 		vault.keyC.Destroy()
 		vault.keyC = nil
 	}
+	vault.compartments = slices.DeleteFunc(vault.compartments, func(each *space) bool {
+		if !each.Secure() {
+			return false
+		}
+		each.stop()
+		each.Staging.Close()
+		vault.closed = append(vault.closed, each.Closed())
+		return true
+	})
 }
 
 // secureState is what Status says of the secure Compartments: "" on a drive

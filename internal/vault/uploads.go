@@ -57,6 +57,7 @@ type opened struct {
 	by          string // the Guest asking, or empty for the Owner
 	compartment bool   // files is a Compartment's
 	store       string // its Content Store's ID for the read cache; empty for the drive's
+	secure      bool   // files is a secure Compartment's, sealed under Master Key C too
 }
 
 // open checks the session and returns what its request works with: the
@@ -89,7 +90,7 @@ func (vault *Vault) open(request Request) (opened, error) {
 			if !request.Owner && !space.HasGuest(request.Email) {
 				break
 			}
-			session.files, session.uploads, session.compartment, session.store = space.files, space.uploads, true, space.ContentStore()
+			session.files, session.uploads, session.compartment, session.store, session.secure = space.files, space.uploads, true, space.ContentStore(), space.Secure()
 			return session, nil
 		}
 	}
@@ -189,9 +190,10 @@ func (vault *Vault) CreateUpload(request Request) (Created, error) {
 		}
 	}
 
-	vault.mu.Lock()
-	masterKey := vault.masterKey()
-	vault.mu.Unlock()
+	masterKey, err := vault.keyFor(session)
+	if err != nil {
+		return Created{}, err
+	}
 	defer masterKey.Clear()
 	var staged *staging.Upload
 	conflict := false

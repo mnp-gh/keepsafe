@@ -122,7 +122,7 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &tooMany):
 		w.Header().Set("Retry-After", strconv.Itoa(int(tooMany.Wait.Seconds())+1))
 		status = http.StatusTooManyRequests
-	case errors.Is(err, vault.ErrLocked):
+	case errors.Is(err, vault.ErrLocked), errors.Is(err, vault.ErrSecureClosed):
 		status = http.StatusLocked
 	case errors.Is(err, vault.ErrNoSession):
 		status = http.StatusUnauthorized

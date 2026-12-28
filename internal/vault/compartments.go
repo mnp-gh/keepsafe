@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"keepsafe/internal/compartment"
+	"keepsafe/internal/keys"
 	"keepsafe/internal/name"
 	"keepsafe/internal/storage"
 )
@@ -21,7 +22,8 @@ var (
 )
 
 type compartmentBody struct {
-	Name string `json:"name"`
+	Name   string `json:"name"`
+	Secure bool   `json:"secure"` // sealed under Master Key C too, for its whole life (#300)
 }
 
 // guestBody adds a Guest; Telegram and Password are only for a Hand.
@@ -38,6 +40,10 @@ type compartmentItem struct {
 	Size         int64       `json:"size"`             // its files' newest Versions, the Trash left out
 	VersionsSize int64       `json:"versions_size"`    // every Version its files keep
 	Stores       []storeItem `json:"stores,omitempty"` // the Owner's only
+	Secure       bool        `json:"secure,omitempty"`
+	// Closed is a secure Compartment while phrase C is not given: listed to
+	// the Owner only, with no name, Guests or sizes.
+	Closed bool `json:"closed,omitempty"`
 }
 
 // storeItem is one of a Compartment's Stores as the Storage Backend names it.
@@ -54,7 +60,8 @@ type guestItem struct {
 	Telegram string `json:"telegram,omitempty"`
 }
 
-// CreateCompartment makes a Compartment shared with nobody yet.
+// CreateCompartment makes a Compartment shared with nobody yet. A secure
+// one needs Master Key C, given since the last Unlock.
 func (vault *Vault) CreateCompartment(ctx context.Context, request Request) ([]byte, error) {
 	var body compartmentBody
 	return vault.respond(request, &body, func(opened) (any, error) {
@@ -64,6 +71,16 @@ func (vault *Vault) CreateCompartment(ctx context.Context, request Request) ([]b
 		}
 		vault.mu.Lock()
 		sharing, key, period := vault.sharing, vault.masterKey(), vault.period
+		var secureErr error
+		switch {
+		case !body.Secure:
+		case vault.keyChecks.C == nil:
+			secureErr = ErrNoKeyC
+		case vault.keyC == nil:
+			secureErr = ErrSecureClosed
+		default:
+			key = key.WithC(keys.MasterKeyC(vault.keyC.Bytes()))
+		}
 		vault.mu.Unlock()
 		defer key.Clear()
 		switch {
@@ -71,8 +88,10 @@ func (vault *Vault) CreateCompartment(ctx context.Context, request Request) ([]b
 			return nil, ErrLocked
 		case sharing == nil:
 			return nil, errNoSharing
+		case secureErr != nil:
+			return nil, secureErr
 		}
-		created, err := compartment.Create(ctx, sharing, key, vault.local(key), cleaned)
+		created, err := compartment.Create(ctx, sharing, key, vault.local(key), cleaned, body.Secure)
 		if err != nil {
 			return nil, err
 		}
@@ -102,15 +121,20 @@ func (vault *Vault) IsGuest(email string) bool {
 func (vault *Vault) ListCompartments(request Request) ([]byte, error) {
 	return vault.respond(request, nil, func(opened) (any, error) {
 		vault.mu.Lock()
-		list := vault.compartments
+		list, closed := vault.compartments, vault.closed
 		vault.mu.Unlock()
 		items := []compartmentItem{}
+		if request.Owner {
+			for _, each := range closed {
+				items = append(items, compartmentItem{ID: each.ID, Guests: []guestItem{}, Secure: true, Closed: true})
+			}
+		}
 		for _, listed := range list {
 			if !request.Owner && !listed.HasGuest(request.Email) {
 				continue
 			}
 			totals := listed.Drive.Index.Totals("")
-			item := compartmentItem{ID: listed.ID, Name: listed.Name(), Guests: []guestItem{}, Size: totals.Size, VersionsSize: totals.VersionsSize}
+			item := compartmentItem{ID: listed.ID, Name: listed.Name(), Guests: []guestItem{}, Size: totals.Size, VersionsSize: totals.VersionsSize, Secure: listed.Secure()}
 			if request.Owner {
 				content, journal := listed.Stores()
 				item.Stores = []storeItem{{"content", content.ID, name.Strip(content.Title)}, {"journal", journal.ID, name.Strip(journal.Title)}}
