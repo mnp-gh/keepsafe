@@ -9,9 +9,9 @@ import { Sheet, explain, useNotice } from "./ui";
 
 type Step = { name: "show" } | { name: "check"; positions: number[] } | { name: "passkey" };
 
-/** Three random word positions, 1 to 24, in order. */
-function pickPositions(): number[] {
-  const all = Array.from({ length: 24 }, (_, i) => i + 1);
+/** Three random word positions, 1 to words, in order. */
+export function pickPositions(words = 24): number[] {
+  const all = Array.from({ length: words }, (_, i) => i + 1);
   for (let i = all.length - 1; i > 0; i--) {
     const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1);
     [all[i], all[j]] = [all[j], all[i]];
