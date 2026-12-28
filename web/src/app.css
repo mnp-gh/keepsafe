@@ -206,6 +206,10 @@ code {
   font-size: 15px;
   font-weight: 600;
 }
+/* Select All in the wordmark's place: its label lines up with the wordmark's edge. */
+.band-lead {
+  margin: 0 auto 0 -12px;
+}
 .crumbs {
   display: flex;
   flex-wrap: nowrap;
@@ -227,6 +231,9 @@ code {
 .crumbs b {
   color: var(--on-ink);
   font-weight: 600;
+}
+.crumbs .number {
+  color: inherit; /* Muted is a paper colour; on the band the count prints in the crumbs' On Ink Quiet */
 }
 .crumb {
   min-height: 32px;
