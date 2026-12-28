@@ -2,6 +2,8 @@
 
 [ADR-0004](./0004-symmetric-only-double-layer-format.md) seals every segment twice, with AES-256-GCM and then XChaCha20-Poly1305, so that a break of either cipher alone exposes nothing. But both layer keys were derived with HKDF from one Master Key, and the Data Key wraps, key check and Passkey Unlock record used AES-256-GCM alone. A break of AES-256-GCM (or of HKDF) that reveals a wrap key or the Master Key would have opened both layers anyway. Now a drive has **two Master Keys**: A roots every AES-256-GCM layer, B every XChaCha20-Poly1305 layer, and nothing sealed under one cipher holds a key from the other root.
 
+(See also [ADR-0014](./0014-secure-compartments-add-a-keccak-layer-under-a-third-root.md): secure Compartments add a third root, Master Key C, for a third, Keccak layer.)
+
 ## Rules
 
 - **Two Recovery Phrases.** `keepsafe init` makes Master Keys A and B, each 256 random bits, and prints them as Recovery Phrase A and Recovery Phrase B (24 BIP-39 words each). Unlock needs both; the web form has a field for each and says which one is wrong.

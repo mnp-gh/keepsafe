@@ -694,7 +694,7 @@ func keyC(cfg config.Config) error {
 	if len(halves) != 2 {
 		return errors.New("key-c failed: the Gateway did not answer two phrases")
 	}
-	fmt.Printf("Your new Recovery Phrase C, in two halves. Write both down, labelled C1 and C2, next to phrases A and B; they are shown only once. Opening secure Compartments will take both.\n\nRecovery Phrase C1:\n%s\n\nRecovery Phrase C2:\n%s\n\n", halves[0], halves[1])
+	fmt.Printf("Your new Recovery Phrase C, in two halves. Write both down, labelled C1 and C2, and keep them apart from phrases A and B; they are shown only once. Opening secure Compartments will take both.\n\nRecovery Phrase C1:\n%s\n\nRecovery Phrase C2:\n%s\n\n", halves[0], halves[1])
 	words := map[int]string{}
 	for _, position := range slices.Sorted(slices.Values(rand.Perm(48)[:3])) {
 		fmt.Printf("Word %d of phrase C%d: ", position%24+1, position/24+1)

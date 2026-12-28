@@ -4,6 +4,8 @@ Everything stored in Telegram and the Mirror is encrypted with 256-bit symmetric
 
 (Superseded in part by [ADR-0016](./0016-two-independent-roots-one-per-cipher-layer.md): the two layers' keys now come from two independent Master Keys, and each Version has two Data Keys, one per layer. Objects written before keep this format, `seal` format 1.)
 
+(See also [ADR-0014](./0014-secure-compartments-add-a-keccak-layer-under-a-third-root.md): secure Compartments add a third, Keccak layer, cipher suite 2.)
+
 ## Format rules
 
 - Every saved Version gets a fresh random Data Key, wrapped by the Master Key and stored in its Journal record. A Data Key never encrypts more than one Version, and segment numbers are the nonces, so no key ever sees the same nonce twice.
