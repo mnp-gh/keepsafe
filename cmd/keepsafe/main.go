@@ -59,6 +59,9 @@ const usage = `usage:
   keepsafe unlock <config.json>
   keepsafe lock  <config.json>
   keepsafe migrate <config.json>
+  keepsafe key-c <config.json>
+  keepsafe open-secure <config.json>
+  keepsafe close-secure <config.json>
   keepsafe fingerprint <config.json>
   keepsafe unlock-key rotate <config.json>`
 
@@ -103,6 +106,12 @@ func main() {
 		err = lock(cfg)
 	case "migrate":
 		err = migrate(cfg)
+	case "key-c":
+		err = keyC(cfg)
+	case "open-secure":
+		err = openSecure(cfg)
+	case "close-secure":
+		err = post(cfg, "/secure/close", nil, "Secure Compartments closed")
 	case "fingerprint":
 		err = fingerprint(cfg)
 	case "unlock-key rotate":
@@ -184,7 +193,7 @@ func readKeyChecks(cfg config.Config) (keys.KeyChecks, error) {
 	for _, each := range []struct {
 		path  string
 		check *[]byte
-	}{{cfg.KeyCheckPath(), &checks.V1}, {cfg.KeyCheckAPath(), &checks.A}, {cfg.KeyCheckBPath(), &checks.B}} {
+	}{{cfg.KeyCheckPath(), &checks.V1}, {cfg.KeyCheckAPath(), &checks.A}, {cfg.KeyCheckBPath(), &checks.B}, {cfg.KeyCheckCPath(), &checks.C}} {
 		read, err := os.ReadFile(each.path)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return keys.KeyChecks{}, err
@@ -340,6 +349,7 @@ func serve(cfg config.Config) error {
 			}
 			return atomicfile.Write(cfg.KeyCheckBPath(), checks.B) // the drive is two-root from here
 		},
+		WriteKeyCheckC: func(check []byte) error { return atomicfile.Write(cfg.KeyCheckCPath(), check) },
 	})
 
 	os.Remove(cfg.ControlSocketPath())
@@ -485,10 +495,14 @@ func askRecoveryPhrase(cfg config.Config) (keys.MasterKeys, error) {
 // typePhrases reads count Recovery Phrases at the terminal, hidden, and
 // returns them one per line: A, then B.
 func typePhrases(count int) ([]byte, error) {
-	names := []string{"Recovery Phrase"}
 	if count == 2 {
-		names = []string{"Recovery Phrase A", "Recovery Phrase B"}
+		return typeSecrets("Recovery Phrase A", "Recovery Phrase B")
 	}
+	return typeSecrets("Recovery Phrase")
+}
+
+// typeSecrets asks for each of names, hidden, one per line.
+func typeSecrets(names ...string) ([]byte, error) {
 	phrases := make([]byte, 0, 4096) // room enough that append never leaves a copy behind
 	for _, name := range names {
 		fmt.Printf("%s: ", name)
@@ -657,6 +671,67 @@ func migrate(cfg config.Config) error {
 	if _, err := os.Stat(cfg.UnlockPasskeyPath()); err == nil {
 		fmt.Println("Passkey Unlock holds phrase A only, so it no longer Unlocks: set it up again in More.")
 	}
+	return nil
+}
+
+// keyC gives an Unlocked two-root drive its Master Key C (#299) over the
+// control socket, so phrase C never passes through Cloudflare. The Owner
+// types three of its words back before it takes effect; the secure
+// Compartments are then open.
+func keyC(cfg config.Config) error {
+	client := controlClient(cfg)
+	response, err := client.Post("http://gateway/key-c", "", nil)
+	if err != nil {
+		return fmt.Errorf("is the Gateway running? %w", err)
+	}
+	phrase, _ := io.ReadAll(response.Body)
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("key-c failed: %s: %s", response.Status, strings.TrimSpace(string(phrase)))
+	}
+	halves := strings.SplitN(string(phrase), "\n", 2)
+	clear(phrase)
+	if len(halves) != 2 {
+		return errors.New("key-c failed: the Gateway did not answer two phrases")
+	}
+	fmt.Printf("Your new Recovery Phrase C, in two halves. Write both down, labelled C1 and C2, next to phrases A and B; they are shown only once. Opening secure Compartments will take both.\n\nRecovery Phrase C1:\n%s\n\nRecovery Phrase C2:\n%s\n\n", halves[0], halves[1])
+	words := map[int]string{}
+	for _, position := range slices.Sorted(slices.Values(rand.Perm(48)[:3])) {
+		fmt.Printf("Word %d of phrase C%d: ", position%24+1, position/24+1)
+		word, err := readLine()
+		if err != nil {
+			return err
+		}
+		words[position+1] = word
+	}
+	body, _ := json.Marshal(words)
+	return post(cfg, "/key-c/confirm", body, "Phrase C added. The secure Compartments are open until the drive Locks or you run `keepsafe close-secure`.")
+}
+
+// openSecure opens the secure Compartments with phrase C, typed hidden on
+// the Gateway host.
+func openSecure(cfg config.Config) error {
+	phrase, err := typeSecrets("Recovery Phrase C1", "Recovery Phrase C2")
+	if err != nil {
+		return err
+	}
+	defer clear(phrase)
+	return post(cfg, "/secure/open", phrase, "Secure Compartments open")
+}
+
+// post sends body to path on the control socket and prints done if the
+// Gateway answers 204.
+func post(cfg config.Config, path string, body []byte, done string) error {
+	response, err := controlClient(cfg).Post("http://gateway"+path, "application/octet-stream", bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("is the Gateway running? %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		reason, _ := io.ReadAll(response.Body)
+		return fmt.Errorf("%s failed: %s: %s", strings.TrimPrefix(path, "/"), response.Status, strings.TrimSpace(string(reason)))
+	}
+	fmt.Println(done)
 	return nil
 }
 

@@ -117,7 +117,11 @@ func (h fileHandlers) thumbnail(w http.ResponseWriter, r *http.Request) {
 // fail answers r with the status for a Vault error.
 func fail(w http.ResponseWriter, r *http.Request, err error) {
 	status := http.StatusBadGateway // reading from or writing to the Storage Backend
+	var tooMany *vault.TooManyAttempts
 	switch {
+	case errors.As(err, &tooMany):
+		w.Header().Set("Retry-After", strconv.Itoa(int(tooMany.Wait.Seconds())+1))
+		status = http.StatusTooManyRequests
 	case errors.Is(err, vault.ErrLocked):
 		status = http.StatusLocked
 	case errors.Is(err, vault.ErrNoSession):
@@ -129,9 +133,9 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		status = http.StatusServiceUnavailable
 	case errors.Is(err, vault.ErrNotFound), errors.Is(err, vault.ErrNoUpload):
 		status = http.StatusNotFound
-	case errors.Is(err, vault.ErrBadRequest), errors.Is(err, vault.ErrInvalidName):
+	case errors.Is(err, vault.ErrBadRequest), errors.Is(err, vault.ErrInvalidName), errors.Is(err, vault.ErrMalformedPhrase):
 		status = http.StatusBadRequest
-	case errors.Is(err, vault.ErrConflict), errors.Is(err, vault.ErrOffset), errors.Is(err, vault.ErrRefused), errors.Is(err, vault.ErrOwned), errors.Is(err, vault.ErrNoKeyB):
+	case errors.Is(err, vault.ErrConflict), errors.Is(err, vault.ErrOffset), errors.Is(err, vault.ErrRefused), errors.Is(err, vault.ErrOwned), errors.Is(err, vault.ErrNoKeyB), errors.Is(err, vault.ErrNoKeyC), errors.Is(err, vault.ErrNeedsKeyB):
 		status = http.StatusConflict
 	case errors.Is(err, vault.ErrHandRefused), errors.Is(err, vault.ErrWrongPhrase):
 		status = http.StatusUnprocessableEntity

@@ -6,6 +6,7 @@ import (
 	"crypto/cipher"
 	"crypto/hkdf"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/sha3"
 	"crypto/subtle"
@@ -292,4 +293,36 @@ func (layer *keccakLayer) open(sealed []byte, segmentNumber uint64, associatedDa
 	}
 	layer.xorKeystream(ciphertext, segmentNumber)
 	return ciphertext, nil
+}
+
+// KeccakWrapSize is what SealKeccak adds to a plaintext: a 16-byte salt and
+// the 64-byte tag.
+const KeccakWrapSize = saltSize + keccakTagSize
+
+// SealKeccak seals a small plaintext with the Keccak layer alone, under a
+// KeccakKeySize key, bound to context: a random salt, then the layer as
+// segment 0. It is for what a third root (#250) protects on its own, such
+// as its key check, so nothing about it rests on AES or ChaCha.
+func SealKeccak(key, context, plaintext []byte) ([]byte, error) {
+	var header Header
+	rand.Read(header.Salt[:])
+	layer, err := newKeccakLayer(key, header)
+	if err != nil {
+		return nil, err
+	}
+	return append(header.Salt[:], layer.seal(plaintext, 0, context)...), nil
+}
+
+// OpenKeccak reverses SealKeccak.
+func OpenKeccak(key, context, sealed []byte) ([]byte, error) {
+	if len(sealed) < KeccakWrapSize {
+		return nil, ErrMalformed
+	}
+	var header Header
+	copy(header.Salt[:], sealed)
+	layer, err := newKeccakLayer(key, header)
+	if err != nil {
+		return nil, err
+	}
+	return layer.open(bytes.Clone(sealed[saltSize:]), 0, context)
 }

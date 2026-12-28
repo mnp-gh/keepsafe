@@ -60,8 +60,9 @@ func ParseRecoveryPhrases(phrases []byte) (MasterKeys, error) {
 // KeyChecks let Unlock tell right Recovery Phrases from wrong ones before
 // doing anything else. A two-root drive has A and B, each sealed with its own
 // cipher only, so neither check involves the other root. A drive not yet
-// migrated has V1, the check SealKeyCheck made.
-type KeyChecks struct{ V1, A, B []byte }
+// migrated has V1, the check SealKeyCheck made. C, on a drive with secure
+// Compartments, is checked on its own when they are opened (#299).
+type KeyChecks struct{ V1, A, B, C []byte }
 
 var (
 	// ErrWrongKeyA and ErrWrongKeyB say which of two phrases is wrong.

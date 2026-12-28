@@ -58,6 +58,11 @@ type fakeVault struct {
 
 	keyBErr error          // what adding Master Key B answers
 	words   map[int]string // the words of phrase B confirmed
+
+	keyCErr   error  // what Master Key C and opening the secure Compartments answer
+	openedC   string // the plain phrase C and caller last opened with
+	closedC   int    // how often the secure Compartments were closed
+	keyCCalls []string
 }
 
 func (f *fakeVault) Status() vault.Status { return f.status }
@@ -85,6 +90,32 @@ func (f *fakeVault) ConfirmKeyBLocal(words map[int]string) error {
 	f.words = words
 	return f.keyBErr
 }
+func (f *fakeVault) NewKeyC(request vault.Request) ([]byte, error) {
+	f.keyCCalls = append(f.keyCCalls, "new")
+	return nil, f.keyCErr
+}
+func (f *fakeVault) ConfirmKeyC(request vault.Request) ([]byte, error) {
+	f.keyCCalls = append(f.keyCCalls, "confirm")
+	return nil, f.keyCErr
+}
+func (f *fakeVault) OpenSecure(request vault.Request) ([]byte, error) {
+	f.keyCCalls = append(f.keyCCalls, "open")
+	return nil, f.keyCErr
+}
+func (f *fakeVault) CloseSecure(request vault.Request) ([]byte, error) {
+	f.keyCCalls = append(f.keyCCalls, "close")
+	return nil, f.keyCErr
+}
+func (f *fakeVault) NewKeyCLocal() (string, error) { return "c1\nc2", f.keyCErr }
+func (f *fakeVault) ConfirmKeyCLocal(words map[int]string) error {
+	f.words = words
+	return f.keyCErr
+}
+func (f *fakeVault) OpenSecureLocal(phrase []byte, caller string) error {
+	f.openedC = string(phrase) + " " + caller
+	return f.keyCErr
+}
+func (f *fakeVault) CloseSecureLocal() { f.closedC++ }
 func (f *fakeVault) SetUnlockPasskey(request vault.Request) ([]byte, error) {
 	f.request = request
 	return nil, f.passkeyErr
@@ -197,7 +228,7 @@ func TestRoutesByRole(t *testing.T) {
 	guests := []string{"GET /transport-key", "POST /session", "DELETE /session", "POST /compartments/list",
 		"POST /compartments/c/entries/root/children", "POST /compartments/c/uploads", "HEAD /compartments/c/uploads/u",
 		"GET /compartments/c/entries/e/versions/v", "DELETE /compartments/c/entries/e", "DELETE /compartments/c"}
-	ownerOnly := []string{"POST /unlock", "GET /unlock-key", "POST /lock", "GET /unlock-passkey", "PUT /unlock-passkey", "DELETE /unlock-passkey", "POST /entries/root/children", "POST /uploads",
+	ownerOnly := []string{"POST /unlock", "GET /unlock-key", "POST /lock", "GET /unlock-passkey", "PUT /unlock-passkey", "DELETE /unlock-passkey", "POST /key-c", "POST /key-c/confirm", "POST /secure/open", "POST /secure/close", "POST /entries/root/children", "POST /uploads",
 		"GET /entries/e/versions/v", "POST /compartments", "POST /compartments/c/guests", "POST /compartments/c/keeper", "POST /copies", "DELETE /nowhere"}
 	reaches := func(email, route string) bool {
 		method, path, _ := strings.Cut(route, " ")
@@ -279,6 +310,57 @@ func TestControlAddsKeyB(t *testing.T) {
 		if rec := control("/key-b/confirm", `{}`); rec.Code != want {
 			t.Errorf("%v = %d, want %d", err, rec.Code, want)
 		}
+	}
+}
+
+func TestKeyCRoutes(t *testing.T) {
+	v := &fakeVault{}
+	for _, path := range []string{"/key-c", "/key-c/confirm", "/secure/open", "/secure/close"} {
+		if rec := serve(Handler(v, app), uploadRequest("POST", path, "sealed", nil)); rec.Code != http.StatusNoContent {
+			t.Errorf("POST %s = %d", path, rec.Code)
+		}
+	}
+	if fmt.Sprint(v.keyCCalls) != "[new confirm open close]" {
+		t.Errorf("calls %v", v.keyCCalls)
+	}
+	for err, want := range map[error]int{
+		vault.ErrNoKeyC:                   http.StatusConflict,
+		vault.ErrNeedsKeyB:                http.StatusConflict,
+		keys.ErrWrongKeyC:                 http.StatusUnprocessableEntity,
+		vault.ErrMalformedPhrase:          http.StatusBadRequest,
+		&vault.TooManyAttempts{Wait: 4e9}: http.StatusTooManyRequests,
+	} {
+		v.keyCErr = err
+		if rec := serve(Handler(v, app), uploadRequest("POST", "/secure/open", "sealed", nil)); rec.Code != want {
+			t.Errorf("%v = %d, want %d", err, rec.Code, want)
+		} else if want == http.StatusTooManyRequests && rec.Header().Get("Retry-After") != "5" {
+			t.Errorf("Retry-After %q", rec.Header().Get("Retry-After"))
+		}
+	}
+}
+
+func TestControlAddsKeyCAndOpensSecure(t *testing.T) {
+	v := &fakeVault{}
+	control := func(path, body string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest("POST", path, strings.NewReader(body))
+		request.RemoteAddr = "@:0"
+		return serve(ControlHandler(v), request)
+	}
+	if rec := control("/key-c", ""); rec.Code != http.StatusOK || rec.Body.String() != "c1\nc2" {
+		t.Errorf("new = %d %q", rec.Code, rec.Body)
+	}
+	if rec := control("/key-c/confirm", `{"3":"three","48":"last"}`); rec.Code != http.StatusNoContent || v.words[48] != "last" {
+		t.Errorf("confirm = %d, words %v", rec.Code, v.words)
+	}
+	if rec := control("/secure/open", "c1 words c2 words"); rec.Code != http.StatusNoContent || !strings.HasPrefix(v.openedC, "c1 words c2 words") {
+		t.Errorf("open = %d, %q", rec.Code, v.openedC)
+	}
+	if rec := control("/secure/close", ""); rec.Code != http.StatusNoContent || v.closedC != 1 {
+		t.Errorf("close = %d, closed %d", rec.Code, v.closedC)
+	}
+	v.keyCErr = keys.ErrWrongKeyC
+	if rec := control("/secure/open", "wrong"); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("wrong phrase C = %d", rec.Code)
 	}
 }
 
@@ -467,9 +549,9 @@ func TestUnlockPasskeyIsServedLockedAndChangedSealed(t *testing.T) {
 }
 
 func TestOnlyTheOwnerSeesStorageDetails(t *testing.T) {
-	v := &fakeVault{status: vault.Status{Storage: "connected as @someone", Index: "ready", Mirror: "up to date", Phrases: 2}}
+	v := &fakeVault{status: vault.Status{Storage: "connected as @someone", Index: "ready", Mirror: "up to date", Phrases: 2, Secure: "closed"}}
 	for email, want := range map[string]string{
-		owner:                  `{"index":"ready","mirror":"up to date","phrases":2,"state":"unlocked","storage":"connected as @someone","stuck":0}`,
+		owner:                  `{"index":"ready","mirror":"up to date","phrases":2,"secure":"closed","state":"unlocked","storage":"connected as @someone","stuck":0}`,
 		guest:                  `{"phrases":2,"state":"unlocked"}`,
 		"stranger@example.com": `{"phrases":2,"state":"unlocked"}`,
 	} {

@@ -40,6 +40,14 @@ type Locking interface {
 	ConfirmKeyB(request vault.Request) ([]byte, error)
 	NewKeyBLocal() (string, error)
 	ConfirmKeyBLocal(words map[int]string) error
+	NewKeyC(request vault.Request) ([]byte, error)
+	ConfirmKeyC(request vault.Request) ([]byte, error)
+	OpenSecure(request vault.Request) ([]byte, error)
+	CloseSecure(request vault.Request) ([]byte, error)
+	NewKeyCLocal() (string, error)
+	ConfirmKeyCLocal(words map[int]string) error
+	OpenSecureLocal(phrase []byte, caller string) error
+	CloseSecureLocal()
 }
 
 // Sessions is what the session handlers need.
@@ -84,6 +92,11 @@ func Handler(v Vault, app fs.FS) http.Handler {
 	// Master Key B for a drive not yet migrated (#265).
 	owner("POST /key-b", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.NewKeyB(q) }))
 	owner("POST /key-b/confirm", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.ConfirmKeyB(q) }))
+	// Master Key C and the secure Compartments it opens (#299).
+	owner("POST /key-c", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.NewKeyC(q) }))
+	owner("POST /key-c/confirm", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.ConfirmKeyC(q) }))
+	owner("POST /secure/open", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.OpenSecure(q) }))
+	owner("POST /secure/close", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.CloseSecure(q) }))
 	guests("GET /transport-key", locking.transportKey)
 	guests("POST /session", sessions.open)
 	guests("DELETE /session", sessions.end)
@@ -202,7 +215,8 @@ func appFiles(app fs.FS, next http.HandlerFunc) http.HandlerFunc {
 
 // ControlHandler serves the local control socket, reachable only by the user
 // the Gateway runs as. It can Unlock with a plain Recovery Phrase, Lock, show
-// the transport public key, and add Master Key B.
+// the transport public key, add Master Keys B and C, and open or close the
+// secure Compartments.
 func ControlHandler(v Locking) http.Handler {
 	locking := lockingHandlers{v}
 	mux := http.NewServeMux()
@@ -211,6 +225,10 @@ func ControlHandler(v Locking) http.Handler {
 	mux.HandleFunc("GET /transport-key", locking.transportKey)
 	mux.HandleFunc("POST /key-b", locking.newKeyB)
 	mux.HandleFunc("POST /key-b/confirm", locking.confirmKeyB)
+	mux.HandleFunc("POST /key-c", locking.newKeyC)
+	mux.HandleFunc("POST /key-c/confirm", locking.confirmKeyC)
+	mux.HandleFunc("POST /secure/open", locking.openSecure)
+	mux.HandleFunc("POST /secure/close", locking.closeSecure)
 	return mux
 }
 
@@ -228,6 +246,9 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 		state["storage"], state["index"], state["mirror"], state["stuck"] = status.Storage, status.Index, status.Mirror, status.Stuck
 		if status.Reseal != "" {
 			state["reseal"] = status.Reseal
+		}
+		if status.Secure != "" {
+			state["secure"] = status.Secure
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -305,15 +326,58 @@ func (h lockingHandlers) newKeyB(w http.ResponseWriter, r *http.Request) {
 // confirmKeyB takes the words of phrase B typed back at `keepsafe migrate`,
 // as JSON by position.
 func (h lockingHandlers) confirmKeyB(w http.ResponseWriter, r *http.Request) {
+	h.confirmWords(w, r, h.vault.ConfirmKeyBLocal)
+}
+
+// newKeyC answers a new phrase C, C1 and C2 one per line, as plain text,
+// for `keepsafe key-c` over the control socket.
+func (h lockingHandlers) newKeyC(w http.ResponseWriter, r *http.Request) {
+	phrase, err := h.vault.NewKeyCLocal()
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain")
+	io.WriteString(w, phrase)
+}
+
+// confirmKeyC takes the words of phrase C typed back at `keepsafe key-c`.
+func (h lockingHandlers) confirmKeyC(w http.ResponseWriter, r *http.Request) {
+	h.confirmWords(w, r, h.vault.ConfirmKeyCLocal)
+}
+
+// confirmWords reads words typed back, as JSON by position, for confirm.
+func (h lockingHandlers) confirmWords(w http.ResponseWriter, r *http.Request, confirm func(map[int]string) error) {
 	var words map[int]string
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&words); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	if err := h.vault.ConfirmKeyBLocal(words); err != nil {
+	if err := confirm(words); err != nil {
 		fail(w, r, err)
 		return
 	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// openSecure takes phrase C as plain text, from `keepsafe open-secure`.
+func (h lockingHandlers) openSecure(w http.ResponseWriter, r *http.Request) {
+	phrase, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	if err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	err = h.vault.OpenSecureLocal(phrase, caller(r))
+	clear(phrase)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h lockingHandlers) closeSecure(w http.ResponseWriter, r *http.Request) {
+	h.vault.CloseSecureLocal()
 	w.WriteHeader(http.StatusNoContent)
 }
 
