@@ -11,18 +11,23 @@ import (
 	"golang.org/x/crypto/chacha20poly1305"
 )
 
-// MasterKeys are a drive's two roots (#246): A roots every AES-256-GCM layer
+// MasterKeys are a drive's roots (#246): A roots every AES-256-GCM layer
 // and B every XChaCha20-Poly1305 layer, so breaking one cipher (and HKDF)
-// reveals nothing sealed under the other. A drive not yet migrated (#257)
-// has only A, its old single Master Key, and Two is false.
+// reveals nothing sealed under the other. Roots says how many are set: 2, or
+// 1 on a drive not yet migrated (#257), which has only A, its old single
+// Master Key. It is explicit, never inferred from a length, so a third root
+// (#250) can't be mistaken for another.
 type MasterKeys struct {
-	A, B MasterKey
-	Two  bool
+	A, B  MasterKey
+	Roots int
 }
+
+// Two says the drive has both A and B.
+func (keys MasterKeys) Two() bool { return keys.Roots >= 2 }
 
 // NewMasterKeys generates both roots for a brand-new drive.
 func NewMasterKeys() MasterKeys {
-	return MasterKeys{A: NewMasterKey(), B: NewMasterKey(), Two: true}
+	return MasterKeys{A: NewMasterKey(), B: NewMasterKey(), Roots: 2}
 }
 
 // Clear zeroes both keys.
@@ -42,14 +47,14 @@ func ParseRecoveryPhrases(phrases []byte) (MasterKeys, error) {
 	}
 	a, err := parseWords(words[:phraseLength])
 	if err != nil || len(words) == phraseLength {
-		return MasterKeys{A: a}, err
+		return MasterKeys{A: a, Roots: 1}, err
 	}
 	b, err := parseWords(words[phraseLength:])
 	if err != nil {
 		clear(a[:])
 		return MasterKeys{}, fmt.Errorf("phrase B: %w", err)
 	}
-	return MasterKeys{A: a, B: b, Two: true}, nil
+	return MasterKeys{A: a, B: b, Roots: 2}, nil
 }
 
 // KeyChecks let Unlock tell right Recovery Phrases from wrong ones before
@@ -94,9 +99,9 @@ func (checks KeyChecks) Phrases() int {
 // two-root drive.
 func (checks KeyChecks) Verify(keys MasterKeys) error {
 	switch {
-	case keys.Two != (checks.B != nil):
+	case keys.Two() != (checks.B != nil):
 		return ErrPhraseCount
-	case !keys.Two:
+	case !keys.Two():
 		return VerifyKeyCheck(keys.A, checks.V1)
 	case !openCheck(aesGCM(keys.A), checks.A):
 		return ErrWrongKeyA
@@ -140,21 +145,27 @@ func openCheck(aead cipher.AEAD, sealed []byte) bool {
 	return err == nil && bytes.Equal(plaintext, keyCheckPlaintext)
 }
 
-// Bytes is A, then B on a two-root drive, for guarded memory. Clear it after.
+// Bytes is the root count in one byte, then A, then B on a two-root drive,
+// for guarded memory. Clear it after.
 func (keys MasterKeys) Bytes() []byte {
-	if !keys.Two {
-		return append([]byte(nil), keys.A[:]...)
+	stored := append(make([]byte, 0, 1+2*len(keys.A)), byte(keys.Roots))
+	stored = append(stored, keys.A[:]...)
+	if keys.Two() {
+		stored = append(stored, keys.B[:]...)
 	}
-	return append(append(make([]byte, 0, 64), keys.A[:]...), keys.B[:]...)
+	return stored
 }
 
-// MasterKeysFrom reads back what Bytes gave.
+// MasterKeysFrom reads back what Bytes gave. Anything else is a programming
+// error, since Bytes' output never leaves the process.
 func MasterKeysFrom(stored []byte) MasterKeys {
-	var keys MasterKeys
-	copy(keys.A[:], stored)
-	if len(stored) == 64 {
-		copy(keys.B[:], stored[32:])
-		keys.Two = true
+	keys := MasterKeys{Roots: int(stored[0])}
+	if keys.Roots < 1 || keys.Roots > 2 || len(stored) != 1+keys.Roots*len(keys.A) {
+		panic("keys: not the Bytes of MasterKeys")
+	}
+	copy(keys.A[:], stored[1:])
+	if keys.Two() {
+		copy(keys.B[:], stored[1+len(keys.A):])
 	}
 	return keys
 }
@@ -162,7 +173,7 @@ func MasterKeysFrom(stored []byte) MasterKeys {
 // RecoveryPhrases writes A, then B on a two-root drive, one per line: what
 // Unlock takes.
 func (keys MasterKeys) RecoveryPhrases() string {
-	if !keys.Two {
+	if !keys.Two() {
 		return keys.A.RecoveryPhrase()
 	}
 	return keys.A.RecoveryPhrase() + "\n" + keys.B.RecoveryPhrase()

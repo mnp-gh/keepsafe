@@ -28,7 +28,7 @@ const (
 // which then writes format 2, and V1 for reading what came before.
 func (roots MasterKeys) sealKeys(v1Label, v2Label string) seal.Keys {
 	keys := seal.Keys{V1: roots.A.derive(v1Label)}
-	if roots.Two {
+	if roots.Two() {
 		keys.AES, keys.XChaCha = roots.A.derive(v2Label+"/aes"), roots.B.derive(v2Label+"/xchacha")
 	}
 	return keys
@@ -71,7 +71,7 @@ func (roots MasterKeys) TransportKey() (hpke.PrivateKey, error) {
 // a two-root drive, or one split by seal (V1) on a drive not yet migrated.
 // They must never seal content for more than one Version.
 func NewDataKeys(roots MasterKeys) seal.Keys {
-	if !roots.Two {
+	if !roots.Two() {
 		return seal.Keys{V1: random32()}
 	}
 	return seal.Keys{AES: random32(), XChaCha: random32()}
@@ -108,7 +108,7 @@ func UnwrapDataKeys(roots MasterKeys, versionID, wrapped []byte) (seal.Keys, err
 		}
 		return seal.Keys{V1: v1}, err
 	}
-	if !roots.Two {
+	if !roots.Two() {
 		return seal.Keys{}, seal.ErrUnsupported
 	}
 	aesWrap, xChaChaWrap := wrapCiphers(roots)

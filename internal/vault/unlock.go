@@ -175,7 +175,7 @@ func (vault *Vault) fail(caller string) {
 // Master Key A on a drive not yet migrated, random and kept on disk on a
 // two-root one (#247).
 func (vault *Vault) transportSeeds(roots keys.MasterKeys) ([]byte, error) {
-	if !roots.Two || vault.twoRootKeys == nil {
+	if !roots.Two() || vault.twoRootKeys == nil {
 		return roots.TransportSeed(), nil
 	}
 	return vault.twoRootKeys(roots)

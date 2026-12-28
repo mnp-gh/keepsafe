@@ -27,7 +27,7 @@ func (backend reopenedBackend) Run(ctx context.Context, connected func(account s
 
 func TestKeyBMigratesAnOldDrive(t *testing.T) {
 	v := newVault(t)
-	v.master = keys.MasterKeys{A: v.master.A}
+	v.master = keys.MasterKeys{A: v.master.A, Roots: 1}
 	v1, _ := keys.SealKeyCheck(v.master.A)
 	v.keyChecks = keys.KeyChecks{V1: v1}
 	var written keys.KeyChecks

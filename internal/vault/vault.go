@@ -367,7 +367,7 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	withStaging.Source = vault.source
 	vault.setDrive(ctx, state, opened, withStaging, uploads)
 	go vault.tidyDaily(ctx, opened)
-	if key.Two {
+	if key.Two() {
 		go vault.keepResealing(ctx, opened)
 	}
 	go withStaging.Run(ctx)

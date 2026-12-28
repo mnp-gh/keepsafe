@@ -46,7 +46,7 @@ func TestAnOldSessionIsSealedAgainOnAMigratedDrive(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "telegram-session")
 	roots := keys.NewMasterKeys()
-	old := sealedSession{path, keys.MasterKeys{A: roots.A}.BackendKeys("telegram")}
+	old := sealedSession{path, keys.MasterKeys{A: roots.A, Roots: 1}.BackendKeys("telegram")}
 	if err := old.StoreSession(ctx, []byte("auth key")); err != nil {
 		t.Fatal(err)
 	}

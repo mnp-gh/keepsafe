@@ -163,7 +163,7 @@ func TestClosedStagingTakesNothing(t *testing.T) {
 
 func TestAnOldManifestIsSealedAgainOnAMigratedDrive(t *testing.T) {
 	dir, roots := t.TempDir(), keys.NewMasterKeys()
-	old := keys.MasterKeys{A: roots.A}
+	old := keys.MasterKeys{A: roots.A, Roots: 1}
 	staging := open(t, dir, old)
 	stage(t, staging, old, Version{Entry: "f", New: true, Name: "a.txt"}, []byte("hello"))
 	staging.Close()

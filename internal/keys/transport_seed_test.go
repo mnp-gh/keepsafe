@@ -17,7 +17,7 @@ func TestTransportSeeds(t *testing.T) {
 		t.Error("a seed is stored in the clear")
 	}
 	other := NewMasterKeys()
-	for name, keys := range map[string]MasterKeys{"another A": {A: other.A, B: roots.B, Two: true}, "another B": {A: roots.A, B: other.B, Two: true}} {
+	for name, keys := range map[string]MasterKeys{"another A": {A: other.A, B: roots.B, Roots: 2}, "another B": {A: roots.A, B: other.B, Roots: 2}} {
 		if _, err := OpenTransportSeeds(keys, sealedA, sealedB); err == nil {
 			t.Errorf("%s opened the seeds", name)
 		}

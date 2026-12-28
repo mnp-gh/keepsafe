@@ -81,11 +81,11 @@ func TestDerivedKeysAreDistinct(t *testing.T) {
 		t.Fatal("derivation must be deterministic")
 	}
 	// Each layer's key comes from its own root alone.
-	other := MasterKeys{A: roots.A, B: NewMasterKey(), Two: true}
+	other := MasterKeys{A: roots.A, B: NewMasterKey(), Roots: 2}
 	if !bytes.Equal(other.JournalKeys().AES, journal.AES) || bytes.Equal(other.JournalKeys().XChaCha, journal.XChaCha) {
 		t.Fatal("the AES key depends on B, or the XChaCha key doesn't")
 	}
-	if old := (MasterKeys{A: roots.A}).JournalKeys(); old.AES != nil || !bytes.Equal(old.V1, journal.V1) {
+	if old := (MasterKeys{A: roots.A, Roots: 1}).JournalKeys(); old.AES != nil || !bytes.Equal(old.V1, journal.V1) {
 		t.Fatal("a drive not yet migrated must seal format 1 under today's key")
 	}
 	if bytes.Equal(roots.BackendKeys("telegram").AES, roots.BackendKeys("b2").AES) || bytes.Equal(roots.BackendKeys("telegram").AES, journal.AES) {
@@ -113,9 +113,9 @@ func TestWrapDataKeys(t *testing.T) {
 		wrapped []byte
 	}{
 		"another Version": {roots, "version-2", wrapped},
-		"another A":       {MasterKeys{A: NewMasterKey(), B: roots.B, Two: true}, "version-1", wrapped},
-		"another B":       {MasterKeys{A: roots.A, B: NewMasterKey(), Two: true}, "version-1", wrapped},
-		"A alone":         {MasterKeys{A: roots.A}, "version-1", wrapped},
+		"another A":       {MasterKeys{A: NewMasterKey(), B: roots.B, Roots: 2}, "version-1", wrapped},
+		"another B":       {MasterKeys{A: roots.A, B: NewMasterKey(), Roots: 2}, "version-1", wrapped},
+		"A alone":         {MasterKeys{A: roots.A, Roots: 1}, "version-1", wrapped},
 		"truncated":       {roots, "version-1", wrapped[:132]},
 	} {
 		if _, err := UnwrapDataKeys(attempt.roots, []byte(attempt.version), attempt.wrapped); err == nil {
@@ -125,7 +125,7 @@ func TestWrapDataKeys(t *testing.T) {
 
 	// A drive not yet migrated wraps one key as before, and still unwraps
 	// once it has B.
-	old := MasterKeys{A: roots.A}
+	old := MasterKeys{A: roots.A, Roots: 1}
 	dk = NewDataKeys(old)
 	wrapped, err = WrapDataKeys(old, []byte("version-1"), dk)
 	if err != nil || dk.AES != nil || wrapped[0] != seal.FormatV1 {
@@ -137,10 +137,24 @@ func TestWrapDataKeys(t *testing.T) {
 }
 
 func TestMasterKeysBytes(t *testing.T) {
-	for _, roots := range []MasterKeys{NewMasterKeys(), {A: NewMasterKey()}} {
+	for _, roots := range []MasterKeys{NewMasterKeys(), {A: NewMasterKey(), Roots: 1}} {
 		if got := MasterKeysFrom(roots.Bytes()); got != roots {
 			t.Errorf("round trip of a %d-byte form", len(roots.Bytes()))
 		}
+		if stored := roots.Bytes(); int(stored[0]) != roots.Roots {
+			t.Errorf("Bytes starts with %d, want the root count %d", stored[0], roots.Roots)
+		}
+	}
+	// A length that doesn't match the root count is refused, not guessed at.
+	for _, stored := range [][]byte{append([]byte{1}, make([]byte, 64)...), append([]byte{2}, make([]byte, 32)...), append([]byte{3}, make([]byte, 96)...)} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("MasterKeysFrom took %d bytes with count %d", len(stored), stored[0])
+				}
+			}()
+			MasterKeysFrom(stored)
+		}()
 	}
 }
 
@@ -218,7 +232,7 @@ func TestRecoveryPhrases(t *testing.T) {
 	if err != nil || got != roots {
 		t.Fatalf("A and B: %v", err)
 	}
-	if got, err := ParseRecoveryPhrases([]byte(" " + strings.ToUpper(a) + " ")); err != nil || got != (MasterKeys{A: roots.A}) {
+	if got, err := ParseRecoveryPhrases([]byte(" " + strings.ToUpper(a) + " ")); err != nil || got != (MasterKeys{A: roots.A, Roots: 1}) {
 		t.Fatalf("A alone: %v", err)
 	}
 	if _, err := ParseRecoveryPhrases([]byte(a + " abandon")); err == nil {
@@ -244,10 +258,10 @@ func TestKeyChecks(t *testing.T) {
 		want  error
 	}{
 		"right":   {roots, nil},
-		"wrong A": {MasterKeys{A: other.A, B: roots.B, Two: true}, ErrWrongKeyA},
-		"wrong B": {MasterKeys{A: roots.A, B: other.B, Two: true}, ErrWrongKeyB},
-		"swapped": {MasterKeys{A: roots.B, B: roots.A, Two: true}, ErrWrongKeyA},
-		"A alone": {MasterKeys{A: roots.A}, ErrPhraseCount},
+		"wrong A": {MasterKeys{A: other.A, B: roots.B, Roots: 2}, ErrWrongKeyA},
+		"wrong B": {MasterKeys{A: roots.A, B: other.B, Roots: 2}, ErrWrongKeyB},
+		"swapped": {MasterKeys{A: roots.B, B: roots.A, Roots: 2}, ErrWrongKeyA},
+		"A alone": {MasterKeys{A: roots.A, Roots: 1}, ErrPhraseCount},
 	} {
 		if err := checks.Verify(test.roots); err != test.want {
 			t.Errorf("%s: %v, want %v", name, err, test.want)
@@ -260,7 +274,7 @@ func TestKeyChecks(t *testing.T) {
 	// A drive not yet migrated checks A alone against its old check.
 	v1, _ := SealKeyCheck(roots.A)
 	old := KeyChecks{V1: v1}
-	if err := old.Verify(MasterKeys{A: roots.A}); err != nil || old.Phrases() != 1 || old.Empty() {
+	if err := old.Verify(MasterKeys{A: roots.A, Roots: 1}); err != nil || old.Phrases() != 1 || old.Empty() {
 		t.Errorf("old drive: %v", err)
 	}
 	if err := old.Verify(roots); err != ErrPhraseCount {
