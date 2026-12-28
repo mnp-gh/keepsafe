@@ -173,6 +173,25 @@ docker exec -it keepsafe /keepsafe migrate /data/config.json
 
 Phrase B is shown once. Write it down, labelled B, next to phrase A. After you type three of its words back, Unlocking takes both phrases. Passkey Unlock needs one tap to hold both, or it is turned off. While Unlocked, the Gateway then seals everything again in the new format, one Version at a time. More shows how much is left under **Re-seal**, and a Lock or restart just resumes it at the next Unlock. Old Chunks are left for the usual Cleanup, which deletes them at the first Unlock a day or more later. Once nothing is left, two Snapshots trim the old Journal Records.
 
+## Secure Compartments and Recovery Phrase C
+
+A secure Compartment is sealed under a third phrase, C, in a third layer of encryption (ADR-0014). Tick **Secure** when making a Compartment in the web app. The first time, it shows Recovery Phrase C once, as two halves C1 and C2, then asks for three of its words back. On the host, where the phrase never passes through Cloudflare:
+
+```sh
+docker exec -it keepsafe /keepsafe key-c /data/config.json
+```
+
+Write C1 and C2 down, labelled, and keep them apart from phrases A and B. Losing phrase C loses every secure Compartment.
+
+Unlock still takes only A and B. Secure Compartments stay closed until phrase C is typed, in the web app (tap the closed row in **Shared**) or on the host:
+
+```sh
+docker exec -it keepsafe /keepsafe open-secure /data/config.json
+docker exec keepsafe /keepsafe close-secure /data/config.json
+```
+
+They close again with **Close secure** above the list, with `close-secure`, or at Lock. A wrong phrase C waits as a wrong Unlock does.
+
 ## Memory hardening limits
 
 While Unlocked, the Master Key has to be in memory. At startup the Gateway turns off core dumps (`RLIMIT_CORE=0`, and on Linux a non-dumpable process, which also blocks other non-root users from reading its memory). Each Unlock puts the key in its own memory page that is pinned out of swap, and a second pinned page holds every browser's Session Secret; Lock zeroes both and releases them. If a page can't be pinned, Unlock fails rather than continuing unprotected. In a container, make sure `RLIMIT_MEMLOCK` allows at least two pages.

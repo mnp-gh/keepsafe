@@ -32,9 +32,17 @@ _Avoid_: Sealed, offline, logged out
 The 24 words that are one of the drive's Master Keys, held only by the Owner. A drive has two, Recovery Phrase A and Recovery Phrase B, and Unlocks with both; one made before #246 has only A until it is migrated. Nothing stored in the Storage Backend, the Mirror or on the Gateway's disk can be decrypted without them.
 _Avoid_: Passphrase, password, seed, secret
 
+**Recovery Phrase C**:
+The 48 words, two halves C1 and C2 of 24 words each, that are Master Key C. Only a drive with a secure Compartment has one. Typed to open the secure Compartments, never kept in a passkey (ADR-0014).
+_Avoid_: Third phrase, phrase 3, secure password
+
 **Master Key**:
 One of the drive's two independent random roots: Master Key A, from which every AES-256-GCM layer's keys derive, and Master Key B, from which every XChaCha20-Poly1305 layer's keys derive, so breaking one cipher reveals nothing sealed under the other (ADR-0016). Each one's only lasting form is its Recovery Phrase.
 _Avoid_: Root key, main key, drive key
+
+**Master Key C**:
+The third root, 512 random bits, from which every Keccak layer's keys derive and nothing else, through SHA-3 only. It seals the secure Compartments (ADR-0014). Its only lasting form is Recovery Phrase C.
+_Avoid_: Secure key, Compartment key
 
 **Data Key**:
 One of the two random keys that encrypt one Version's Chunks and nothing else, one per cipher layer. They are stored only in wrapped form, in that Version's Journal Record, each wrapped under its own Master Key.
@@ -121,6 +129,10 @@ _Avoid_: Owner (that is the drive's Owner), admin, creator
 **Compartment**:
 A top-level part of the drive with its own Content Store and Journal Store, so it can be destroyed without touching the rest. The rest of the drive never mentions it. A Compartment with a Guest is how the Owner shares. Its name is sealed under the Master Key, and its Stores have a random title (ADR-0015).
 _Avoid_: Shared channel, shared album, shared folder, vault
+
+**Secure Compartment**:
+A Compartment marked secure when it is made, for life: everything in it is sealed under Master Key C too, in a third, Keccak layer (cipher suite 2). After each Unlock it stays closed, listed to the Owner as a count with no name, until Recovery Phrase C is typed. It closes again on Close or at Lock (ADR-0014).
+_Avoid_: Private Compartment, locked Compartment, vault
 
 **Shred**:
 Destroying a Compartment by deleting its Stores, either through the Gateway or directly in the Storage Backend by the Keeper. The rest of the drive keeps working.
