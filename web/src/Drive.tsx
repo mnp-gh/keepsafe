@@ -667,7 +667,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           }}
           onClose={() => setPlaying(null)}
           onDownload={() => {
-            history.back(); // closes the player, so the download's notice shows
+            // The notice sits above the player, so it stays open (#294).
             notice({ text: `Downloading ${playing.name}…` });
             download(playing.source, playing.name).catch((err) => notice({ text: `${playing.name}: ${explain(err)}` }));
           }}
