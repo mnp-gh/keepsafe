@@ -55,15 +55,20 @@ export async function makeThumbnail(file: Blob): Promise<string | undefined> {
   return undefined;
 }
 
-/** A frame about a second in, or the first if the video is shorter. */
+const FRAME_WAIT_MS = 3000; // iOS Safari may never load a video that isn't on screen (#278)
+
+/** A frame about a second in, or the first if the video is shorter; fails if none comes within FRAME_WAIT_MS. */
 async function videoFrame(file: Blob): Promise<HTMLVideoElement> {
   const video = Object.assign(document.createElement("video"), { muted: true, playsInline: true, preload: "auto", src: URL.createObjectURL(file) });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, failed) => (timer = setTimeout(() => failed(new Error("no frame in time")), FRAME_WAIT_MS)));
   try {
-    await new Promise((loaded, failed) => ((video.onloadeddata = loaded), (video.onerror = failed)));
+    await Promise.race([new Promise((loaded, failed) => ((video.onloadeddata = loaded), (video.onerror = failed))), late]);
     video.currentTime = Math.min(1, video.duration / 2 || 0);
-    await new Promise((seeked) => (video.onseeked = seeked));
+    await Promise.race([new Promise((seeked) => (video.onseeked = seeked)), late]);
     return video;
   } finally {
+    clearTimeout(timer);
     URL.revokeObjectURL(video.src);
   }
 }
