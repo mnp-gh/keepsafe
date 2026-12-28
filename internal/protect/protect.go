@@ -83,7 +83,7 @@ func NewHeader() []byte {
 	salt := make([]byte, saltSize)
 	rand.Read(salt)
 	header = append(header, salt...)
-	return append(header, seal.NewHeader(seal.FormatV2, 0)...)
+	return append(header, seal.NewHeader(seal.FormatV2, seal.SuiteAESGCMXChaCha, 0)...)
 }
 
 // Key derives the key a protected file is sealed under from the File

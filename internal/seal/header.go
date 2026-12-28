@@ -13,6 +13,9 @@ const (
 	FormatV2 = 2
 	// SuiteAESGCMXChaCha means AES-256-GCM inside XChaCha20-Poly1305.
 	SuiteAESGCMXChaCha = 1
+	// SuiteKeccak means a Keccak layer inside XChaCha20-Poly1305 inside
+	// AES-256-GCM, for secure Compartments (#250). Format 2 only.
+	SuiteKeccak = 2
 
 	// HeaderSize is the length of the readable header at the start of every object.
 	HeaderSize = 1 + 1 + 4 + saltSize
@@ -42,8 +45,8 @@ type Header struct {
 	Salt [saltSize]byte
 }
 
-func newHeader(format uint8, epoch uint32, salt [saltSize]byte) Header {
-	return Header{Format: format, Suite: SuiteAESGCMXChaCha, Epoch: epoch, Salt: salt}
+func newHeader(format, suite uint8, epoch uint32, salt [saltSize]byte) Header {
+	return Header{Format: format, Suite: suite, Epoch: epoch, Salt: salt}
 }
 
 func (header Header) bytes() []byte {
@@ -64,7 +67,10 @@ func parseHeader(data []byte) (Header, error) {
 	}
 	copy(header.Salt[:], data[6:HeaderSize])
 
-	if header.Format != FormatV1 && header.Format != FormatV2 || header.Suite != SuiteAESGCMXChaCha {
+	switch {
+	case header.Format == FormatV1 && header.Suite == SuiteAESGCMXChaCha:
+	case header.Format == FormatV2 && (header.Suite == SuiteAESGCMXChaCha || header.Suite == SuiteKeccak):
+	default:
 		return Header{}, ErrUnsupported
 	}
 	return header, nil

@@ -29,7 +29,7 @@ func Open(source io.ReaderAt, sealedSize int64, keys Keys, context []byte) (*Obj
 		return nil, err
 	}
 
-	segmentCount, plaintextSize, err := measureSegments(sealedSize - HeaderSize)
+	segmentCount, plaintextSize, err := measureSegments(sealedSize-HeaderSize, Overhead(header.Suite))
 	if err != nil {
 		return nil, err
 	}
@@ -49,31 +49,40 @@ func Open(source io.ReaderAt, sealedSize int64, keys Keys, context []byte) (*Obj
 // measureSegments works out how many segments follow the header and how much
 // plaintext they hold. Every segment is full except the last, which holds
 // 1 to SegmentSize bytes (or 0 bytes, but only when the whole object is
-// empty). Lengths a Writer could never produce are rejected.
-func measureSegments(bodySize int64) (segmentCount uint64, plaintextSize int64, err error) {
-	fullSegments := bodySize / sealedSegmentSize
-	leftover := bodySize % sealedSegmentSize
+// empty). overhead is what the object's suite adds to each segment. Lengths
+// a Writer could never produce are rejected.
+func measureSegments(bodySize, overhead int64) (segmentCount uint64, plaintextSize int64, err error) {
+	sealedSegment := SegmentSize + overhead
+	fullSegments := bodySize / sealedSegment
+	leftover := bodySize % sealedSegment
 
 	switch {
-	case bodySize < SegmentOverhead:
+	case bodySize < overhead:
 		return 0, 0, ErrMalformed // too short for even one segment's tags
 	case leftover == 0:
 		// The last segment happens to be exactly full.
 		return uint64(fullSegments), fullSegments * SegmentSize, nil
-	case leftover < SegmentOverhead:
+	case leftover < overhead:
 		return 0, 0, ErrMalformed // a last segment too short to hold its tags
-	case leftover == SegmentOverhead && fullSegments > 0:
+	case leftover == overhead && fullSegments > 0:
 		return 0, 0, ErrMalformed // an empty last segment only exists in an empty object
 	}
 
-	lastSegmentPlaintext := leftover - SegmentOverhead
+	lastSegmentPlaintext := leftover - overhead
 	return uint64(fullSegments) + 1, fullSegments*SegmentSize + lastSegmentPlaintext, nil
 }
 
-// SealedSize is how long the sealed object for plaintextSize bytes will be.
+// SealedSize is how long the suite 1 sealed object for plaintextSize bytes
+// will be.
 func SealedSize(plaintextSize int64) int64 {
+	return SealedSizeIn(SuiteAESGCMXChaCha, plaintextSize)
+}
+
+// SealedSizeIn is how long the sealed object for plaintextSize bytes will be
+// in suite.
+func SealedSizeIn(suite uint8, plaintextSize int64) int64 {
 	segmentCount := max(1, (plaintextSize+SegmentSize-1)/SegmentSize)
-	return HeaderSize + plaintextSize + segmentCount*SegmentOverhead
+	return HeaderSize + plaintextSize + segmentCount*Overhead(suite)
 }
 
 // Size returns the length of the plaintext.
@@ -86,14 +95,15 @@ func (object *Object) segment(segmentNumber uint64) ([]byte, error) {
 	}
 
 	isFinal := segmentNumber == object.segmentCount-1
-	sealedLength := int64(sealedSegmentSize)
+	overhead := object.ciphers.overhead()
+	sealedLength := SegmentSize + overhead
 	if isFinal {
 		plaintextBefore := int64(segmentNumber) * SegmentSize
-		sealedLength = object.plaintextSize - plaintextBefore + SegmentOverhead
+		sealedLength = object.plaintextSize - plaintextBefore + overhead
 	}
 
 	sealedSegment := make([]byte, sealedLength)
-	offset := HeaderSize + int64(segmentNumber)*sealedSegmentSize
+	offset := HeaderSize + int64(segmentNumber)*(SegmentSize+overhead)
 	if err := readExactly(object.source, sealedSegment, offset); err != nil {
 		return nil, err
 	}
