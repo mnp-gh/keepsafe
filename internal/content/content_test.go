@@ -17,9 +17,9 @@ var ctx = context.Background()
 
 // smallChunks makes Chunks three segments long, so multi-Chunk Versions stay small.
 func smallChunks(t *testing.T) {
-	saved := chunkPlaintext
-	chunkPlaintext = 3 * seal.SegmentSize
-	t.Cleanup(func() { chunkPlaintext = saved })
+	saved, savedSecure := chunkPlaintext, secureChunkPlaintext
+	chunkPlaintext, secureChunkPlaintext = 3*seal.SegmentSize, 2*seal.SegmentSize
+	t.Cleanup(func() { chunkPlaintext, secureChunkPlaintext = saved, savedSecure })
 }
 
 func pattern(size int) []byte {
@@ -42,6 +42,57 @@ func store(t *testing.T, contentStore *storagetest.Store, key keys.MasterKeys, p
 func TestFullSizeChunksFitTheLimit(t *testing.T) {
 	if size := seal.SealedSize(chunkPlaintext); size > MaxChunkSize || size+seal.SegmentSize+seal.SegmentOverhead <= MaxChunkSize {
 		t.Errorf("a full Chunk seals to %d bytes; want the most whole segments under %d", size, MaxChunkSize)
+	}
+}
+
+func TestSecureChunksFitTheLimit(t *testing.T) {
+	if size := seal.SealedSizeIn(seal.SuiteKeccak, secureChunkPlaintext); size > MaxChunkSize || size+seal.SegmentSize+seal.Overhead(seal.SuiteKeccak) <= MaxChunkSize {
+		t.Errorf("a full secure Chunk seals to %d bytes; want the most whole segments under %d", size, MaxChunkSize)
+	}
+}
+
+// A secure Compartment's Versions are sealed in suite 2, Chunked by their
+// own size, and open only with C.
+func TestSecureVersionRoundTrips(t *testing.T) {
+	smallChunks(t)
+	drive := keys.NewMasterKeys()
+	key := drive.WithC(keys.NewMasterKeyC())
+	contentStore := &storagetest.Store{}
+	want := pattern(int(2*secureChunkPlaintext + 1000))
+	version := store(t, contentStore, key, want)
+	if len(version.Chunks) != 3 || version.Outdated() {
+		t.Fatalf("%d Chunks, Outdated %v", len(version.Chunks), version.Outdated())
+	}
+	sealed, _ := contentStore.Get(ctx, version.Chunks[0].Ref, 0, version.Chunks[0].Size)
+	if sealed[1] != seal.SuiteKeccak || int64(len(sealed)) != seal.SealedSizeIn(seal.SuiteKeccak, secureChunkPlaintext) {
+		t.Fatalf("Chunk in suite %d, %d bytes", sealed[1], len(sealed))
+	}
+	got, err := Read(ctx, contentStore, key, version, secureChunkPlaintext-10, 20)
+	if err != nil || !bytes.Equal(got, want[secureChunkPlaintext-10:secureChunkPlaintext+10]) {
+		t.Fatalf("range across Chunks: %v", err)
+	}
+	if _, err := Read(ctx, contentStore, drive, version, 0, 10); err == nil {
+		t.Error("read without C")
+	}
+
+	var chunks []*bytes.Buffer
+	writer, err := NewWriter(key, int64(len(want)), func(int) (io.WriteCloser, error) {
+		chunks = append(chunks, &bytes.Buffer{})
+		return nopCloser{chunks[len(chunks)-1]}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.Write(want); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for number, chunk := range chunks {
+		if int64(chunk.Len()) != writer.Version().Chunks[number].Size {
+			t.Fatalf("Writer Chunk %d is %d bytes, want %d", number, chunk.Len(), writer.Version().Chunks[number].Size)
+		}
 	}
 }
 

@@ -22,14 +22,22 @@ const (
 	compartmentHeaderV2   = "keepsafe/v2/compartment-header"
 	compartmentJournalV2  = "keepsafe/v2/compartment-journal/"
 	wrappedDataKeysFormat = 2
+	// wrappedSecureFormat adds a Keccak wrap under C for a secure
+	// Compartment's Version (#300).
+	wrappedSecureFormat = 3
 )
 
 // sealKeys derives one purpose's seal keys: both layers on a two-root drive,
-// which then writes format 2, and V1 for reading what came before.
+// which then writes format 2, and V1 for reading what came before. With C,
+// for a secure Compartment, the label with "/keccak" under C adds the Keccak
+// layer, so it writes suite 2.
 func (roots MasterKeys) sealKeys(v1Label, v2Label string) seal.Keys {
 	keys := seal.Keys{V1: roots.A.derive(v1Label)}
 	if roots.Two() {
 		keys.AES, keys.XChaCha = roots.A.derive(v2Label+"/aes"), roots.B.derive(v2Label+"/xchacha")
+	}
+	if roots.Three() {
+		keys.Keccak = roots.C.derive(v2Label + "/keccak")
 	}
 	return keys
 }
@@ -39,8 +47,16 @@ func (roots MasterKeys) JournalKeys() seal.Keys {
 	return roots.sealKeys(journalKeyLabel, journalKeyLabelV2)
 }
 
-// CompartmentHeaderKeys seal every Compartment's header, name and note.
+// CompartmentHeaderKeys seal every Compartment's header and note, under A
+// and B even for a secure Compartment, so it is found without C, and the
+// name of an ordinary one.
 func (roots MasterKeys) CompartmentHeaderKeys() seal.Keys {
+	return roots.drive().sealKeys(compartmentHeaderLabel, compartmentHeaderV2)
+}
+
+// CompartmentNameKeys seal a Compartment's name: as its header for an
+// ordinary one, and under C too for a secure one.
+func (roots MasterKeys) CompartmentNameKeys() seal.Keys {
 	return roots.sealKeys(compartmentHeaderLabel, compartmentHeaderV2)
 }
 
@@ -71,8 +87,13 @@ func (roots MasterKeys) TransportKey() (hpke.PrivateKey, error) {
 // a two-root drive, or one split by seal (V1) on a drive not yet migrated.
 // They must never seal content for more than one Version.
 func NewDataKeys(roots MasterKeys) seal.Keys {
-	if !roots.Two() {
+	switch {
+	case !roots.Two():
 		return seal.Keys{V1: random32()}
+	case roots.Three():
+		keccak := make([]byte, seal.KeccakKeySize)
+		rand.Read(keccak)
+		return seal.Keys{AES: random32(), XChaCha: random32(), Keccak: keccak}
 	}
 	return seal.Keys{AES: random32(), XChaCha: random32()}
 }
@@ -86,46 +107,72 @@ func random32() []byte {
 // WrapDataKeys seals a Version's Data Keys for its Journal record, bound to
 // versionID. Two-root keys wrap as [2][AES-GCM wrap under A][XChaCha wrap
 // under B], each wrap a nonce then the sealed key: single-cipher, so neither
-// links the roots. A V1 key wraps as a format 1 seal object.
+// links the roots. A V1 key wraps as a format 1 seal object. A secure
+// Compartment's keys wrap as [3], the same two wraps, then the Keccak Data
+// Key sealed with the Keccak layer alone under C (seal.SealKeccak).
 func WrapDataKeys(roots MasterKeys, versionID []byte, dataKeys seal.Keys) ([]byte, error) {
 	if dataKeys.V1 != nil {
 		return seal.Seal(seal.Keys{V1: roots.A.derive(wrapKeyLabel)}, Epoch, seal.Context(purposeDataKey, versionID), dataKeys.V1)
 	}
+	if (dataKeys.Keccak != nil) != roots.Three() {
+		return nil, seal.ErrUnsupported
+	}
 	aesWrap, xChaChaWrap := wrapCiphers(roots)
 	context := seal.Context(purposeDataKey, versionID)
 	wrapped := []byte{wrappedDataKeysFormat}
+	if roots.Three() {
+		wrapped[0] = wrappedSecureFormat
+	}
 	wrapped = sealWrap(aesWrap, wrapped, dataKeys.AES, context)
-	return sealWrap(xChaChaWrap, wrapped, dataKeys.XChaCha, context), nil
+	wrapped = sealWrap(xChaChaWrap, wrapped, dataKeys.XChaCha, context)
+	if !roots.Three() {
+		return wrapped, nil
+	}
+	keccakWrap, err := seal.SealKeccak(roots.C.derive(wrapKeyLabelV2+"/keccak"), context, dataKeys.Keccak)
+	return append(wrapped, keccakWrap...), err
 }
 
 // UnwrapDataKeys reverses WrapDataKeys. Clear the keys when done.
 func UnwrapDataKeys(roots MasterKeys, versionID, wrapped []byte) (seal.Keys, error) {
 	context := seal.Context(purposeDataKey, versionID)
-	if len(wrapped) == 0 || wrapped[0] != wrappedDataKeysFormat {
+	if len(wrapped) == 0 || wrapped[0] != wrappedDataKeysFormat && wrapped[0] != wrappedSecureFormat {
 		v1, err := seal.OpenBytes(seal.Keys{V1: roots.A.derive(wrapKeyLabel)}, context, wrapped)
 		if err == nil && len(v1) != 32 {
 			err = seal.ErrMalformed
 		}
 		return seal.Keys{V1: v1}, err
 	}
-	if !roots.Two() {
-		return seal.Keys{}, seal.ErrUnsupported
+	secure := wrapped[0] == wrappedSecureFormat
+	if !roots.Two() || secure != roots.Three() {
+		return seal.Keys{}, seal.ErrUnsupported // a secure Version opens only with C, and only it does
 	}
 	aesWrap, xChaChaWrap := wrapCiphers(roots)
 	aesSize := aesWrap.NonceSize() + 32 + aesWrap.Overhead()
-	if len(wrapped) != 1+aesSize+xChaChaWrap.NonceSize()+32+xChaChaWrap.Overhead() {
+	twoWraps := 1 + aesSize + xChaChaWrap.NonceSize() + 32 + xChaChaWrap.Overhead()
+	keccakSize := 0
+	if secure {
+		keccakSize = seal.KeccakWrapSize + seal.KeccakKeySize
+	}
+	if len(wrapped) != twoWraps+keccakSize {
 		return seal.Keys{}, seal.ErrMalformed
 	}
 	aesKey, err := openSized(aesWrap, wrapped[1:1+aesSize], context)
 	if err != nil {
 		return seal.Keys{}, err
 	}
-	xChaChaKey, err := openSized(xChaChaWrap, wrapped[1+aesSize:], context)
+	xChaChaKey, err := openSized(xChaChaWrap, wrapped[1+aesSize:twoWraps], context)
 	if err != nil {
 		clear(aesKey)
 		return seal.Keys{}, err
 	}
-	return seal.Keys{AES: aesKey, XChaCha: xChaChaKey}, nil
+	keys := seal.Keys{AES: aesKey, XChaCha: xChaChaKey}
+	if secure {
+		if keys.Keccak, err = seal.OpenKeccak(roots.C.derive(wrapKeyLabelV2+"/keccak"), context, wrapped[twoWraps:]); err != nil {
+			keys.Clear()
+			return seal.Keys{}, err
+		}
+	}
+	return keys, nil
 }
 
 func wrapCiphers(roots MasterKeys) (cipher.AEAD, cipher.AEAD) {

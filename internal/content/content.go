@@ -32,6 +32,19 @@ const MaxChunkSize = 128 << 20
 // as fit in MaxChunkSize once sealed. Tests shrink it.
 var chunkPlaintext int64 = (MaxChunkSize - seal.HeaderSize) / (seal.SegmentSize + seal.SegmentOverhead) * seal.SegmentSize
 
+// secureChunkPlaintext is chunkPlaintext for a secure Compartment's
+// Versions, whose segments carry suite 2's larger tags (#300). It places
+// every byte of those Versions, as chunkPlaintext does the others'.
+var secureChunkPlaintext int64 = (MaxChunkSize - seal.HeaderSize) / (seal.SegmentSize + seal.Overhead(seal.SuiteKeccak)) * seal.SegmentSize
+
+// perChunk is how much plaintext fills a Chunk sealed under masterKey.
+func perChunk(masterKey keys.MasterKeys) int64 {
+	if masterKey.Three() {
+		return secureChunkPlaintext
+	}
+	return chunkPlaintext
+}
+
 // ErrContentMissing means a Chunk of the Version is no longer in the Content
 // Store, so its content cannot be read.
 var ErrContentMissing = errors.New("content: a Chunk of this Version is missing")
@@ -94,7 +107,7 @@ func newHash(masterKey keys.MasterKeys) hash.Hash { return hmac.New(sha256.New, 
 // Outdated says whether the Version's Chunks were sealed in format 1 under
 // one Data Key, so a two-root drive re-seals them (#266).
 func (version Version) Outdated() bool {
-	return len(version.WrappedKey) > 0 && version.WrappedKey[0] != 2
+	return len(version.WrappedKey) > 0 && version.WrappedKey[0] < 2
 }
 
 // SealedID is the Version ID the Data Key and Chunks were sealed with,
@@ -124,9 +137,10 @@ func Store(ctx context.Context, store storage.Store, masterKey keys.MasterKeys, 
 	hashed := newHash(masterKey)
 	plaintext = io.TeeReader(plaintext, hashed)
 
-	for number := 0; int64(number)*chunkPlaintext < size; number++ {
-		chunkSize := min(chunkPlaintext, size-int64(number)*chunkPlaintext)
-		chunk := Chunk{ID: rand.Text(), Size: seal.SealedSize(chunkSize)}
+	perChunk := perChunk(masterKey)
+	for number := 0; int64(number)*perChunk < size; number++ {
+		chunkSize := min(perChunk, size-int64(number)*perChunk)
+		chunk := Chunk{ID: rand.Text(), Size: seal.SealedSizeIn(masterKey.Suite(), chunkSize)}
 
 		sealed, sealing := io.Pipe()
 		go func() {
@@ -166,7 +180,7 @@ func Reseal(ctx context.Context, store storage.Store, masterKey keys.MasterKeys,
 		if err != nil {
 			return Version{}, err
 		}
-		moved := Chunk{ID: rand.Text(), Size: seal.SealedSize(object.Size())}
+		moved := Chunk{ID: rand.Text(), Size: seal.SealedSizeIn(masterKey.Suite(), object.Size())}
 		sealed, sealing := io.Pipe()
 		go func() {
 			plaintext := bufio.NewReaderSize(io.NewSectionReader(object, 0, object.Size()), buffer)
@@ -234,6 +248,8 @@ type Writer struct {
 	dataKey seal.Keys
 	hash    hash.Hash
 	create  func(number int) (io.WriteCloser, error)
+	// perChunk is the plaintext in each Chunk but the last, by suite.
+	perChunk int64
 
 	number      int // Chunks begun so far
 	destination io.WriteCloser
@@ -245,15 +261,15 @@ type Writer struct {
 // NewWriter begins a Version of size bytes under a fresh Data Key. create
 // gives the destination for each Chunk, in order, as it is reached.
 func NewWriter(masterKey keys.MasterKeys, size int64, create func(number int) (io.WriteCloser, error)) (*Writer, error) {
-	writer := &Writer{version: Version{ID: rand.Text(), Size: size}, dataKey: keys.NewDataKeys(masterKey), hash: newHash(masterKey), create: create}
+	writer := &Writer{version: Version{ID: rand.Text(), Size: size}, dataKey: keys.NewDataKeys(masterKey), hash: newHash(masterKey), create: create, perChunk: perChunk(masterKey)}
 	wrapped, err := keys.WrapDataKeys(masterKey, []byte(writer.version.ID), writer.dataKey)
 	if err != nil {
 		return nil, err
 	}
 	writer.version.WrappedKey = wrapped
-	for number := int64(0); number*chunkPlaintext < size; number++ {
-		chunkSize := min(chunkPlaintext, size-number*chunkPlaintext)
-		writer.version.Chunks = append(writer.version.Chunks, Chunk{ID: rand.Text(), Size: seal.SealedSize(chunkSize)})
+	for number := int64(0); number*writer.perChunk < size; number++ {
+		chunkSize := min(writer.perChunk, size-number*writer.perChunk)
+		writer.version.Chunks = append(writer.version.Chunks, Chunk{ID: rand.Text(), Size: seal.SealedSizeIn(masterKey.Suite(), chunkSize)})
 	}
 	return writer, nil
 }
@@ -295,7 +311,7 @@ func (writer *Writer) nextChunk() error {
 	if writer.chunk, err = seal.NewWriter(destination, writer.dataKey, keys.Epoch, chunkContext(writer.version.ID, writer.number)); err != nil {
 		return err
 	}
-	writer.left = min(chunkPlaintext, writer.version.Size-int64(writer.number)*chunkPlaintext)
+	writer.left = min(writer.perChunk, writer.version.Size-int64(writer.number)*writer.perChunk)
 	writer.number++
 	return nil
 }
@@ -405,7 +421,7 @@ func ReadFrom(source func(number int, chunk Chunk) io.ReaderAt, masterKey keys.M
 	out := make([]byte, length)
 	for filled := int64(0); filled < length; {
 		position := offset + filled
-		number, offsetInChunk := int(position/chunkPlaintext), position%chunkPlaintext
+		number, offsetInChunk := int(position/perChunk(masterKey)), position%perChunk(masterKey)
 		if number >= len(version.Chunks) {
 			return nil, seal.ErrMalformed
 		}
