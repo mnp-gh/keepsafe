@@ -16,7 +16,7 @@ export interface Wasm {
   newPhraseCHandoff(transportKeys: Uint8Array, identity: string): { handoff: Uint8Array<ArrayBuffer>; keys: Uint8Array<ArrayBuffer> } | Error;
   openPhraseC(keys: Uint8Array, identity: string, sealed: Uint8Array): string | Error;
   wrapPhraseC(transportKeys: Uint8Array, phrase: string, identity: string): Uint8Array<ArrayBuffer> | Error;
-  protectHeader(): Uint8Array<ArrayBuffer> | Error;
+  protectHeader(secure: boolean): Uint8Array<ArrayBuffer> | Error;
   protectKey(password: string, header: Uint8Array): Uint8Array<ArrayBuffer> | Error;
   protectSeal(key: Uint8Array, header: Uint8Array, firstSegment: number, plaintext: Uint8Array, final: boolean): Uint8Array<ArrayBuffer> | Error;
   protectOpen(key: Uint8Array, header: Uint8Array, firstSegment: number, sealed: Uint8Array, final: boolean): Uint8Array<ArrayBuffer> | Error;

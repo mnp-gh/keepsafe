@@ -58,7 +58,11 @@ func main() {
 			return transport.WrapPhraseC(bytes(args[0]), []byte(args[1].String()), args[2].String())
 		}),
 		"protectHeader": fn(func(args []js.Value) (any, error) {
-			return protect.NewHeader(), nil
+			suite := uint8(seal.SuiteAESGCMXChaCha)
+			if args[0].Bool() { // for a secure Compartment
+				suite = seal.SuiteKeccak
+			}
+			return protect.NewHeader(suite), nil
 		}),
 		"protectKey": fn(func(args []js.Value) (any, error) {
 			return protect.Key(args[0].String(), bytes(args[1]))

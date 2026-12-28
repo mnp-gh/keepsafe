@@ -4,7 +4,7 @@ import { useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tans
 import { useEffect, useMemo, useRef, useState } from "react";
 import { makeZip } from "client-zip";
 import { Camera } from "./Camera";
-import { plaintextSize, protectedSize, type Source } from "./crypto/keepsafe";
+import { overheadOf, plaintextSize, protectedSize, type Source } from "./crypto/keepsafe";
 import { download, downloadStream, sourceStream } from "./download";
 import { GatewayError, asking, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
 import { More } from "./More";
@@ -100,6 +100,8 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const here = useMemo(() => session.in(space?.space), [session, space?.space]); // the Files API of the open space
   const atList = browsing === "shared" && !space; // the Shared tab's list of Compartments
   const spaces = useCompartments(session);
+  // In a secure Compartment, File Passwords seal in suite 2 too (#250).
+  const secureHere = !!spaces.data?.find((each) => each.id === space?.space)?.secure;
   const uploadsAsk = useQuery({ queryKey: ["settings", spaceKey], queryFn: () => asking(here) });
 
   // A Guest with one Compartment goes straight into it.
@@ -266,9 +268,9 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
         if (change !== "remove") {
           const given = await askPassword("set", entry.name);
           if (!given) return;
-          protection = await protect(session, given);
+          protection = await protect(session, given, secureHere);
         }
-        const size = protection ? protectedSize(source.size) : source.size;
+        const size = protection ? protectedSize(source.size, overheadOf(protection.header)) : source.size;
         await each([entry], [], async () => {
           setUpload({ name: entry.name, sent: 0, size, left: 1 });
           const created = await here.upload(
@@ -297,8 +299,8 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
     let done = 0;
     await each(files, ["replace", "keep_both", "skip"], async (file, onClash) => {
       // Every protected file gets its own header and salt, so its keys are its own.
-      const protection = password ? await protect(session, password) : undefined;
-      const size = protection ? protectedSize(file.size) : file.size;
+      const protection = password ? await protect(session, password, secureHere) : undefined;
+      const size = protection ? protectedSize(file.size, overheadOf(protection.header)) : file.size;
       setUpload({ name: file.name, sent: 0, size, left: files.length - done });
       const thumbnail = protection ? undefined : await makeThumbnail(file);
       const created = await here.upload(

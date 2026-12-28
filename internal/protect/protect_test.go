@@ -11,7 +11,13 @@ import (
 )
 
 func TestProtectedRoundTrip(t *testing.T) {
-	header := NewHeader()
+	for _, suite := range []uint8{seal.SuiteAESGCMXChaCha, seal.SuiteKeccak} {
+		t.Run(string('0'+suite), func(t *testing.T) { roundTrip(t, suite) })
+	}
+}
+
+func roundTrip(t *testing.T, suite uint8) {
+	header := NewHeader(suite)
 	key, err := Key("correct horse battery", header)
 	if err != nil {
 		t.Fatal(err)
@@ -25,8 +31,8 @@ func TestProtectedRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := int64(len(header) + len(sealed)); got != Size(int64(len(plaintext))) {
-		t.Errorf("protected file is %d bytes, Size says %d", got, Size(int64(len(plaintext))))
+	if got := int64(len(header) + len(sealed)); got != Size(suite, int64(len(plaintext))) {
+		t.Errorf("protected file is %d bytes, Size says %d", got, Size(suite, int64(len(plaintext))))
 	}
 
 	again, _ := Key("correct horse battery", header)
@@ -41,7 +47,7 @@ func TestProtectedRoundTrip(t *testing.T) {
 }
 
 func TestKeyRefuses(t *testing.T) {
-	header := NewHeader()
+	header := NewHeader(seal.SuiteAESGCMXChaCha)
 	if _, err := Key("short", header); err != ErrShortPassword {
 		t.Errorf("short password: %v", err)
 	}
@@ -66,7 +72,7 @@ func TestKeyRefuses(t *testing.T) {
 }
 
 func TestKeyOpensFormat1(t *testing.T) {
-	header := bytes.Clone(NewHeader())
+	header := bytes.Clone(NewHeader(seal.SuiteAESGCMXChaCha))
 	header[4] = 1
 	copy(header[9:14], binary.BigEndian.AppendUint32(nil, passes))
 	header[13] = lanes
@@ -79,7 +85,7 @@ func TestKeyOpensFormat1(t *testing.T) {
 // Format 2 files, sealed in seal format 1 under the key itself, still open;
 // format 3 seals in seal format 2, and its prefix can't be passed off as 2.
 func TestFormat2StillOpens(t *testing.T) {
-	header := NewHeader()
+	header := NewHeader(seal.SuiteAESGCMXChaCha)
 	if header[4] != 3 || header[prefixSize] != seal.FormatV2 {
 		t.Fatalf("new header is format %d over seal format %d", header[4], header[prefixSize])
 	}
@@ -112,4 +118,21 @@ func mustSegments(t *testing.T, key, header []byte) *seal.Segments {
 		t.Fatal(err)
 	}
 	return segments
+}
+
+func TestSuite2NeedsItsKeccakKey(t *testing.T) {
+	header := NewHeader(seal.SuiteKeccak)
+	key, _ := Key("correct horse battery", header)
+	sealed, err := mustSegments(t, key, header).Seal(0, []byte("secure"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The same bytes under a suite 1 header are refused, not opened by two layers.
+	downgraded := bytes.Clone(header)
+	downgraded[prefixSize+1] = seal.SuiteAESGCMXChaCha
+	if segments, err := Segments(key, downgraded); err == nil {
+		if _, err := segments.Open(0, sealed, true); err == nil {
+			t.Error("a suite 2 file opened as suite 1")
+		}
+	}
 }
