@@ -223,3 +223,46 @@ func TestRecordsCarryTheTotalsTheyLeave(t *testing.T) {
 		t.Errorf("rebuilt docs: %+v", got)
 	}
 }
+
+// TestRestoreEachInOneAppend restores what it can in one Journal append:
+// a shared trashed folder once, two same-named files each a name of its own,
+// and an Entry not in the Trash refused on its own (#287).
+func TestRestoreEachInOneAppend(t *testing.T) {
+	backend, key := &storagetest.Backend{}, keys.NewMasterKeys()
+	drive := mustOpen(t, backend, key)
+	change(t, drive,
+		folder("docs", "", "Docs"),
+		journal.Change{Kind: journal.Create, Entry: "a", Parent: "docs", Name: "a.txt"},
+		journal.Change{Kind: journal.Create, Entry: "b", Parent: "docs", Name: "b.txt"},
+		journal.Change{Kind: journal.Create, Entry: "x", Parent: "", Name: "same.txt"},
+		trash("a"), trash("b"), trash("docs"), trash("x"),
+		journal.Change{Kind: journal.Create, Entry: "y", Parent: "", Name: "other.txt"},
+		journal.Change{Kind: journal.Rename, Entry: "y", Name: "same.txt"},
+		trash("y"),
+		folder("here", "", "Here"),
+	)
+	journalStore := backend.Named(key.JournalStoreName())
+	before, _ := journalStore.List(ctx)
+
+	failed, err := drive.RestoreEach(ctx, []journal.EntryID{"a", "b", "x", "y", "here", "gone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := journalStore.List(ctx); len(after) != len(before)+1 {
+		t.Errorf("%d Journal appends, want 1", len(after)-len(before))
+	}
+	if len(failed) != 2 || failed["here"] == nil || failed["gone"] != ErrNotFound {
+		t.Errorf("failed = %v, want here (not in the Trash) and gone", failed)
+	}
+	for _, id := range []journal.EntryID{"docs", "a", "b", "x", "y"} {
+		if _, trashed := entry(t, drive, id); trashed {
+			t.Errorf("%s still in the Trash", id)
+		}
+	}
+	if x, _ := entry(t, drive, "x"); x != "same.txt" {
+		t.Errorf("x = %q", x)
+	}
+	if y, _ := entry(t, drive, "y"); y != "same (2).txt" {
+		t.Errorf("y = %q, want same (2).txt beside x", y)
+	}
+}

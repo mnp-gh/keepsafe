@@ -17,6 +17,8 @@ type Entries interface {
 	Move(ctx context.Context, request vault.Request, entry string) ([]byte, error)
 	Delete(ctx context.Context, request vault.Request, entry string) ([]byte, error)
 	Restore(ctx context.Context, request vault.Request, entry string) ([]byte, error)
+	TrashEach(ctx context.Context, request vault.Request) ([]byte, bool, error)
+	RestoreEach(ctx context.Context, request vault.Request) ([]byte, bool, error)
 	Purge(ctx context.Context, request vault.Request, entry string) ([]byte, error)
 	EmptyTrash(ctx context.Context, request vault.Request) ([]byte, error)
 	ListVersions(request vault.Request, entry string) ([]byte, error)
@@ -84,6 +86,28 @@ func entryRoutes(handle func(string, http.HandlerFunc), v Entries) {
 	route("DELETE /entries/{entry}", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.Delete(r.Context(), q, r.PathValue("entry"))
 	})
+	// Bulk Delete and Restore answer 207 when they left some Entries alone (#287).
+	bulk := func(pattern string, do func(context.Context, vault.Request) ([]byte, bool, error)) {
+		handle(pattern, func(w http.ResponseWriter, r *http.Request) {
+			request, ok := sealedRequest(w, r, maxBody)
+			if !ok {
+				return
+			}
+			answer, partial, err := do(r.Context(), request)
+			if err != nil {
+				fail(w, r, err)
+				return
+			}
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Cache-Control", "no-store")
+			if partial {
+				w.WriteHeader(http.StatusMultiStatus)
+			}
+			w.Write(answer)
+		})
+	}
+	bulk("POST /entries/trash", v.TrashEach)
+	bulk("POST /entries/restore", v.RestoreEach)
 	route("POST /entries/{entry}/restore", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.Restore(r.Context(), q, r.PathValue("entry"))
 	})

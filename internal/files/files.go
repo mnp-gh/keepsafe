@@ -182,6 +182,30 @@ func (files *Files) Delete(ctx context.Context, id journal.EntryID) error {
 	return nil
 }
 
+// DeleteEach is Delete for many Entries in one Journal append (#287). It
+// moves every one it can to the Trash and answers why each of the others
+// couldn't be.
+func (files *Files) DeleteEach(ctx context.Context, ids []journal.EntryID) (map[journal.EntryID]error, error) {
+	files.mu.Lock()
+	defer files.mu.Unlock()
+	failed := map[journal.EntryID]error{}
+	var changes []journal.Change
+	for _, id := range ids {
+		discarded, err := files.staging.Discard(id)
+		if err != nil {
+			failed[id] = err
+			continue
+		}
+		files.deleteUploaded(ctx, discarded...)
+		if _, ok := files.drive.Index.Entry(id); ok {
+			changes = append(changes, journal.Change{Kind: journal.Delete, Entry: id})
+		} else if len(discarded) == 0 {
+			failed[id] = ErrNotFound
+		}
+	}
+	return failed, files.drive.Record(ctx, changes...)
+}
+
 // Run Stores Staged Versions one at a time, oldest first, until ctx ends.
 // When Storing fails it waits 1s, then 2s, 4s and so on up to 5 minutes
 // before the next try, until one succeeds. A Version that fails stuckAfter
@@ -620,6 +644,11 @@ func (files *Files) MakeFolder(ctx context.Context, parent journal.EntryID, name
 // Restore brings a Stored file or folder back from the Trash.
 func (files *Files) Restore(ctx context.Context, id journal.EntryID) error {
 	return files.stored(id, func() error { return files.drive.Restore(ctx, id) })
+}
+
+// RestoreEach is Restore for many Entries in one Journal append (#287).
+func (files *Files) RestoreEach(ctx context.Context, ids []journal.EntryID) (map[journal.EntryID]error, error) {
+	return files.drive.RestoreEach(ctx, ids)
 }
 
 // Purge is Delete Permanently: it removes an Entry in the Trash for good.

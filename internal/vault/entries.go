@@ -305,6 +305,75 @@ func (vault *Vault) Delete(ctx context.Context, request Request, entry string) (
 	})
 }
 
+// entriesBody names the Entries of a bulk Delete or Restore.
+type entriesBody struct {
+	Entries []journal.EntryID `json:"entries"`
+}
+
+// failedBody answers a bulk Delete or Restore with the Entries it left alone.
+type failedBody struct {
+	Failed []failedEntry `json:"failed"`
+}
+
+type failedEntry struct {
+	Entry journal.EntryID `json:"entry"`
+	Error string          `json:"error"` // "not_found", "forbidden" or "refused"
+}
+
+// TrashEach moves many Entries to the Trash in one Journal append, each one
+// it can (#287). partial says some were left alone; the answer names them.
+func (vault *Vault) TrashEach(ctx context.Context, request Request) (answer []byte, partial bool, err error) {
+	return vault.each(request, func(session opened, ids []journal.EntryID) (map[journal.EntryID]error, error) {
+		return session.files.DeleteEach(ctx, ids)
+	})
+}
+
+// RestoreEach brings many Entries back from the Trash in one Journal
+// append, each one it can, as TrashEach does.
+func (vault *Vault) RestoreEach(ctx context.Context, request Request) (answer []byte, partial bool, err error) {
+	return vault.each(request, func(session opened, ids []journal.EntryID) (map[journal.EntryID]error, error) {
+		return session.files.RestoreEach(ctx, ids)
+	})
+}
+
+func (vault *Vault) each(request Request, do func(opened, []journal.EntryID) (map[journal.EntryID]error, error)) ([]byte, bool, error) {
+	var body entriesBody
+	var answer failedBody
+	sealed, err := vault.respond(request, &body, func(session opened) (any, error) {
+		answer.Failed = []failedEntry{}
+		var allowed []journal.EntryID
+		for _, id := range body.Entries {
+			if err := session.mayChange(id); err != nil {
+				answer.Failed = append(answer.Failed, failedEntry{id, leftAlone(err)})
+				continue
+			}
+			allowed = append(allowed, id)
+		}
+		left, err := do(session, allowed)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range allowed {
+			if err := left[id]; err != nil {
+				answer.Failed = append(answer.Failed, failedEntry{id, leftAlone(err)})
+			}
+		}
+		return answer, nil
+	})
+	return sealed, len(answer.Failed) > 0, err
+}
+
+// leftAlone names why a bulk change left an Entry alone.
+func leftAlone(err error) string {
+	switch {
+	case errors.Is(err, files.ErrNotFound), errors.Is(err, staging.ErrNotFound), errors.Is(err, drive.ErrNotFound):
+		return "not_found"
+	case errors.Is(err, ErrForbidden):
+		return "forbidden"
+	}
+	return "refused"
+}
+
 // Restore brings a file or folder back from the Trash.
 func (vault *Vault) Restore(ctx context.Context, request Request, entry string) ([]byte, error) {
 	return vault.respond(request, nil, func(session opened) (any, error) {

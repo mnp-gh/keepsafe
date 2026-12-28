@@ -13,9 +13,10 @@ import (
 // fakeEntries records each Files API call as "Method args..." and answers
 // with answer and err.
 type fakeEntries struct {
-	calls  []string
-	answer []byte
-	err    error
+	calls   []string
+	answer  []byte
+	err     error
+	partial bool // TrashEach and RestoreEach left some Entries alone
 }
 
 func (f *fakeEntries) did(call string, args ...any) ([]byte, error) {
@@ -41,6 +42,14 @@ func (f *fakeEntries) Delete(_ context.Context, _ vault.Request, entry string) (
 }
 func (f *fakeEntries) Restore(_ context.Context, _ vault.Request, entry string) ([]byte, error) {
 	return f.did("Restore", entry)
+}
+func (f *fakeEntries) TrashEach(context.Context, vault.Request) ([]byte, bool, error) {
+	answer, err := f.did("TrashEach")
+	return answer, f.partial, err
+}
+func (f *fakeEntries) RestoreEach(context.Context, vault.Request) ([]byte, bool, error) {
+	answer, err := f.did("RestoreEach")
+	return answer, f.partial, err
 }
 func (f *fakeEntries) Purge(_ context.Context, _ vault.Request, entry string) ([]byte, error) {
 	return f.did("Purge", entry)
@@ -134,5 +143,22 @@ func TestSealedAnswersAndRefusals(t *testing.T) {
 	v = &fakeVault{fakeEntries: fakeEntries{err: vault.ErrOwned}}
 	if rec := serve(Handler(v, app), uploadRequest("POST", "/compartments/c/keeper", "", nil)); rec.Code != http.StatusConflict {
 		t.Errorf("owned Hand = %d", rec.Code)
+	}
+}
+
+func TestBulkTrashAndRestoreAnswer207WhenSomeAreLeftAlone(t *testing.T) {
+	for _, path := range []string{"/entries/trash", "/entries/restore"} {
+		v := &fakeVault{fakeEntries: fakeEntries{answer: []byte("sealed")}}
+		if rec := serve(Handler(v, app), uploadRequest("POST", path, "", nil)); rec.Code != http.StatusOK || rec.Body.String() != "sealed" {
+			t.Errorf("%s all = %d %q", path, rec.Code, rec.Body)
+		}
+		v = &fakeVault{fakeEntries: fakeEntries{answer: []byte("sealed failed"), partial: true}}
+		if rec := serve(Handler(v, app), uploadRequest("POST", path, "", nil)); rec.Code != http.StatusMultiStatus || rec.Body.String() != "sealed failed" {
+			t.Errorf("%s some = %d %q", path, rec.Code, rec.Body)
+		}
+		v = &fakeVault{fakeEntries: fakeEntries{err: vault.ErrLocked}}
+		if rec := serve(Handler(v, app), uploadRequest("POST", path, "", nil)); rec.Code != http.StatusLocked {
+			t.Errorf("%s locked = %d", path, rec.Code)
+		}
 	}
 }
