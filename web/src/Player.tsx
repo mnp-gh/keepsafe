@@ -160,6 +160,10 @@ export function Player(props: {
             </span>
           )}
         </span>
+        <button className="band-action" onClick={props.onDownload}>
+          <Icon name="download" size={20} />
+          Download
+        </button>
         <button className="band-action" onClick={() => history.back()}>
           Close
         </button>
