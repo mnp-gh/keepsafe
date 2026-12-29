@@ -52,8 +52,10 @@ export async function makeThumbnail(file: Blob): Promise<string | undefined> {
           ? await createImageBitmap(file)
           : null;
     if (!picture) return undefined;
-    const scale = Math.min(1, EDGE / Math.max(picture.width, picture.height));
-    const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(picture.width * scale), height: Math.round(picture.height * scale) });
+    // A video element's width is its attribute, 0 here; its picture's size is videoWidth.
+    const [width, height] = picture instanceof HTMLVideoElement ? [picture.videoWidth, picture.videoHeight] : [picture.width, picture.height];
+    const scale = Math.min(1, EDGE / Math.max(width, height));
+    const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(width * scale), height: Math.round(height * scale) });
     canvas.getContext("2d")!.drawImage(picture, 0, 0, canvas.width, canvas.height);
     for (const quality of [0.8, 0.6, 0.4]) {
       const jpeg = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
