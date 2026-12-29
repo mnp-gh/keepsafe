@@ -67,7 +67,7 @@ The Gateway reads one JSON file:
 | `storage.<backend>` | Exactly one Storage Backend's section, named after it. Today that is `telegram`; another backend is a new adapter in `internal/storage/` plus a line in `main.go` (ADR-0009). |
 | `mirror.r2.account_id`, `mirror.r2.bucket` | Optional. The Cloudflare account and R2 bucket holding the Mirror (ADR-0011). Its access key is not here: `keepsafe login mirror` asks for it and seals it. |
 | `storage.telegram.proxy` | SOCKS5 address all Telegram traffic goes through. Required: the Gateway won't start without it. |
-| `staging_cap_gb` | Optional. The most disk Staging may use, in GB, for saved files not yet Stored. Past it, new saves are refused (507) until the Gateway catches up. Defaults to `30`. Staged files live in `data_dir/staging`, sealed, and each Compartment's in `data_dir/compartments/<id>/staging`, each with this cap. |
+| `staging_cap_gb` | Optional. The most disk Staging may use, in GB, for saved files not yet Stored. Past it, new saves are refused (507) until the Gateway catches up. Defaults to `50`. Staged files live in `data_dir/staging`, sealed, and each Compartment's in `data_dir/compartments/<id>/staging`, each with this cap. |
 | `cache_gb` | Optional. The most disk the read cache may use, in GB, for Chunks as downloaded (still sealed). Past it, the least recently read Chunk is evicted. Defaults to `20`. It lives in `data_dir/cache`, survives restarts, and can be deleted at any time while the Gateway is stopped. |
 | `storage.telegram.insecure_direct` | `true` allows starting without a `proxy`, for local development only. |
 
