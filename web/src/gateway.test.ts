@@ -156,6 +156,21 @@ describe("Session", () => {
     expect(fake.calls.filter((call) => call.includes("children"))).toEqual(["POST /entries/root/children"]);
   });
 
+  it("shows each page of a listing as it comes, the last one whole", async () => {
+    gateway((method, path, body) => {
+      const { cursor } = JSON.parse(new TextDecoder().decode(body));
+      const page = (n: number) => Array.from({ length: 2 }, (_, i) => ({ id: `e${n}${i}`, name: `f${n}${i}`, folder: false, size: 1 }));
+      return cursor ? { entries: page(2), cursor: null } : { entries: page(1), cursor: "next", size: 4 };
+    });
+    const session = newSession();
+    await session.open();
+    const seen: { count: number; partial?: boolean }[] = [];
+    const listed = await session.listing("/entries/root/children", (sofar) => seen.push({ count: sofar.entries.length, partial: sofar.partial }));
+    expect(seen).toEqual([{ count: 2, partial: true }]);
+    expect(listed.entries).toHaveLength(4);
+    expect(listed.partial).toBeUndefined();
+  });
+
   it("makes a picked folder's subfolders once, reusing one already there", async () => {
     const fake = gateway((method, path, body) => {
       if (path === "/entries/root/children") return { entries: [{ id: "photos", name: "Photos", folder: true, size: 0 }], cursor: null };

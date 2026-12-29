@@ -16,6 +16,7 @@ import { makeThumbnail, mediaType, thumbnailURL } from "./thumbnails";
 import { Skipped, THUMBNAILS_AT_ONCE, THUMBNAILS_KEPT, keeper, queue } from "./thumbnailQueue";
 import { Confirm, Header, Icon, Notices, Seal, Sheet, explain, formatDate, formatSize, useNotice, type IconName } from "./ui";
 import { useWakeLock } from "./wakeLock";
+import { useRowWindow } from "./rowWindow";
 import { PasskeyOffer } from "./PasskeyUnlock";
 
 type Tab = "drive" | "shared" | "trash" | "more";
@@ -490,12 +491,23 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
 
   const browsingFiles = (tab === "drive" || tab === "shared") && !atList;
   // Every "children" query holds a Listed, so the folder picker can share its cache.
-  const listed = { queryKey: ["children", spaceKey, folder.id], queryFn: () => here.listing(`/entries/${folder.id}/children`), enabled: browsingFiles };
+  // A big folder shows its first page at once, the rest coming in behind (#216).
+  const childrenKey = ["children", spaceKey, folder.id];
+  const listed = {
+    queryKey: childrenKey,
+    // A refetch keeps showing the whole folder it had until the new one is complete.
+    queryFn: () => here.listing(`/entries/${folder.id}/children`, (sofar) => {
+      const had = client.getQueryData<Listed>(childrenKey);
+      if (!had || had.partial) client.setQueryData(childrenKey, sofar);
+    }),
+    enabled: browsingFiles,
+  };
   const listing = useQuery({ ...listed, select: (listed: Listed) => listed.entries });
+  const partial = useQuery({ ...listed, select: (listed: Listed) => !!listed.partial }).data;
   const folderSize = useQuery({ ...listed, select: (listed: Listed) => listed.size }).data;
   const selecting = selected !== null && browsingFiles;
   const chosen = (listing.data ?? []).filter((entry) => selected?.has(entry.id));
-  const allChosen = !!listing.data?.length && chosen.length === listing.data.length;
+  const allChosen = !partial && !!listing.data?.length && chosen.length === listing.data.length;
 
   return (
     <>
@@ -503,7 +515,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
         locked={false}
         lead={
           selecting ? (
-            <button className="band-action band-lead" disabled={!listing.data?.length} onClick={() => setSelected(new Set(allChosen ? [] : listing.data!.map((entry) => entry.id)))}>
+            <button className="band-action band-lead" disabled={!listing.data?.length || partial} onClick={() => setSelected(new Set(allChosen ? [] : listing.data!.map((entry) => entry.id)))}>
               {allChosen ? "Deselect All" : "Select All"}
             </button>
           ) : undefined
@@ -548,6 +560,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
             title={folder.name}
             query={listing}
             size={folderSize}
+            partial={partial}
             empty={space ? "Nothing here yet. Upload files or make a folder with the + button; every Guest sees what you add." : "Nothing here yet. Upload files or make a folder with the + button."}
             row={(entry) => (
               <Row
@@ -822,15 +835,30 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   );
 }
 
-function Listing({ title, query, size, empty, row }: { title: string; query: UseQueryResult<Entry[]>; size?: number; empty: string; row: (entry: Entry) => React.ReactNode }) {
+function Listing({
+  title,
+  query,
+  size,
+  partial,
+  empty,
+  row,
+}: {
+  title: string;
+  query: UseQueryResult<Entry[]>;
+  size?: number;
+  partial?: boolean; // more pages on their way
+  empty: string;
+  row: (entry: Entry) => React.ReactNode;
+}) {
   const building = useBuilding(query.isPending, query.refetch);
+  const shown = useRowWindow(query.data?.length ?? 0);
   return (
     <>
       <h1 className="section">
         {title}
         {query.data && (
           <span className="number">
-            {query.data.length === 1 ? "1 item" : `${query.data.length} items`}
+            {partial ? "Loading…" : query.data.length === 1 ? "1 item" : `${query.data.length.toLocaleString()} items`}
             {!!size && ` · ${formatSize(size)}`}
           </span>
         )}
@@ -852,7 +880,11 @@ function Listing({ title, query, size, empty, row }: { title: string; query: Use
         </p>
       )}
       {query.data?.length === 0 && <p className="quiet empty">{empty}</p>}
-      {!!query.data?.length && <ul className="rows">{query.data.map(row)}</ul>}
+      {!!query.data?.length && (
+        <ul className="rows" ref={shown.list} style={{ paddingTop: shown.above, paddingBottom: shown.below }} aria-busy={partial}>
+          {query.data.slice(shown.start, shown.end).map(row)}
+        </ul>
+      )}
     </>
   );
 }
