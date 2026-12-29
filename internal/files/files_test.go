@@ -3,9 +3,13 @@ package files
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"keepsafe/internal/storage"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -240,10 +244,14 @@ func TestNewFilesGoOnlyIntoFoldersOutsideTheTrash(t *testing.T) {
 	}
 }
 
-func TestRunStoresOldestFirst(t *testing.T) {
+func TestRunStoresSeveralFilesAndEachFilesVersionsInOrder(t *testing.T) {
 	f := newFiles(t)
-	first := f.newFile(t, "", "first", "1")
-	second := f.newFile(t, "", "second", "2")
+	var files []journal.EntryID
+	for i := range 2 * storeAtOnce {
+		files = append(files, f.newFile(t, "", fmt.Sprint("file", i), fmt.Sprint(i)))
+	}
+	upload, err := f.NewVersion(f.key, files[0], "", 3, nil, false, "")
+	f.save(t, upload, err, "new")
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -252,10 +260,14 @@ func TestRunStoresOldestFirst(t *testing.T) {
 	for len(f.staging.Versions()) > 0 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	a, _ := f.drive.Index.Entry(first)
-	b, _ := f.drive.Index.Entry(second)
-	if len(a.Versions) != 1 || len(b.Versions) != 1 || a.Versions[0].Added.After(b.Versions[0].Added) {
-		t.Errorf("first %+v, second %+v", a.Versions, b.Versions)
+	first, _ := f.drive.Index.Entry(files[0])
+	if len(first.Versions) != 2 || f.read(t, files[0]) != "new" {
+		t.Errorf("file0: %d Versions, reads %q", len(first.Versions), f.read(t, files[0]))
+	}
+	for _, id := range files[1:] {
+		if entry, _ := f.drive.Index.Entry(id); len(entry.Versions) != 1 {
+			t.Errorf("%s: %d Versions", id, len(entry.Versions))
+		}
 	}
 }
 
@@ -294,14 +306,21 @@ func TestNextKeepsAnEntrysVersionsInOrder(t *testing.T) {
 		{Version: content.Version{ID: "b1"}, Entry: "b"},
 	}
 	aside := map[string]time.Time{"a1": now.Add(time.Minute)}
-	if version, _, ok := next(versions, aside, now); !ok || version.ID != "b1" {
+	if version, _, ok := next(versions, aside, nil, now); !ok || version.ID != "b1" {
 		t.Errorf("next = %q, %v; want b1, past both of a's", version.ID, ok)
 	}
-	if _, due, ok := next(versions[:2], aside, now); ok || !due.Equal(now.Add(time.Minute)) {
+	if _, due, ok := next(versions[:2], aside, nil, now); ok || !due.Equal(now.Add(time.Minute)) {
 		t.Errorf("only a's: ok %v, due %v", ok, due)
 	}
-	if version, _, ok := next(versions, aside, now.Add(2*time.Minute)); !ok || version.ID != "a1" {
+	if version, _, ok := next(versions, aside, nil, now.Add(2*time.Minute)); !ok || version.ID != "a1" {
 		t.Errorf("once due: %q, %v", version.ID, ok)
+	}
+	running := map[string]journal.EntryID{"a1": "a"}
+	if version, _, ok := next(versions[1:], nil, running, now); !ok || version.ID != "b1" {
+		t.Errorf("with a1 being Stored: %q, %v; want b1, not a2", version.ID, ok)
+	}
+	if _, _, ok := next(versions[1:2], nil, running, now); ok {
+		t.Error("a2 started while a1 is being Stored")
 	}
 }
 
@@ -392,5 +411,61 @@ func TestDamagedVersionsAreNotSharedWith(t *testing.T) {
 	f.storeAll(t)
 	if count(contentStore) != objects+1 {
 		t.Error("shared Chunks with a Damaged Version")
+	}
+}
+
+// gauge counts the Puts in flight to every store but the Journal's, each
+// held a little so they can overlap, and keeps the most at once.
+type gauge struct {
+	*storagetest.Backend
+	journal  string
+	in, most atomic.Int32
+}
+
+func (g *gauge) Store(ctx context.Context, name string) (storage.Store, error) {
+	store, err := g.Backend.Store(ctx, name)
+	if name == g.journal {
+		return store, err
+	}
+	return gaugedStore{store, g}, err
+}
+
+type gaugedStore struct {
+	storage.Store
+	g *gauge
+}
+
+func (s gaugedStore) Put(ctx context.Context, name string, data io.Reader, size int64) (string, error) {
+	in := s.g.in.Add(1)
+	defer s.g.in.Add(-1)
+	for most := s.g.most.Load(); in > most && !s.g.most.CompareAndSwap(most, in); most = s.g.most.Load() {
+	}
+	time.Sleep(50 * time.Millisecond)
+	return s.Store.Put(ctx, name, data, size)
+}
+
+func TestRunStoresUpToStoreAtOnceTogether(t *testing.T) {
+	f := newFiles(t)
+	g := &gauge{Backend: f.backend, journal: f.key.JournalStoreName()}
+	opened, err := drive.Open(t.Context(), g, f.key, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Files = New(opened, f.staging)
+	for i := range 3 * storeAtOnce {
+		f.newFile(t, "", fmt.Sprint("file", i), fmt.Sprint(i))
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go f.Run(ctx)
+	deadline := time.Now().Add(10 * time.Second)
+	for len(f.staging.Versions()) > 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if left := len(f.staging.Versions()); left > 0 {
+		t.Fatalf("%d still Staged", left)
+	}
+	if most := g.most.Load(); most < 2 || most > storeAtOnce {
+		t.Errorf("at most %d Stored at once, want 2 to %d", most, storeAtOnce)
 	}
 }

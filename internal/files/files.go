@@ -33,8 +33,11 @@ import (
 const (
 	// stuckAfter is how many failures in a row set a Version aside (#199).
 	stuckAfter = 3
-	firstRetry = time.Second
-	maxRetry   = 5 * time.Minute
+	// storeAtOnce is how many Versions are Stored at a time: a photo's time
+	// is mostly round trips, so several in flight keep the link busy.
+	storeAtOnce = 4
+	firstRetry  = time.Second
+	maxRetry    = 5 * time.Minute
 )
 
 var (
@@ -211,64 +214,89 @@ func (files *Files) DeleteEach(ctx context.Context, ids []journal.EntryID) (map[
 	return failed, files.drive.Record(ctx, changes...)
 }
 
-// Run Stores Staged Versions one at a time, oldest first, until ctx ends.
-// When Storing fails it waits 1s, then 2s, 4s and so on up to 5 minutes
-// before the next try, until one succeeds. A Version that fails stuckAfter
-// times in a row is set aside and tried again every 5 minutes, so the others
-// don't wait behind it (#199); the later Versions of its own Entry still do,
-// so an Entry's Versions are recorded in order.
+// Run Stores Staged Versions, storeAtOnce at a time, oldest first, until
+// ctx ends; an Entry's Versions go one at a time, so they are recorded in
+// order. When Storing fails it starts no other Version for 1s, then 2s, 4s
+// and so on up to 5 minutes, until one succeeds. A Version that fails
+// stuckAfter times in a row is set aside and tried again every 5 minutes,
+// so the others don't wait behind it (#199); the later Versions of its own
+// Entry still do.
 func (files *Files) Run(ctx context.Context) {
+	type stored struct {
+		version staging.Version
+		err     error
+	}
+	done := make(chan stored, storeAtOnce) // never blocks a Store, even after ctx ends
+	running := map[string]journal.EntryID{}
 	wait := files.firstRetry
+	var paused time.Time // starts nothing new until then, after a failure
 	failures := map[string]int{}
 	aside := map[string]time.Time{} // when to try each set-aside Version again
 	for {
 		versions := files.staging.Versions()
 		forgetGone(versions, failures, aside)
 		files.stuck.Store(int64(len(aside)))
-		version, retry, ok := next(versions, aside, time.Now())
-		if !ok {
-			var retried <-chan time.Time
-			if !retry.IsZero() {
-				retried = time.After(time.Until(retry))
+		var retry time.Time
+		if now := time.Now(); len(running) < storeAtOnce && !now.Before(paused) {
+			version, due, ok := next(versions, aside, running, now)
+			if ok {
+				running[version.ID] = version.Entry
+				go func() {
+					start := time.Now()
+					err := files.store(ctx, version)
+					if err == nil {
+						log.Printf("Stored Version %s: %d bytes in %s", version.ID, version.Size, time.Since(start).Round(time.Millisecond))
+					}
+					done <- stored{version, err}
+				}()
+				continue
 			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-files.staging.Ready():
-			case <-retried:
-			}
-			continue
+			retry = due
+		} else if len(running) < storeAtOnce {
+			retry = paused
 		}
-		err := files.store(ctx, version)
-		if err == nil {
-			delete(failures, version.ID)
-			delete(aside, version.ID)
-			wait = files.firstRetry
-			continue
-		}
-		if ctx.Err() != nil {
-			return
-		}
-		failures[version.ID]++
-		log.Printf("Storing Version %s: %v", version.ID, err)
-		if failures[version.ID] >= stuckAfter {
-			log.Printf("Storing Version %s failed %d times in a row; trying the others first", version.ID, failures[version.ID])
-			aside[version.ID] = time.Now().Add(files.maxRetry)
+		var retried <-chan time.Time
+		if !retry.IsZero() {
+			retried = time.After(time.Until(retry))
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(wait):
+		case <-files.staging.Ready():
+		case <-retried:
+		case result := <-done:
+			delete(running, result.version.ID)
+			id := result.version.ID
+			if result.err == nil {
+				delete(failures, id)
+				delete(aside, id)
+				wait = files.firstRetry
+				continue
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			failures[id]++
+			log.Printf("Storing Version %s: %v", id, result.err)
+			if failures[id] >= stuckAfter {
+				log.Printf("Storing Version %s failed %d times in a row; trying the others first", id, failures[id])
+				aside[id] = time.Now().Add(files.maxRetry)
+			}
+			paused = time.Now().Add(wait)
+			wait = min(2*wait, files.maxRetry)
 		}
-		wait = min(2*wait, files.maxRetry)
 	}
 }
 
-// next is the oldest Version to Store now: not set aside until after now,
-// and not behind a set-aside Version of its Entry. Otherwise it is false,
-// with when the first set-aside Version is due, if any.
-func next(versions []staging.Version, aside map[string]time.Time, now time.Time) (staging.Version, time.Time, bool) {
+// next is the oldest Version to Store now: not being Stored, not set aside
+// until after now, and not behind a set-aside or running Version of its
+// Entry. Otherwise it is false, with when the first set-aside Version is
+// due, if any.
+func next(versions []staging.Version, aside map[string]time.Time, running map[string]journal.EntryID, now time.Time) (staging.Version, time.Time, bool) {
 	waiting := map[journal.EntryID]bool{}
+	for _, entry := range running {
+		waiting[entry] = true
+	}
 	var due time.Time
 	for _, version := range versions {
 		if waiting[version.Entry] {
