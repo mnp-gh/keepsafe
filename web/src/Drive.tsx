@@ -6,7 +6,7 @@ import { makeZip } from "client-zip";
 import { Camera } from "./Camera";
 import { UPLOAD_PART_SIZE, overheadOf, plaintextSize, protectedSize, type Source } from "./crypto/keepsafe";
 import { download, downloadStream, play, sourceStream } from "./download";
-import { Cancelled, GatewayError, ROOM_WAIT, byteBudget, alreadyThere, asking, clutter, folderMaker, sleep, status, type Building, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
+import { Cancelled, GatewayError, ROOM_WAIT, byteBudget, alreadyThere, asking, clutter, folderFinder, folderMaker, sleep, status, type Building, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
 import { More } from "./More";
 import { KeptPasswords, PasswordSheet, UploadSheet, type Kept, type PasswordQuestion } from "./Password";
 import { Player, imageURL } from "./Player";
@@ -92,6 +92,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const [playing, setPlaying] = useState<{ name: string; type: string; source: Source; media: Entry[]; at: number } | null>(null); // media: the folder's, when opened
   const [camera, setCamera] = useState(false);
   const [pending, setPending] = useState<File[] | null>(null); // picked or captured, waiting for the File Password choice
+  const [fresh, setFresh] = useState<File[] | null>(null); // of pending, those not already here; null while checking
   const [preparing, setPreparing] = useState(false); // the picker is open: iOS copies every picked item before handing any over
   const picker = useRef<HTMLInputElement>(null);
   const folderPicker = useRef<HTMLInputElement>(null); // a whole folder, its subfolders kept (#319)
@@ -349,6 +350,34 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
       }
     },
   };
+
+  // Picked files already here are left out before the upload is offered, so
+  // its count is what will upload. uploadFiles checks each again as it goes.
+  useEffect(() => {
+    setFresh(null);
+    if (!pending) return;
+    let gone = false;
+    notHere(pending).then(
+      (files) => gone || setFresh(files),
+      () => gone || setFresh(pending), // can't tell: offer them all
+    );
+    return () => void (gone = true);
+  }, [pending]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** The files not already here, same name and size, in the folders they would go into. */
+  async function notHere(files: File[]): Promise<File[]> {
+    const parent = parentID(folder.id);
+    const there = alreadyThere(here);
+    const find = folderFinder(here);
+    const overhead = secureHere ? 96 : 32; // a protected one is stored at its protected size
+    const left: File[] = [];
+    for (const file of files) {
+      const into = await find(parent, file.webkitRelativePath.split("/").slice(0, -1));
+      const at = into || "root";
+      if (into === null || !((await there(at, file.name, file.size)) || (await there(at, file.name, protectedSize(file.size, overhead))))) left.push(file);
+    }
+    return left;
+  }
 
   /**
    * Uploads files, each protected by password if one is given; one already
@@ -875,12 +904,13 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
       {camera && <Camera onDone={(files) => (setCamera(false), setPending(files))} onClose={() => setCamera(false)} />}
       {pending && (
         <UploadSheet
-          names={pending.map((file) => file.name)}
+          names={(fresh ?? pending).map((file) => file.name)}
+          already={fresh && pending.length - fresh.length}
           where={folder.name}
           required={uploadsAsk.data !== "optional"} // asked for until the setting says otherwise
           onCancel={() => setPending(null)}
           onUpload={(given, copied) => {
-            const files = pending;
+            const files = fresh ?? pending;
             setPending(null);
             if (given && copied) keep(files.map((file) => file.name), given, copied);
             uploadFiles(files, given ?? undefined);

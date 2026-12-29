@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { KeepsafeCrypto, UPLOAD_PART_SIZE } from "./crypto/keepsafe";
 import { serve } from "./crypto/serve";
-import { Cancelled, Session, alreadyThere, byteBudget, clutter, folderMaker } from "./gateway";
+import { Cancelled, Session, alreadyThere, byteBudget, clutter, folderFinder, folderMaker } from "./gateway";
 import { plaintext, protect, unlockFile } from "./protection";
 
 const repo = join(import.meta.dirname, "../..");
@@ -191,6 +191,22 @@ describe("Session", () => {
       "POST /entries/photos>2024/folders",
     ]);
     expect(["IMG_1.HEIC", ".DS_Store", "._IMG_1.HEIC", "Thumbs.db"].filter((name) => !clutter(name))).toEqual(["IMG_1.HEIC"]);
+  });
+
+  it("finds a picked folder's subfolders without making any, listing each folder once", async () => {
+    const fake = gateway((_method, path) => {
+      if (path === "/entries/root/children") return { entries: [{ id: "photos", name: "Photos", folder: true, size: 0 }], cursor: null };
+      if (path === "/entries/photos/children") return { entries: [{ id: "y2024", name: "2024", folder: true, size: 0 }], cursor: null };
+      return { entries: [], cursor: null };
+    });
+    const session = newSession();
+    await session.open();
+    const find = folderFinder(session);
+    expect(await find("", [])).toBe("");
+    expect(await find("", ["Photos", "2024"])).toBe("y2024");
+    expect(await find("", ["Photos", "2023", "Trip"])).toBeNull();
+    expect(await find("", ["Videos"])).toBeNull();
+    expect(fake.calls.filter((call) => call !== "POST /session")).toEqual(["POST /entries/root/children", "POST /entries/photos/children"]);
   });
 
   it("resumes an upload from the Gateway's offset after a Part fails", async () => {

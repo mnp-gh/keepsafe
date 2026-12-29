@@ -537,6 +537,21 @@ export function alreadyThere(session: Session): (folderID: string, name: string,
  * already there with the same name, so uploading a folder again fills it in
  * (#319). Each folder is looked up or made once.
  */
+/** Finds the folder at path under parent without making any: null if some part isn't there. */
+export function folderFinder(session: Session): (parent: string, path: string[]) => Promise<string | null> {
+  const listed = new Map<string, Promise<Entry[]>>();
+  return async (parent, path) => {
+    let id: string | null = parent;
+    for (const name of path) {
+      if (!listed.has(id)) listed.set(id, session.list(`/entries/${id || "root"}/children`));
+      const same = name.normalize("NFC");
+      id = (await listed.get(id)!).find((entry) => entry.folder && entry.name.normalize("NFC") === same)?.id ?? null;
+      if (id === null) return null;
+    }
+    return id;
+  };
+}
+
 export function folderMaker(session: Session): (parent: string, path: string[]) => Promise<string> {
   const made = new Map<string, Promise<string>>();
   const one = (parent: string, name: string) => {
