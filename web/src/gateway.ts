@@ -86,6 +86,8 @@ export interface Status {
   index?: string;
   /** "off", "connecting", "up to date", "N behind" or an error (ADR-0011). */
   mirror?: string;
+  /** What Staging holds, drive and Compartments together, while Unlocked (#342): cap is each one's. */
+  staging?: { files: number; bytes: number; cap: number };
   /** Staged Versions that keep failing to Store, set aside so others go first (#199). */
   stuck?: number;
   /** The re-seal into format 2 after phrase B is added (#266): what is left, or "done". */

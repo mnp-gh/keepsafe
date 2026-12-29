@@ -154,6 +154,20 @@ func (staging *Staging) Close() {
 	staging.key = seal.Keys{}
 }
 
+// Usage is how full Staging is (#342).
+type Usage struct {
+	Versions int   // Staged, not Stored yet
+	Bytes    int64 // sealed bytes held: the Staged Versions and uploads in progress
+	Cap      int64
+}
+
+// Usage says how full Staging is.
+func (staging *Staging) Usage() Usage {
+	staging.mu.Lock()
+	defer staging.mu.Unlock()
+	return Usage{Versions: len(staging.versions), Bytes: staging.reserved, Cap: staging.cap}
+}
+
 // Ready receives when a Version has been Staged.
 func (staging *Staging) Ready() <-chan struct{} { return staging.ready }
 
