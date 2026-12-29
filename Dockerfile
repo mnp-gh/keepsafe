@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS source
+FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS source
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -7,7 +7,7 @@ COPY . .
 RUN GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o web/public/keepsafe.wasm ./cmd/keepsafe-wasm \
  && cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/src/crypto/
 
-FROM --platform=$BUILDPLATFORM node:26.15.0-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS web
+FROM --platform=$BUILDPLATFORM node:26.15.1-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS web
 WORKDIR /web
 # Node's bundled corepack can't run pnpm 12; it checks pnpm against the hash in package.json.
 RUN npm install -g corepack@0.37.0 && corepack enable
