@@ -26,6 +26,11 @@ export class GatewayError extends Error {
   }
 }
 
+/** How long to wait before trying again when Staging is full (507 carries no Retry-After), in seconds (#317). */
+export const ROOM_WAIT = 30;
+
+export const sleep = (seconds: number) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+
 async function check(response: Response): Promise<Response> {
   if (response.ok) return response;
   throw new GatewayError(response.status, (await response.text()).trim(), Number(response.headers.get("Retry-After")) || 0);
@@ -389,9 +394,10 @@ export class Session {
    * Uploads file, sealing each Upload Part in the browser, and protecting it
    * first if protection is given. A Part that fails is retried from the
    * offset the Gateway reports, a few times; one the Gateway is too busy for
-   * is retried after its Retry-After, however often.
+   * is retried after its Retry-After, and one it has no room for after
+   * ROOM_WAIT, however often. onProgress says when it is waiting for room.
    */
-  async upload(file: Source, create: NewUpload, onProgress: (sent: number) => void, protection?: Protection): Promise<Created> {
+  async upload(file: Source, create: NewUpload, onProgress: (sent: number, waiting?: boolean) => void, protection?: Protection): Promise<Created> {
     const created = (await this.call<Created>("POST", "/uploads", create))!;
     if (!created.upload) return created;
     const path = `${this.prefix}/uploads/${created.upload}`;
@@ -412,8 +418,13 @@ export class Session {
       } catch (err) {
         // 503: the Gateway is busy (too many Parts at once, #196); wait as told, as often as it takes.
         const busy = err instanceof GatewayError && err.status === 503;
-        if (busy) await new Promise((resolve) => setTimeout(resolve, (err.retryAfter || 5) * 1000));
-        else if ((err instanceof GatewayError && err.status !== 409 && err.status < 500) || ++failures > 3) throw err;
+        // 507: Staging is full; wait for the Gateway to Store what it has, however long (#317).
+        const full = err instanceof GatewayError && err.full;
+        if (busy) await sleep(err.retryAfter || 5);
+        else if (full) {
+          onProgress(offset, true);
+          await sleep(ROOM_WAIT);
+        } else if ((err instanceof GatewayError && err.status !== 409 && err.status < 500) || ++failures > 3) throw err;
         offset = Number((await this.send(() => fetch(path, { method: "HEAD", headers: this.headers() }))).headers.get("Upload-Offset"));
       }
     }

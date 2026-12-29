@@ -6,7 +6,7 @@ import { makeZip } from "client-zip";
 import { Camera } from "./Camera";
 import { overheadOf, plaintextSize, protectedSize, type Source } from "./crypto/keepsafe";
 import { download, downloadStream, sourceStream } from "./download";
-import { GatewayError, asking, status, type Building, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
+import { GatewayError, ROOM_WAIT, asking, sleep, status, type Building, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
 import { More } from "./More";
 import { KeptPasswords, PasswordSheet, UploadSheet, type Kept, type PasswordQuestion } from "./Password";
 import { Player, imageURL } from "./Player";
@@ -63,7 +63,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const [sharedTrail, setSharedTrail] = useState<Crumb[]>([sharedCrumb]);
   const [selected, setSelected] = useState<Set<string> | null>(null); // null outside Select mode
   const [clash, setClash] = useState<ClashQuestion | null>(null);
-  const [full, setFull] = useState(false); // the Gateway answered 507 and nothing has saved since
+  const [full, setFull] = useState(false); // the Gateway answered 507 and nothing has saved since: waiting for room
   const [moving, setMoving] = useState<Entry[] | null>(null);
   const [copying, setCopying] = useState<Entry[] | null>(null);
   const [making, setMaking] = useState(false); // naming a new Compartment
@@ -154,28 +154,35 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
 
   /**
    * Runs one change per item, asking on a clash. A choice for "all" answers
-   * every later clash in the batch.
+   * every later clash in the batch. When the Gateway has no room (507), it
+   * waits and tries the same item again, however long it takes (#317).
    */
   async function each<T extends { name: string }>(items: T[], choices: OnClash[], run: (item: T, onClash: OnClash) => Promise<unknown>) {
     let always: OnClash | null = null;
+    const roomFor = async (item: T, onClash: OnClash) => {
+      for (;;) {
+        try {
+          await run(item, onClash);
+          return setFull(false);
+        } catch (err) {
+          if (!(err instanceof GatewayError && err.full)) throw err;
+          setFull(true);
+          await sleep(ROOM_WAIT);
+        }
+      }
+    };
     for (const [i, item] of items.entries()) {
       try {
         try {
-          await run(item, always ?? "");
-          setFull(false);
+          await roomFor(item, always ?? "");
         } catch (err) {
           if (!(err instanceof GatewayError && err.clash)) throw err;
           const { choice, all } = await ask(item.name, choices, items.length - i - 1);
           if (!choice) break;
           if (all) always = choice;
-          await run(item, choice);
-          setFull(false);
+          await roomFor(item, choice);
         }
       } catch (err) {
-        if (err instanceof GatewayError && err.full) {
-          setFull(true);
-          break;
-        }
         notice({ text: `${item.name}: ${explain(err)}` });
         if (err instanceof GatewayError && err.locked) break;
       }
@@ -306,7 +313,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
       const created = await here.upload(
         file,
         { parent, name: file.name, size, on_clash: onClash, protected: !!protection, thumbnail },
-        (sent) => setUpload((upload) => upload && { ...upload, sent }),
+        (sent, waiting) => (setFull(!!waiting), setUpload((upload) => upload && { ...upload, sent })),
         protection,
       );
       if (created.conflict) notice({ text: `${file.name} changed elsewhere, so it was saved as a Conflict Copy.` });
@@ -519,7 +526,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
 
       {full && !upload && (
         <section className="upload full" role="status">
-          The Gateway is catching up and has no room for new files yet. Try again in a little while.
+          Waiting for room: the Gateway is Storing what it has. This carries on by itself.
         </section>
       )}
       {preparing && !upload && (
@@ -552,7 +559,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
             Uploading <b>{upload.name}</b>
             {upload.left > 1 && <span className="quiet"> and {upload.left - 1} more</span>}
           </span>
-          <span className="number">{upload.size ? Math.floor((upload.sent / upload.size) * 100) : 100}%</span>
+          <span className="number">{full ? "Waiting for room" : `${upload.size ? Math.floor((upload.sent / upload.size) * 100) : 100}%`}</span>
           <progress max={upload.size || 1} value={upload.sent} aria-label={`${upload.name} uploaded`} />
         </section>
       )}
