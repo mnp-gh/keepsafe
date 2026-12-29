@@ -3,6 +3,7 @@ package transport
 import (
 	"bytes"
 	"crypto/hpke"
+	"encoding/hex"
 	"testing"
 )
 
@@ -101,5 +102,20 @@ func TestTwoKeyRecoveryPhrases(t *testing.T) {
 	old, _ := WrapRecoveryPhrase(keys[0].PublicKey().Bytes(), "phrase a", "owner@example.com")
 	if _, err := UnwrapRecoveryPhrases(keys, old, "owner@example.com"); err == nil {
 		t.Error("a single-key phrase was taken with two Unlock Keys")
+	}
+}
+
+func TestTwoKeyKeysKnownAnswer(t *testing.T) {
+	secret := make([]byte, 2*SecretSize)
+	for i := range secret {
+		secret[i] = byte(i)
+	}
+	keys := keysFor(secret, Upload, []byte("object-1"))
+	// Cross-checked with an independent HKDF-SHA3-512 in Python (#309).
+	if got, want := hex.EncodeToString(keys.AES), "ce572dd7bc9aff76a1632ccaf536c5f677de0e8f5cb4d0a961a72ce25a6cba77"; got != want {
+		t.Errorf("AES key = %s, want %s", got, want)
+	}
+	if got, want := hex.EncodeToString(keys.XChaCha), "b6387292f9f11762e31067c3565d2497d2383c2528e3ec79a9e5c360a534d3b9"; got != want {
+		t.Errorf("XChaCha key = %s, want %s", got, want)
 	}
 }

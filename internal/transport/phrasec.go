@@ -15,8 +15,6 @@ import (
 // long as the key exchange holds.
 const phraseCLabel = "keepsafe/v2/phrase-c"
 
-var shake = hpke.SHAKE256()
-
 // NewPhraseCHandoff starts a phrase C handoff in the browser, with the two
 // public keys GET /transport-key serves. It returns the encapsulations to
 // send and the keys to seal or open phrase C with; clear them when done.

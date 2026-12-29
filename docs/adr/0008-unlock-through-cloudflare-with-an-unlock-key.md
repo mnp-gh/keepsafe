@@ -28,5 +28,5 @@ We chose this so the Owner can Unlock from any browser after a restart, not only
 ## Update (#247, 2026-12-19)
 
 - **Two Unlock Keys on a two-root drive (ADR-0016):** today's `unlock-key` is A, and `unlock-key-b` is made at `keepsafe init` or the first Unlock after phrase B is added. Both are unsealed, since a Locked Gateway must use them. `GET /unlock-key` serves A's public key, then B's, and one fingerprint over both is pinned.
-- **The browser runs an export-only HPKE exchange with each Unlock Key.** It seals both Recovery Phrases with seal format 2: the AES-256-GCM layer under A's export (`keepsafe/v2/recovery-phrases/aes`), the XChaCha20-Poly1305 layer under B's. Once Unlock Key B exists, a single-key handoff is refused.
+- **The browser runs an export-only HPKE exchange with each Unlock Key.** It seals both Recovery Phrases with seal format 2: the AES-256-GCM layer under A's export (`keepsafe/v3/recovery-phrases/aes`, SHAKE256 KDF since #309), the XChaCha20-Poly1305 layer under B's. Once Unlock Key B exists, a single-key handoff is refused.
 - `keepsafe unlock-key rotate` replaces both together.
