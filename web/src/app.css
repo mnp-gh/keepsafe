@@ -1021,6 +1021,10 @@ textarea[aria-invalid="true"] {
 .row-main > .icon:not(:last-child) {
   margin: 0 8px;
 }
+.thumb-spot {
+  display: flex;
+  flex: none;
+}
 .thumb {
   flex: none;
   width: 40px;

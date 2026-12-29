@@ -13,6 +13,7 @@ import { Player, imageURL } from "./Player";
 import { Barred, NewCompartment, SharedList, sameEmail, useCompartments } from "./Shared";
 import { plaintext, protect, unlockFile, type Stored } from "./protection";
 import { makeThumbnail, mediaType, thumbnailURL } from "./thumbnails";
+import { Skipped, THUMBNAILS_AT_ONCE, THUMBNAILS_KEPT, keeper, queue } from "./thumbnailQueue";
 import { Confirm, Header, Icon, Notices, Seal, Sheet, explain, formatDate, formatSize, useNotice, type IconName } from "./ui";
 import { useWakeLock } from "./wakeLock";
 import { PasskeyOffer } from "./PasskeyUnlock";
@@ -949,17 +950,48 @@ function Row({ entry, session, selected, onOpen, actions }: { entry: Entry; sess
   );
 }
 
-/** A row's thumbnail; the file icon until it loads, or if it can't. */
+const thumbnails = queue(THUMBNAILS_AT_ONCE);
+let keptThumbnails: ReturnType<typeof keeper> | undefined;
+
+/**
+ * A row's thumbnail; the file icon until it loads, or if it can't. It is
+ * fetched once the row is within about a screen of view (#216).
+ */
 function Thumbnail({ session, entry }: { session: Session; entry: Entry }) {
+  const client = useQueryClient();
+  const spot = useRef<HTMLSpanElement>(null);
+  const near = useRef(false);
+  const [wanted, setWanted] = useState(false);
+  useEffect(() => {
+    const watcher = new IntersectionObserver(([seen]) => ((near.current = seen.isIntersecting), seen.isIntersecting && setWanted(true)), { rootMargin: "100% 0px" });
+    watcher.observe(spot.current!);
+    return () => watcher.disconnect();
+  }, []);
+  const key = ["thumbnail", entry.id, entry.version] as const;
   const thumbnail = useQuery({
-    queryKey: ["thumbnail", entry.id, entry.version],
-    // shortcut: object URLs are never revoked, about 20 KB each; revoke on eviction if folders grow huge.
-    queryFn: async () => thumbnailURL(await session.thumbnail(entry.id, entry.version!)),
+    queryKey: key,
+    queryFn: async () => {
+      try {
+        return thumbnailURL(await thumbnails(() => session.thumbnail(entry.id, entry.version!), () => near.current));
+      } catch (err) {
+        if (err instanceof Skipped) setWanted(false); // scrolled away before its turn: fetched when it comes near again
+        throw err;
+      }
+    },
+    enabled: wanted,
     staleTime: Infinity,
     retry: false,
   });
-  if (!thumbnail.data) return <Icon name="file" />;
-  return <img className="thumb" src={thumbnail.data} alt="" width={40} height={40} />;
+  useEffect(() => {
+    if (!thumbnail.data) return;
+    keptThumbnails ??= keeper(THUMBNAILS_KEPT, (old) => client.removeQueries({ queryKey: old, exact: true }));
+    keptThumbnails.keep(key, thumbnail.data);
+  }, [thumbnail.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <span ref={spot} className="thumb-spot">
+      {thumbnail.data ? <img className="thumb" src={thumbnail.data} alt="" width={40} height={40} /> : <Icon name="file" />}
+    </span>
+  );
 }
 
 type Each = <T extends { name: string }>(items: T[], choices: OnClash[], run: (item: T, onClash: OnClash) => Promise<unknown>) => Promise<void>;
