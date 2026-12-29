@@ -15,6 +15,7 @@ import { plaintext, protect, unlockFile, type Stored } from "./protection";
 import { makeThumbnail, mediaType, thumbnailURL } from "./thumbnails";
 import { Confirm, Header, Icon, Notices, Seal, Sheet, explain, formatDate, formatSize, useNotice, type IconName } from "./ui";
 import { useWakeLock } from "./wakeLock";
+import { uploadsAtOnce } from "./uploadsAtOnce";
 import { PasskeyOffer } from "./PasskeyUnlock";
 
 type Tab = "drive" | "shared" | "trash" | "more";
@@ -68,7 +69,8 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const [copying, setCopying] = useState<Entry[] | null>(null);
   const [making, setMaking] = useState(false); // naming a new Compartment
   const [adding, setAdding] = useState(false);
-  const [upload, setUpload] = useState<{ name: string; sent: number; size: number; left: number } | null>(null);
+  // One file's upload, or a batch's: files and done count its files, sent and size its bytes (#323).
+  const [upload, setUpload] = useState<{ name: string; sent: number; size: number; left: number; files?: number; done?: number } | null>(null);
   const [downloading, setDownloading] = useState<{ name: string; done: number; total: number } | null>(null);
   const [trashing, setTrashing] = useState(0); // items on their way to the Trash
   const [password, setPassword] = useState<PasswordQuestion | null>(null);
@@ -155,12 +157,22 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
     );
 
   /**
-   * Runs one change per item, asking on a clash. A choice for "all" answers
-   * every later clash in the batch. When the Gateway has no room (507), it
-   * waits and tries the same item again, however long it takes (#317).
+   * Runs one change per item, atOnce at a time, asking on a clash one
+   * question at a time. A choice for "all" answers every later clash in the
+   * batch. When the Gateway has no room (507), it waits and tries the same
+   * item again, however long it takes (#317).
    */
-  async function each<T extends { name: string }>(items: T[], choices: OnClash[], run: (item: T, onClash: OnClash) => Promise<unknown>) {
+  async function each<T extends { name: string }>(items: T[], choices: OnClash[], run: (item: T, onClash: OnClash) => Promise<unknown>, atOnce = 1) {
     let always: OnClash | null = null;
+    let stopped = false;
+    let next = 0;
+    let questions: Promise<unknown> = Promise.resolve();
+    // One question on screen at a time; an answer for all answers those waiting too.
+    const askAbout = (name: string) => {
+      const answer = questions.then(() => (always ? { choice: always, all: true } : ask(name, choices, items.length - next)));
+      questions = answer;
+      return answer;
+    };
     const roomFor = async (item: T, onClash: OnClash) => {
       for (;;) {
         try {
@@ -173,22 +185,29 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
         }
       }
     };
-    for (const [i, item] of items.entries()) {
-      try {
+    const worker = async () => {
+      while (!stopped && next < items.length) {
+        const item = items[next++];
         try {
-          await roomFor(item, always ?? "");
+          try {
+            await roomFor(item, always ?? "");
+          } catch (err) {
+            if (!(err instanceof GatewayError && err.clash)) throw err;
+            const { choice, all } = await askAbout(item.name);
+            if (!choice) {
+              stopped = true; // cancelled: those already sent finish, no more start
+              break;
+            }
+            if (all) always = choice;
+            await roomFor(item, choice);
+          }
         } catch (err) {
-          if (!(err instanceof GatewayError && err.clash)) throw err;
-          const { choice, all } = await ask(item.name, choices, items.length - i - 1);
-          if (!choice) break;
-          if (all) always = choice;
-          await roomFor(item, choice);
+          notice({ text: `${item.name}: ${explain(err)}` });
+          if (err instanceof GatewayError && err.locked) stopped = true;
         }
-      } catch (err) {
-        notice({ text: `${item.name}: ${explain(err)}` });
-        if (err instanceof GatewayError && err.locked) break;
       }
-    }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(atOnce, items.length)) }, worker));
     refresh();
   }
 
@@ -311,32 +330,42 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
     const parent = parentID(folder.id);
     const there = alreadyThere(here);
     const folders = folderMaker(here);
+    // A protected file is stored at its protected size: in a secure Compartment, with suite 2's overhead.
+    const storedSize = (file: File) => (password ? protectedSize(file.size, secureHere ? 96 : 32) : file.size);
+    const total = files.reduce((sum, file) => sum + storedSize(file), 0);
+    const inFlight = new Map<File, number>(); // bytes sent of each file being uploaded
+    let finished = 0; // bytes of files done or skipped
     let done = 0;
     let skipped = 0;
+    const show = () => {
+      let sent = finished;
+      for (const bytes of inFlight.values()) sent += bytes;
+      setUpload(files.length === 1 ? { name: files[0].name, sent, size: total, left: 1 } : { name: "", sent, size: total, left: files.length - done, files: files.length, done });
+    };
+    const finish = (file: File) => (inFlight.delete(file), (finished += storedSize(file)), done++, show());
+    show();
     await each(files, ["replace", "keep_both", "skip"], async (file, onClash) => {
-      // A protected file is stored at its protected size: in a secure Compartment, with suite 2's overhead.
-      const stored = password ? protectedSize(file.size, secureHere ? 96 : 32) : file.size;
+      const stored = storedSize(file);
       const path = file.webkitRelativePath.split("/").slice(0, -1); // empty unless it came in a picked folder
       const into = path.length ? await folders(parent, path) : parent;
       if (await there(into || "root", file.name, stored)) {
         skipped++;
-        done++;
-        return;
+        return finish(file);
       }
       // Every protected file gets its own header and salt, so its keys are its own.
       const protection = password ? await protect(session, password, secureHere) : undefined;
       const size = protection ? protectedSize(file.size, overheadOf(protection.header)) : file.size;
-      setUpload({ name: file.name, sent: 0, size, left: files.length - done });
+      inFlight.set(file, 0);
       const thumbnail = protection ? undefined : await makeThumbnail(file);
       const created = await here.upload(
         file,
         { parent: into, name: file.name, size, on_clash: onClash, protected: !!protection, thumbnail },
-        (sent, waiting) => (setFull(!!waiting), setUpload((upload) => upload && { ...upload, sent })),
+        (sent, waiting) => (setFull(!!waiting), inFlight.set(file, sent), show()),
         protection,
       );
       if (created.conflict) notice({ text: `${file.name} changed elsewhere, so it was saved as a Conflict Copy.` });
-      done++;
-    });
+      finish(file);
+    }, uploadsAtOnce());
     setUpload(null);
     if (skipped) notice({ text: `Skipped ${skipped === 1 ? "1 file" : `${skipped} files`} already here with the same name and size.` });
   }
@@ -586,12 +615,26 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
       )}
       {upload && (
         <section className="upload" aria-label="Upload progress">
-          <span>
-            Uploading <b>{upload.name}</b>
-            {upload.left > 1 && <span className="quiet"> and {upload.left - 1} more</span>}
-          </span>
-          <span className="number">{full ? "Waiting for room" : `${upload.size ? Math.floor((upload.sent / upload.size) * 100) : 100}%`}</span>
-          <progress max={upload.size || 1} value={upload.sent} aria-label={`${upload.name} uploaded`} />
+          {upload.files ? (
+            <>
+              <span>
+                Uploading{" "}
+                <b>
+                  {upload.done!.toLocaleString()} of {upload.files.toLocaleString()} files
+                </b>
+              </span>
+              <span className="number">{full ? "Waiting for room" : `${formatSize(upload.sent)} of ${formatSize(upload.size)}`}</span>
+              <progress max={upload.size || 1} value={upload.sent} aria-label="Batch uploaded" />
+            </>
+          ) : (
+            <>
+              <span>
+                Uploading <b>{upload.name}</b>
+              </span>
+              <span className="number">{full ? "Waiting for room" : `${upload.size ? Math.floor((upload.sent / upload.size) * 100) : 100}%`}</span>
+              <progress max={upload.size || 1} value={upload.sent} aria-label={`${upload.name} uploaded`} />
+            </>
+          )}
         </section>
       )}
 
