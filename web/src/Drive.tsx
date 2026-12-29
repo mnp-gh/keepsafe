@@ -17,6 +17,7 @@ import { Skipped, THUMBNAILS_AT_ONCE, THUMBNAILS_KEPT, keeper, queue } from "./t
 import { Confirm, Header, Icon, Notices, Seal, Sheet, explain, formatDate, formatSize, useNotice, type IconName } from "./ui";
 import { useWakeLock } from "./wakeLock";
 import { useRowWindow } from "./rowWindow";
+import { partName, zipParts, type ZipItem } from "./zipParts";
 import { PasskeyOffer } from "./PasskeyUnlock";
 
 type Tab = "drive" | "shared" | "trash" | "more";
@@ -45,8 +46,9 @@ interface FileOps {
   open: (stored: Stored, isProtected: boolean, name: string, save?: boolean) => void;
   /** Adds, changes or removes a file's File Password, saving a new Version. */
   password: (entry: Entry, change: "add" | "change" | "remove") => void;
+  /** Downloads entries, folders with everything in them, as zips (#332). */
+  downloadAll: (entries: Entry[], base: string) => void;
 }
-
 
 /**
  * How a batch of uploads is paced (#327): more files start while fewer than
@@ -81,7 +83,8 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const [adding, setAdding] = useState(false);
   // One file's upload, or a batch's: files and done count its files, sent and size its bytes (#323).
   const [upload, setUpload] = useState<{ name: string; sent: number; size: number; left: number; files?: number; done?: number } | null>(null);
-  const [downloading, setDownloading] = useState<{ name: string; done: number; total: number } | null>(null);
+  const [downloading, setDownloading] = useState<{ name: string; done: number; total: number; part?: string } | null>(null);
+  const [gathering, setGathering] = useState(false); // listing the folders of a download
   const [trashing, setTrashing] = useState(0); // items on their way to the Trash
   const [password, setPassword] = useState<PasswordQuestion | null>(null);
   const [kept, setKept] = useState<Kept[]>([]); // File Passwords set this session, newest first; gone on Lock or reload
@@ -246,7 +249,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   }
 
   /** Asks for a File Password to set or to open a file with; null means cancelled. */
-  const askPassword = (kind: PasswordQuestion["kind"], name: string, wrong = false) =>
+  const askPassword = (kind: PasswordQuestion["kind"], name: string, wrong = false, skipAll?: () => void) =>
     new Promise<string | null>((resolve) =>
       setPassword({
         kind,
@@ -257,6 +260,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           if (given && copied) keep([name], given, copied);
           resolve(given);
         },
+        skipAll: skipAll && (() => (setPassword(null), skipAll(), resolve(null))),
       }),
     );
 
@@ -288,9 +292,9 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   }, [playing]);
 
   /** A Version's plaintext, asking for its File Password if it has one; null if cancelled. */
-  async function readable(stored: Stored, isProtected: boolean, name: string): Promise<Source | null> {
+  async function readable(stored: Stored, isProtected: boolean, name: string, skipAll?: () => void): Promise<Source | null> {
     if (!isProtected) return plaintext(here, stored);
-    const protection = await unlockFile(here, stored, (wrong) => askPassword("open", name, wrong));
+    const protection = await unlockFile(here, stored, (wrong) => askPassword("open", name, wrong, skipAll));
     return protection && plaintext(here, stored, protection);
   }
 
@@ -311,6 +315,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
         notice({ text: `${name}: ${explain(err)}` });
       }
     },
+    downloadAll: (entries, base) => downloadAll(entries, base),
     password: async (entry, change) => {
       try {
         const stored = { entry: entry.id, version: entry.version!, size: entry.size };
@@ -400,33 +405,77 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
     if (skipped) notice({ text: `Skipped ${skipped === 1 ? "1 file" : `${skipped} files`} already here with the same name and size.` });
   }
 
-  /** Saves the files among entries as one zip named after the folder, read one file at a time; folders are left out. */
-  async function downloadAll(entries: Entry[]) {
-    const files = entries.filter((entry) => !entry.folder);
-    if (files.length < entries.length) notice({ text: "Folders were left out; Download saves files only." });
-    const zip = `${folder.name}.zip`;
+  /** entries as zip items under prefix: each folder, then everything in it outside the Trash, empty ones kept. */
+  async function gather(entries: Entry[], prefix = ""): Promise<ZipItem<Entry>[]> {
+    const items: ZipItem<Entry>[] = [];
+    for (const entry of entries) {
+      if (!entry.folder) {
+        items.push({ path: prefix + entry.name, size: entry.size, of: entry });
+        continue;
+      }
+      items.push({ path: `${prefix}${entry.name}/`, of: entry });
+      items.push(...(await gather(await here.list(`/entries/${entry.id}/children`), `${prefix}${entry.name}/`)));
+    }
+    return items;
+  }
+
+  /**
+   * Saves entries, folders with everything in them, as zips named after
+   * base: one, or parts of at most 4 GB that each open on their own (#332).
+   * Files are read one at a time; a protected one asks for its File
+   * Password, unless every protected one is being skipped.
+   */
+  async function downloadAll(entries: Entry[], base: string) {
+    setGathering(true);
+    let items: ZipItem<Entry>[];
+    try {
+      items = await gather(entries);
+    } catch (err) {
+      notice({ text: `${base}: ${explain(err)}` });
+      return;
+    } finally {
+      setGathering(false);
+    }
+    const parts = zipParts(items);
+    const total = items.filter((item) => item.size !== undefined).length;
     const leftOut: string[] = []; // protected files whose File Password wasn't given
-    async function* zipped() {
-      for (const [i, entry] of files.entries()) {
-        setDownloading({ name: entry.name, done: i, total: files.length });
-        let source: Source | null;
-        try {
-          source = await readable({ entry: entry.id, version: entry.version!, size: entry.size }, entry.protected, entry.name);
-        } catch (err) {
-          notice({ text: `${entry.name}: ${explain(err)}` });
-          continue;
+    let skipping = false;
+    let done = 0;
+    for (const [i, part] of parts.entries()) {
+      const zip = partName(base, i + 1, parts.length);
+      async function* zipped() {
+        for (const item of part) {
+          const entry = item.of!;
+          if (item.size === undefined) {
+            yield { name: item.path, lastModified: entry.modified ? new Date(entry.modified) : new Date() };
+            continue;
+          }
+          setDownloading({ name: entry.name, done, total, part: parts.length > 1 ? `part ${i + 1} of ${parts.length}` : undefined });
+          done++;
+          if (entry.protected && skipping) {
+            leftOut.push(item.path);
+            continue;
+          }
+          let source: Source | null;
+          try {
+            source = await readable({ entry: entry.id, version: entry.version!, size: entry.size }, entry.protected, entry.name, () => (skipping = true));
+          } catch (err) {
+            notice({ text: `${entry.name}: ${explain(err)}` });
+            continue;
+          }
+          if (!source) leftOut.push(item.path);
+          else yield { name: item.path, input: sourceStream(source), size: source.size, lastModified: entry.modified && new Date(entry.modified) };
         }
-        if (!source) leftOut.push(entry.name);
-        else yield { name: entry.name, input: sourceStream(source), size: source.size, lastModified: entry.modified && new Date(entry.modified) };
+      }
+      try {
+        await downloadStream(makeZip(zipped()), zip);
+      } catch (err) {
+        notice({ text: `${zip}: ${explain(err)}` });
+        break;
       }
     }
-    try {
-      await downloadStream(makeZip(zipped()), zip);
-    } catch (err) {
-      notice({ text: `${zip}: ${explain(err)}` });
-    }
     setDownloading(null);
-    if (leftOut.length) notice({ text: `Left out of ${zip} without their File Password: ${leftOut.join(", ")}` });
+    if (leftOut.length) notice({ text: `Left out without their File Password: ${leftOut.length > 5 ? `${leftOut.slice(0, 5).join(", ")} and ${leftOut.length - 5} more` : leftOut.join(", ")}` });
   }
 
   /** Moves entries to the Trash in one request, each one it can, with Undo (#287). */
@@ -643,6 +692,12 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           <span className="sweep" />
         </section>
       )}
+      {gathering && !upload && (
+        <section className="upload" role="status">
+          <span>Finding everything in the folders…</span>
+          <span className="sweep" />
+        </section>
+      )}
       {downloading && !upload && (
         <section className="upload" aria-label="Download progress">
           <span>
@@ -651,6 +706,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           </span>
           <span className="number">
             {downloading.done + 1} of {downloading.total}
+            {downloading.part && ` · ${downloading.part}`}
           </span>
           <progress max={downloading.total} value={downloading.done} aria-label="Files downloaded" />
         </section>
@@ -706,7 +762,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
               Copy
             </button>
           )}
-          <button className="tab" disabled={!chosen.length || !!downloading} onClick={() => downloadAll(chosen)}>
+          <button className="tab" disabled={!chosen.length || !!downloading} onClick={() => downloadAll(chosen, folder.name)}>
             Download
           </button>
           <button className="tab danger" disabled={!chosen.length} onClick={() => (remove(chosen), setSelected(new Set()))}>
@@ -1081,7 +1137,9 @@ function EntryActions(props: {
             {entry.folder && !!entry.versions_size && entry.versions_size !== entry.size && ` · ${formatSize(entry.versions_size)} with old Versions`}
           </p>
           <div className="sheet-list">
-            {!entry.folder && action("download", "Download", () => (close(), ops.open({ entry: entry.id, version: entry.version!, size: entry.size }, entry.protected, entry.name, true)))}
+            {action("download", "Download", () =>
+              (close(), entry.folder ? ops.downloadAll([entry], entry.name) : ops.open({ entry: entry.id, version: entry.version!, size: entry.size }, entry.protected, entry.name, true)),
+            )}
             {theirs("rename", "Rename", () => setSheet("rename"))}
             {theirs("move", "Move", () => (close(), onMove()))}
             {session.role === "owner" ? (
