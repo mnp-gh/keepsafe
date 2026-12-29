@@ -28,6 +28,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"keepsafe/internal/content"
 	"keepsafe/internal/drive"
@@ -96,6 +98,7 @@ type Compartment struct {
 	Drive   *drive.Drive
 	Staging *staging.Staging
 
+	nameMu    sync.RWMutex
 	name      string // sealed in "n", or a Compartment made before ADR-0015's title
 	content   string // Store IDs
 	journalID string
@@ -120,7 +123,43 @@ func (compartment *Compartment) ContentStore() string { return compartment.conte
 // Content Store's title, which the Storage Backend can read and whoever
 // holds the Storage Account rename, so it comes back with control and bidi
 // characters stripped.
-func (compartment *Compartment) Name() string { return name.Strip(compartment.name) }
+func (compartment *Compartment) Name() string { return name.Strip(compartment.sealedName()) }
+
+func (compartment *Compartment) sealedName() string {
+	compartment.nameMu.RLock()
+	defer compartment.nameMu.RUnlock()
+	return compartment.name
+}
+
+// Rename seals newName as its "n" (#291), then deletes the old ones, so a
+// failure part-way leaves the old name, or both, and the newest is read. One
+// made before ADR-0015 gets its first "n"; its Stores' titles stay. key must
+// carry C for a secure Compartment.
+func (compartment *Compartment) Rename(ctx context.Context, key keys.MasterKeys, newName string) error {
+	if compartment.Secure() != key.Three() {
+		return ErrNeedsC
+	}
+	compartment.nameMu.Lock()
+	defer compartment.nameMu.Unlock()
+	objects, err := compartment.journal.List(ctx)
+	if err != nil {
+		return err
+	}
+	var old []string
+	for _, object := range objects {
+		if object.Name == nameName {
+			old = append(old, object.Ref)
+		}
+	}
+	if err := put(ctx, compartment.journal, key.CompartmentNameKeys(), nameName, nameContext(compartment.ID), []byte(newName)); err != nil {
+		return err
+	}
+	compartment.name = newName
+	if len(old) == 0 {
+		return nil
+	}
+	return compartment.journal.Delete(ctx, old...)
+}
 
 // Stores are its Content Store and Journal Store, with their titles as
 // they were when it was opened.
@@ -287,6 +326,7 @@ func readName(ctx context.Context, store storage.Store, key keys.MasterKeys, h h
 		return sealedName{}, err
 	}
 	var named sealedName
+	var newest time.Time
 	for _, object := range objects {
 		if object.Name != nameName {
 			continue
@@ -296,9 +336,12 @@ func readName(ctx context.Context, store storage.Store, key keys.MasterKeys, h h
 			return sealedName{}, err
 		}
 		plaintext, err := seal.OpenBytes(key.CompartmentNameKeys(), nameContext(h.ID), sealed)
-		named = sealedName{name: string(plaintext), found: true, err: err}
-		if err == nil {
-			break
+		// After a rename that broke off before deleting the old one, the newest wins (#291).
+		switch {
+		case err == nil && (named.err != nil || !named.found || object.Created.After(newest)):
+			named, newest = sealedName{name: string(plaintext), found: true}, object.Created
+		case !named.found:
+			named = sealedName{found: true, err: err}
 		}
 	}
 	if named.err != nil {
@@ -363,7 +406,7 @@ func (compartment *Compartment) ResealHeader(ctx context.Context, key keys.Maste
 		return nil
 	}
 	if hasName {
-		if err := put(ctx, compartment.journal, key.CompartmentNameKeys(), nameName, nameContext(compartment.ID), []byte(compartment.name)); err != nil {
+		if err := put(ctx, compartment.journal, key.CompartmentNameKeys(), nameName, nameContext(compartment.ID), []byte(compartment.sealedName())); err != nil {
 			return err
 		}
 	}

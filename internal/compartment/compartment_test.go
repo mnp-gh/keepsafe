@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"keepsafe/internal/drive"
 	"keepsafe/internal/journal"
@@ -116,6 +117,61 @@ func TestName(t *testing.T) {
 	found, _, err := Find(ctx, backend, key, local(t))
 	if err != nil || len(found) != 1 || found[0].Name() != content.Title {
 		t.Fatalf("Find without a name = %v, %v", found, err)
+	}
+}
+
+func TestRename(t *testing.T) {
+	ctx := context.Background()
+	key := keys.NewMasterKeys()
+	backend := &storagetest.Backend{}
+	created, err := Create(ctx, backend, key, local(t), "Wedding", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := created.Rename(ctx, key, "Holidays"); err != nil || created.Name() != "Holidays" {
+		t.Fatalf("Rename = %v, name %q", err, created.Name())
+	}
+	_, journal := created.Stores()
+	store, _ := backend.Open(ctx, journal.ID)
+	names := func() (n int) {
+		objects, _ := store.List(ctx)
+		for _, object := range objects {
+			if object.Name == nameName {
+				n++
+			}
+		}
+		return n
+	}
+	if n := names(); n != 1 {
+		t.Fatalf("%d names after Rename, want the new one only", n)
+	}
+	if found, _, err := Find(ctx, backend, key, local(t)); err != nil || len(found) != 1 || found[0].Name() != "Holidays" {
+		t.Fatalf("Find after Rename = %v, %v", found, err)
+	}
+
+	// A rename that broke off before deleting the old name: the newest wins.
+	clock := time.Now().Add(time.Hour)
+	store.(*storagetest.Store).Now = func() time.Time { return clock }
+	if err := put(ctx, store, key.CompartmentNameKeys(), nameName, nameContext(created.ID), []byte("Newest")); err != nil {
+		t.Fatal(err)
+	}
+	if found, _, err := Find(ctx, backend, key, local(t)); err != nil || len(found) != 1 || found[0].Name() != "Newest" || names() != 2 {
+		t.Fatalf("Find with two names = %v, %v", found, err)
+	}
+
+	// One made before ADR-0015 gets its first sealed name.
+	objects, _ := store.List(ctx)
+	for _, object := range objects {
+		if object.Name == nameName {
+			store.Delete(ctx, object.Ref)
+		}
+	}
+	found, _, _ := Find(ctx, backend, key, local(t))
+	if err := found[0].Rename(ctx, key, "Sealed now"); err != nil || names() != 1 {
+		t.Fatalf("Rename of an older one = %v, %d names", err, names())
+	}
+	if found, _, _ := Find(ctx, backend, key, local(t)); found[0].Name() != "Sealed now" {
+		t.Fatalf("older one after Rename = %q", found[0].Name())
 	}
 }
 

@@ -81,6 +81,9 @@ func (f *fakeEntries) Settings(vault.Request) ([]byte, error)              { ret
 func (f *fakeEntries) SetSettings(context.Context, vault.Request) ([]byte, error) {
 	return f.did("SetSettings")
 }
+func (f *fakeEntries) RenameCompartment(_ context.Context, _ vault.Request, id string) ([]byte, error) {
+	return f.did("RenameCompartment", id)
+}
 func (f *fakeEntries) ShredCompartment(_ context.Context, _ vault.Request, id string) ([]byte, error) {
 	return f.did("ShredCompartment", id)
 }
@@ -109,6 +112,7 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"POST /compartments/c/keeper":        "HandCompartment c",
 		"POST /copies":                       "Copy",
 		"DELETE /compartments/c":             "ShredCompartment c",
+		"POST /compartments/c/rename":        "RenameCompartment c",
 		"POST /settings":                     "Settings",
 		"PUT /settings":                      "SetSettings",
 		"PUT /compartments/c/settings":       "SetSettings",
