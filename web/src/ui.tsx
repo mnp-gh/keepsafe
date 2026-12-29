@@ -78,13 +78,13 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
 }
 
 /** A sheet asking yes or no; the yes button names its action. */
-export function Confirm(props: { title: string; body: ReactNode; action: string; danger?: boolean; onConfirm: () => void; onClose: () => void }) {
+export function Confirm(props: { title: string; body: ReactNode; action: string; dismiss?: string; danger?: boolean; onConfirm: () => void; onClose: () => void }) {
   return (
     <Sheet title={props.title} onClose={props.onClose}>
       <p className="sheet-body">{props.body}</p>
       <div className="sheet-actions">
         <button className="button" onClick={props.onClose}>
-          Cancel
+          {props.dismiss ?? "Cancel"}
         </button>
         <button className={props.danger ? "button danger" : "button primary"} onClick={() => (props.onConfirm(), props.onClose())}>
           {props.action}

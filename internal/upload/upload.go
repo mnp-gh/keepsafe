@@ -84,6 +84,22 @@ func (table *Table) Offset(id, owner string) (int64, error) {
 	return upload.offset, nil
 }
 
+// Delete aborts owner's upload id at once, freeing its Staging space, when
+// the browser cancels it (#325). A Part being written finishes first.
+func (table *Table) Delete(id, owner string) error {
+	upload, err := table.find(id, owner)
+	if err != nil {
+		return err
+	}
+	upload.mu.Lock()
+	defer upload.mu.Unlock()
+	if upload.gone {
+		return ErrNotFound
+	}
+	table.delete(id, upload)
+	return nil
+}
+
 // Write writes a Part's size bytes of plaintext at offset, which must be
 // where the upload has got to, as part yields them, and commits the upload
 // once it has all its bytes. It returns the new offset. A failed write or

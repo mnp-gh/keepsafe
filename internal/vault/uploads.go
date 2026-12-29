@@ -283,6 +283,18 @@ func (vault *Vault) UploadOffset(request Request, uploadID string) (int64, error
 	return opened.uploads.Offset(uploadID, request.Email)
 }
 
+// CancelUpload deletes an unfinished upload at once, by any session of the
+// identity that started it, freeing its Staging space (#325). request has no
+// body.
+func (vault *Vault) CancelUpload(request Request, uploadID string) error {
+	opened, err := vault.open(request)
+	if err != nil {
+		return err
+	}
+	clear(opened.secret)
+	return opened.uploads.Delete(uploadID, request.Email)
+}
+
 // UploadPart opens an Upload Part of sealedSize bytes sealed for the upload
 // at offset, by any session of the identity that started it, and Stages its
 // plaintext segment by segment as it arrives; the session and upload are

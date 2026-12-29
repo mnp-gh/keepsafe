@@ -108,6 +108,7 @@ func Handler(v Vault, app fs.FS) http.Handler {
 		handle("POST /uploads", uploads.create)
 		handle("HEAD /uploads/{upload}", uploads.offset)
 		handle("PATCH /uploads/{upload}", uploads.part)
+		handle("DELETE /uploads/{upload}", uploads.cancel)
 		entryRoutes(handle, v)
 	}
 	fileRoutes(owner)

@@ -40,6 +40,7 @@ var maxPart = seal.SealedSizeIn(seal.SuiteKeccak, protect.HeaderSize+seal.Sealed
 type Uploads interface {
 	CreateUpload(request vault.Request) (vault.Created, error)
 	UploadOffset(request vault.Request, uploadID string) (int64, error)
+	CancelUpload(request vault.Request, uploadID string) error
 	UploadPart(request vault.Request, uploadID string, offset int64, sealed io.Reader, sealedSize int64) (int64, error)
 }
 
@@ -127,6 +128,16 @@ func (h uploadHandlers) offset(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set(offsetHeader, strconv.FormatInt(offset, 10))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// cancel deletes an unfinished upload, freeing its Staging space (#325).
+func (h uploadHandlers) cancel(w http.ResponseWriter, r *http.Request) {
+	asked := vault.Request{Session: r.Header.Get(sessionHeader), Email: auth.Verified(r).Email, Owner: auth.IsOwner(r), Compartment: r.PathValue("id"), Secure: secure(r)}
+	if err := h.vault.CancelUpload(asked, r.PathValue("upload")); err != nil {
+		fail(w, r, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

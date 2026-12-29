@@ -54,6 +54,9 @@ func TestOffsetAndParts(t *testing.T) {
 	if rec := serve(Handler(v, app), uploadRequest("PATCH", "/uploads/u1", "part", nil)); rec.Code != http.StatusBadRequest {
 		t.Errorf("PATCH without Upload-Offset = %d", rec.Code)
 	}
+	if rec := serve(Handler(v, app), uploadRequest("DELETE", "/uploads/u1", "", nil)); rec.Code != http.StatusNoContent || v.cancelled != "u1" {
+		t.Errorf("DELETE = %d, cancelled %q", rec.Code, v.cancelled)
+	}
 }
 
 func TestPartsOverAWholePartAreRefused(t *testing.T) {

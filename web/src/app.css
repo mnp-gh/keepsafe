@@ -653,6 +653,18 @@ textarea[aria-invalid="true"] {
 .upload.full {
   grid-template-columns: 1fr;
 }
+.upload:has(.stop) {
+  grid-template-columns: 1fr auto auto;
+}
+.upload:has(.stop) progress {
+  grid-column: 1 / 3;
+}
+.upload .stop {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  align-self: center;
+  margin-right: -8px;
+}
 .upload b {
   font-weight: 600;
 }

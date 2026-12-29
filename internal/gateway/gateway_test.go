@@ -37,6 +37,7 @@ type fakeVault struct {
 	unlockErr error
 	unlocked  []string // "wrapped <identity> <caller>" or "plain <phrase> <caller>"
 	locks     int
+	cancelled string // the upload CancelUpload was given
 
 	sessionID  string
 	sessionErr error
@@ -150,6 +151,11 @@ func (f *fakeVault) CreateUpload(request vault.Request) (vault.Created, error) {
 func (f *fakeVault) UploadOffset(request vault.Request, uploadID string) (int64, error) {
 	f.request = request
 	return f.offset, f.uploadErr
+}
+func (f *fakeVault) CancelUpload(request vault.Request, uploadID string) error {
+	f.request = request
+	f.cancelled = uploadID
+	return f.uploadErr
 }
 func (f *fakeVault) UploadPart(request vault.Request, uploadID string, offset int64, sealed io.Reader, sealedSize int64) (int64, error) {
 	request.Body, _ = io.ReadAll(sealed)
