@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"keepsafe/internal/keys"
+	"keepsafe/internal/progress"
 	"keepsafe/internal/seal"
 	"keepsafe/internal/storage"
 )
@@ -140,13 +141,19 @@ func Open(ctx context.Context, store storage.Store, key seal.Keys, state State) 
 		return nil, err
 	}
 	parsed := parseNames(objects)
+	progress.Step(ctx, "snapshot", 0, 0)
 	if err := journal.restoreNewestSnapshot(ctx, parsed); err != nil {
 		return nil, err
 	}
+	var records []named
 	for _, object := range parsed {
 		if object.snapshot || object.sequence <= journal.snapshotAt {
 			continue // a Snapshot, or a record the Snapshot covers that trimming left behind
 		}
+		records = append(records, object)
+	}
+	for i, object := range records {
+		progress.Step(ctx, "journal", i, len(records))
 		sealed, err := store.Get(ctx, object.Ref, 0, object.Size)
 		if err != nil {
 			return nil, err
@@ -155,6 +162,7 @@ func Open(ctx context.Context, store storage.Store, key seal.Keys, state State) 
 			return nil, err
 		}
 	}
+	progress.Step(ctx, "journal", len(records), len(records))
 
 	journal.writeMu.Lock()
 	defer journal.writeMu.Unlock()

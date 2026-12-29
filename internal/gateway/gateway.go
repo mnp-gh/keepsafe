@@ -252,6 +252,9 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 		if status.Secure != "" {
 			state["secure"] = status.Secure
 		}
+		if building := status.Building; building.Step != "" {
+			state["building"] = map[string]any{"step": building.Step, "done": building.Done, "total": building.Total}
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(state)

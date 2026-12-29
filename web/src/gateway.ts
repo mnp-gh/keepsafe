@@ -54,6 +54,15 @@ export interface Status {
   reseal?: string;
   /** The secure Compartments (#250): "open", "closed", or absent until phrase C is made. */
   secure?: "open" | "closed";
+  /** While index is "rebuilding": the step it is on, and the Journal records replayed of all (#315). */
+  building?: Building;
+}
+
+/** A step of rebuilding the Index; done of total counts only during "journal". */
+export interface Building {
+  step: "snapshot" | "journal" | "files" | "compartments";
+  done: number;
+  total: number;
 }
 
 export const status = async (): Promise<Status> => JSON.parse(await text("/status"));

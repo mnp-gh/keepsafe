@@ -5,6 +5,7 @@ package drive
 
 import (
 	"context"
+	"keepsafe/internal/progress"
 	"keepsafe/internal/seal"
 	"slices"
 	"sync"
@@ -60,6 +61,7 @@ func OpenStores(ctx context.Context, contentStore, journalStore storage.Store, j
 	if drive.Journal, err = journal.Open(ctx, journalStore, journalKey, state); err != nil {
 		return nil, err
 	}
+	progress.Step(ctx, "files", 0, 0)
 	if drive.Damaged, err = content.Cleanup(ctx, contentStore, append(drive.Index.Versions(), uploaded(staged)...), time.Now()); err != nil {
 		return nil, err
 	}

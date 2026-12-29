@@ -554,9 +554,9 @@ func TestUnlockPasskeyIsServedLockedAndChangedSealed(t *testing.T) {
 }
 
 func TestOnlyTheOwnerSeesStorageDetails(t *testing.T) {
-	v := &fakeVault{status: vault.Status{Storage: "connected as @someone", Index: "ready", Mirror: "up to date", Phrases: 2, Secure: "closed"}}
+	v := &fakeVault{status: vault.Status{Storage: "connected as @someone", Index: "rebuilding", Mirror: "up to date", Phrases: 2, Secure: "closed", Building: vault.Progress{Step: "journal", Done: 40, Total: 120}}}
 	for email, want := range map[string]string{
-		owner:                  `{"index":"ready","mirror":"up to date","phrases":2,"secure":"closed","state":"unlocked","storage":"connected as @someone","stuck":0}`,
+		owner:                  `{"building":{"done":40,"step":"journal","total":120},"index":"rebuilding","mirror":"up to date","phrases":2,"secure":"closed","state":"unlocked","storage":"connected as @someone","stuck":0}`,
 		guest:                  `{"phrases":2,"state":"unlocked"}`,
 		"stranger@example.com": `{"phrases":2,"state":"unlocked"}`,
 	} {

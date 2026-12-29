@@ -25,6 +25,7 @@ import (
 	"keepsafe/internal/journal"
 	"keepsafe/internal/keys"
 	"keepsafe/internal/mirror"
+	"keepsafe/internal/progress"
 	"keepsafe/internal/session"
 	"keepsafe/internal/staging"
 	"keepsafe/internal/storage"
@@ -87,6 +88,7 @@ type Vault struct {
 	files      *files.Files  // the drive with its Staged Versions, nil with drive
 	uploads    *upload.Table // the uploads in progress, nil with drive
 	index      string        // "not loaded", "rebuilding", "ready ..." or an error
+	building   Progress      // how far "rebuilding" has got (#315)
 	mirror     string        // "off", "disconnected", "connecting", "up to date", "N behind" or an error
 	resealing  string        // the re-seal into format 2 (#266): "" until it starts, what is left, or "done"
 
@@ -182,12 +184,25 @@ type Status struct {
 	Phrases int    // how many Recovery Phrases Unlock takes: 2, or 1 until migrated (#246)
 	Reseal  string // the re-seal into format 2 on a migrated drive (#266), "" until it starts
 	Secure  string // the secure Compartments: "open", "closed", or "" with no Master Key C (#299)
+	// Building is how far the Index has got while it is "rebuilding".
+	Building Progress
+}
+
+// Progress is the step rebuilding the Index is on: "snapshot", "journal",
+// "files" or "compartments". Done of Total counts the Journal records
+// replayed; Total is 0 for the other steps, which can't be counted.
+type Progress struct {
+	Step        string
+	Done, Total int
 }
 
 func (vault *Vault) Status() Status {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
 	status := Status{Locked: vault.key == nil, Phrases: vault.keyChecks.Phrases(), Storage: vault.connection, Index: vault.index, Mirror: vault.mirror, Reseal: vault.resealing, Secure: vault.secureState()}
+	if vault.index == "rebuilding" {
+		status.Building = vault.building
+	}
 	if vault.files != nil {
 		status.Stuck = vault.files.Stuck()
 	}
@@ -312,11 +327,13 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	if vault.cache != nil {
 		backend = vault.cache.Backend(backend, key.ContentStoreName())
 	}
-	opened, err := drive.Open(ctx, backend, key, stagedVersions)
+	opened, err := drive.Open(vault.reporting(ctx, ""), backend, key, stagedVersions)
 	var found []*compartment.Compartment
 	var closed []compartment.Closed
 	if err == nil && sharing != nil {
-		found, closed, err = compartment.Find(ctx, sharing, key, vault.local(key))
+		// Each Compartment replays its own Journal: all of it is one step.
+		progress.Step(vault.reporting(ctx, "compartments"), "compartments", 0, 0)
+		found, closed, err = compartment.Find(vault.reporting(ctx, "compartments"), sharing, key, vault.local(key))
 	}
 	if err != nil {
 		log.Printf("Index: %v", err)
@@ -652,11 +669,29 @@ func (vault *Vault) setMirror(ctx context.Context, state string) {
 	}
 }
 
+// reporting returns ctx with a progress Report that keeps how far the
+// Index has got, for Status: under the step reported, or always under step
+// with no count when step is given.
+func (vault *Vault) reporting(ctx context.Context, step string) context.Context {
+	return progress.With(ctx, func(reported string, done, total int) {
+		building := Progress{Step: reported, Done: done, Total: total}
+		if step != "" {
+			building = Progress{Step: step}
+		}
+		vault.mu.Lock()
+		defer vault.mu.Unlock()
+		if ctx.Err() == nil {
+			vault.building = building
+		}
+	})
+}
+
 func (vault *Vault) setDrive(ctx context.Context, state string, opened *drive.Drive, withStaging *files.Files, uploads *upload.Table) {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
 	if ctx.Err() == nil {
 		vault.index, vault.drive, vault.files, vault.uploads = state, opened, withStaging, uploads
+		vault.building = Progress{}
 	}
 }
 
