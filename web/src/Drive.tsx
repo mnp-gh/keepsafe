@@ -6,7 +6,7 @@ import { makeZip } from "client-zip";
 import { Camera } from "./Camera";
 import { overheadOf, plaintextSize, protectedSize, type Source } from "./crypto/keepsafe";
 import { download, downloadStream, sourceStream } from "./download";
-import { GatewayError, ROOM_WAIT, alreadyThere, asking, sleep, status, type Building, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
+import { GatewayError, ROOM_WAIT, alreadyThere, asking, clutter, folderMaker, sleep, status, type Building, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
 import { More } from "./More";
 import { KeptPasswords, PasswordSheet, UploadSheet, type Kept, type PasswordQuestion } from "./Password";
 import { Player, imageURL } from "./Player";
@@ -79,6 +79,8 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const [pending, setPending] = useState<File[] | null>(null); // picked or captured, waiting for the File Password choice
   const [preparing, setPreparing] = useState(false); // the picker is open: iOS copies every picked item before handing any over
   const picker = useRef<HTMLInputElement>(null);
+  const folderPicker = useRef<HTMLInputElement>(null); // a whole folder, its subfolders kept (#319)
+  useEffect(() => folderPicker.current?.setAttribute("webkitdirectory", ""), []);
   const near = useRef(new Map<string, Promise<string>>()); // photos read around the one open, by Entry and Version (#292)
   const client = useQueryClient();
   const notice = useNotice();
@@ -300,16 +302,23 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
     },
   };
 
-  /** Uploads files, each protected by password if one is given; one already there, same name and size, is skipped. */
+  /**
+   * Uploads files, each protected by password if one is given; one already
+   * there, same name and size, is skipped. Files from a picked folder go
+   * into the same folders under this one, made as needed.
+   */
   async function uploadFiles(files: File[], password?: string) {
     const parent = parentID(folder.id);
     const there = alreadyThere(here);
+    const folders = folderMaker(here);
     let done = 0;
     let skipped = 0;
     await each(files, ["replace", "keep_both", "skip"], async (file, onClash) => {
       // A protected file is stored at its protected size: in a secure Compartment, with suite 2's overhead.
       const stored = password ? protectedSize(file.size, secureHere ? 96 : 32) : file.size;
-      if (await there(folder.id, file.name, stored)) {
+      const path = file.webkitRelativePath.split("/").slice(0, -1); // empty unless it came in a picked folder
+      const into = path.length ? await folders(parent, path) : parent;
+      if (await there(into || "root", file.name, stored)) {
         skipped++;
         done++;
         return;
@@ -321,7 +330,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
       const thumbnail = protection ? undefined : await makeThumbnail(file);
       const created = await here.upload(
         file,
-        { parent, name: file.name, size, on_clash: onClash, protected: !!protection, thumbnail },
+        { parent: into, name: file.name, size, on_clash: onClash, protected: !!protection, thumbnail },
         (sent, waiting) => (setFull(!!waiting), setUpload((upload) => upload && { ...upload, sent })),
         protection,
       );
@@ -533,6 +542,18 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
         hidden
         onChange={(event) => (setPreparing(false), event.target.files?.length && setPending([...event.target.files]), (event.target.value = ""))}
       />
+      <input
+        ref={folderPicker}
+        type="file"
+        multiple
+        hidden
+        onChange={(event) => {
+          setPreparing(false);
+          const files = [...(event.target.files ?? [])].filter((file) => !clutter(file.name));
+          if (files.length) setPending(files);
+          event.target.value = "";
+        }}
+      />
 
       {full && !upload && (
         <section className="upload full" role="status">
@@ -621,6 +642,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           onClose={() => setAdding(false)}
           onUpload={() => (setAdding(false), setPreparing(true), picker.current!.click())}
           onCamera={() => (setAdding(false), setCamera(true))}
+          onUploadFolder={"webkitdirectory" in HTMLInputElement.prototype ? () => (setAdding(false), setPreparing(true), folderPicker.current!.click()) : undefined}
           onFolder={(name) =>
             each([{ name }], ["keep_both", "skip"], (item, onClash) => here.call("POST", `/entries/${folder.id}/folders`, { name: item.name, on_clash: onClash }))
           }
@@ -976,12 +998,14 @@ function AddSheet({
   onClose,
   onUpload,
   onCamera,
+  onUploadFolder,
   onFolder,
 }: {
   title: string;
   onClose: () => void;
   onUpload: () => void;
   onCamera: () => void;
+  onUploadFolder?: () => void; // where the browser can pick a folder
   onFolder: (name: string) => void;
 }) {
   const [naming, setNaming] = useState(false);
@@ -996,6 +1020,12 @@ function AddSheet({
               <Icon name="upload" size={28} />
               Upload
             </button>
+            {onUploadFolder && (
+              <button className="add-action" onClick={onUploadFolder}>
+                <Icon name="uploadFolder" size={28} />
+                Upload folder
+              </button>
+            )}
             <button className="add-action" onClick={onCamera}>
               <Icon name="camera" size={28} />
               Camera

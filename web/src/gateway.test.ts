@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { KeepsafeCrypto, UPLOAD_PART_SIZE } from "./crypto/keepsafe";
 import { serve } from "./crypto/serve";
-import { Session, alreadyThere } from "./gateway";
+import { Session, alreadyThere, clutter, folderMaker } from "./gateway";
 import { plaintext, protect, unlockFile } from "./protection";
 
 const repo = join(import.meta.dirname, "../..");
@@ -154,6 +154,28 @@ describe("Session", () => {
     expect(await there("root", "Cafe\u0301.jpg", 10)).toBe(true); // the same name, decomposed
     expect(await there("root", "IMG_0002.HEIC", 4096)).toBe(false); // a folder isn't the file
     expect(fake.calls.filter((call) => call.includes("children"))).toEqual(["POST /entries/root/children"]);
+  });
+
+  it("makes a picked folder's subfolders once, reusing one already there", async () => {
+    const fake = gateway((method, path, body) => {
+      if (path === "/entries/root/children") return { entries: [{ id: "photos", name: "Photos", folder: true, size: 0 }], cursor: null };
+      if (path.endsWith("/children")) return { entries: [], cursor: null };
+      const { name } = JSON.parse(new TextDecoder().decode(body));
+      return { entry: `${path.split("/")[2]}>${name}`, name };
+    });
+    const session = newSession();
+    await session.open();
+    const folders = folderMaker(session);
+    expect(await folders("", ["Photos", "2024", "Trip"])).toBe("photos>2024>Trip");
+    expect(await folders("", ["Photos", "2024"])).toBe("photos>2024");
+    expect(fake.calls.filter((call) => call !== "POST /session")).toEqual([
+      "POST /entries/root/children",
+      "POST /entries/photos/children",
+      "POST /entries/photos/folders",
+      "POST /entries/photos>2024/children",
+      "POST /entries/photos>2024/folders",
+    ]);
+    expect(["IMG_1.HEIC", ".DS_Store", "._IMG_1.HEIC", "Thumbs.db"].filter((name) => !clutter(name))).toEqual(["IMG_1.HEIC"]);
   });
 
   it("resumes an upload from the Gateway's offset after a Part fails", async () => {

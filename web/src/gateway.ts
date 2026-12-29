@@ -476,6 +476,37 @@ export function alreadyThere(session: Session): (folderID: string, name: string,
   };
 }
 
+/**
+ * For one folder upload: the ID of the folder at path under parent ("" is
+ * the space's root), making each part that is missing and reusing a folder
+ * already there with the same name, so uploading a folder again fills it in
+ * (#319). Each folder is looked up or made once.
+ */
+export function folderMaker(session: Session): (parent: string, path: string[]) => Promise<string> {
+  const made = new Map<string, Promise<string>>();
+  const one = (parent: string, name: string) => {
+    const key = `${parent}/${name.normalize("NFC")}`;
+    if (!made.has(key))
+      made.set(
+        key,
+        (async () => {
+          const listed = await session.list(`/entries/${parent || "root"}/children`);
+          const there = listed.find((entry) => entry.folder && entry.name.normalize("NFC") === name.normalize("NFC"));
+          return there?.id ?? (await session.call<{ entry: string }>("POST", `/entries/${parent || "root"}/folders`, { name, on_clash: "" }))!.entry;
+        })(),
+      );
+    return made.get(key)!;
+  };
+  return async (parent, path) => {
+    let id = parent;
+    for (const name of path) id = await one(id, name);
+    return id;
+  };
+}
+
+/** System clutter a picked folder carries that isn't the Owner's: macOS and Windows folder metadata (#319). */
+export const clutter = (name: string) => name === ".DS_Store" || name.startsWith("._") || name === "Thumbs.db" || name === "desktop.ini";
+
 /** The Guest the Compartment's Stores were handed to, if any. */
 export const keeper = (compartment: Compartment) => compartment.guests.find((guest) => guest.telegram);
 
