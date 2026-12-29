@@ -173,7 +173,7 @@ export function Barred({ label, reason, danger, icon }: { label: string; reason:
 }
 
 function CompartmentActions({ session, compartment }: { session: Session; compartment: Compartment }) {
-  const [sheet, setSheet] = useState<"menu" | "guests" | "keeper" | "shred" | "details" | null>(null);
+  const [sheet, setSheet] = useState<"menu" | "guests" | "keeper" | "shred" | "details" | "rename" | null>(null);
   const close = () => setSheet(null);
   const owner = session.role === "owner";
   const kept = keeper(compartment);
@@ -189,6 +189,11 @@ function CompartmentActions({ session, compartment }: { session: Session; compar
             <button className="sheet-item" onClick={() => setSheet("guests")}>
               Guests
             </button>
+            {owner && (
+              <button className="sheet-item" onClick={() => setSheet("rename")}>
+                Rename
+              </button>
+            )}
             {owner && <AskingToggle session={session.in(compartment.id)} spaceKey={compartment.id} />}
             {owner && compartment.stores && (
               <button className="sheet-item" onClick={() => setSheet("details")}>
@@ -217,6 +222,7 @@ function CompartmentActions({ session, compartment }: { session: Session; compar
       {sheet === "keeper" && <KeeperSheet session={session} compartment={compartment} onClose={close} />}
       {sheet === "shred" && <ShredSheet session={session} compartment={compartment} onClose={close} />}
       {sheet === "details" && <DetailsSheet compartment={compartment} onClose={close} />}
+      {sheet === "rename" && <RenameSheet session={session} compartment={compartment} onClose={close} />}
     </>
   );
 }
@@ -392,6 +398,50 @@ function KeeperSheet({ session, compartment, onClose }: { session: Session; comp
           </button>
           <button className="button primary" disabled={busy || !email.trim() || !telegram.trim() || !password}>
             {busy ? "Handing over…" : "Make Keeper"}
+          </button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+/** Renames a Compartment, the Owner's alone (#291); a name another Compartment has is refused. */
+function RenameSheet({ session, compartment, onClose }: { session: Session; compartment: Compartment; onClose: () => void }) {
+  const [name, setName] = useState(compartment.name);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const client = useQueryClient();
+
+  async function rename(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await session.in(undefined, !!compartment.secure).call("POST", `/compartments/${compartment.id}/rename`, { name: name.trim() });
+      onClose();
+      await client.invalidateQueries({ queryKey: ["compartments"] });
+    } catch (err) {
+      setError(err instanceof GatewayError && err.clash ? "Another Compartment already has this name." : explain(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet title={`Rename ${compartment.name}`} onClose={onClose}>
+      <form className="name-form" onSubmit={rename}>
+        <label htmlFor="rename-compartment">New name</label>
+        <input id="rename-compartment" value={name} onChange={(event) => setName(event.target.value)} autoFocus autoComplete="off" aria-describedby="rename-compartment-error" />
+        {error && (
+          <p id="rename-compartment-error" className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="sheet-actions">
+          <button type="button" className="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="button primary" disabled={busy || !name.trim() || name.trim() === compartment.name}>
+            {busy ? "Renaming…" : "Rename"}
           </button>
         </div>
       </form>

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -129,6 +130,42 @@ func shareWith(t *testing.T, v *testVault, name, email string) string {
 		t.Fatal(err)
 	}
 	return created.ID
+}
+
+func TestOnlyTheOwnerRenamesACompartment(t *testing.T) {
+	v, _ := unlockWithDrive(t)
+	wedding := shareWith(t, v, "Wedding", "guest@example.com")
+	shareWith(t, v, "Medical", "guest@example.com")
+	rename := func(b browser, id, to string) error {
+		return b.call(t, "POST", "/compartments/"+id+"/rename", map[string]any{"name": to}, func(r Request) ([]byte, error) {
+			return v.RenameCompartment(t.Context(), r, id)
+		}, nil)
+	}
+	owner, guest := v.browser(t), v.browserAs(t, "guest@example.com")
+	for _, tc := range []struct {
+		who  browser
+		id   string
+		to   string
+		want error
+	}{
+		{guest, wedding, "Mine", ErrForbidden},
+		{owner, wedding, "medical", ErrConflict}, // another Compartment's name
+		{owner, wedding, "a/b", ErrInvalidName},
+		{owner, "nope", "Anything", ErrNotFound},
+		{owner, wedding, "wedding", nil}, // its own name, another case
+		{owner, wedding, "Honeymoon", nil},
+	} {
+		if err := rename(tc.who, tc.id, tc.to); !errors.Is(err, tc.want) {
+			t.Errorf("rename %s to %q = %v, want %v", tc.id, tc.to, err, tc.want)
+		}
+	}
+	var listed struct{ Compartments []compartmentItem }
+	if err := guest.call(t, "POST", "/compartments/list", nil, func(r Request) ([]byte, error) { return v.ListCompartments(r) }, &listed); err != nil {
+		t.Fatal(err)
+	}
+	if names := []string{listed.Compartments[0].Name, listed.Compartments[1].Name}; !slices.Contains(names, "Honeymoon") {
+		t.Fatalf("Guest's list after rename = %v", names)
+	}
 }
 
 func TestGuestsChangeOnlyWhatTheyAdded(t *testing.T) {

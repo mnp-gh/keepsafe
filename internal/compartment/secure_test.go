@@ -31,6 +31,12 @@ func TestSecureCompartmentIsClosedWithoutC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := created.Rename(ctx, key, "Journals"); !errors.Is(err, ErrNeedsC) {
+		t.Fatalf("Rename of a secure one without C = %v", err)
+	}
+	if err := created.Rename(ctx, withC, "Diaries"); err != nil {
+		t.Fatal(err)
+	}
 	if !created.Secure() || created.Name() != "Diaries" {
 		t.Fatalf("Secure %v, name %q", created.Secure(), created.Name())
 	}

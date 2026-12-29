@@ -105,6 +105,57 @@ func (vault *Vault) CreateCompartment(ctx context.Context, request Request) ([]b
 	})
 }
 
+// RenameCompartment renames Compartment id, the Owner's alone (#291). The
+// name follows the rules for Entries, and one another open Compartment
+// already has is refused; a secure one needs the secure Compartments open.
+func (vault *Vault) RenameCompartment(ctx context.Context, request Request, id string) ([]byte, error) {
+	var body compartmentBody
+	return vault.respond(request, &body, func(opened) (any, error) {
+		if !request.Owner {
+			return nil, ErrForbidden
+		}
+		cleaned, err := name.Clean(body.Name)
+		if err != nil {
+			return nil, ErrInvalidName
+		}
+		vault.mu.Lock()
+		key := vault.masterKey()
+		var found *space
+		taken := false
+		for _, listed := range vault.compartments {
+			if listed.ID == id {
+				found = listed
+			} else if name.Same(listed.Name(), cleaned) {
+				taken = true
+			}
+		}
+		var secureErr error
+		switch {
+		case found == nil || !found.Secure():
+		case vault.keyC == nil:
+			secureErr = ErrSecureClosed
+		case !request.Secure:
+			secureErr = ErrNeedsSecure
+		default:
+			key = key.WithC(keys.MasterKeyC(vault.keyC.Bytes()))
+		}
+		vault.mu.Unlock()
+		defer key.Clear()
+		switch {
+		case found == nil:
+			return nil, ErrNotFound
+		case secureErr != nil:
+			return nil, secureErr
+		case taken:
+			return nil, ErrConflict // another Compartment has that name
+		}
+		if err := found.Rename(ctx, key, cleaned); err != nil {
+			return nil, err
+		}
+		return map[string]string{"name": cleaned}, nil
+	})
+}
+
 // IsGuest says whether email is a Guest of any Compartment. While Locked,
 // or before the Compartments are opened, nobody is.
 func (vault *Vault) IsGuest(email string) bool {
