@@ -457,11 +457,6 @@ form .field + .field {
 .stack .check {
   padding: 0 16px;
 }
-.stack .setting {
-  display: grid;
-  gap: 8px;
-  padding: 0 16px;
-}
 
 input:not([type="checkbox"]),
 select,

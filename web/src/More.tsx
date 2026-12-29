@@ -9,12 +9,10 @@ import { pinned } from "./pins";
 import { Confirm, Fingerprint, explain, useNotice } from "./ui";
 import { PasskeySection } from "./PasskeyUnlock";
 import { PhraseBSection } from "./PhraseB";
-import { AT_ONCE, setUploadsAtOnce, uploadsAtOnce } from "./uploadsAtOnce";
 
 export function More(props: { session: Session; onLocked: () => void; onLoggedOut: () => void; kept: Kept[]; onClearKept: () => void }) {
   const { session, onLocked, onLoggedOut } = props;
   const [locking, setLocking] = useState(false);
-  const [atOnce, setAtOnce] = useState(uploadsAtOnce);
   const notice = useNotice();
   const gateway = useQuery({ queryKey: ["status"], queryFn: status, refetchInterval: 10_000 });
   const waiting = <span className="quiet">{gateway.isError ? `Can't ask: ${explain(gateway.error)}` : "Checking…"}</span>;
@@ -84,22 +82,6 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
           </>
         )}
       </dl>
-
-      <h2 className="section">Uploads from this browser</h2>
-      <div className="stack">
-        <div className="setting">
-          <label htmlFor="uploads-at-once">Files uploaded at once</label>
-          <select id="uploads-at-once" value={atOnce} onChange={(event) => (setUploadsAtOnce(Number(event.target.value)), setAtOnce(Number(event.target.value)))}>
-            {Array.from({ length: AT_ONCE.max - AT_ONCE.min + 1 }, (_, i) => AT_ONCE.min + i).map((count) => (
-              <option key={count} value={count}>
-                {count}
-                {count === AT_ONCE.default ? " (default)" : ""}
-              </option>
-            ))}
-          </select>
-        </div>
-        <p className="quiet">More at once is faster for many small files, such as photos, on a good connection. Kept in this browser only.</p>
-      </div>
 
       <h2 className="section">This browser</h2>
       <dl className="facts">

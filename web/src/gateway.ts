@@ -35,6 +35,28 @@ export const sleep = (seconds: number, signal?: AbortSignal) =>
     signal?.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true });
   });
 
+/**
+ * Room for bytes in flight, shared by a batch's uploads (#327): take waits
+ * until weight fits, though anything goes when nothing else is in flight;
+ * give hands it back.
+ */
+export function byteBudget(bytes: number) {
+  let used = 0;
+  let waiting: (() => void)[] = [];
+  return {
+    async take(weight: number) {
+      while (used > 0 && used + weight > bytes) await new Promise<void>((resolve) => waiting.push(resolve));
+      used += weight;
+    },
+    give(weight: number) {
+      used -= weight;
+      const woken = waiting;
+      waiting = [];
+      woken.forEach((resolve) => resolve());
+    },
+  };
+}
+
 /** An upload the Owner cancelled (#325). */
 export class Cancelled extends Error {
   constructor() {
