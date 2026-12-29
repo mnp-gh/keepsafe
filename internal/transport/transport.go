@@ -18,6 +18,7 @@ import (
 	"crypto/hpke"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/sha3"
 	"errors"
 
 	"keepsafe/internal/seal"
@@ -48,12 +49,12 @@ const (
 	deriveLabel = "keepsafe/v1/transport/"
 
 	// Two-key handoffs: the HPKE info, then what each exchange exports.
-	sessionLabelV2 = "keepsafe/v2/session-secret"
-	phrasesLabelV2 = "keepsafe/v2/recovery-phrases"
+	sessionLabelV2 = "keepsafe/v3/session-secret"
+	phrasesLabelV2 = "keepsafe/v3/recovery-phrases"
 	aesSuffix      = "/aes"
 	xChaChaSuffix  = "/xchacha"
 	confirmSuffix  = "/confirm"
-	deriveLabelV2  = "keepsafe/v2/transport/"
+	deriveLabelV2  = "keepsafe/v3/transport/"
 )
 
 // ErrMalformed means a wrapped Session Secret did not unwrap to a secret.
@@ -63,10 +64,12 @@ var ErrMalformed = errors.New("transport: malformed Session Secret")
 // MLKEM768X25519 keys, or a handoff doesn't match how many there are.
 var ErrKeys = errors.New("transport: expected one or two Gateway public keys")
 
-// The suite is fixed: hybrid post-quantum KEM, HKDF-SHA256, AES-256-GCM.
+// A single-key handoff's suite is fixed: hybrid post-quantum KEM,
+// HKDF-SHA256, AES-256-GCM. Two-key exchanges use the SHAKE256 KDF.
 var (
-	kdf  = hpke.HKDFSHA256()
-	aead = hpke.AES256GCM()
+	kdf   = hpke.HKDFSHA256()
+	aead  = hpke.AES256GCM()
+	shake = hpke.SHAKE256()
 )
 
 // Wrap seals sessionSecret to the Gateway's transport public key, as the
@@ -134,14 +137,23 @@ func keysFor(sessionSecret []byte, direction Direction, objectID []byte) seal.Ke
 		return seal.Keys{V1: Key(sessionSecret, direction, objectID)}
 	}
 	return seal.Keys{
-		AES:     derive(sessionSecret[:SecretSize], deriveLabelV2+string(direction)+aesSuffix, objectID),
-		XChaCha: derive(sessionSecret[SecretSize:], deriveLabelV2+string(direction)+xChaChaSuffix, objectID),
+		AES:     deriveSHA3(sessionSecret[:SecretSize], deriveLabelV2+string(direction)+aesSuffix, objectID),
+		XChaCha: deriveSHA3(sessionSecret[SecretSize:], deriveLabelV2+string(direction)+xChaChaSuffix, objectID),
 	}
 }
 
 func derive(secret []byte, label string, objectID []byte) []byte {
 	// HKDF-Expand cannot fail for a 32-byte output from SHA-256.
 	key, err := hkdf.Key(sha256.New, secret, nil, string(seal.Context(label, objectID)), seal.KeySize)
+	if err != nil {
+		panic(err)
+	}
+	return key
+}
+
+func deriveSHA3(secret []byte, label string, objectID []byte) []byte {
+	// HKDF-Expand cannot fail for a 32-byte output from SHA3-512.
+	key, err := hkdf.Key(sha3.New512, secret, nil, string(seal.Context(label, objectID)), seal.KeySize)
 	if err != nil {
 		panic(err)
 	}
@@ -258,7 +270,7 @@ func exchange(publicKeys []byte, label, identity string) (encs, secret, confirm 
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		enc, sender, err := hpke.NewSender(pub, kdf, hpke.ExportOnly(), seal.Context(label, []byte(identity)))
+		enc, sender, err := hpke.NewSender(pub, shake, hpke.ExportOnly(), seal.Context(label, []byte(identity)))
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -275,7 +287,7 @@ func receive(privateKeys []hpke.PrivateKey, encs []byte, label, identity string)
 		if privateKeys[i].KEM().ID() != hpke.MLKEM768X25519().ID() {
 			return nil, nil, errors.New("transport: not an MLKEM768X25519 key")
 		}
-		recipient, err := hpke.NewRecipient(encs[i*encSize:(i+1)*encSize], privateKeys[i], kdf, hpke.ExportOnly(), seal.Context(label, []byte(identity)))
+		recipient, err := hpke.NewRecipient(encs[i*encSize:(i+1)*encSize], privateKeys[i], shake, hpke.ExportOnly(), seal.Context(label, []byte(identity)))
 		if err != nil {
 			return nil, nil, err
 		}
