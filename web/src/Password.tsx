@@ -100,13 +100,15 @@ export function PasswordSheet({ question }: { question: PasswordQuestion }) {
  * is offered. Nothing has left the browser before this.
  */
 export function UploadSheet(props: {
-  names: string[];
+  names: string[]; // the files to upload: those not already here, once checked
+  /** How many picked files are already here, same name and size, so left out; null while that's checked. */
+  already: number | null;
   where: string;
   required: boolean;
   onUpload: (password: string | null, copied?: Promise<void>) => void;
   onCancel: () => void;
 }) {
-  const { names, where, required, onUpload, onCancel } = props;
+  const { names, already, where, required, onUpload, onCancel } = props;
   const [password, setPassword] = useState("");
   const [shown, setShown] = useState(false);
   const [skipping, setSkipping] = useState(false);
@@ -114,7 +116,7 @@ export function UploadSheet(props: {
   const asking = required || offered;
   const field = useRef<HTMLInputElement>(null);
   const ready = [...password].length >= MIN_FILE_PASSWORD;
-  const count = names.length === 1 ? "1 file" : `${names.length} files`;
+  const count = names.length === 1 ? "1 file" : `${names.length.toLocaleString()} files`;
   const listed = names.length > 4 ? `${names.slice(0, 3).join(" · ")} and ${names.length - 3} more` : names.join(" · ");
 
   function protect(event: React.FormEvent) {
@@ -124,6 +126,18 @@ export function UploadSheet(props: {
     // Within the tap, so the browser allows it.
     onUpload(password, copyKept(names.map((name) => ({ name, password }))));
   }
+
+  if (already !== null && already > 0 && names.length === 0)
+    return (
+      <Sheet title={already === 1 ? `It's already in ${where}` : `All ${already.toLocaleString()} are already in ${where}`} onClose={onCancel}>
+        <p className="sheet-body">{already === 1 ? "A file with the same name and size is here." : "Files with the same names and sizes are here."} Nothing to upload.</p>
+        <div className="sheet-actions">
+          <button className="button primary" onClick={onCancel}>
+            Done
+          </button>
+        </div>
+      </Sheet>
+    );
 
   if (skipping)
     return (
@@ -145,6 +159,11 @@ export function UploadSheet(props: {
   return (
     <Sheet title={`Upload ${count} to ${where}`} onClose={onCancel}>
       <p className="sheet-body quiet upload-names">{listed}</p>
+      {already !== 0 && (
+        <p className="sheet-body quiet" aria-live="polite">
+          {already === null ? "Checking what's already here…" : `${already.toLocaleString()} already here with the same name and size ${already === 1 ? "is" : "are"} skipped.`}
+        </p>
+      )}
       <form className="name-form" onSubmit={protect}>
         {asking && (
           <>
@@ -192,8 +211,8 @@ export function UploadSheet(props: {
           <button type="button" className="button" onClick={onCancel}>
             Cancel
           </button>
-          <button className="button primary" disabled={asking && !ready}>
-            Upload {names.length === 1 ? "" : `${names.length} `}
+          <button className="button primary" disabled={already === null || (asking && !ready)}>
+            Upload {names.length === 1 ? "" : `${names.length.toLocaleString()} `}
             {asking ? "protected" : ""}
           </button>
         </div>
