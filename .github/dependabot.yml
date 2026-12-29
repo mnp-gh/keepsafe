@@ -6,7 +6,7 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
-    # Majors are done by hand; vuln-scan still flags advisories that need one.
+    # Majors are done by hand; the Vulnerability scan still flags advisories that need one.
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]

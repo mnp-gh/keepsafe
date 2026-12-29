@@ -236,7 +236,7 @@ Turn on 2FA for the Storage Account before `login`, or soon after: sharing a Com
 */5 * * * * /path/to/keepsafe/update.sh
 ```
 
-Each run resolves `ghcr.io/mnp-gh/keepsafe:main` to a digest. If it isn't the one already pinned, cosign (Sigstore's image, pinned by digest, run through Docker) verifies the build provenance CI attached to it: it must be signed for this repo's `test.yml` workflow on `main`. Only then is the digest written to `image.env` and the Gateway recreated from it, which Dozzle shows as a restart. So the drive Locks soon after each merge to main; Unlock it again from the web app. An image that fails verification is never run: the Gateway keeps its current image, and the next run tries again. `journalctl -t keepsafe-update` shows each deploy and each failure with cosign's reason.
+Each run resolves `ghcr.io/mnp-gh/keepsafe:main` to a digest. If it isn't the one already pinned, cosign (Sigstore's image, pinned by digest, run through Docker) verifies the build provenance CI attached to it: it must be signed for this repo's `release.yml` workflow on `main`, which publishes the image once `checks.yml` passes there. Only then is the digest written to `image.env` and the Gateway recreated from it, which Dozzle shows as a restart. So the drive Locks soon after each merge to main; Unlock it again from the web app. An image that fails verification is never run: the Gateway keeps its current image, and the next run tries again. `journalctl -t keepsafe-update` shows each deploy and each failure with cosign's reason.
 
 To hold a version, comment out the cron line, put `KEEPSAFE_IMAGE=ghcr.io/mnp-gh/keepsafe:<sha>` in `image.env` and run `docker compose --env-file .env --env-file image.env up -d`.
 

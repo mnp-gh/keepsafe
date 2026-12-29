@@ -5,7 +5,7 @@
 set -u
 
 IMAGE=ghcr.io/mnp-gh/keepsafe
-IDENTITY=https://github.com/mnp-gh/keepsafe/.github/workflows/test.yml@refs/heads/main
+IDENTITY=https://github.com/mnp-gh/keepsafe/.github/workflows/release.yml@refs/heads/main
 ISSUER=https://token.actions.githubusercontent.com
 SERVICE=keepsafe
 COSIGN=ghcr.io/sigstore/cosign/cosign:v3.1.6@sha256:7d08ec40d6f6fd9ced81a498c367ee6d4dd90d73218f58a791f78661bdbef769
