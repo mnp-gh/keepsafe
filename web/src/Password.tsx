@@ -23,6 +23,8 @@ export interface PasswordQuestion {
   wrong?: boolean; // the last try didn't open the file
   /** copied settles once a set password is in the clipboard, or fails if it couldn't be copied. */
   answer: (password: string | null, copied?: Promise<void>) => void;
+  /** Offered while downloading a folder: leaves out every protected file still to come (#332). */
+  skipAll?: () => void;
 }
 
 export function PasswordSheet({ question }: { question: PasswordQuestion }) {
@@ -80,6 +82,11 @@ export function PasswordSheet({ question }: { question: PasswordQuestion }) {
             {setting ? "Set File Password" : "Open"}
           </button>
         </div>
+        {question.skipAll && (
+          <button type="button" className="link skip-protection" onClick={question.skipAll}>
+            Skip all protected files
+          </button>
+        )}
       </form>
     </Sheet>
   );
