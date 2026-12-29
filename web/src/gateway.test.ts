@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { KeepsafeCrypto, UPLOAD_PART_SIZE } from "./crypto/keepsafe";
 import { serve } from "./crypto/serve";
-import { Session } from "./gateway";
+import { Session, alreadyThere } from "./gateway";
 import { plaintext, protect, unlockFile } from "./protection";
 
 const repo = join(import.meta.dirname, "../..");
@@ -135,6 +135,25 @@ describe("Session", () => {
       "POST /secure/keys",
       "POST /compartments/c1/entries/root/children secure",
     ]);
+  });
+
+  it("knows a file already there by name and size, listing each folder once", async () => {
+    const fake = gateway(() => ({
+      entries: [
+        { id: "e1", name: "IMG_0001.HEIC", folder: false, size: 2048 },
+        { id: "e2", name: "Caf\u00e9.jpg", folder: false, size: 10 },
+        { id: "f1", name: "IMG_0002.HEIC", folder: true, size: 4096 },
+      ],
+      cursor: null,
+    }));
+    const session = newSession();
+    await session.open();
+    const there = alreadyThere(session);
+    expect(await there("root", "IMG_0001.HEIC", 2048)).toBe(true);
+    expect(await there("root", "IMG_0001.HEIC", 2049)).toBe(false); // same name, other size: still asked about
+    expect(await there("root", "Cafe\u0301.jpg", 10)).toBe(true); // the same name, decomposed
+    expect(await there("root", "IMG_0002.HEIC", 4096)).toBe(false); // a folder isn't the file
+    expect(fake.calls.filter((call) => call.includes("children"))).toEqual(["POST /entries/root/children"]);
   });
 
   it("resumes an upload from the Gateway's offset after a Part fails", async () => {

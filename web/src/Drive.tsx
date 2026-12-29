@@ -6,7 +6,7 @@ import { makeZip } from "client-zip";
 import { Camera } from "./Camera";
 import { overheadOf, plaintextSize, protectedSize, type Source } from "./crypto/keepsafe";
 import { download, downloadStream, sourceStream } from "./download";
-import { GatewayError, ROOM_WAIT, asking, sleep, status, type Building, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
+import { GatewayError, ROOM_WAIT, alreadyThere, asking, sleep, status, type Building, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
 import { More } from "./More";
 import { KeptPasswords, PasswordSheet, UploadSheet, type Kept, type PasswordQuestion } from "./Password";
 import { Player, imageURL } from "./Player";
@@ -300,11 +300,20 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
     },
   };
 
-  /** Uploads files, each protected by password if one is given. */
+  /** Uploads files, each protected by password if one is given; one already there, same name and size, is skipped. */
   async function uploadFiles(files: File[], password?: string) {
     const parent = parentID(folder.id);
+    const there = alreadyThere(here);
     let done = 0;
+    let skipped = 0;
     await each(files, ["replace", "keep_both", "skip"], async (file, onClash) => {
+      // A protected file is stored at its protected size: in a secure Compartment, with suite 2's overhead.
+      const stored = password ? protectedSize(file.size, secureHere ? 96 : 32) : file.size;
+      if (await there(folder.id, file.name, stored)) {
+        skipped++;
+        done++;
+        return;
+      }
       // Every protected file gets its own header and salt, so its keys are its own.
       const protection = password ? await protect(session, password, secureHere) : undefined;
       const size = protection ? protectedSize(file.size, overheadOf(protection.header)) : file.size;
@@ -320,6 +329,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
       done++;
     });
     setUpload(null);
+    if (skipped) notice({ text: `Skipped ${skipped === 1 ? "1 file" : `${skipped} files`} already here with the same name and size.` });
   }
 
   /** Saves the files among entries as one zip named after the folder, read one file at a time; folders are left out. */
