@@ -206,6 +206,7 @@ export interface Page {
 /** A whole listing: every page's Entries, and the listed folder's Totals. */
 export interface Listed {
   entries: Entry[];
+  partial?: boolean; // more pages are on their way (#216)
   size?: number;
   versions_size?: number;
 }
@@ -409,8 +410,8 @@ export class Session {
     return (await this.listing(path)).entries;
   }
 
-  /** list, with the listed folder's Totals. */
-  async listing(path: string): Promise<Listed> {
+  /** list, with the listed folder's Totals; onPage sees what has come so far, after each page but the last. */
+  async listing(path: string, onPage?: (sofar: Listed) => void): Promise<Listed> {
     const listed: Listed = { entries: [] };
     let cursor: Cursor | null = null;
     do {
@@ -419,6 +420,7 @@ export class Session {
       listed.size ??= page.size;
       listed.versions_size ??= page.versions_size;
       cursor = page.cursor;
+      if (cursor) onPage?.({ ...listed, entries: [...listed.entries], partial: true });
     } while (cursor);
     return listed;
   }
