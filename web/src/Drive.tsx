@@ -978,7 +978,9 @@ function Listing({
 /**
  * While a listing waits on the Gateway rebuilding its Index after Unlock,
  * how far it has got, polled each second (the Owner's only: a Guest's
- * status has no index). Once it is done the listing asks again at once,
+ * status has no index). It polls for as long as the listing waits: just
+ * after Unlock the Index is "not loaded" until Storage connects, and only
+ * then "rebuilding". Once it is done the listing asks again at once,
  * rather than at its next retry.
  */
 function useBuilding(waiting: boolean, refetch: () => unknown): Building | undefined {
@@ -986,7 +988,7 @@ function useBuilding(waiting: boolean, refetch: () => unknown): Building | undef
     queryKey: ["status"],
     queryFn: status,
     enabled: waiting,
-    refetchInterval: (query) => (query.state.data?.index === "rebuilding" ? 1000 : false),
+    refetchInterval: 1000, // only while enabled: the listing is waiting
   });
   const building = waiting && gateway.data?.index === "rebuilding" ? (gateway.data.building ?? { step: "snapshot", done: 0, total: 0 }) : undefined;
   const was = useRef(false);
