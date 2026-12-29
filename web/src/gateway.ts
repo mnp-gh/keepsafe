@@ -461,6 +461,21 @@ export async function compartments(session: Session): Promise<Compartment[]> {
   return listed;
 }
 
+/**
+ * For one upload batch: whether a folder of the session's space already
+ * holds a file of this name and size. Each folder is listed once, so running
+ * a batch again skips what it already uploaded instead of asking about every
+ * clash (#318). A folder that can't be listed holds nothing.
+ */
+export function alreadyThere(session: Session): (folderID: string, name: string, size: number) => Promise<boolean> {
+  const listed = new Map<string, Promise<Entry[]>>();
+  return async (folderID, name, size) => {
+    if (!listed.has(folderID)) listed.set(folderID, session.list(`/entries/${folderID}/children`).catch(() => []));
+    const same = name.normalize("NFC");
+    return (await listed.get(folderID)!).some((entry) => !entry.folder && entry.size === size && entry.name.normalize("NFC") === same);
+  };
+}
+
 /** The Guest the Compartment's Stores were handed to, if any. */
 export const keeper = (compartment: Compartment) => compartment.guests.find((guest) => guest.telegram);
 
