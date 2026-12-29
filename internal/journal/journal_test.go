@@ -5,8 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"keepsafe/internal/progress"
 	"keepsafe/internal/seal"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -265,5 +268,23 @@ func TestTwoSnapshotsLeaveNothingOutdated(t *testing.T) {
 	}
 	if again, err := migrated.reopen(t); err != nil || !slices.Equal(again.state.IDs, []EntryID{"a", "b"}) {
 		t.Errorf("replayed %v, %v", again.state.IDs, err)
+	}
+}
+
+// Opening reports the Snapshot, then each record replayed out of all (#315).
+func TestOpenReportsProgress(t *testing.T) {
+	journal := newJournal(t)
+	journal.create(t, "a")
+	journal.create(t, "b")
+	journal.create(t, "c")
+	var steps []string
+	reporting := progress.With(ctx, func(step string, done, total int) {
+		steps = append(steps, fmt.Sprintf("%s %d/%d", step, done, total))
+	})
+	if _, err := Open(reporting, journal.objects, journal.key, &entries{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(steps, ", "); got != "snapshot 0/0, journal 0/3, journal 1/3, journal 2/3, journal 3/3" {
+		t.Errorf("steps %s", got)
 	}
 }

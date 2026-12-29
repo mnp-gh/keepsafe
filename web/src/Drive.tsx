@@ -6,7 +6,7 @@ import { makeZip } from "client-zip";
 import { Camera } from "./Camera";
 import { overheadOf, plaintextSize, protectedSize, type Source } from "./crypto/keepsafe";
 import { download, downloadStream, sourceStream } from "./download";
-import { GatewayError, asking, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
+import { GatewayError, asking, status, type Building, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
 import { More } from "./More";
 import { KeptPasswords, PasswordSheet, UploadSheet, type Kept, type PasswordQuestion } from "./Password";
 import { Player, imageURL } from "./Player";
@@ -696,6 +696,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
 }
 
 function Listing({ title, query, size, empty, row }: { title: string; query: UseQueryResult<Entry[]>; size?: number; empty: string; row: (entry: Entry) => React.ReactNode }) {
+  const building = useBuilding(query.isPending, query.refetch);
   return (
     <>
       <h1 className="section">
@@ -707,7 +708,8 @@ function Listing({ title, query, size, empty, row }: { title: string; query: Use
           </span>
         )}
       </h1>
-      {query.isPending && (
+      {building && <BuildingIndex building={building} />}
+      {query.isPending && !building && (
         <ul className="rows" aria-busy="true" aria-label="Loading">
           {[0, 1, 2, 3].map((i) => (
             <li key={i} className="row skeleton" />
@@ -725,6 +727,61 @@ function Listing({ title, query, size, empty, row }: { title: string; query: Use
       {query.data?.length === 0 && <p className="quiet empty">{empty}</p>}
       {!!query.data?.length && <ul className="rows">{query.data.map(row)}</ul>}
     </>
+  );
+}
+
+/**
+ * While a listing waits on the Gateway rebuilding its Index after Unlock,
+ * how far it has got, polled each second (the Owner's only: a Guest's
+ * status has no index). Once it is done the listing asks again at once,
+ * rather than at its next retry.
+ */
+function useBuilding(waiting: boolean, refetch: () => unknown): Building | undefined {
+  const gateway = useQuery({
+    queryKey: ["status"],
+    queryFn: status,
+    enabled: waiting,
+    refetchInterval: (query) => (query.state.data?.index === "rebuilding" ? 1000 : false),
+  });
+  const building = waiting && gateway.data?.index === "rebuilding" ? (gateway.data.building ?? { step: "snapshot", done: 0, total: 0 }) : undefined;
+  const was = useRef(false);
+  useEffect(() => {
+    if (was.current && !building && waiting) refetch();
+    was.current = !!building;
+  }, [building, waiting, refetch]);
+  return building;
+}
+
+const BUILDING_STEPS: [Building["step"], string][] = [
+  ["snapshot", "Reading the Snapshot"],
+  ["journal", "Replaying the Journal"],
+  ["files", "Checking stored files"],
+  ["compartments", "Opening Compartments"],
+];
+
+/** The Index rebuilding, in the listing's place (#315): its steps, and a bar that counts the Journal's records. */
+function BuildingIndex({ building }: { building: Building }) {
+  const at = BUILDING_STEPS.findIndex(([step]) => step === building.step);
+  const counted = building.step === "journal" && building.total > 0;
+  return (
+    <section className="building" role="status" aria-label="Building the index">
+      <p className="building-title">Building the index</p>
+      <p className="quiet">After each Unlock the Gateway rebuilds it from the Storage Backend. Your files appear here when it's done.</p>
+      {counted ? <progress max={building.total} value={building.done} aria-label="Journal records replayed" /> : <div className="sweep" aria-hidden="true" />}
+      <ol className="building-steps">
+        {BUILDING_STEPS.map(([step, label], i) => (
+          <li key={step} className={i < at ? "done" : i === at ? "current" : undefined} aria-current={i === at ? "step" : undefined}>
+            <span className="step-mark">{i < at && <Icon name="check" size={16} />}</span>
+            {label}
+            {i === at && counted && (
+              <span className="number">
+                {building.done.toLocaleString()} of {building.total.toLocaleString()} records
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 

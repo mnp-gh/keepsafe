@@ -656,7 +656,8 @@ textarea[aria-invalid="true"] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.upload progress {
+.upload progress,
+.building progress {
   grid-column: 1 / -1;
   width: 100%;
   height: 2px;
@@ -664,16 +665,80 @@ textarea[aria-invalid="true"] {
   border: 0;
   background: var(--hair);
 }
-.upload progress::-webkit-progress-bar {
+.upload progress::-webkit-progress-bar,
+.building progress::-webkit-progress-bar {
   background: var(--hair);
 }
-.upload progress::-webkit-progress-value {
+.upload progress::-webkit-progress-value,
+.building progress::-webkit-progress-value {
   background: var(--ink);
   transition: width 200ms ease-out;
 }
-.upload progress::-moz-progress-bar {
+.upload progress::-moz-progress-bar,
+.building progress::-moz-progress-bar {
   background: var(--ink);
 }
+/* The Index rebuilding after Unlock, in the listing's place (#315): a title, its bar, then its steps as printed marks. */
+.building {
+  display: grid;
+  gap: 12px;
+  padding: 16px 16px 24px;
+  border-top: 1px solid var(--hair);
+}
+.building-title {
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 650;
+}
+.building .quiet {
+  max-width: 60ch;
+  margin-top: -8px;
+}
+.building-steps {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+.building-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.building-steps .current {
+  color: var(--text);
+  font-weight: 600;
+}
+.building-steps .number {
+  margin-left: auto;
+  font-weight: 400;
+}
+.step-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.building-steps .done .step-mark {
+  color: var(--ink);
+}
+.building-steps li:not(.done) .step-mark::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+.building-steps .current .step-mark::before {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+
 /* No size yet (the picker preparing files, a photo opening): an ink segment crosses the rule instead of filling it. */
 .sweep {
   grid-column: 1 / -1;
