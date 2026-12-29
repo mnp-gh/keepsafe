@@ -31,9 +31,10 @@ const (
 )
 
 // maxPart is the largest sealed Upload Part taken: a whole Part as the
-// browser seals it. The largest is a protected file's first Part, its File
-// Password header then a Part's plaintext sealed in suite 2 (#250).
-var maxPart = seal.SealedSize(protect.HeaderSize + seal.SealedSizeIn(seal.SuiteKeccak, transport.UploadPartSize) - seal.HeaderSize)
+// browser seals it. The largest is a protected file's first Part in a
+// secure Compartment: its File Password header then a Part's plaintext
+// sealed in suite 2 (#250), all sealed in suite 2 again for transit (#310).
+var maxPart = seal.SealedSizeIn(seal.SuiteKeccak, protect.HeaderSize+seal.SealedSizeIn(seal.SuiteKeccak, transport.UploadPartSize)-seal.HeaderSize)
 
 // Uploads is what the upload handlers need.
 type Uploads interface {
