@@ -215,6 +215,31 @@ func Reseal(ctx context.Context, store storage.Store, masterKey keys.MasterKeys,
 	return resealed, nil
 }
 
+// AddThumbnail seals thumbnail under the Version's Data Key, puts it in
+// store and returns the Version with it, for a Version Stored without one
+// (#339).
+func AddThumbnail(ctx context.Context, store storage.Store, masterKey keys.MasterKeys, version Version, thumbnail []byte) (Version, error) {
+	if len(thumbnail) > MaxThumbnail {
+		return Version{}, ErrThumbnailTooLarge
+	}
+	id := version.sealedID()
+	dataKey, err := keys.UnwrapDataKeys(masterKey, []byte(id), version.WrappedKey)
+	if err != nil {
+		return Version{}, err
+	}
+	defer dataKey.Clear()
+	sealed, err := seal.Seal(dataKey, keys.Epoch, thumbnailContext(id), thumbnail)
+	if err != nil {
+		return Version{}, err
+	}
+	added := Chunk{ID: rand.Text(), Size: int64(len(sealed))}
+	if added.Ref, err = store.Put(ctx, added.ID, bytes.NewReader(sealed), added.Size); err != nil {
+		return Version{}, err
+	}
+	version.Thumbnail = &added
+	return version, nil
+}
+
 // MaxThumbnail is the largest thumbnail a Version keeps.
 const MaxThumbnail = 64 << 10
 

@@ -248,6 +248,9 @@ func (index *Index) applyEntries(change journal.Change, at time.Time, changed ma
 	if change.Kind == journal.Reseal {
 		return index.reseal(change.Version)
 	}
+	if change.Kind == journal.Thumbnail {
+		return index.addThumbnail(change.Version)
+	}
 	entry := index.entries[change.Entry]
 	if change.Kind == journal.Create {
 		if entry != nil {
@@ -345,6 +348,31 @@ func (index *Index) reseal(resealed *content.Version) error {
 			if versions[i].SealedID() == resealed.SealedID() {
 				versions[i].WrappedKey, versions[i].Chunks, versions[i].Thumbnail = resealed.WrappedKey, resealed.Chunks, resealed.Thumbnail
 				matched = true
+			}
+		}
+		if matched {
+			entry.Versions, found = versions, true
+		}
+	}
+	if !found {
+		return errors.New("no such Version")
+	}
+	return nil
+}
+
+// addThumbnail gives every Version sealed as with was the thumbnail it
+// carries. Callers hold mu.
+func (index *Index) addThumbnail(with *content.Version) error {
+	if with == nil || with.Thumbnail == nil {
+		return errors.New("no thumbnail")
+	}
+	found := false
+	for _, entry := range index.entries {
+		versions := slices.Clone(entry.Versions) // Fits' trial shares the array with the real Index
+		matched := false
+		for i := range versions {
+			if versions[i].SealedID() == with.SealedID() {
+				versions[i].Thumbnail, matched = with.Thumbnail, true
 			}
 		}
 		if matched {

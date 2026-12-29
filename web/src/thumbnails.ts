@@ -45,35 +45,58 @@ const mediaTypes: Record<string, string> = {
 export async function makeThumbnail(file: Blob): Promise<string | undefined> {
   try {
     const picture = file.type.startsWith("video/")
-      ? await videoFrame(file)
+      ? await videoFile(file)
       : isHeic(file)
         ? await createImageBitmap(file).catch(async () => createImageBitmap(await toJPEG(file)))
         : file.type.startsWith("image/")
           ? await createImageBitmap(file)
           : null;
-    if (!picture) return undefined;
-    // A video element's width is its attribute, 0 here; its picture's size is videoWidth.
-    const [width, height] = picture instanceof HTMLVideoElement ? [picture.videoWidth, picture.videoHeight] : [picture.width, picture.height];
-    const scale = Math.min(1, EDGE / Math.max(width, height));
-    const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(width * scale), height: Math.round(height * scale) });
-    canvas.getContext("2d")!.drawImage(picture, 0, 0, canvas.width, canvas.height);
-    for (const quality of [0.8, 0.6, 0.4]) {
-      const jpeg = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
-      if (jpeg && jpeg.size <= MAX_BYTES) return base64(new Uint8Array(await jpeg.arrayBuffer()));
-    }
+    return picture ? await drawn(picture) : undefined;
   } catch {
-    // not something the browser can draw: no thumbnail
+    return undefined; // not something the browser can draw: no thumbnail
+  }
+}
+
+/** A thumbnail for the video playing at url, as base64 JPEG, or undefined if no frame comes within wait ms. */
+export async function videoThumbnail(url: string, wait: number): Promise<string | undefined> {
+  try {
+    return await drawn(await videoFrame(url, wait));
+  } catch {
+    return undefined;
+  }
+}
+
+/** picture drawn at most EDGE pixels a side, as base64 JPEG within MAX_BYTES. */
+async function drawn(picture: ImageBitmap | HTMLVideoElement): Promise<string | undefined> {
+  // A video element's width is its attribute, 0 here; its picture's size is videoWidth.
+  const [width, height] = picture instanceof HTMLVideoElement ? [picture.videoWidth, picture.videoHeight] : [picture.width, picture.height];
+  const scale = Math.min(1, EDGE / Math.max(width, height));
+  const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(width * scale), height: Math.round(height * scale) });
+  canvas.getContext("2d")!.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  for (const quality of [0.8, 0.6, 0.4]) {
+    const jpeg = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+    if (jpeg && jpeg.size <= MAX_BYTES) return base64(new Uint8Array(await jpeg.arrayBuffer()));
   }
   return undefined;
 }
 
 const FRAME_WAIT_MS = 3000; // iOS Safari may never load a video that isn't on screen (#278)
 
-/** A frame about a second in, or the first if the video is shorter; fails if none comes within FRAME_WAIT_MS. */
-async function videoFrame(file: Blob): Promise<HTMLVideoElement> {
-  const video = Object.assign(document.createElement("video"), { muted: true, playsInline: true, preload: "auto", src: URL.createObjectURL(file) });
+/** A frame of a video file being uploaded. */
+async function videoFile(file: Blob): Promise<HTMLVideoElement> {
+  const url = URL.createObjectURL(file);
+  try {
+    return await videoFrame(url, FRAME_WAIT_MS);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** A frame about a second in, or the first if the video is shorter; fails if none comes within wait ms. */
+async function videoFrame(src: string, wait: number): Promise<HTMLVideoElement> {
+  const video = Object.assign(document.createElement("video"), { muted: true, playsInline: true, preload: "auto", src });
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, failed) => (timer = setTimeout(() => failed(new Error("no frame in time")), FRAME_WAIT_MS)));
+  const late = new Promise<never>((_, failed) => (timer = setTimeout(() => failed(new Error("no frame in time")), wait)));
   try {
     await Promise.race([new Promise((loaded, failed) => ((video.onloadeddata = loaded), (video.onerror = failed))), late]);
     video.currentTime = Math.min(1, video.duration / 2 || 0);
@@ -81,7 +104,6 @@ async function videoFrame(file: Blob): Promise<HTMLVideoElement> {
     return video;
   } finally {
     clearTimeout(timer);
-    URL.revokeObjectURL(video.src);
   }
 }
 

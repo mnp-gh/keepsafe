@@ -60,6 +60,10 @@ func (f *fakeEntries) EmptyTrash(context.Context, vault.Request) ([]byte, error)
 func (f *fakeEntries) ListVersions(_ vault.Request, entry string) ([]byte, error) {
 	return f.did("ListVersions", entry)
 }
+func (f *fakeEntries) AddThumbnail(_ context.Context, _ vault.Request, entry, version string) ([]byte, error) {
+	return f.did("AddThumbnail", entry+" "+version)
+}
+
 func (f *fakeEntries) RestoreVersion(_ context.Context, _ vault.Request, entry, version string) ([]byte, error) {
 	return f.did("RestoreVersion", entry+" "+version)
 }
@@ -93,29 +97,30 @@ func (f *fakeEntries) HandCompartment(_ context.Context, _ vault.Request, id str
 
 func TestEachRouteReachesItsOperation(t *testing.T) {
 	for route, want := range map[string]string{
-		"POST /entries/root/children":        "ListChildren root",
-		"POST /entries/e/folders":            "MakeFolder e",
-		"POST /entries/e/rename":             "Rename e",
-		"POST /entries/e/move":               "Move e",
-		"DELETE /entries/e":                  "Delete e",
-		"POST /entries/e/restore":            "Restore e",
-		"POST /entries/e/purge":              "Purge e",
-		"POST /trash":                        "ListTrash",
-		"DELETE /trash":                      "EmptyTrash",
-		"GET /entries/e/versions":            "ListVersions e",
-		"POST /entries/e/versions/v/restore": "RestoreVersion e v",
-		"PUT /entries/e/mirror":              "Mirror e true",
-		"DELETE /entries/e/mirror":           "Mirror e false",
-		"POST /compartments":                 "CreateCompartment",
-		"POST /compartments/list":            "ListCompartments",
-		"POST /compartments/c/guests":        "AddGuest c",
-		"POST /compartments/c/keeper":        "HandCompartment c",
-		"POST /copies":                       "Copy",
-		"DELETE /compartments/c":             "ShredCompartment c",
-		"POST /compartments/c/rename":        "RenameCompartment c",
-		"POST /settings":                     "Settings",
-		"PUT /settings":                      "SetSettings",
-		"PUT /compartments/c/settings":       "SetSettings",
+		"POST /entries/root/children":         "ListChildren root",
+		"POST /entries/e/folders":             "MakeFolder e",
+		"POST /entries/e/rename":              "Rename e",
+		"POST /entries/e/move":                "Move e",
+		"DELETE /entries/e":                   "Delete e",
+		"POST /entries/e/restore":             "Restore e",
+		"POST /entries/e/purge":               "Purge e",
+		"POST /trash":                         "ListTrash",
+		"DELETE /trash":                       "EmptyTrash",
+		"GET /entries/e/versions":             "ListVersions e",
+		"POST /entries/e/versions/v/restore":  "RestoreVersion e v",
+		"PUT /entries/e/versions/v/thumbnail": "AddThumbnail e v",
+		"PUT /entries/e/mirror":               "Mirror e true",
+		"DELETE /entries/e/mirror":            "Mirror e false",
+		"POST /compartments":                  "CreateCompartment",
+		"POST /compartments/list":             "ListCompartments",
+		"POST /compartments/c/guests":         "AddGuest c",
+		"POST /compartments/c/keeper":         "HandCompartment c",
+		"POST /copies":                        "Copy",
+		"DELETE /compartments/c":              "ShredCompartment c",
+		"POST /compartments/c/rename":         "RenameCompartment c",
+		"POST /settings":                      "Settings",
+		"PUT /settings":                       "SetSettings",
+		"PUT /compartments/c/settings":        "SetSettings",
 	} {
 		v := &fakeVault{}
 		method, path, _ := strings.Cut(route, " ")

@@ -372,3 +372,33 @@ func TestResealReachesEveryVersionSharingChunks(t *testing.T) {
 		t.Errorf("re-sealing a Version no longer there = %v", err)
 	}
 }
+
+func TestAThumbnailReachesEveryVersionSharingChunks(t *testing.T) {
+	index := New()
+	old := content.Version{ID: "v1", Size: 5, WrappedKey: []byte{1}, Chunks: []content.Chunk{{ID: "c1", Ref: "r1"}}}
+	restored := old.Shared("v2")
+	index.Apply(journal.Record{Changes: []journal.Change{
+		{Kind: journal.Create, Entry: "a", Name: "a"},
+		{Kind: journal.NewVersion, Entry: "a", Version: &old},
+		{Kind: journal.Create, Entry: "b", Name: "b"},
+		{Kind: journal.NewVersion, Entry: "b", Version: &restored},
+	}})
+	with := old
+	with.Thumbnail = &content.Chunk{ID: "t", Ref: "rt"}
+	added := journal.Change{Kind: journal.Thumbnail, Version: &with}
+	if _, err := index.Fits(added); err != nil || index.entries["a"].Versions[0].Thumbnail != nil {
+		t.Fatalf("Fits = %v, or it changed the Index", err)
+	}
+	if err := index.Apply(journal.Record{Changes: []journal.Change{added}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []journal.EntryID{"a", "b"} {
+		if got := index.entries[id].Versions[0]; got.Thumbnail == nil || got.Thumbnail.Ref != "rt" || got.Chunks[0].Ref != "r1" {
+			t.Errorf("%s = %+v", id, got)
+		}
+	}
+	none := old
+	if _, err := index.Fits(journal.Change{Kind: journal.Thumbnail, Version: &none}); !errors.Is(err, ErrDoesNotFit) {
+		t.Errorf("a Thumbnail Change without one = %v", err)
+	}
+}

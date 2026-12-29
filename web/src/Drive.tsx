@@ -5,14 +5,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { makeZip } from "client-zip";
 import { Camera } from "./Camera";
 import { UPLOAD_PART_SIZE, overheadOf, plaintextSize, protectedSize, type Source } from "./crypto/keepsafe";
-import { download, downloadStream, sourceStream } from "./download";
+import { download, downloadStream, play, sourceStream } from "./download";
 import { Cancelled, GatewayError, ROOM_WAIT, byteBudget, alreadyThere, asking, clutter, folderMaker, sleep, status, type Building, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
 import { More } from "./More";
 import { KeptPasswords, PasswordSheet, UploadSheet, type Kept, type PasswordQuestion } from "./Password";
 import { Player, imageURL } from "./Player";
 import { Barred, NewCompartment, SharedList, sameEmail, useCompartments } from "./Shared";
 import { plaintext, protect, unlockFile, type Stored } from "./protection";
-import { makeThumbnail, mediaType, thumbnailURL } from "./thumbnails";
+import { makeThumbnail, mediaType, thumbnailURL, videoThumbnail } from "./thumbnails";
 import { Skipped, THUMBNAILS_AT_ONCE, THUMBNAILS_KEPT, keeper, queue } from "./thumbnailQueue";
 import { Confirm, Header, Icon, Notices, Seal, Sheet, explain, formatDate, formatSize, useNotice, type IconName } from "./ui";
 import { useWakeLock } from "./wakeLock";
@@ -1018,7 +1018,7 @@ function Row({ entry, session, selected, onOpen, actions }: { entry: Entry; sess
     <li className="row" aria-selected={selected}>
       <button className="row-main" onClick={onOpen} aria-pressed={selected}>
         {selected !== undefined && <span className="tick">{selected && <Icon name="check" size={18} />}</span>}
-        {entry.thumbnail ? <Thumbnail session={session} entry={entry} /> : <Icon name={entry.folder ? "folder" : "file"} />}
+        {entry.thumbnail || fillable(session, entry) ? <Thumbnail session={session} entry={entry} /> : <Icon name={entry.folder ? "folder" : "file"} />}
         <span className="row-text">
           <span className="row-name">{entry.name}</span>
           <span className="row-meta">
@@ -1041,6 +1041,60 @@ function Row({ entry, session, selected, onOpen, actions }: { entry: Entry; sess
 const thumbnails = queue(THUMBNAILS_AT_ONCE);
 let keptThumbnails: ReturnType<typeof keeper> | undefined;
 
+// Photos and videos Stored without a thumbnail get one from the Owner's
+// browser when their row comes near (#339): it reads the file, a video only
+// up to a frame, and sends the thumbnail to the Gateway.
+const making = queue(2);
+const MAKE_FRAME_WAIT_MS = 20_000; // the video's first ranges may come from Telegram
+const MAKE_IMAGE_MAX = 64 << 20; // larger photos are left with the icon
+const made = new Set<string>(); // Versions given one this session: fetched like any other now
+const unmakeable = new Set<string>(); // Versions the browser couldn't draw: not tried again this session
+
+/** Whether this browser should make the row's missing thumbnail. */
+function fillable(session: Session, entry: Entry): boolean {
+  const type = mediaType(entry.name);
+  return (
+    session.role === "owner" &&
+    !entry.folder &&
+    !entry.protected &&
+    !entry.trashed &&
+    entry.state === "stored" &&
+    !!entry.version &&
+    !unmakeable.has(entry.version) &&
+    !!type &&
+    (type.startsWith("video") || (type.startsWith("image") && entry.size <= MAKE_IMAGE_MAX))
+  );
+}
+
+/** Makes entry's thumbnail, sends it to the Gateway and returns it as a JPEG. */
+async function makeMissing(session: Session, entry: Entry): Promise<Uint8Array<ArrayBuffer>> {
+  const version = entry.version!;
+  const type = mediaType(entry.name)!;
+  const source = plaintext(session, { entry: entry.id, version, size: entry.size });
+  let jpeg: string | undefined;
+  try {
+    if (type.startsWith("video")) {
+      const playing = await play(source, type);
+      try {
+        jpeg = await videoThumbnail(playing.url, MAKE_FRAME_WAIT_MS);
+      } finally {
+        playing.stop();
+      }
+    } else {
+      jpeg = await makeThumbnail(new Blob([await source.slice(0, source.size).arrayBuffer()], { type }));
+    }
+  } catch {
+    // unreadable now: left as it is
+  }
+  if (!jpeg) {
+    unmakeable.add(version);
+    throw new Error("No thumbnail");
+  }
+  await session.addThumbnail(entry.id, version, jpeg);
+  made.add(version);
+  return Uint8Array.from(atob(jpeg), (c) => c.charCodeAt(0));
+}
+
 /**
  * A row's thumbnail; the file icon until it loads, or if it can't. It is
  * fetched once the row is within about a screen of view (#216).
@@ -1060,7 +1114,9 @@ function Thumbnail({ session, entry }: { session: Session; entry: Entry }) {
     queryKey: key,
     queryFn: async () => {
       try {
-        return thumbnailURL(await thumbnails(() => session.thumbnail(entry.id, entry.version!), () => near.current));
+        const missing = !entry.thumbnail && !made.has(entry.version!);
+        const jpeg = missing ? await making(() => makeMissing(session, entry), () => near.current) : await thumbnails(() => session.thumbnail(entry.id, entry.version!), () => near.current);
+        return thumbnailURL(jpeg);
       } catch (err) {
         if (err instanceof Skipped) setWanted(false); // scrolled away before its turn: fetched when it comes near again
         throw err;
