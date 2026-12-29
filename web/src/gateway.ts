@@ -400,6 +400,11 @@ export class Session {
     return JSON.parse(new TextDecoder().decode(await crypto.openResponse(this.secret, requestID, method, path, sealed)));
   }
 
+  /** Gives a Stored Version without a thumbnail this one, a base64 JPEG; the Owner's only (#339). */
+  async addThumbnail(entry: string, version: string, jpeg: string): Promise<void> {
+    await this.call("PUT", `/entries/${entry}/versions/${version}/thumbnail`, { thumbnail: jpeg });
+  }
+
   /** A Version's thumbnail, as a JPEG. */
   async thumbnail(entry: string, version: string): Promise<Uint8Array<ArrayBuffer>> {
     const path = `${this.prefix}/entries/${entry}/versions/${version}/thumbnail`;

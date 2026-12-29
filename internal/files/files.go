@@ -42,6 +42,8 @@ var (
 	ErrNotFound = errors.New("files: no such file or folder")
 	// ErrNotFolder means a file can only go into a folder outside the Trash.
 	ErrNotFolder = errors.New("files: not a folder outside the Trash")
+	// ErrProtected means a protected Version can't have a thumbnail.
+	ErrProtected = errors.New("files: a protected file has no thumbnail")
 )
 
 // Files is the opened drive and Staging, for one Unlocked period.
@@ -570,6 +572,30 @@ func (files *Files) Thumbnail(ctx context.Context, masterKey keys.MasterKeys, id
 		defer file.Close()
 		return io.ReadAll(file)
 	})
+}
+
+// AddThumbnail gives a Stored Version that has no thumbnail this one, and
+// every Version sharing its Chunks with it (#339). A Version with one
+// already keeps it; a protected one, which the Gateway can't read, never
+// gets one.
+func (files *Files) AddThumbnail(ctx context.Context, masterKey keys.MasterKeys, id journal.EntryID, versionID string, thumbnail []byte) error {
+	entry, ok := files.drive.Index.Entry(id)
+	at := slices.IndexFunc(entry.Versions, func(version index.Version) bool { return version.ID == versionID })
+	if !ok || at < 0 {
+		return ErrNotFound
+	}
+	version := entry.Versions[at].Version
+	switch {
+	case version.Protected:
+		return ErrProtected
+	case version.Thumbnail != nil:
+		return nil
+	}
+	added, err := content.AddThumbnail(ctx, files.drive.Content, masterKey, version, thumbnail)
+	if err != nil {
+		return err
+	}
+	return files.drive.Record(ctx, journal.Change{Kind: journal.Thumbnail, Version: &added})
 }
 
 // isFolder says whether a file can go into id: the root, or a Stored folder

@@ -18,14 +18,15 @@ const (
 	NewVersion Kind = "version" // a file Entry gets a new Version
 	Rename     Kind = "rename"
 	Move       Kind = "move"
-	Delete     Kind = "delete"   // moves an Entry to the Trash
-	Restore    Kind = "restore"  // brings an Entry back from the Trash, renamed if Name is set
-	Expire     Kind = "expire"   // drops one earlier Version
-	Purge      Kind = "purge"    // removes an Entry for good
-	Mirror     Kind = "mirror"   // marks a Mirrored Folder
-	Unmirror   Kind = "unmirror" // unmarks a Mirrored Folder
-	Ask        Kind = "ask"      // whether uploads ask for a File Password: Asking says how
-	Reseal     Kind = "reseal"   // Version's Chunks sealed again in a newer format: every Version sharing them takes its wrapped key, Chunks and thumbnail (#266)
+	Delete     Kind = "delete"    // moves an Entry to the Trash
+	Restore    Kind = "restore"   // brings an Entry back from the Trash, renamed if Name is set
+	Expire     Kind = "expire"    // drops one earlier Version
+	Purge      Kind = "purge"     // removes an Entry for good
+	Mirror     Kind = "mirror"    // marks a Mirrored Folder
+	Unmirror   Kind = "unmirror"  // unmarks a Mirrored Folder
+	Ask        Kind = "ask"       // whether uploads ask for a File Password: Asking says how
+	Reseal     Kind = "reseal"    // Version's Chunks sealed again in a newer format: every Version sharing them takes its wrapped key, Chunks and thumbnail (#266)
+	Thumbnail  Kind = "thumbnail" // Version gets the thumbnail it was Stored without: every Version sharing its Chunks takes it (#339)
 
 	// Only in a Compartment's Journal (ADR-0010):
 	Guest  Kind = "guest"  // lets Email into the Compartment
@@ -51,7 +52,7 @@ type Change struct {
 	Parent    EntryID          `json:"parent,omitempty"`     // Create, Move; empty is the drive's root
 	Name      string           `json:"name,omitempty"`       // Create, Rename, Restore
 	Folder    bool             `json:"folder,omitempty"`     // Create
-	Version   *content.Version `json:"version,omitempty"`    // NewVersion, Reseal
+	Version   *content.Version `json:"version,omitempty"`    // NewVersion, Reseal, Thumbnail
 	VersionID string           `json:"version_id,omitempty"` // Expire
 	By        string           `json:"by,omitempty"`         // Create, NewVersion: the Guest who added it; empty for the Owner
 	Asking    string           `json:"asking,omitempty"`     // Ask: AskAlways or AskOptional

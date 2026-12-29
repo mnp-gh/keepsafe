@@ -23,6 +23,7 @@ type Entries interface {
 	EmptyTrash(ctx context.Context, request vault.Request) ([]byte, error)
 	ListVersions(request vault.Request, entry string) ([]byte, error)
 	RestoreVersion(ctx context.Context, request vault.Request, entry, version string) ([]byte, error)
+	AddThumbnail(ctx context.Context, request vault.Request, entry, version string) ([]byte, error)
 	Mirror(ctx context.Context, request vault.Request, entry string, marked bool) ([]byte, error)
 	Settings(request vault.Request) ([]byte, error)
 	SetSettings(ctx context.Context, request vault.Request) ([]byte, error)
@@ -129,6 +130,9 @@ func entryRoutes(handle func(string, http.HandlerFunc), v Entries) {
 	})
 	route("POST /entries/{entry}/versions/{version}/restore", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.RestoreVersion(r.Context(), q, r.PathValue("entry"), r.PathValue("version"))
+	})
+	route("PUT /entries/{entry}/versions/{version}/thumbnail", func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.AddThumbnail(r.Context(), q, r.PathValue("entry"), r.PathValue("version"))
 	})
 	route("PUT /entries/{entry}/mirror", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.Mirror(r.Context(), q, r.PathValue("entry"), true)

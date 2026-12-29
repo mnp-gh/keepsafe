@@ -84,3 +84,54 @@ func TestProtectedVersionsCarryNoThumbnail(t *testing.T) {
 		t.Error("Stored without its protected flag")
 	}
 }
+
+// addThumbnail gives a Version a thumbnail as the Owner's browser does (#339).
+func (b browser) addThumbnail(t *testing.T, entry journal.EntryID, version, jpeg string) error {
+	t.Helper()
+	path := "/entries/" + string(entry) + "/versions/" + version + "/thumbnail"
+	return b.call(t, "PUT", path, map[string]any{"thumbnail": []byte(jpeg)}, func(q Request) ([]byte, error) {
+		return b.v.AddThumbnail(t.Context(), q, string(entry), version)
+	}, nil)
+}
+
+func TestAThumbnailIsAddedToAStoredVersion(t *testing.T) {
+	v, _ := unlockWithDrive(t)
+	b := v.browser(t)
+	first := b.upload(t, map[string]any{"name": "clip.mov"}, "a video")
+	same := b.upload(t, map[string]any{"name": "copy.mov"}, "a video") // shares the first's Chunks
+	stored := v.waitStored(t, first.Entry, 1)[0]
+	v.waitStored(t, same.Entry, 1)
+
+	if err := b.addThumbnail(t, first.Entry, stored.ID, "frame"); err != nil {
+		t.Fatal(err)
+	}
+	for _, created := range []createdBody{first, same} {
+		listed := b.listed(t, string(created.Entry))
+		if got, err := b.thumbnail(t, string(created.Entry), listed.Version); !listed.Thumbnail || err != nil || got != "frame" {
+			t.Errorf("%s: listed %v, thumbnail %q, %v", created.Entry, listed.Thumbnail, got, err)
+		}
+	}
+	if err := b.addThumbnail(t, first.Entry, stored.ID, "another"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := b.thumbnail(t, string(first.Entry), stored.ID); got != "frame" {
+		t.Errorf("a second thumbnail replaced the first: %q", got)
+	}
+
+}
+
+func TestAThumbnailIsRefusedWhereItDoesNotBelong(t *testing.T) {
+	v, _ := unlockWithDrive(t)
+	b := v.browser(t)
+	locked := b.upload(t, map[string]any{"name": "a.mov", "protected": true}, "KSF")
+	version := v.waitStored(t, locked.Entry, 1)[0].ID
+	if err := b.addThumbnail(t, locked.Entry, version, "leak"); !errors.Is(err, ErrRefused) {
+		t.Errorf("protected: %v", err)
+	}
+	if err := b.addThumbnail(t, locked.Entry, "nope", "frame"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("no such Version: %v", err)
+	}
+	if err := b.addThumbnail(t, locked.Entry, version, string(make([]byte, 65<<10))); !errors.Is(err, ErrBadRequest) {
+		t.Errorf("too big: %v", err)
+	}
+}

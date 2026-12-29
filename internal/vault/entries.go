@@ -436,6 +436,32 @@ func (vault *Vault) RestoreVersion(ctx context.Context, request Request, entry, 
 	})
 }
 
+// AddThumbnail gives a Stored Version without a thumbnail the one the
+// Owner's browser made from it (#339).
+func (vault *Vault) AddThumbnail(ctx context.Context, request Request, entry, version string) ([]byte, error) {
+	var body struct {
+		Thumbnail []byte `json:"thumbnail"` // a JPEG of at most content.MaxThumbnail
+	}
+	return vault.respond(request, &body, func(session opened) (any, error) {
+		switch {
+		case session.by != "":
+			return nil, ErrForbidden
+		case len(body.Thumbnail) == 0 || len(body.Thumbnail) > content.MaxThumbnail:
+			return nil, ErrBadRequest
+		}
+		masterKey, err := vault.keyFor(session)
+		if err != nil {
+			return nil, err
+		}
+		defer masterKey.Clear()
+		err = session.files.AddThumbnail(ctx, masterKey, journal.EntryID(entry), version, body.Thumbnail)
+		if errors.Is(err, files.ErrProtected) {
+			return nil, ErrRefused
+		}
+		return nil, err
+	})
+}
+
 // Mirror marks a folder as a Mirrored Folder, or unmarks it.
 func (vault *Vault) Mirror(ctx context.Context, request Request, entry string, marked bool) ([]byte, error) {
 	return vault.respond(request, nil, func(session opened) (any, error) {
