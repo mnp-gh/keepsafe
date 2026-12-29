@@ -178,6 +178,26 @@ describe("Session", () => {
     expect(progress).toEqual([file.length]);
   });
 
+  it("waits for room when Staging is full, however long, and says so", async () => {
+    const file = new Uint8Array(10).map((_, i) => i);
+    let full = 3;
+    gateway((method, path, body, headers) => {
+      if (method === "POST") return { upload: "u1", entry: "e1" };
+      if (method === "HEAD") return new Response(null, { status: 204, headers: { "Upload-Offset": "0" } });
+      if (full-- > 0) return new Response("Staging is full", { status: 507 });
+      return new Response(null, { status: 204, headers: { "Upload-Offset": String(Number(headers.get("Upload-Offset")) + body.length) } });
+    });
+    const waits: number[] = [];
+    const realTimeout = setTimeout;
+    vi.stubGlobal("setTimeout", (run: () => void, ms: number) => (waits.push(ms), realTimeout(run, 0)));
+    const session = newSession();
+    await session.open();
+    const progress: string[] = [];
+    await session.upload(new Blob([file]), { parent: "", name: "a.bin", size: file.length, on_clash: "" }, (sent, waiting) => progress.push(`${sent}${waiting ? " waiting" : ""}`));
+    expect(progress).toEqual(["0 waiting", "0 waiting", "0 waiting", String(file.length)]);
+    expect(waits.filter((ms) => ms === 30_000)).toHaveLength(3);
+  });
+
   for (const secure of [false, true])
   it(`reads back any range of a protected upload, remembering its File Password${secure ? ", in suite 2" : ""}`, async () => {
     const file = new Uint8Array(UPLOAD_PART_SIZE + 100_000).map((_, i) => (i * 13) % 251);
