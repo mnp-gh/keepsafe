@@ -102,6 +102,11 @@ func (f *fakeVault) OpenSecure(request vault.Request) ([]byte, error) {
 	f.keyCCalls = append(f.keyCCalls, "open")
 	return nil, f.keyCErr
 }
+
+func (f *fakeVault) SecureKeys(request vault.Request) ([]byte, error) {
+	f.keyCCalls = append(f.keyCCalls, "keys")
+	return nil, f.keyCErr
+}
 func (f *fakeVault) CloseSecure(request vault.Request) ([]byte, error) {
 	f.keyCCalls = append(f.keyCCalls, "close")
 	return nil, f.keyCErr
@@ -315,12 +320,12 @@ func TestControlAddsKeyB(t *testing.T) {
 
 func TestKeyCRoutes(t *testing.T) {
 	v := &fakeVault{}
-	for _, path := range []string{"/key-c", "/key-c/confirm", "/secure/open", "/secure/close"} {
+	for _, path := range []string{"/key-c", "/key-c/confirm", "/secure/open", "/secure/keys", "/secure/close"} {
 		if rec := serve(Handler(v, app), uploadRequest("POST", path, "sealed", nil)); rec.Code != http.StatusNoContent {
 			t.Errorf("POST %s = %d", path, rec.Code)
 		}
 	}
-	if fmt.Sprint(v.keyCCalls) != "[new confirm open close]" {
+	if fmt.Sprint(v.keyCCalls) != "[new confirm open keys close]" {
 		t.Errorf("calls %v", v.keyCCalls)
 	}
 	for err, want := range map[error]int{

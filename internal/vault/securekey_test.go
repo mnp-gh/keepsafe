@@ -36,6 +36,22 @@ func (b browser) confirmKeyC(t *testing.T, words map[int]string) error {
 	return b.call(t, "POST", "/key-c/confirm", confirmKeyBBody{words}, func(r Request) ([]byte, error) { return b.v.ConfirmKeyC(r) }, nil)
 }
 
+// secured runs the secure handoff (#310) and returns the same session
+// sealing with its secure transport secret.
+func (b browser) secured(t *testing.T) (browser, error) {
+	t.Helper()
+	public, _ := b.v.TransportPublicKey()
+	sent, secret, err := transport.NewSecureHandoff(public, b.as)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.call(t, "POST", "/secure/keys", keyCBody{Handoff: sent}, func(r Request) ([]byte, error) { return b.v.SecureKeys(r) }, nil); err != nil {
+		return b, err
+	}
+	b.secret, b.secure = secret, true
+	return b, nil
+}
+
 func (b browser) openSecure(t *testing.T, phrase string) error {
 	public, _ := b.v.TransportPublicKey()
 	wrapped, err := transport.WrapPhraseC(public, []byte(phrase), b.as)

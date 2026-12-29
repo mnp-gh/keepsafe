@@ -132,3 +132,21 @@ func TestMaxPartTakesTheBiggestProtectedPart(t *testing.T) {
 		}
 	}
 }
+
+// A request sealed with a secure transport secret says so (#310), and one
+// that should have been answers 428, so the browser runs the secure handoff.
+func TestSecureRequests(t *testing.T) {
+	v := &fakeVault{created: vault.Created{Sealed: []byte("sealed")}}
+	serve(Handler(v, app), uploadRequest("POST", "/compartments/c1/uploads", "sealed", map[string]string{secureHeader: "1"}))
+	if !v.request.Secure || v.request.Compartment != "c1" {
+		t.Errorf("request %+v", v.request)
+	}
+	serve(Handler(v, app), uploadRequest("POST", "/uploads", "sealed", nil))
+	if v.request.Secure {
+		t.Error("an ordinary request came through as secure")
+	}
+	v.uploadErr = vault.ErrNeedsSecure
+	if rec := serve(Handler(v, app), uploadRequest("POST", "/uploads", "sealed", nil)); rec.Code != http.StatusPreconditionRequired {
+		t.Errorf("ErrNeedsSecure = %d", rec.Code)
+	}
+}

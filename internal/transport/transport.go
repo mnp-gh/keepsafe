@@ -133,7 +133,11 @@ func Key(sessionSecret []byte, direction Direction, objectID []byte) []byte {
 // keysFor derives the seal keys for one object travelling in one direction:
 // one per layer, each from its own half, for a two-key Session Secret.
 func keysFor(sessionSecret []byte, direction Direction, objectID []byte) seal.Keys {
-	if len(sessionSecret) != 2*SecretSize {
+	switch len(sessionSecret) {
+	case SecureSecretSize:
+		return secureKeys(sessionSecret, direction, objectID)
+	case 2 * SecretSize:
+	default:
 		return seal.Keys{V1: Key(sessionSecret, direction, objectID)}
 	}
 	return seal.Keys{
@@ -264,36 +268,53 @@ type exporter interface {
 // and returns both encapsulations, the AES side's export then the XChaCha
 // side's, and the same again for a confirmation key.
 func exchange(publicKeys []byte, label, identity string) (encs, secret, confirm []byte, err error) {
-	var ends []exporter
-	for i := range 2 {
-		pub, err := hpke.MLKEM768X25519().NewPublicKey(publicKeys[i*publicKeySize : (i+1)*publicKeySize])
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		enc, sender, err := hpke.NewSender(pub, shake, hpke.ExportOnly(), seal.Context(label, []byte(identity)))
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		encs, ends = append(encs, enc...), append(ends, sender)
+	encs, ends, err := senders(publicKeys, label, identity)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	secret, confirm, err = exports(ends, label)
 	return encs, secret, confirm, err
 }
 
-// receive is exchange's other end.
-func receive(privateKeys []hpke.PrivateKey, encs []byte, label, identity string) (secret, confirm []byte, err error) {
-	var ends []exporter
+// senders starts an export-only HPKE exchange with each of two public keys.
+func senders(publicKeys []byte, label, identity string) (encs []byte, ends []exporter, err error) {
 	for i := range 2 {
-		if privateKeys[i].KEM().ID() != hpke.MLKEM768X25519().ID() {
-			return nil, nil, errors.New("transport: not an MLKEM768X25519 key")
-		}
-		recipient, err := hpke.NewRecipient(encs[i*encSize:(i+1)*encSize], privateKeys[i], shake, hpke.ExportOnly(), seal.Context(label, []byte(identity)))
+		pub, err := hpke.MLKEM768X25519().NewPublicKey(publicKeys[i*publicKeySize : (i+1)*publicKeySize])
 		if err != nil {
 			return nil, nil, err
 		}
-		ends = append(ends, recipient)
+		enc, sender, err := hpke.NewSender(pub, shake, hpke.ExportOnly(), seal.Context(label, []byte(identity)))
+		if err != nil {
+			return nil, nil, err
+		}
+		encs, ends = append(encs, enc...), append(ends, sender)
+	}
+	return encs, ends, nil
+}
+
+// receive is exchange's other end.
+func receive(privateKeys []hpke.PrivateKey, encs []byte, label, identity string) (secret, confirm []byte, err error) {
+	ends, err := recipients(privateKeys, encs, label, identity)
+	if err != nil {
+		return nil, nil, err
 	}
 	return exports(ends, label)
+}
+
+// recipients is senders' other end.
+func recipients(privateKeys []hpke.PrivateKey, encs []byte, label, identity string) ([]exporter, error) {
+	var ends []exporter
+	for i := range 2 {
+		if privateKeys[i].KEM().ID() != hpke.MLKEM768X25519().ID() {
+			return nil, errors.New("transport: not an MLKEM768X25519 key")
+		}
+		recipient, err := hpke.NewRecipient(encs[i*encSize:(i+1)*encSize], privateKeys[i], shake, hpke.ExportOnly(), seal.Context(label, []byte(identity)))
+		if err != nil {
+			return nil, err
+		}
+		ends = append(ends, recipient)
+	}
+	return ends, nil
 }
 
 // exports takes each exchange's half of the secret and of the confirmation

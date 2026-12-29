@@ -128,7 +128,7 @@ export interface Compartment {
   stores?: StoreInfo[]; // the Owner's only
   /** Sealed under phrase C too (#250). */
   secure?: boolean;
-  /** A secure Compartment while phrase C isn't typed: the Owner's only, with no name. */
+  /** A secure Compartment while phrase C isn't typed, or in a list not sealed in suite 2 (#310): no name. */
   closed?: boolean;
 }
 /** One of a Compartment's Stores as the Storage Backend names it. */
@@ -204,26 +204,59 @@ export interface Protection {
  * the ID the Gateway gave it. An ended session (401) is reopened once.
  */
 export class Session {
-  // The session ID and Session Secret, shared with every space's view of the session.
-  private readonly shared: { id: string; secret: Uint8Array };
+  // The session ID, Session Secret and secure transport secret (#310), and
+  // the open secure Compartments, shared with every space's view of the session.
+  private readonly shared: { id: string; secret: Uint8Array; secureSecret: Uint8Array; secureIDs: Set<string>; handingOff?: Promise<void> };
 
-  /** prefix scopes the Files API to a space: "" for the drive, or a Compartment's routes. */
+  /**
+   * prefix scopes the Files API to a space: "" for the drive, or a
+   * Compartment's routes. A secure view seals every call with the secure
+   * transport secret, in seal suite 2 (#310).
+   */
   constructor(
     private readonly basics: Basics,
     private readonly transportKey: Uint8Array,
     private readonly prefix = "",
     from?: Session,
+    private readonly secure = false,
   ) {
-    this.shared = from?.shared ?? { id: "", secret: new Uint8Array() };
+    this.shared = from?.shared ?? { id: "", secret: new Uint8Array(), secureSecret: new Uint8Array(), secureIDs: new Set() };
   }
 
   private get secret(): Uint8Array {
-    return this.shared.secret;
+    return this.secure ? this.shared.secureSecret : this.shared.secret;
   }
 
-  /** The same session, its Files API calls going to a Compartment, or to the drive with none. */
-  in(compartment?: string): Session {
-    return new Session(this.basics, this.transportKey, compartment ? `/compartments/${compartment}` : "", this);
+  /**
+   * The same session, its Files API calls going to a Compartment, or to the
+   * drive with none; secure for a secure Compartment, or when asked, for a
+   * call that carries one's content.
+   */
+  in(compartment?: string, secure = !!compartment && this.shared.secureIDs.has(compartment)): Session {
+    return new Session(this.basics, this.transportKey, compartment ? `/compartments/${compartment}` : "", this, secure);
+  }
+
+  /** Notes which Compartments are secure, so in() seals their calls in suite 2. */
+  knowSecure(compartments: Compartment[]) {
+    for (const each of compartments) if (each.secure && !each.closed) this.shared.secureIDs.add(each.id);
+  }
+
+  /** Runs the secure handoff (#310): this session's own secure transport secret, while the secure Compartments are open. */
+  private secureHandoff(): Promise<void> {
+    // Calls made at once share one handoff.
+    this.shared.handingOff ??= (async () => {
+      const { crypto, identity } = this.basics;
+      const { sent, secret } = await crypto.newSecureHandoff(this.transportKey, identity);
+      await this.in(undefined, false).call("POST", "/secure/keys", { handoff: toBase64(sent) });
+      this.shared.secureSecret = secret;
+    })().finally(() => (this.shared.handingOff = undefined));
+    return this.shared.handingOff;
+  }
+
+  /** Forgets the secure transport secret, as the secure Compartments close. */
+  forgetSecure() {
+    this.shared.secureSecret.fill(0);
+    this.shared.secureSecret = new Uint8Array();
   }
 
   get role(): Basics["role"] {
@@ -235,7 +268,8 @@ export class Session {
   }
 
   private headers(extra: Record<string, string> = {}): Record<string, string> {
-    return { "X-CSRF-Token": this.basics.csrf, "X-Keepsafe-Session": this.shared.id, ...extra };
+    const secure: Record<string, string> = this.secure ? { "X-Keepsafe-Secure": "1" } : {};
+    return { "X-CSRF-Token": this.basics.csrf, "X-Keepsafe-Session": this.shared.id, ...secure, ...extra };
   }
 
   get crypto(): KeepsafeCrypto {
@@ -246,6 +280,7 @@ export class Session {
     const { crypto, identity } = this.basics;
     const { wrapped, secret } = await crypto.newHandoff(this.transportKey, identity);
     this.shared.secret = secret;
+    this.forgetSecure(); // a new session has no secure transport secret yet
     this.shared.id = await (await check(await fetch("/session", { method: "POST", headers: this.headers(), body: wrapped }))).text();
   }
 
@@ -277,11 +312,20 @@ export class Session {
     await check(await fetch("/lock", { method: "POST", headers: this.headers() }));
   }
 
-  /** Sends a request, reopening the session once if the Gateway lost it. */
+  /**
+   * Sends a request, reopening the session once if the Gateway lost it. A
+   * secure view runs the secure handoff first, and again if the Gateway
+   * forgot it (428, after a Close).
+   */
   private async send(request: () => Promise<Response>): Promise<Response> {
+    if (this.secure && !this.shared.secureSecret.length) await this.secureHandoff();
     let response = await request();
     if (response.status === 401) {
       await this.open();
+      if (this.secure) await this.secureHandoff();
+      response = await request();
+    } else if (response.status === 428 && this.secure) {
+      await this.secureHandoff();
       response = await request();
     }
     return check(response);
@@ -383,7 +427,18 @@ export class Session {
 
 /** The Compartments this session may see: every one for the Owner, a Guest's own for a Guest. */
 export async function compartments(session: Session): Promise<Compartment[]> {
-  return (await session.in().call<{ compartments: Compartment[] }>("POST", "/compartments/list"))!.compartments;
+  // While the secure Compartments are open, only a list sealed in suite 2 names them (#310).
+  const list = (secure: boolean) => session.in(undefined, secure).call<{ compartments: Compartment[] }>("POST", "/compartments/list");
+  let answer;
+  try {
+    answer = await list((await status()).secure === "open");
+  } catch (err) {
+    if (!(err instanceof GatewayError && err.status === 423)) throw err;
+    answer = await list(false); // they closed meanwhile
+  }
+  const listed = answer!.compartments;
+  session.knowSecure(listed);
+  return listed;
 }
 
 /** The Guest the Compartment's Stores were handed to, if any. */

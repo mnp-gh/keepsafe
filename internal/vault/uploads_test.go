@@ -20,13 +20,14 @@ type browser struct {
 	secret []byte
 	as     string // the email signed in with
 	in     string // the Compartment its calls are about; empty for the drive
+	secure bool   // secret is a secure transport secret (#310)
 }
 
 func (v *testVault) browser(t *testing.T) browser { return v.browserAs(t, owner) }
 
 func (v *testVault) browserAs(t *testing.T, email string) browser {
 	id, secret := v.openSessionAs(t, email)
-	return browser{v, id, secret, email, ""}
+	return browser{v, id, secret, email, "", false}
 }
 
 // create sends POST /uploads with body sealed, and opens the response.

@@ -27,7 +27,8 @@
 - **Secure is for life.** A Compartment is marked secure when it is made and never changes. The re-seal of #266 skips it: it is born two-root.
   - A Copy between a secure Compartment and anywhere else decrypts each file and seals it again for where it lands, in the background. Other copies still reuse the Stored Chunks.
   - A protected file's File Password layer is copied as it is.
-- **Everything else is unchanged.** Ordinary drive data and Compartments stay suite 1, for speed. Transport stays two-layer and two-root.
+- **Secure traffic is suite 2 too (#310).** Every request and response about a secure Compartment is sealed with a secure transport secret: its Entries, Uploads and downloads, Copies to or from it, making, sharing or shredding it, and a Compartments list that names it. Each session, the Owner's or a Guest's, gets its own while the secure Compartments are open, from two fresh export-only HPKE exchanges with the SHAKE256 KDF (`POST /secure/keys`): AES from A's, XChaCha from B's, half of the Keccak key from each. Nothing in it comes from the Session Secret. Close and Lock wipe them all, and a request sealed the ordinary way gets 428 and no secure content.
+- **Everything else is unchanged.** Ordinary drive data and Compartments stay suite 1, for speed, and so does their transport, whose keys rest on SHA-3 since #309.
 
 ## What this does not protect against
 

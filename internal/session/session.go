@@ -34,6 +34,10 @@ const (
 // belongs to another identity. The browser opens a new one.
 var ErrNoSession = errors.New("session: no such session; open a new one")
 
+// ErrNoSecure means the session holds no secure transport secret (#310):
+// it never ran the exchange, or the secure Compartments closed since.
+var ErrNoSecure = errors.New("session: no secure transport secret; run the secure handoff")
+
 // TooMany means the identity opened OpensPerMinute sessions in the last
 // minute, and must wait before opening another.
 type TooMany struct{ Wait time.Duration }
@@ -48,6 +52,7 @@ type Store struct {
 
 	mu       sync.Mutex
 	page     *guard.Secret // Capacity slots of slotSize bytes
+	secure   *guard.Secret // Capacity slots of transport.SecureSecretSize bytes
 	sessions map[string]*session
 	opened   map[string][]time.Time // by identity, in the last minute
 }
@@ -57,7 +62,8 @@ const slotSize = 2 * transport.SecretSize
 
 type session struct {
 	slot     int
-	size     int // the Session Secret's length
+	size     int  // the Session Secret's length
+	secure   bool // its secure slot holds a secure transport secret
 	identity string
 	expires  time.Time
 	used     time.Time
@@ -69,7 +75,12 @@ func New() (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{now: time.Now, page: page, sessions: map[string]*session{}, opened: map[string][]time.Time{}}, nil
+	secure, err := guard.NewSecret(make([]byte, Capacity*transport.SecureSecretSize))
+	if err != nil {
+		page.Destroy()
+		return nil, err
+	}
+	return &Store{now: time.Now, page: page, secure: secure, sessions: map[string]*session{}, opened: map[string][]time.Time{}}, nil
 }
 
 // Open unwraps a Session Secret the browser handed off to the transport key
@@ -170,6 +181,49 @@ func (store *Store) Secret(id, identity string) ([]byte, error) {
 	return append([]byte(nil), store.slot(held.slot)[:held.size]...), nil
 }
 
+// SetSecure keeps a secure transport secret for a session, until
+// CloseSecure or the session ends.
+func (store *Store) SetSecure(id, identity string, secret []byte) error {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	held := store.sessions[id]
+	if held == nil || held.identity != identity || len(secret) != transport.SecureSecretSize {
+		return ErrNoSession
+	}
+	copy(store.secureSlot(held.slot), secret)
+	held.secure = true
+	return nil
+}
+
+// SecureSecret returns a copy of the session's secure transport secret, or
+// ErrNoSecure. Clear the copy when done with it.
+func (store *Store) SecureSecret(id, identity string) ([]byte, error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	held := store.sessions[id]
+	if held == nil || held.identity != identity || store.now().After(held.expires) {
+		return nil, ErrNoSession
+	}
+	if !held.secure {
+		return nil, ErrNoSecure
+	}
+	held.used = store.now()
+	return append([]byte(nil), store.secureSlot(held.slot)...), nil
+}
+
+// CloseSecure wipes every secure transport secret, as the secure
+// Compartments close.
+func (store *Store) CloseSecure() {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if store.secure != nil {
+		clear(store.secure.Bytes())
+	}
+	for _, held := range store.sessions {
+		held.secure = false
+	}
+}
+
 // End ends a session of identity's, as on logout. Ending an unknown one, or
 // another identity's, does nothing (#201).
 func (store *Store) End(id, identity string) {
@@ -184,12 +238,19 @@ func (store *Store) End(id, identity string) {
 func (store *Store) end(id string) {
 	if held := store.sessions[id]; held != nil {
 		clear(store.slot(held.slot))
+		if held.secure {
+			clear(store.secureSlot(held.slot))
+		}
 		delete(store.sessions, id)
 	}
 }
 
 func (store *Store) slot(number int) []byte {
 	return store.page.Bytes()[number*slotSize : (number+1)*slotSize]
+}
+
+func (store *Store) secureSlot(number int) []byte {
+	return store.secure.Bytes()[number*transport.SecureSecretSize : (number+1)*transport.SecureSecretSize]
 }
 
 // Destroy ends every session and releases the page, as on Lock.
@@ -199,6 +260,10 @@ func (store *Store) Destroy() {
 	if store.page != nil {
 		store.page.Destroy()
 		store.page = nil
+	}
+	if store.secure != nil {
+		store.secure.Destroy()
+		store.secure = nil
 	}
 	clear(store.sessions)
 }

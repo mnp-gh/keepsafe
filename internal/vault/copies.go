@@ -50,6 +50,9 @@ func (vault *Vault) Copy(ctx context.Context, request Request) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		if (fromSecure || toSecure) && !request.Secure {
+			return nil, ErrNeedsSecure
+		}
 		var reseal *files.Reseal
 		var queued []func(context.Context)
 		if fromSecure != toSecure {
