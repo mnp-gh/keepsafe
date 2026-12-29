@@ -29,7 +29,7 @@ type Config struct {
 	// front of it. It defaults to 127.0.0.1:8080.
 	Listen string `json:"listen"`
 	// StagingCapGB is the most Staging holds on disk, in GB, before saves
-	// are refused until the Gateway catches up. It defaults to 30.
+	// are refused until the Gateway catches up. It defaults to 50.
 	StagingCapGB int64 `json:"staging_cap_gb"`
 	// CacheGB is the most the read cache keeps on disk, in GB. It defaults
 	// to 20.
@@ -85,7 +85,7 @@ func Load(path string) (Config, error) {
 		cfg.Listen = "127.0.0.1:8080"
 	}
 	if cfg.StagingCapGB == 0 {
-		cfg.StagingCapGB = 30
+		cfg.StagingCapGB = 50
 	}
 	if cfg.CacheGB == 0 {
 		cfg.CacheGB = 20

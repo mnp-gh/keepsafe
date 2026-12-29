@@ -69,8 +69,8 @@ func TestListenDefaultsToLoopback(t *testing.T) {
 	if cfg.Listen != "127.0.0.1:8080" {
 		t.Errorf("Listen = %q", cfg.Listen)
 	}
-	if cfg.StagingCap() != 30<<30 || cfg.CacheBytes() != 20<<30 {
-		t.Errorf("StagingCap = %d, CacheBytes = %d; want 30 and 20 GB", cfg.StagingCap(), cfg.CacheBytes())
+	if cfg.StagingCap() != 50<<30 || cfg.CacheBytes() != 20<<30 {
+		t.Errorf("StagingCap = %d, CacheBytes = %d; want 50 and 20 GB", cfg.StagingCap(), cfg.CacheBytes())
 	}
 }
 
