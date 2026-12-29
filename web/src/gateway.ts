@@ -29,7 +29,18 @@ export class GatewayError extends Error {
 /** How long to wait before trying again when Staging is full (507 carries no Retry-After), in seconds (#317). */
 export const ROOM_WAIT = 30;
 
-export const sleep = (seconds: number) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+export const sleep = (seconds: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, seconds * 1000);
+    signal?.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true });
+  });
+
+/** An upload the Owner cancelled (#325). */
+export class Cancelled extends Error {
+  constructor() {
+    super("Cancelled");
+  }
+}
 
 async function check(response: Response): Promise<Response> {
   if (response.ok) return response;
@@ -397,33 +408,46 @@ export class Session {
    * is retried after its Retry-After, and one it has no room for after
    * ROOM_WAIT, however often. onProgress says when it is waiting for room.
    */
-  async upload(file: Source, create: NewUpload, onProgress: (sent: number, waiting?: boolean) => void, protection?: Protection): Promise<Created> {
+  async upload(
+    file: Source,
+    create: NewUpload,
+    onProgress: (sent: number, waiting?: boolean) => void,
+    protection?: Protection,
+    signal?: AbortSignal, // cancels it: a half-sent upload is deleted at once (#325)
+  ): Promise<Created> {
+    if (signal?.aborted) throw new Cancelled();
     const created = (await this.call<Created>("POST", "/uploads", create))!;
     if (!created.upload) return created;
     const path = `${this.prefix}/uploads/${created.upload}`;
     let offset = 0;
     for (let failures = 0; ; ) {
+      if (signal?.aborted) {
+        await this.send(() => fetch(path, { method: "DELETE", headers: this.headers() })).catch(() => {}); // else it expires in 24 hours
+        throw new Cancelled();
+      }
       try {
         const parts = protection
           ? this.basics.crypto.sealProtectedParts(this.secret, created.upload, file, protection.key, protection.header, offset)
           : this.basics.crypto.sealUploadParts(this.secret, created.upload, file, offset);
         for await (const part of parts) {
+          if (signal?.aborted) throw new Cancelled();
           const response = await this.send(() =>
-            fetch(path, { method: "PATCH", headers: this.headers({ "Upload-Offset": String(part.offset) }), body: part.sealed }),
+            fetch(path, { method: "PATCH", headers: this.headers({ "Upload-Offset": String(part.offset) }), body: part.sealed, signal }),
           );
           offset = Number(response.headers.get("Upload-Offset"));
           onProgress(offset);
         }
         return created;
       } catch (err) {
+        if (signal?.aborted) continue; // deleted at the top of the loop
         // 503: the Gateway is busy (too many Parts at once, #196); wait as told, as often as it takes.
         const busy = err instanceof GatewayError && err.status === 503;
         // 507: Staging is full; wait for the Gateway to Store what it has, however long (#317).
         const full = err instanceof GatewayError && err.full;
-        if (busy) await sleep(err.retryAfter || 5);
+        if (busy) await sleep(err.retryAfter || 5, signal);
         else if (full) {
           onProgress(offset, true);
-          await sleep(ROOM_WAIT);
+          await sleep(ROOM_WAIT, signal);
         } else if ((err instanceof GatewayError && err.status !== 409 && err.status < 500) || ++failures > 3) throw err;
         offset = Number((await this.send(() => fetch(path, { method: "HEAD", headers: this.headers() }))).headers.get("Upload-Offset"));
       }

@@ -104,6 +104,24 @@ func TestEndingRunDeletesEveryUpload(t *testing.T) {
 	}
 }
 
+func TestDeleteAbortsAnUploadForItsOwnerOnly(t *testing.T) {
+	table, destination := New(), &fakeDestination{}
+	id := table.Add(destination, 6, me)
+	write(table, id, 0, "abc")
+	if err := table.Delete(id, "other@example.com"); !errors.Is(err, ErrNotFound) || destination.aborted {
+		t.Errorf("another identity's delete: %v, aborted %v", err, destination.aborted)
+	}
+	if err := table.Delete(id, me); err != nil || !destination.aborted {
+		t.Errorf("delete: %v, aborted %v", err, destination.aborted)
+	}
+	if _, err := write(table, id, 3, "def"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Part after delete: %v", err)
+	}
+	if err := table.Delete(id, me); !errors.Is(err, ErrNotFound) {
+		t.Errorf("second delete: %v", err)
+	}
+}
+
 func TestOnlyItsOwnerContinuesAnUpload(t *testing.T) {
 	table := New()
 	id := table.Add(&fakeDestination{}, 6, me)

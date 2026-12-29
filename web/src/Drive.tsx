@@ -6,7 +6,7 @@ import { makeZip } from "client-zip";
 import { Camera } from "./Camera";
 import { overheadOf, plaintextSize, protectedSize, type Source } from "./crypto/keepsafe";
 import { download, downloadStream, sourceStream } from "./download";
-import { GatewayError, ROOM_WAIT, alreadyThere, asking, clutter, folderMaker, sleep, status, type Building, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
+import { Cancelled, GatewayError, ROOM_WAIT, alreadyThere, asking, clutter, folderMaker, sleep, status, type Building, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
 import { More } from "./More";
 import { KeptPasswords, PasswordSheet, UploadSheet, type Kept, type PasswordQuestion } from "./Password";
 import { Player, imageURL } from "./Player";
@@ -64,6 +64,8 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const [sharedTrail, setSharedTrail] = useState<Crumb[]>([sharedCrumb]);
   const [selected, setSelected] = useState<Set<string> | null>(null); // null outside Select mode
   const [clash, setClash] = useState<ClashQuestion | null>(null);
+  const stopper = useRef<AbortController | null>(null); // cancels the upload batch under way (#325)
+  const [stopping, setStopping] = useState(false); // asking whether to cancel a batch
   const [full, setFull] = useState(false); // the Gateway answered 507 and nothing has saved since: waiting for room
   const [moving, setMoving] = useState<Entry[] | null>(null);
   const [copying, setCopying] = useState<Entry[] | null>(null);
@@ -162,7 +164,13 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
    * batch. When the Gateway has no room (507), it waits and tries the same
    * item again, however long it takes (#317).
    */
-  async function each<T extends { name: string }>(items: T[], choices: OnClash[], run: (item: T, onClash: OnClash) => Promise<unknown>, atOnce = 1) {
+  async function each<T extends { name: string }>(
+    items: T[],
+    choices: OnClash[],
+    run: (item: T, onClash: OnClash) => Promise<unknown>,
+    atOnce = 1,
+    signal?: AbortSignal, // cancelled: no more items start (#325)
+  ) {
     let always: OnClash | null = null;
     let stopped = false;
     let next = 0;
@@ -181,12 +189,13 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
         } catch (err) {
           if (!(err instanceof GatewayError && err.full)) throw err;
           setFull(true);
-          await sleep(ROOM_WAIT);
+          await sleep(ROOM_WAIT, signal);
+          if (signal?.aborted) throw new Cancelled();
         }
       }
     };
     const worker = async () => {
-      while (!stopped && next < items.length) {
+      while (!stopped && !signal?.aborted && next < items.length) {
         const item = items[next++];
         try {
           try {
@@ -202,6 +211,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
             await roomFor(item, choice);
           }
         } catch (err) {
+          if (err instanceof Cancelled) break;
           notice({ text: `${item.name}: ${explain(err)}` });
           if (err instanceof GatewayError && err.locked) stopped = true;
         }
@@ -343,6 +353,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
       setUpload(files.length === 1 ? { name: files[0].name, sent, size: total, left: 1 } : { name: "", sent, size: total, left: files.length - done, files: files.length, done });
     };
     const finish = (file: File) => (inFlight.delete(file), (finished += storedSize(file)), done++, show());
+    const stop = (stopper.current = new AbortController());
     show();
     await each(files, ["replace", "keep_both", "skip"], async (file, onClash) => {
       const stored = storedSize(file);
@@ -362,11 +373,16 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
         { parent: into, name: file.name, size, on_clash: onClash, protected: !!protection, thumbnail },
         (sent, waiting) => (setFull(!!waiting), inFlight.set(file, sent), show()),
         protection,
+        stop.signal,
       );
       if (created.conflict) notice({ text: `${file.name} changed elsewhere, so it was saved as a Conflict Copy.` });
       finish(file);
-    }, uploadsAtOnce());
+    }, uploadsAtOnce(), stop.signal);
+    stopper.current = null;
+    setStopping(false);
+    setFull(false);
     setUpload(null);
+    if (stop.signal.aborted) notice({ text: done ? `Upload stopped. ${done === 1 ? "1 file is" : `${done.toLocaleString()} files are`} here; pick the same files to carry on.` : "Upload stopped." });
     if (skipped) notice({ text: `Skipped ${skipped === 1 ? "1 file" : `${skipped} files`} already here with the same name and size.` });
   }
 
@@ -613,6 +629,17 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           <progress max={downloading.total} value={downloading.done} aria-label="Files downloaded" />
         </section>
       )}
+      {stopping && upload?.files && (
+        <Confirm
+          title="Stop uploading?"
+          body={`${upload.done!.toLocaleString()} of ${upload.files.toLocaleString()} files are done and stay. The rest aren't uploaded; pick the same files again to carry on.`}
+          action="Stop uploading"
+          dismiss="Keep uploading"
+          danger
+          onConfirm={() => stopper.current?.abort()}
+          onClose={() => setStopping(false)}
+        />
+      )}
       {upload && (
         <section className="upload" aria-label="Upload progress">
           {upload.files ? (
@@ -634,6 +661,11 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
               <span className="number">{full ? "Waiting for room" : `${upload.size ? Math.floor((upload.sent / upload.size) * 100) : 100}%`}</span>
               <progress max={upload.size || 1} value={upload.sent} aria-label={`${upload.name} uploaded`} />
             </>
+          )}
+          {stopper.current && (
+            <button className="link stop" onClick={() => (upload.files ? setStopping(true) : stopper.current?.abort())}>
+              Cancel
+            </button>
           )}
         </section>
       )}

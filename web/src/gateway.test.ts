@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { KeepsafeCrypto, UPLOAD_PART_SIZE } from "./crypto/keepsafe";
 import { serve } from "./crypto/serve";
-import { Session, alreadyThere, clutter, folderMaker } from "./gateway";
+import { Cancelled, Session, alreadyThere, clutter, folderMaker } from "./gateway";
 import { plaintext, protect, unlockFile } from "./protection";
 
 const repo = join(import.meta.dirname, "../..");
@@ -201,6 +201,22 @@ describe("Session", () => {
     expect(created.entry).toBe("e1");
     expect(Buffer.concat(received).equals(Buffer.from(file))).toBe(true);
     expect(progress).toEqual([UPLOAD_PART_SIZE, file.length]);
+  });
+
+  it("deletes a half-sent upload when cancelled, sending no more Parts", async () => {
+    const file = new Uint8Array(UPLOAD_PART_SIZE + 10).map((_, i) => i % 251);
+    const stop = new AbortController();
+    const fake = gateway((method, path, body, headers) => {
+      if (method === "POST") return { upload: "u1", entry: "e1" };
+      if (method === "DELETE") return new Response(null, { status: 204 });
+      stop.abort(); // the Owner cancels while the first Part is on its way
+      return new Response(null, { status: 204, headers: { "Upload-Offset": String(Number(headers.get("Upload-Offset")) + body.length) } });
+    });
+    const session = newSession();
+    await session.open();
+    const upload = session.upload(new Blob([file]), { parent: "", name: "big.bin", size: file.length, on_clash: "" }, () => {}, undefined, stop.signal);
+    await expect(upload).rejects.toBeInstanceOf(Cancelled);
+    expect(fake.calls.filter((call) => call !== "POST /session")).toEqual(["POST /uploads", "PATCH /uploads/u1", "DELETE /uploads/u1"]);
   });
 
   it("waits out a busy Gateway as often as it says so", async () => {
