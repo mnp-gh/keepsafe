@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { KeepsafeCrypto, UPLOAD_PART_SIZE } from "./crypto/keepsafe";
 import { serve } from "./crypto/serve";
-import { Cancelled, Session, alreadyThere, clutter, folderMaker } from "./gateway";
+import { Cancelled, Session, alreadyThere, byteBudget, clutter, folderMaker } from "./gateway";
 import { plaintext, protect, unlockFile } from "./protection";
 
 const repo = join(import.meta.dirname, "../..");
@@ -201,6 +201,24 @@ describe("Session", () => {
     expect(created.entry).toBe("e1");
     expect(Buffer.concat(received).equals(Buffer.from(file))).toBe(true);
     expect(progress).toEqual([UPLOAD_PART_SIZE, file.length]);
+  });
+
+  it("lets uploads in while their bytes fit, and one alone whatever its size", async () => {
+    const budget = byteBudget(48);
+    const started: string[] = [];
+    const go = (name: string, weight: number) => budget.take(weight).then(() => started.push(name));
+    await go("video 1", 16);
+    await go("video 2", 16);
+    await go("photo", 10);
+    const third = go("video 3", 16); // 42 + 16 > 48: waits
+    await Promise.resolve();
+    expect(started).toEqual(["video 1", "video 2", "photo"]);
+    budget.give(16);
+    await third;
+    expect(started).toEqual(["video 1", "video 2", "photo", "video 3"]);
+    budget.give(16), budget.give(10), budget.give(16);
+    await go("huge", 100); // nothing else in flight
+    expect(started.at(-1)).toBe("huge");
   });
 
   it("deletes a half-sent upload when cancelled, sending no more Parts", async () => {

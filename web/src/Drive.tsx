@@ -4,9 +4,9 @@ import { useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tans
 import { useEffect, useMemo, useRef, useState } from "react";
 import { makeZip } from "client-zip";
 import { Camera } from "./Camera";
-import { overheadOf, plaintextSize, protectedSize, type Source } from "./crypto/keepsafe";
+import { UPLOAD_PART_SIZE, overheadOf, plaintextSize, protectedSize, type Source } from "./crypto/keepsafe";
 import { download, downloadStream, sourceStream } from "./download";
-import { Cancelled, GatewayError, ROOM_WAIT, alreadyThere, asking, clutter, folderMaker, sleep, status, type Building, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
+import { Cancelled, GatewayError, ROOM_WAIT, byteBudget, alreadyThere, asking, clutter, folderMaker, sleep, status, type Building, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
 import { More } from "./More";
 import { KeptPasswords, PasswordSheet, UploadSheet, type Kept, type PasswordQuestion } from "./Password";
 import { Player, imageURL } from "./Player";
@@ -15,7 +15,6 @@ import { plaintext, protect, unlockFile, type Stored } from "./protection";
 import { makeThumbnail, mediaType, thumbnailURL } from "./thumbnails";
 import { Confirm, Header, Icon, Notices, Seal, Sheet, explain, formatDate, formatSize, useNotice, type IconName } from "./ui";
 import { useWakeLock } from "./wakeLock";
-import { uploadsAtOnce } from "./uploadsAtOnce";
 import { PasskeyOffer } from "./PasskeyUnlock";
 
 type Tab = "drive" | "shared" | "trash" | "more";
@@ -47,6 +46,13 @@ interface FileOps {
 }
 
 
+/**
+ * How a batch of uploads is paced (#327): more files start while fewer than
+ * files are in flight and they fit in bytes, each counting its current piece
+ * (its size, at most one Upload Part). Photos run about 8 at once, videos
+ * about 3, well under the Gateway's 128 MiB of Parts in flight.
+ */
+const UPLOAD_PACE = { files: 8, bytes: 48 << 20 };
 
 export function Drive(props: { session: Session; onLocked: () => void; onLoggedOut: () => void; offer?: string; onOffered: () => void }) {
   return (
@@ -159,8 +165,8 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
     );
 
   /**
-   * Runs one change per item, atOnce at a time, asking on a clash one
-   * question at a time. A choice for "all" answers every later clash in the
+   * Runs one change per item, asking on a clash one question at a time;
+   * paced, several run at once while they fit (#323, #327). A choice for "all" answers every later clash in the
    * batch. When the Gateway has no room (507), it waits and tries the same
    * item again, however long it takes (#317).
    */
@@ -168,13 +174,14 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
     items: T[],
     choices: OnClash[],
     run: (item: T, onClash: OnClash) => Promise<unknown>,
-    atOnce = 1,
+    pace?: { files: number; bytes: number; weight: (item: T) => number },
     signal?: AbortSignal, // cancelled: no more items start (#325)
   ) {
     let always: OnClash | null = null;
     let stopped = false;
     let next = 0;
     let questions: Promise<unknown> = Promise.resolve();
+    const budget = byteBudget(pace?.bytes ?? 0);
     // One question on screen at a time; an answer for all answers those waiting too.
     const askAbout = (name: string) => {
       const answer = questions.then(() => (always ? { choice: always, all: true } : ask(name, choices, items.length - next)));
@@ -197,7 +204,10 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
     const worker = async () => {
       while (!stopped && !signal?.aborted && next < items.length) {
         const item = items[next++];
+        const weight = pace?.weight(item) ?? 0;
+        await budget.take(weight);
         try {
+          if (signal?.aborted) break;
           try {
             await roomFor(item, always ?? "");
           } catch (err) {
@@ -214,10 +224,12 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           if (err instanceof Cancelled) break;
           notice({ text: `${item.name}: ${explain(err)}` });
           if (err instanceof GatewayError && err.locked) stopped = true;
+        } finally {
+          budget.give(weight);
         }
       }
     };
-    await Promise.all(Array.from({ length: Math.max(1, Math.min(atOnce, items.length)) }, worker));
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(pace?.files ?? 1, items.length)) }, worker));
     refresh();
   }
 
@@ -377,7 +389,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
       );
       if (created.conflict) notice({ text: `${file.name} changed elsewhere, so it was saved as a Conflict Copy.` });
       finish(file);
-    }, uploadsAtOnce(), stop.signal);
+    }, { ...UPLOAD_PACE, weight: (file) => Math.min(storedSize(file), UPLOAD_PART_SIZE) }, stop.signal);
     stopper.current = null;
     setStopping(false);
     setFull(false);
