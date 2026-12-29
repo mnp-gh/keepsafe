@@ -26,6 +26,10 @@ var (
 	// ErrSecureClosed means a secure Compartment was asked for while phrase
 	// C has not been given since the last Unlock, or was closed.
 	ErrSecureClosed = errors.New("vault: the secure Compartments are closed; type phrase C to open them")
+	// ErrNeedsSecure means a request about a secure Compartment came sealed
+	// with the Session Secret, or its session has no secure transport
+	// secret yet: the browser runs the secure handoff and asks again (#310).
+	ErrNeedsSecure = errors.New("vault: seal this with a secure transport secret")
 )
 
 // keyCBody carries phrase C between the browser and the Gateway: the
@@ -108,6 +112,44 @@ func (vault *Vault) OpenSecure(request Request) ([]byte, error) {
 			vault.openClosed(vault.periodNow())
 		}
 		return nil, err
+	})
+}
+
+// SecureKeys keeps a secure transport secret for the session, the Owner's or
+// a Guest's, handed off with transport.NewSecureHandoff while the secure
+// Compartments are open (#310). Each session runs its own; none is given
+// while closed.
+func (vault *Vault) SecureKeys(request Request) ([]byte, error) {
+	var body keyCBody
+	return vault.respond(request, &body, func(session opened) (any, error) {
+		if session.compartment {
+			return nil, ErrForbidden
+		}
+		vault.mu.Lock()
+		seed, open, sessions := vault.seed, vault.keyC != nil, vault.sessions
+		var pairs []hpke.PrivateKey
+		var err error
+		if seed != nil {
+			pairs, err = transportKeys(seed.Bytes())
+		}
+		vault.mu.Unlock()
+		switch {
+		case seed == nil || sessions == nil:
+			return nil, ErrLocked
+		case !open:
+			return nil, ErrSecureClosed
+		case err != nil:
+			return nil, err
+		}
+		secret, err := transport.OpenSecureHandoff(pairs, body.Handoff, request.Email)
+		if errors.Is(err, transport.ErrKeys) {
+			return nil, ErrNeedsKeyB
+		}
+		if err != nil {
+			return nil, ErrBadRequest
+		}
+		defer clear(secret)
+		return nil, sessions.SetSecure(request.Session, request.Email, secret)
 	})
 }
 
@@ -303,6 +345,9 @@ func (vault *Vault) CloseSecureLocal() {
 // background work and Staging stop, and they are listed Closed again.
 // Callers hold mu.
 func (vault *Vault) closeSecure() {
+	if vault.sessions != nil {
+		vault.sessions.CloseSecure()
+	}
 	if vault.keyC != nil {
 		vault.keyC.Destroy()
 		vault.keyC = nil

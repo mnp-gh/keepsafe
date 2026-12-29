@@ -11,6 +11,7 @@ import (
 	"keepsafe/internal/files"
 	"keepsafe/internal/journal"
 	"keepsafe/internal/name"
+	"keepsafe/internal/session"
 	"keepsafe/internal/staging"
 	"keepsafe/internal/transport"
 	"keepsafe/internal/upload"
@@ -44,9 +45,13 @@ type Request struct {
 	Session, Email string
 	Owner          bool   // the request came from the Owner, not a Guest
 	Compartment    string // the Compartment it is about; empty for the drive
-	ID             string // the request ID its body and response are sealed for
-	Method, Path   string
-	Body           []byte
+	// Secure says its body and response are sealed with the session's
+	// secure transport secret, in suite 2 (#310): what it carries is about
+	// a secure Compartment.
+	Secure       bool
+	ID           string // the request ID its body and response are sealed for
+	Method, Path string
+	Body         []byte
 }
 
 // opened is what a request from a valid session works with.
@@ -71,6 +76,13 @@ func (vault *Vault) open(request Request) (opened, error) {
 		return opened{}, ErrLocked
 	}
 	secret, err := sessions.Secret(request.Session, request.Email)
+	if err == nil && request.Secure {
+		clear(secret)
+		secret, err = sessions.SecureSecret(request.Session, request.Email)
+	}
+	if errors.Is(err, session.ErrNoSecure) {
+		return opened{}, ErrNeedsSecure
+	}
 	if err != nil {
 		return opened{}, err
 	}
@@ -89,6 +101,10 @@ func (vault *Vault) open(request Request) (opened, error) {
 		if space.ID == request.Compartment {
 			if !request.Owner && !space.HasGuest(request.Email) {
 				break
+			}
+			if space.Secure() && !request.Secure {
+				clear(secret)
+				return opened{}, ErrNeedsSecure
 			}
 			session.files, session.uploads, session.compartment, session.store, session.secure = space.files, space.uploads, true, space.ContentStore(), space.Secure()
 			return session, nil

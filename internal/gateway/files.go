@@ -19,6 +19,9 @@ const (
 	// rangeHeader says which plaintext bytes a sealed download holds, as
 	// "start-end/size". Content-Range would count the sealed bytes instead.
 	rangeHeader = "X-Keepsafe-Range"
+	// secureHeader marks a request sealed, both ways, with the session's
+	// secure transport secret (#310).
+	secureHeader = "X-Keepsafe-Secure"
 	// notReadyRetry is how long a browser waits while the Index rebuilds.
 	notReadyRetry = "5"
 )
@@ -77,6 +80,7 @@ func (h fileHandlers) download(w http.ResponseWriter, r *http.Request) {
 		Email:       auth.Verified(r).Email,
 		Owner:       auth.IsOwner(r),
 		Compartment: r.PathValue("id"),
+		Secure:      secure(r),
 		Entry:       r.PathValue("entry"),
 		Version:     r.PathValue("version"),
 		Path:        r.URL.Path,
@@ -101,6 +105,7 @@ func (h fileHandlers) thumbnail(w http.ResponseWriter, r *http.Request) {
 		Email:       auth.Verified(r).Email,
 		Owner:       auth.IsOwner(r),
 		Compartment: r.PathValue("id"),
+		Secure:      secure(r),
 		Entry:       r.PathValue("entry"),
 		Version:     r.PathValue("version"),
 		Path:        r.URL.Path,
@@ -114,6 +119,9 @@ func (h fileHandlers) thumbnail(w http.ResponseWriter, r *http.Request) {
 	w.Write(sealed)
 }
 
+// secure says r is sealed with the secure transport secret.
+func secure(r *http.Request) bool { return r.Header.Get(secureHeader) == "1" }
+
 // fail answers r with the status for a Vault error.
 func fail(w http.ResponseWriter, r *http.Request, err error) {
 	status := http.StatusBadGateway // reading from or writing to the Storage Backend
@@ -126,6 +134,8 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		status = http.StatusLocked
 	case errors.Is(err, vault.ErrNoSession):
 		status = http.StatusUnauthorized
+	case errors.Is(err, vault.ErrNeedsSecure):
+		status = http.StatusPreconditionRequired
 	case errors.Is(err, vault.ErrForbidden):
 		status = http.StatusForbidden
 	case errors.Is(err, vault.ErrNotReady):

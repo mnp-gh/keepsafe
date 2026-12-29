@@ -89,6 +89,54 @@ describe("Session", () => {
     expect(fake.calls).toEqual(["POST /session", "POST /compartments/c1/entries/root/children", "POST /entries/root/children"]);
   });
 
+  it("seals a secure Compartment's calls in suite 2 with its own handoff, and runs it again after a Close", async () => {
+    const [privateKeys, publicKeys] = new TextDecoder().decode(peer(["keypair", "2"])).trim().split("\n");
+    let sessionSecret = "";
+    let secureSecret = "";
+    let forgetOnce = false;
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      const headers = new Headers(init.headers);
+      const body = new Uint8Array((init.body as Uint8Array | undefined) ?? []);
+      const secure = headers.get("X-Keepsafe-Secure") === "1";
+      calls.push(`${method} ${path}${secure ? " secure" : ""}`);
+      if (path === "/session") {
+        sessionSecret = Buffer.from(peer(["unwrap-session-secret", privateKeys, "owner@example.com"], body)).toString("hex");
+        return new Response("s1", { status: 201 });
+      }
+      const requestID = headers.get("X-Keepsafe-Request")!;
+      if (path === "/secure/keys") {
+        const { handoff } = JSON.parse(new TextDecoder().decode(peer(["open-request", sessionSecret, requestID, method, path], body)));
+        secureSecret = Buffer.from(peer(["open-secure-handoff", privateKeys, "owner@example.com"], Buffer.from(handoff, "base64"))).toString("hex");
+        return new Response(null, { status: 204 });
+      }
+      if (!secure || forgetOnce) {
+        forgetOnce = false;
+        return new Response("seal it with a secure transport secret", { status: 428 });
+      }
+      expect(body[1]).toBe(2); // the seal header's suite
+      peer(["open-request", secureSecret, requestID, method, path], body);
+      const answer = new TextEncoder().encode(JSON.stringify({ entries: [{ id: "e1", name: "diary.txt" }], cursor: null }));
+      return new Response(peer(["seal-response", secureSecret, requestID, method, path], answer));
+    });
+    const session = new Session({ crypto, identity: "owner@example.com", role: "owner", csrf: "token" }, new Uint8Array(Buffer.from(publicKeys, "hex")));
+    await session.open();
+    session.knowSecure([{ id: "c1", name: "Diaries", guests: [], size: 0, versions_size: 0, secure: true }]);
+
+    expect(await session.in("c1").list("/entries/root/children")).toEqual([{ id: "e1", name: "diary.txt" }]);
+    forgetOnce = true; // closed and opened again elsewhere: the Gateway forgot this session's secret
+    await session.in("c1").list("/entries/root/children");
+    expect(calls).toEqual([
+      "POST /session",
+      "POST /secure/keys",
+      "POST /compartments/c1/entries/root/children secure",
+      "POST /compartments/c1/entries/root/children secure",
+      "POST /secure/keys",
+      "POST /compartments/c1/entries/root/children secure",
+    ]);
+  });
+
   it("resumes an upload from the Gateway's offset after a Part fails", async () => {
     const file = new Uint8Array(UPLOAD_PART_SIZE + 10).map((_, i) => i % 251);
     const received: Uint8Array[] = [];

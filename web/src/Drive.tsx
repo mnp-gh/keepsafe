@@ -388,7 +388,8 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
     let started = 0;
     const leftOut: string[] = [];
     await each(entries, ["keep_both", "skip"], async (entry, onClash) => {
-      const copied = (await session.in().call<Copied>("POST", "/copies", {
+      const secure = secureHere || !!spaces.data?.find((each) => each.id === target.space)?.secure; // suite 2 (#310)
+      const copied = (await session.in(undefined, secure).call<Copied>("POST", "/copies", {
         from: { compartment: space?.space ?? "", entry: entry.id },
         to: { compartment: target.space ?? "", parent: parentID(target.folder) },
         on_clash: onClash,

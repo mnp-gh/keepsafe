@@ -142,6 +142,16 @@ export class KeepsafeCrypto {
   }
 
   /**
+   * Starts a secure transport secret (#310) with both transport keys, while
+   * the secure Compartments are open: what to send as POST /secure/keys's
+   * handoff, and the secret that seals requests about a secure Compartment
+   * in seal suite 2, used where the Session Secret would be. Memory only.
+   */
+  newSecureHandoff(transportKeys: Uint8Array, identity: string): Promise<{ sent: Uint8Array<ArrayBuffer>; secret: Uint8Array<ArrayBuffer> }> {
+    return this.call("newSecureHandoff", transportKeys, identity);
+  }
+
+  /**
    * Starts a phrase C handoff (#250) with both transport keys: what to send
    * as POST /key-c's handoff, and the keys to open the new phrase C with.
    */

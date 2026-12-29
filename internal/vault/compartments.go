@@ -78,6 +78,8 @@ func (vault *Vault) CreateCompartment(ctx context.Context, request Request) ([]b
 			secureErr = ErrNoKeyC
 		case vault.keyC == nil:
 			secureErr = ErrSecureClosed
+		case !request.Secure:
+			secureErr = ErrNeedsSecure
 		default:
 			key = key.WithC(keys.MasterKeyC(vault.keyC.Bytes()))
 		}
@@ -131,6 +133,12 @@ func (vault *Vault) ListCompartments(request Request) ([]byte, error) {
 		}
 		for _, listed := range list {
 			if !request.Owner && !listed.HasGuest(request.Email) {
+				continue
+			}
+			// Only a list sealed in suite 2 names a secure Compartment
+			// (#310); others show it as closed, to whoever may open it.
+			if listed.Secure() && !request.Secure {
+				items = append(items, compartmentItem{ID: listed.ID, Guests: []guestItem{}, Secure: true, Closed: true})
 				continue
 			}
 			totals := listed.Drive.Index.Totals("")

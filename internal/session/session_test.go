@@ -214,3 +214,44 @@ func newPair(t *testing.T) hpke.PrivateKey {
 	}
 	return key
 }
+
+func TestSecureSecretIsASessionsUntilClose(t *testing.T) {
+	f := newFixture(t)
+	mine, other := f.open(t, 1), f.open(t, 2)
+	guest := f.openAs(t, "guest@example.com", 3)
+	secret := bytes.Repeat([]byte{9}, transport.SecureSecretSize)
+
+	if _, err := f.store.SecureSecret(mine, owner); !errors.Is(err, ErrNoSecure) {
+		t.Errorf("before the handoff: %v", err)
+	}
+	if err := f.store.SetSecure(guest, "guest@example.com", secret); err != nil {
+		t.Errorf("a Guest's session: %v", err)
+	}
+	if err := f.store.SetSecure(mine, "someone@example.com", secret); err == nil {
+		t.Error("another identity set the secret")
+	}
+	if err := f.store.SetSecure(mine, owner, secret); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.store.SecureSecret(mine, owner); err != nil || !bytes.Equal(got, secret) {
+		t.Errorf("SecureSecret = %v", err)
+	}
+	if _, err := f.store.SecureSecret(other, owner); !errors.Is(err, ErrNoSecure) {
+		t.Errorf("another session of the Owner's: %v", err)
+	}
+
+	f.store.CloseSecure()
+	if _, err := f.store.SecureSecret(mine, owner); !errors.Is(err, ErrNoSecure) {
+		t.Errorf("after CloseSecure: %v", err)
+	}
+	if !bytes.Equal(f.store.secureSlot(f.store.sessions[mine].slot), make([]byte, transport.SecureSecretSize)) {
+		t.Error("CloseSecure left the secret in its slot")
+	}
+
+	f.store.SetSecure(mine, owner, secret)
+	slot := f.store.sessions[mine].slot
+	f.store.End(mine, owner)
+	if !bytes.Equal(f.store.secureSlot(slot), make([]byte, transport.SecureSecretSize)) {
+		t.Error("ending the session left its secure secret")
+	}
+}

@@ -35,6 +35,13 @@ func main() {
 		"wrapRecoveryPhrase": fn(func(args []js.Value) (any, error) {
 			return transport.WrapRecoveryPhrases(bytes(args[0]), args[1].String(), args[2].String())
 		}),
+		"newSecureHandoff": fn(func(args []js.Value) (any, error) {
+			sent, secret, err := transport.NewSecureHandoff(bytes(args[0]), args[1].String())
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"sent": array(sent), "secret": array(secret)}, nil
+		}),
 		"newPhraseCHandoff": fn(func(args []js.Value) (any, error) {
 			encs, sealKeys, err := transport.NewPhraseCHandoff(bytes(args[0]), args[1].String())
 			if err != nil {

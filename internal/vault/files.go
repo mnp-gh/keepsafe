@@ -82,6 +82,7 @@ type DownloadRequest struct {
 	Session, Email string
 	Owner          bool
 	Compartment    string // empty for the drive
+	Secure         bool   // sealed with the secure transport secret (#310)
 	Entry, Version string
 	Path           string // the request path, which the sealed response is bound to
 	Range          Range
@@ -184,7 +185,7 @@ func (vault *Vault) Thumbnail(ctx context.Context, request DownloadRequest) ([]b
 
 // asked is who asks for the download, as open needs it.
 func (request DownloadRequest) asked() Request {
-	return Request{Session: request.Session, Email: request.Email, Owner: request.Owner, Compartment: request.Compartment}
+	return Request{Session: request.Session, Email: request.Email, Owner: request.Owner, Compartment: request.Compartment, Secure: request.Secure}
 }
 
 // clamp fits a range to a Version of size bytes and to MaxDownload. An

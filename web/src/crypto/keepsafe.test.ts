@@ -54,6 +54,20 @@ describe("Session handoff", () => {
   });
 });
 
+describe("secure transport secret", () => {
+  it("is handed off for its identity only, and seals requests in suite 2 that the Gateway opens", async () => {
+    const [privateKeys, publicKeys] = new TextDecoder().decode(peer(["keypair", "2"])).trim().split("\n");
+    const { sent, secret } = await keepsafe.newSecureHandoff(Buffer.from(publicKeys, "hex"), "owner@example.com");
+    expect(secret).toHaveLength(128);
+    expect(hex(peer(["open-secure-handoff", privateKeys, "owner@example.com"], sent))).toBe(hex(secret));
+    expect(() => peer(["open-secure-handoff", privateKeys, "someone@example.com"], sent)).toThrow();
+
+    const sealed = await keepsafe.sealRequest(secret, "r1", "POST", "/compartments/c1/entries/root/children", new TextEncoder().encode("{}"));
+    expect(sealed[1]).toBe(2); // the seal header's suite
+    expect(new TextDecoder().decode(peer(["open-request", hex(secret), "r1", "POST", "/compartments/c1/entries/root/children"], sealed))).toBe("{}");
+  });
+});
+
 describe("phrase C", () => {
   it("comes from the Gateway only for the handoff's identity, and goes back to it wrapped", async () => {
     const [privateKeys, publicKeys] = new TextDecoder().decode(peer(["keypair", "2"])).trim().split("\n");

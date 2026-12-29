@@ -21,7 +21,7 @@ func (b browser) uploadInto(t *testing.T, id, fileName, text string) (journal.En
 	t.Helper()
 	plaintext, _ := json.Marshal(map[string]any{"parent": "", "name": fileName, "size": len(text)})
 	sealed, _ := transport.SealRequest(b.secret, "r-create", "POST", "/uploads", plaintext)
-	request := Request{Session: b.id, Email: b.as, Owner: true, Compartment: id, ID: "r-create", Method: "POST", Path: "/uploads", Body: sealed}
+	request := Request{Session: b.id, Email: b.as, Owner: true, Compartment: id, Secure: b.secure, ID: "r-create", Method: "POST", Path: "/uploads", Body: sealed}
 	created, err := b.v.CreateUpload(request)
 	if err != nil {
 		return "", err
@@ -30,7 +30,7 @@ func (b browser) uploadInto(t *testing.T, id, fileName, text string) (journal.En
 	var answer createdBody
 	json.Unmarshal(opened, &answer)
 	part, _ := transport.SealUploadPart(b.secret, created.Upload, 0, []byte(text))
-	request = Request{Session: b.id, Email: b.as, Owner: true, Compartment: id, ID: "r-part", Method: "PATCH", Path: "/uploads/" + created.Upload}
+	request = Request{Session: b.id, Email: b.as, Owner: true, Compartment: id, Secure: b.secure, ID: "r-part", Method: "PATCH", Path: "/uploads/" + created.Upload}
 	if _, err := b.v.UploadPart(request, created.Upload, 0, bytes.NewReader(part), int64(len(part))); err != nil {
 		return "", err
 	}
@@ -112,12 +112,29 @@ func TestSecureCompartments(t *testing.T) {
 	}
 	withC := v.master.WithC(keyC)
 
+	// Secure traffic needs its own secure transport secret (#310).
+	if _, err := b.makeCompartment(t, "Diaries", true); !errors.Is(err, ErrNeedsSecure) {
+		t.Fatalf("secure, sealed with the Session Secret = %v", err)
+	}
+	plain := b
+	if b, err = b.secured(t); err != nil {
+		t.Fatal(err)
+	}
 	id, err := b.makeCompartment(t, "Diaries", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.makeCompartment(t, "Photos", false); err != nil {
+	if _, err := plain.makeCompartment(t, "Photos", false); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := plain.uploadInto(t, id, "x.txt", "x"); !errors.Is(err, ErrNeedsSecure) {
+		t.Errorf("upload into a secure Compartment with the Session Secret = %v", err)
+	}
+	if listed := plain.compartments(t); len(listed) != 2 || !listed[0].Closed || listed[0].Name != "" {
+		t.Errorf("an ordinary list named a secure Compartment: %+v", listed)
+	}
+	if other, err := v.browser(t).secured(t); err != nil || other.secure != true {
+		t.Errorf("another session's own handoff: %v", err)
 	}
 	entry, err := b.uploadInto(t, id, "day.txt", "a secret day")
 	if err != nil {
@@ -155,6 +172,13 @@ func TestSecureCompartments(t *testing.T) {
 	if err := b.call(t, "POST", "/secure/close", nil, func(r Request) ([]byte, error) { return v.CloseSecure(r) }, nil); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := b.makeCompartment(t, "More", false); !errors.Is(err, ErrNeedsSecure) {
+		t.Errorf("a secure transport secret outlived Close: %v", err)
+	}
+	b = plain
+	if _, err := b.secured(t); !errors.Is(err, ErrSecureClosed) {
+		t.Errorf("secure handoff while closed = %v", err)
+	}
 	listed := b.compartments(t)
 	if len(listed) != 2 || !listed[0].Closed || listed[0].Name != "" || listed[0].ID != id || listed[1].Name != "Photos" {
 		t.Fatalf("listed %+v", listed)
@@ -179,6 +203,9 @@ func TestSecureCompartments(t *testing.T) {
 		t.Fatalf("after Unlock: %+v", listed)
 	}
 	if err := b.openSecure(t, phrase); err != nil {
+		t.Fatal(err)
+	}
+	if b, err = b.secured(t); err != nil {
 		t.Fatal(err)
 	}
 	listed = b.compartments(t)

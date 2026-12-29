@@ -43,6 +43,7 @@ type Locking interface {
 	NewKeyC(request vault.Request) ([]byte, error)
 	ConfirmKeyC(request vault.Request) ([]byte, error)
 	OpenSecure(request vault.Request) ([]byte, error)
+	SecureKeys(request vault.Request) ([]byte, error)
 	CloseSecure(request vault.Request) ([]byte, error)
 	NewKeyCLocal() (string, error)
 	ConfirmKeyCLocal(words map[int]string) error
@@ -96,6 +97,7 @@ func Handler(v Vault, app fs.FS) http.Handler {
 	owner("POST /key-c", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.NewKeyC(q) }))
 	owner("POST /key-c/confirm", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.ConfirmKeyC(q) }))
 	owner("POST /secure/open", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.OpenSecure(q) }))
+	guests("POST /secure/keys", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.SecureKeys(q) }))
 	owner("POST /secure/close", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.CloseSecure(q) }))
 	guests("GET /transport-key", locking.transportKey)
 	guests("POST /session", sessions.open)
