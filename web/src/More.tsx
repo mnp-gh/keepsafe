@@ -33,6 +33,12 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
             <dd>{gateway.data?.index ?? waiting}</dd>
             <dt>Mirror</dt>
             <dd>{gateway.data?.mirror ?? waiting}</dd>
+            {gateway.data?.staging && (
+              <>
+                <dt>Staging</dt>
+                <dd>{staged(gateway.data.staging)}</dd>
+              </>
+            )}
             {gateway.data?.reseal && (
               <>
                 <dt>Re-seal</dt>
@@ -116,4 +122,13 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
       )}
     </>
   );
+}
+
+/** Staging's row: the files not Stored yet and the disk they hold (#342). */
+function staged({ files, bytes, cap }: { files: number; bytes: number; cap: number }): string {
+  if (files === 0 && bytes === 0) return "All stored";
+  // In the GB of staging_cap_gb, 2^30 bytes each, so the cap reads as configured.
+  const gb = (n: number) => (n / 2 ** 30).toLocaleString(undefined, { maximumFractionDigits: 1 });
+  const what = files === 0 ? "Uploads arriving" : `${files.toLocaleString()} ${files === 1 ? "file" : "files"} waiting`; // bytes held only by uploads in progress
+  return `${what}, ${gb(bytes)} of ${gb(cap)} GB`;
 }

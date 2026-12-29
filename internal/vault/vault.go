@@ -180,7 +180,10 @@ type Status struct {
 	Storage string // the Storage Backend connection
 	Index   string
 	Mirror  string
-	Stuck   int    // Staged Versions Storing has set aside, drive and Compartments (#199)
+	Stuck   int // Staged Versions Storing has set aside, drive and Compartments (#199)
+	// Staged is what Staging holds, drive and Compartments together; Cap is
+	// each one's (#342).
+	Staged  staging.Usage
 	Phrases int    // how many Recovery Phrases Unlock takes: 2, or 1 until migrated (#246)
 	Reseal  string // the re-seal into format 2 on a migrated drive (#266), "" until it starts
 	Secure  string // the secure Compartments: "open", "closed", or "" with no Master Key C (#299)
@@ -203,11 +206,18 @@ func (vault *Vault) Status() Status {
 	if vault.index == "rebuilding" {
 		status.Building = vault.building
 	}
+	add := func(space *files.Files) {
+		status.Stuck += space.Stuck()
+		staged := space.Staged()
+		status.Staged.Versions += staged.Versions
+		status.Staged.Bytes += staged.Bytes
+		status.Staged.Cap = staged.Cap
+	}
 	if vault.files != nil {
-		status.Stuck = vault.files.Stuck()
+		add(vault.files)
 	}
 	for _, each := range vault.compartments {
-		status.Stuck += each.files.Stuck()
+		add(each.files)
 	}
 	return status
 }

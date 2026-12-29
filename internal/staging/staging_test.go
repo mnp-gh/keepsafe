@@ -105,6 +105,9 @@ func TestBeginRefusesOverTheCapCountingUploadsInProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	stage(t, staging, key, Version{Entry: "b", New: true}, make([]byte, size))
+	if got, want := staging.Usage(), (Usage{Versions: 1, Bytes: 2 * seal.SealedSize(size), Cap: 2 * seal.SealedSize(size)}); got != want {
+		t.Errorf("Usage = %+v, want %+v", got, want)
+	}
 	if _, err := staging.Begin(key, Version{Entry: "c", New: true}, 1, nil); !errors.Is(err, ErrFull) {
 		t.Fatalf("over the cap: %v, want ErrFull", err)
 	}

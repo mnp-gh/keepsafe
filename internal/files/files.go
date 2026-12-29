@@ -62,6 +62,9 @@ type Files struct {
 // stuckAfter times in a row.
 func (files *Files) Stuck() int { return int(files.stuck.Load()) }
 
+// Staged says how full this space's Staging is.
+func (files *Files) Staged() staging.Usage { return files.staging.Usage() }
+
 func New(opened *drive.Drive, staged *staging.Staging) *Files {
 	return &Files{drive: opened, staging: staged, firstRetry: firstRetry, maxRetry: maxRetry}
 }
