@@ -918,7 +918,8 @@ textarea[aria-invalid="true"] {
 /* Add: three printed icons on one hairline-ruled strip. */
 .add-actions {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   margin: 0 -16px;
   border-top: 1px solid var(--hair);
   border-bottom: 1px solid var(--hair);
@@ -926,9 +927,12 @@ textarea[aria-invalid="true"] {
 .add-action {
   display: grid;
   justify-items: center;
-  align-content: center;
+  align-content: start; /* icons line up when a label wraps */
   gap: 8px;
   min-height: 96px;
+  padding: 20px 8px 12px;
+  text-align: center;
+  text-wrap: balance;
   color: var(--ink);
   font-size: 14px;
   font-weight: 600;

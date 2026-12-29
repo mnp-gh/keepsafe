@@ -22,6 +22,7 @@ const paths = {
   versions: <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4 4v3.5h3.5M12 8v4l3 2" />,
   camera: <path d="M3 8h4l2-3h6l2 3h4v11H3zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" />,
   newFolder: <path d="M3 6.5h6l2 2h10v10H3zM12 11v5M9.5 13.5h5" />,
+  uploadFolder: <path d="M3 6.5h6l2 2h10v10H3zM12 16.5v-5M9.5 14l2.5-2.5 2.5 2.5" />,
   // A strongbox: a Compartment, the part of the drive the Owner shares.
   compartment: <path d="M4 5.5h16v14H4zM4 9.5h16M12 16a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM12 16v1.5" />,
 };
