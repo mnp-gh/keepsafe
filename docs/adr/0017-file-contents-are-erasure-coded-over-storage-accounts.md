@@ -94,7 +94,7 @@ We chose this so that adding room needs only a new free account, not new code. I
 - **Losing accounts:**
   - Losing any 2 accounts loses no coded Version, and the repair pass rebuilds their pieces elsewhere.
   - Losing 3 before repair finishes damages Versions with pieces on all 3. One-copy folders lose whatever was on a lost account.
-  - Existing Chunks stay whole on Telegram until coded (#362).
+  - Existing Chunks stay whole on Telegram, where they are, with one copy each; they are not recoded.
 - **Traffic:**
   - The VM uploads 1.5× the bytes of a single copy.
   - Downloads need only the fastest data pieces, with parity as a fallback.
