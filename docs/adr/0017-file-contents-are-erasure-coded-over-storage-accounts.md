@@ -35,7 +35,7 @@ We chose this so that adding room needs only a new free account, not new code. I
   - Chunks stay at most 128 MB: under 4+2, that is six 32 MB pieces.
 - **The scheme is a setting of the drive and of each Compartment.** It defaults to 4+2. A Compartment can also opt out of coding altogether, so its files are kept as One copy. Only schemes the accounts with room can hold are offered, such as 6+2, 6+3 or 8+3. Each Version records its scheme, so a change applies to new files only and nothing is re-encoded.
 - **A folder can choose One copy** in its ⋯ menu instead of coding: each Chunk whole, on one account. Subfolders follow unless set themselves, and the setting is a Journal Change.
-- **Small files**, under about 8 MB, get 3 full copies on different accounts instead of pieces, which survives the same 2 losses with fewer requests.
+- **Small files**, under 1 MB, get 3 full copies on different accounts instead of pieces, which survives the same 2 losses with fewer requests.
 - **Placement:**
   - All of a Version's Chunks use the same set of accounts, so losing accounts damages as few files as possible.
   - The set is the accounts with the most free room, one piece each. Accounts that are full or failing are left out.
