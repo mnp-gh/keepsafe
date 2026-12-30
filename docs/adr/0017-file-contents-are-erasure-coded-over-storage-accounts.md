@@ -33,7 +33,7 @@ We chose this so that adding room needs only a new free account, not new code. I
   - The code is systematic Reed-Solomon. The data pieces are plain consecutive slices of the sealed Chunk, so a read or a seek fetches only the slice it needs. Parity pieces are read only when an account fails.
   - The AEAD tag still checks the whole Chunk once rebuilt. A SHA-256 per piece (#228) shows which piece is bad.
   - Chunks stay at most 128 MB: under 4+2, that is six 32 MB pieces.
-- **The scheme is a setting of the drive and of each Compartment.** It defaults to 4+2. Only schemes the accounts with room can hold are offered, such as 6+2, 6+3 or 8+3. Each Version records its scheme, so a change applies to new files only and nothing is re-encoded.
+- **The scheme is a setting of the drive and of each Compartment.** It defaults to 4+2. A Compartment can also opt out of coding altogether, so its files are kept as One copy. Only schemes the accounts with room can hold are offered, such as 6+2, 6+3 or 8+3. Each Version records its scheme, so a change applies to new files only and nothing is re-encoded.
 - **A folder can choose One copy** in its ⋯ menu instead of coding: each Chunk whole, on one account. Subfolders follow unless set themselves, and the setting is a Journal Change.
 - **Small files**, under about 8 MB, get 3 full copies on different accounts instead of pieces, which survives the same 2 losses with fewer requests.
 - **Placement:**
@@ -60,7 +60,7 @@ We chose this so that adding room needs only a new free account, not new code. I
 
 ### Compartments and Owners
 
-- **Compartments use the accounts too,** reached while the drive is Unlocked, as today, and each has its own scheme setting.
+- **Compartments use the accounts too,** reached while the drive is Unlocked, as today. Each has its own scheme setting, which can opt out of coding (One copy).
   - A Compartment's Journal Store is on the Journal Accounts, and its pieces on its Owner's accounts.
   - A Shred deletes the Journal Store from both Journal Accounts first, then the Compartment's pieces everywhere.
   - The Keeper and channel hand-overs of [ADR-0010](./0010-sharing-is-a-compartment-the-guest-owns.md) are being removed by the multi-user design (#176, #182). Under #182's roles, Members get direct access only where the service can stop them deleting, so none on Google Drive.
