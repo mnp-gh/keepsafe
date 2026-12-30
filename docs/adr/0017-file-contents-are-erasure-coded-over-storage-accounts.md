@@ -14,7 +14,7 @@ We chose this so that adding room needs only a new free account, not new code. I
   - **Drive-style services:** rclone's `operations/about`, read at Unlock and every few minutes, less what the Gateway has started storing there since.
   - **Buckets:** they don't report it, so their entry gives the free-tier size and the Gateway counts what it has stored.
   - **Journal Accounts:** about 1 GB is kept free for the Journal.
-  - **Telegram:** has no limit.
+  - **Telegram:** has no limit, but is used only as overflow.
 
 ### The sidecar
 
@@ -39,8 +39,8 @@ We chose this so that adding room needs only a new free account, not new code. I
 - **Placement:**
   - All of a Version's Chunks use the same set of accounts, so losing accounts damages as few files as possible.
   - The set is the accounts with the most free room, one piece each. Accounts that are full or failing are left out.
-  - Telegram, having no limit, holds one piece of every coded Version and counts as one account.
-  - When fewer accounts have room than the scheme needs, an account may hold 2 pieces (2+2+1+1 for 4+2). The space stays 1.5×, but the Version survives only 1 lost account.
+  - Telegram throttles, so it is overflow only. It takes a piece only when too few other accounts have room, at most one piece of a Version, and always a parity piece, so normal reads never wait on it.
+  - When even with Telegram too few accounts have room, an account may hold 2 pieces (2+2+1+1 for 4+2). The space stays 1.5×, but the Version survives only 1 lost account.
   - Below 3 accounts, full copies are used instead.
   - Up to 4 Versions are Stored at once (#352).
 - **A Chunk records where each piece is:** `content.Chunk` gains its scheme and a list of `{account, ref}` places. A Chunk with neither is a whole Chunk on Telegram, as every Chunk recorded so far is, so nothing is rewritten.
@@ -82,7 +82,7 @@ We chose this so that adding room needs only a new free account, not new code. I
 - **Coding whole files instead of Chunks**: larger pieces, but the whole file must be in hand before coding, and seeking needs bigger reads.
 - **Each Chunk placed on its own set of accounts**: spreads one big file wider, but a 1 GB video would touch every account, so any 3 lost would damage it.
 - **One fixed scheme**: less to test, but wider schemes such as 6+3 or 8+3 become worth it as accounts are added.
-- **Telegram as overflow only** (an earlier decision): it then adds nothing until the others are full, and 4+2 would need 6 free accounts to start instead of 5.
+- **Telegram holding one piece of every coded Version**: unlimited room and 5 free accounts to start instead of 6, but Telegram's throttling would slow every save and every repair.
 - **One Journal Account, with the Mirror as its backup**: simpler, but Compartment Journals would have one copy, and the files would outlive the map that opens them.
 - **Journal Accounts holding only the Journal**: a cleaner separation, but two free accounts' room wasted. One piece of a coded Chunk reveals nothing on its own.
 - **rclone linked into the Gateway**: one process and typed calls, but a very large dependency whose Go API isn't promised stable.
