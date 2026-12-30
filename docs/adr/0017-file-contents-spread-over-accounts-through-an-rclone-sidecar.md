@@ -6,7 +6,7 @@ We chose this so that adding room needs only a new account, not new code. Keepin
 
 ## Rules
 
-- **Accounts** are listed in `config.json` under `"accounts"`. Each entry has a short ID the Owner chooses, never reused; a role, `journal` or `content`; an rclone backend type; and its non-secret options, such as bucket, region or endpoint. Exactly one account is the Journal Account; each install chooses which service that is (Google Drive here).
+- **Accounts** are listed in `config.json` under `"accounts"` (per Owner later; see below). Each entry has a short ID the Owner chooses, never reused; a role, `journal` or `content`; an rclone backend type; and its non-secret options, such as bucket, region or endpoint. Exactly one account is the Journal Account; each install chooses which service that is (Google Drive here).
 - **Credentials** are held by the Gateway alone. Each account's secrets are entered with `keepsafe login <account>`: an access key, or for Google Drive the token from `rclone authorize "drive"` run on any computer with a browser. They are sealed under HKDF(Master Key, `keepsafe/v1/backend/account/<id>`). One OAuth client serves any number of Google accounts, each with its own token.
 - **The sidecar** is `rclone rcd`, pinned by image digest, in the same compose project as the Gateway, on an internal network the two share with nothing else. It runs with no config file. Its rc API needs a password from the compose `.env`, readable by the VM user only. At Unlock the Gateway:
   1. creates each account's remote in rclone's memory with `config/create`;
@@ -22,7 +22,8 @@ We chose this so that adding room needs only a new account, not new code. Keepin
   - Up to 4 Versions are Stored at once (#352), so several accounts fill in parallel.
 - **Copies are chosen per folder.** The drive default is one; a folder's ⋯ menu sets one or two, and subfolders follow unless set themselves. The setting is a Journal Change. A background pass, reconciled like the Mirror, adds a missing second copy on another account and removes copies no longer wanted.
 - **The Journal Account holds every Journal Store:** the drive's and each Compartment's. Moving the Journal there is one step: copy each Journal Store, rebuild the Index from the copy and compare it with the running one, then switch `config.json`. The old Telegram Journal channels are kept until the Owner deletes them.
-- **Compartments use the accounts too,** while the drive is Unlocked, as today. A Compartment's Journal Store is on the Journal Account and its Chunks spread like the drive's. A Compartment with a Keeper ([ADR-0010](./0010-sharing-is-a-compartment-the-guest-owns.md)) stays wholly on Telegram, because a hand-over gives the Guest Telegram channels. A Shred deletes the Journal Store first, then the Compartment's Chunks on every account.
+- **Compartments use the accounts too,** reached while the drive is Unlocked, as today. A Compartment's Journal Store is on its Owner's Journal Account, and its Chunks spread over its Owner's Content Accounts like the drive's. The Keeper and channel hand-overs of [ADR-0010](./0010-sharing-is-a-compartment-the-guest-owns.md) are being removed by the multi-user design (#176, #182), so no Compartment needs to stay on Telegram for one. Under #182's roles, a Member gets direct access to an account only where the service can stop them deleting. Google Drive editors can always delete, so Members reach Compartments on Drive through the Gateway while the Owner or an Admin is Unlocked. A Shred deletes the Journal Store first, then the Compartment's Chunks on every account.
+- **Each Owner's accounts are their own.** Until the multi-user platform (#176–#184), the Operator's accounts are in `config.json`. With it (#177, #180), each Owner's account list moves into that Owner's sealed state, added from the browser. The one sidecar serves every Unlocked Owner's remotes, named by Owner, each Owner behind an S3 key of their own.
 - **The Mirror is unchanged:** it still copies the drive's Journal Store and Mirrored Folders to R2. It is the recovery path if the Journal Account is lost.
 
 ## What this replaces
@@ -47,7 +48,7 @@ We chose this so that adding room needs only a new account, not new code. Keepin
 ## Consequences
 
 - Losing a Content Account damages the Versions with their only copy there. Folders set to two copies survive it, and Mirrored Folders can be restored from R2.
-- Losing the Journal Account loses the map until a restore from the Mirror; Compartments, never Mirrored, are lost with it.
+- Losing the Journal Account loses the map until a restore from the Mirror. Compartments are never Mirrored, so they are lost with it.
 - Pooling several free accounts of one service may break that service's terms, and an account it closes is a lost account.
 - `serve s3` is marked Experimental in rclone, which is one reason the image is pinned. It also means S3 behaviour must be tested on each rclone upgrade.
 - The VM runs one more container. The drive can't Store anywhere but Telegram until the sidecar is up.
