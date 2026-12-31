@@ -78,16 +78,37 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
 }
 
 /** A sheet asking yes or no; the yes button names its action. */
-export function Confirm(props: { title: string; body: ReactNode; action: string; dismiss?: string; danger?: boolean; onConfirm: () => void; onClose: () => void }) {
+/**
+ * Asks before an action. An action that waits on the Gateway returns its
+ * promise: the button then reads working ("Emptying…") until it settles, and
+ * only then does the sheet close (#440).
+ */
+export function Confirm(props: {
+  title: string;
+  body: ReactNode;
+  action: string;
+  working?: string;
+  dismiss?: string;
+  danger?: boolean;
+  onConfirm: () => unknown;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const confirm = () => {
+    const done = props.onConfirm();
+    if (!(done instanceof Promise)) return props.onClose();
+    setBusy(true);
+    done.finally(props.onClose);
+  };
   return (
     <Sheet title={props.title} onClose={props.onClose}>
       <p className="sheet-body">{props.body}</p>
       <div className="sheet-actions">
-        <button className="button" onClick={props.onClose}>
+        <button className="button" onClick={props.onClose} disabled={busy}>
           {props.dismiss ?? "Cancel"}
         </button>
-        <button className={props.danger ? "button danger" : "button primary"} onClick={() => (props.onConfirm(), props.onClose())}>
-          {props.action}
+        <button className={props.danger ? "button danger" : "button primary"} onClick={busy ? undefined : confirm} aria-busy={busy}>
+          {busy ? (props.working ?? `${props.action}…`) : props.action}
         </button>
       </div>
     </Sheet>

@@ -119,6 +119,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
           title="Lock the Gateway?"
           body={`Every session ends and the Gateway forgets its keys. You'll need ${gateway.data?.phrases === 2 ? "both Recovery Phrases" : "your 24-word Recovery Phrase"}, or your passkey if Passkey Unlock is on, to Unlock it again.`}
           action="Lock"
+          working="Locking…"
           danger
           onConfirm={() => session.lock().then(onLocked, (err) => notice({ text: explain(err) }))}
           onClose={() => setLocking(false)}
@@ -234,6 +235,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, addG
               : "What it holds is rebuilt on the other accounts from their pieces, and files kept as one copy there are lost. Obsignet deletes nothing on it."
           }
           action="Remove"
+          working="Removing…"
           danger
           onConfirm={() => remove(removing)}
           onClose={() => setRemoving(null)}

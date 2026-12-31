@@ -1598,7 +1598,7 @@ function Trash({ session }: { session: Session }) {
 function TrashSection({ session, name, trash }: { session: Session; name: string; trash: UseQueryResult<Entry[]> }) {
   const client = useQueryClient();
   const notice = useNotice();
-  const [confirm, setConfirm] = useState<{ title: string; body: string; action: string; run: () => Promise<unknown> } | null>(null);
+  const [confirm, setConfirm] = useState<{ title: string; body: string; action: string; working: string; run: () => Promise<unknown> } | null>(null);
   const owner = session.role === "owner";
   const act = (run: () => Promise<unknown>) => run().catch((err) => notice({ text: explain(err) })).finally(() => client.invalidateQueries());
 
@@ -1613,7 +1613,7 @@ function TrashSection({ session, name, trash }: { session: Session; name: string
             session={session}
             key={entry.id}
             entry={entry}
-            onOpen={() => act(() => session.call("POST", `/entries/${entry.id}/restore`).then(() => notice({ text: `${entry.name} restored` })))}
+            onOpen={() => (notice({ text: `Restoring ${entry.name}…` }), act(() => session.call("POST", `/entries/${entry.id}/restore`).then(() => notice({ text: `${entry.name} restored` }))))}
             actions={
               owner && (
                 <button
@@ -1624,7 +1624,8 @@ function TrashSection({ session, name, trash }: { session: Session; name: string
                       title: `Delete ${entry.name} permanently?`,
                       body: "It can't be restored afterwards, not even with the Recovery Phrase.",
                       action: "Delete permanently",
-                      run: () => session.call("POST", `/entries/${entry.id}/purge`),
+                      working: "Deleting…",
+                      run: () => session.call("POST", `/entries/${entry.id}/purge`).then(() => notice({ text: `${entry.name} deleted permanently` })),
                     })
                   }
                 >
@@ -1643,7 +1644,11 @@ function TrashSection({ session, name, trash }: { session: Session; name: string
               title: `Empty ${name}'s Trash?`,
               body: `${trash.data!.length === 1 ? "1 item" : `${trash.data!.length} items`} will be deleted permanently. They can't be restored afterwards.`,
               action: "Empty Trash",
-              run: () => session.call("DELETE", "/trash"),
+              working: "Emptying…",
+              run: () => {
+                const count = trash.data!.length;
+                return session.call("DELETE", "/trash").then(() => notice({ text: `${name}'s Trash emptied: ${count === 1 ? "1 item" : `${count} items`} deleted` }));
+              },
             })
           }
         >
