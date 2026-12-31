@@ -75,7 +75,8 @@ Rotating the Master Keys (a Rekey) is not in v1. The header's Master Key epoch i
 
 - **Both sets of 24 words**, A and B. Paper, in more than one physical place. Losing either one loses the drive: there is no other way in and no reset.
 - **Phrase C**, C1 and C2, if the drive has secure Compartments. Keep it apart from A and B. Losing it loses every secure Compartment, and only those.
-- Nothing else is needed to rebuild the drive. Everything else (Index, session, staged files) can be recreated or is disposable. The Storage Account is only needed to read the data, so keep its login details somewhere safe too.
+- **The `keepsafe-data` volume**, nightly ([Backups](./setup.md#backups)). Staged files are not disposable: a Staged Version is a save the device was told succeeded, and until it is Stored it exists only there. The rest of the volume (sealed logins, key checks, `config.json`) saves logging in and configuring again. The read cache and the Unlock Keys are left out.
+- The Index is rebuilt from the Journal. The Storage Account is only needed to read the data, so keep its login details somewhere safe too.
 
 ## Threat notes
 

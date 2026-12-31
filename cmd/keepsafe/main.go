@@ -268,13 +268,20 @@ func twoRootKeys(cfg config.Config, roots keys.MasterKeys) ([]byte, error) {
 }
 
 // rotateUnlockKey replaces the Unlock Keys, both together on a two-root
-// drive, for example after a suspected disk leak. The running Gateway uses
-// the new ones at once, and every browser must re-pin them (ADR-0008).
+// drive, for example after a suspected disk leak, or makes them after a
+// restore. The running Gateway uses the new ones at once, and every browser
+// must re-pin them (ADR-0008).
 func rotateUnlockKey(cfg config.Config) error {
-	if checks, err := readKeyChecks(cfg); err != nil || checks.Empty() {
+	checks, err := readKeyChecks(cfg)
+	if err != nil || checks.Empty() {
 		return errors.Join(errors.New("run `keepsafe init` first"), err)
 	}
 	previous, err := readUnlockKeys(cfg)
+	if errors.Is(err, os.ErrNotExist) {
+		// Restored from a backup, which leaves the Unlock Keys out (#212): one
+		// new key per Recovery Phrase.
+		previous, err = make([]hpke.PrivateKey, checks.Phrases()), nil
+	}
 	if err != nil {
 		return err
 	}
