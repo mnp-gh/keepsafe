@@ -102,7 +102,8 @@ type Vault struct {
 	accounts   *accounts.Open // the Storage Accounts, while the drive is open
 	// repaired is, by space ("" for the drive), what the repair pass last
 	// left (#362).
-	repaired map[string]files.Report
+	repaired  map[string]files.Report
+	journalOn []string // the Journal Accounts the drive's Journal is on, nil while on Telegram (#445)
 	// googlePending are the Google sign-ins begun and not yet back (#431),
 	// by their OAuth state.
 	googlePending map[string]pendingGoogle
@@ -228,6 +229,21 @@ type Status struct {
 	// Held is how many bytes each account holds, drive and Compartments,
 	// as the repair pass last counted: what is left on a draining one (#363).
 	Held map[string]int64
+	// Moving is what is not on the Storage Accounts yet (#445); nil when
+	// everything is, or without accounts.
+	Moving *Moving
+}
+
+// Moving is what is still to move onto the Storage Accounts (#445).
+type Moving struct {
+	// JournalOn is the Journal Accounts the drive's Journal is on, or nil
+	// while it is on Telegram, to move at the next Unlock.
+	JournalOn []string
+	// CompartmentsOn of Compartments are on the accounts.
+	CompartmentsOn, Compartments int
+	// FilesMoved of Files Versions are on the accounts, as the repair pass
+	// last counted; Files is 0 until it has run.
+	FilesMoved, Files int
 }
 
 // Progress is the step rebuilding the Index is on: "snapshot", "journal",
@@ -269,6 +285,9 @@ func (vault *Vault) Status() Status {
 			}
 		}
 		status.LessProtected = &total
+	}
+	if vault.accounts != nil && vault.files != nil {
+		status.Moving = vault.moving()
 	}
 	add := func(space *files.Files) {
 		status.Stuck += space.Stuck()
@@ -415,7 +434,10 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 		accountStores = open.Stores(key.ContentStoreName())
 		journalAccounts = open.JournalStores(key.JournalStoreName())
 	}
-	journalHome, err := drive.JournalHome(vault.reporting(ctx, ""), backend, key, journalAccounts)
+	journalHome, journalOn, err := drive.JournalHome(vault.reporting(ctx, ""), backend, key, journalAccounts)
+	vault.mu.Lock()
+	vault.journalOn = journalOn
+	vault.mu.Unlock()
 	var opened *drive.Drive
 	if err == nil {
 		opened, err = drive.OpenWithAccounts(vault.reporting(ctx, ""), backend, accountStores, journalHome, key, stagedVersions)
@@ -668,15 +690,40 @@ func (vault *Vault) keepRepaired(ctx context.Context, space string, kept *files.
 		} else if err == nil {
 			vault.setRepaired(space, &report)
 		}
+		next := repairEvery
+		if err == nil && report.Moved > 0 && report.Old > 0 {
+			next = vault.repairSettle // old files still to move: the next batch soon (#445)
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-changed():
 			wait = time.After(vault.repairSettle)
-		case <-time.After(repairEvery):
+		case <-time.After(next):
 			wait = time.After(0)
 		}
 	}
+}
+
+// moving is what is still to move onto the Storage Accounts, or nil when
+// nothing is. Callers hold mu.
+func (vault *Vault) moving() *Moving {
+	moving := Moving{JournalOn: vault.journalOn, Compartments: len(vault.compartments)}
+	for _, each := range vault.compartments {
+		if each.OnAccounts() {
+			moving.CompartmentsOn++
+		}
+	}
+	old := 0
+	for _, report := range vault.repaired {
+		moving.Files += report.Versions
+		old += report.Old
+	}
+	moving.FilesMoved = moving.Files - old
+	if moving.JournalOn != nil && moving.CompartmentsOn == moving.Compartments && old == 0 {
+		return nil
+	}
+	return &moving
 }
 
 func (vault *Vault) setRepaired(space string, report *files.Report) {

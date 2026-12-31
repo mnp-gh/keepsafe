@@ -2,7 +2,7 @@
 // pinned fingerprints, Log out and, for the Owner, Lock.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { schemeName, status, survives, type Account, type Scheme, type Session } from "./gateway";
+import { schemeName, status, survives, type Account, type Moving, type Scheme, type Session } from "./gateway";
 import { KeptPasswords, type Kept } from "./Password";
 import { Barred, ProtectionSheet, useAsking, useProtection } from "./Shared";
 import { pinned } from "./pins";
@@ -52,6 +52,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
       {owner && ((gateway.data?.accounts?.length ?? 0) > 0 || gateway.data?.add_google) && (
         <AccountsSection session={session} accounts={gateway.data!.accounts ?? []} protectedRoom={gateway.data!.protected_room ?? 0} lessProtected={gateway.data!.less_protected} addGoogle={!!gateway.data!.add_google} />
       )}
+      {gateway.data?.moving && <MovingSection moving={gateway.data.moving} />}
 
       {owner && gateway.data?.phrases === 1 && <PhraseBSection session={session} />}
 
@@ -311,6 +312,48 @@ function AddGoogleSheet({ session, taken, onClose }: { session: Session; taken: 
         </div>
       </form>
     </Sheet>
+  );
+}
+
+/** What is still to move onto the Storage Accounts (#445): gone once everything is there. */
+function MovingSection({ moving }: { moving: Moving }) {
+  const { journal, compartments, files } = moving;
+  return (
+    <>
+      <h2 className="section">Moving to the accounts</h2>
+      <dl className="facts">
+        <dt>Journal</dt>
+        <dd>{journal ? `On ${journal.join(" and ")}` : <>On Telegram <span className="quiet">· moves at the next Unlock</span></>}</dd>
+        {compartments.total > 0 && (
+          <div className="facts-row">
+            <dt>Compartments</dt>
+            <dd>
+              <span className="figure">
+                {compartments.on.toLocaleString()} of {compartments.total.toLocaleString()}
+              </span>{" "}
+              on the accounts
+            </dd>
+          </div>
+        )}
+        {files && (
+          <div className="facts-row">
+            <dt>Files</dt>
+            <dd>
+              {files.moved === files.total ? (
+                "All moved"
+              ) : (
+                <>
+                  <span className="figure">
+                    {files.moved.toLocaleString()} of {files.total.toLocaleString()}
+                  </span>{" "}
+                  moved <span className="quiet">· a batch at a time, in the background</span>
+                </>
+              )}
+            </dd>
+          </div>
+        )}
+      </dl>
+    </>
   );
 }
 

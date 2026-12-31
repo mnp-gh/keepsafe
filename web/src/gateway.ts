@@ -104,6 +104,16 @@ export interface Status {
   less_protected?: number;
   /** Whether a Google Drive account can be added from the browser (#431). */
   add_google?: boolean;
+  /** What is still to move onto the Storage Accounts (#445); absent once everything is there. */
+  moving?: Moving;
+}
+
+export interface Moving {
+  /** The Journal Accounts the drive's Journal is on, or null while it is on Telegram, to move at the next Unlock. */
+  journal: string[] | null;
+  compartments: { on: number; total: number };
+  /** Files Versions on the accounts, as the repair pass last counted; absent until it has run. */
+  files?: { moved: number; total: number };
 }
 
 export interface Account {

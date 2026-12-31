@@ -16,21 +16,21 @@ func TestJournalHomeMovesTheJournalOnce(t *testing.T) {
 	storeFile(t, drive, key, "f", "notes.txt", "hello")
 	want := snapshotOf(t, drive)
 
-	if home, err := JournalHome(ctx, backend, key, nil); err != nil || isBoth(home) {
+	if home, _, err := JournalHome(ctx, backend, key, nil); err != nil || isBoth(home) {
 		t.Fatalf("without accounts: %T, %v", home, err)
 	}
 	one, two := &storagetest.Named{}, &storagetest.Named{}
 	accounts := map[string]storage.Store{"one": one, "two": two}
 
 	two.SetDown(true)
-	if home, err := JournalHome(ctx, backend, key, accounts); err != nil || isBoth(home) {
+	if home, _, err := JournalHome(ctx, backend, key, accounts); err != nil || isBoth(home) {
 		t.Fatalf("with an account down: %T, %v", home, err)
 	}
 	two.SetDown(false)
 
-	home, err := JournalHome(ctx, backend, key, accounts)
-	if err != nil || !isBoth(home) {
-		t.Fatalf("moving: %T, %v", home, err)
+	home, on, err := JournalHome(ctx, backend, key, accounts)
+	if err != nil || !isBoth(home) || len(on) != 2 {
+		t.Fatalf("moving: %T on %v, %v", home, on, err)
 	}
 	moved, err := OpenWithAccounts(ctx, backend, nil, home, key, nil)
 	if err != nil {
@@ -47,7 +47,7 @@ func TestJournalHomeMovesTheJournalOnce(t *testing.T) {
 	if _, err := Open(ctx, backend, key, nil); !errors.Is(err, journal.ErrMoved) {
 		t.Fatalf("opening the old Journal: %v, want ErrMoved", err)
 	}
-	again, err := JournalHome(ctx, backend, key, accounts)
+	again, _, err := JournalHome(ctx, backend, key, accounts)
 	if err != nil || !isBoth(again) {
 		t.Fatalf("after the move: %T, %v", again, err)
 	}
@@ -58,7 +58,7 @@ func TestJournalHomeMovesTheJournalOnce(t *testing.T) {
 	if _, ok := reopened.Index.Entry("f"); !ok || snapshotOf(t, reopened) == want {
 		t.Fatal("the rename is lost")
 	}
-	if _, err := JournalHome(ctx, backend, key, nil); err == nil {
+	if _, _, err := JournalHome(ctx, backend, key, nil); err == nil {
 		t.Fatal("opened without the Journal Accounts it moved to")
 	}
 }

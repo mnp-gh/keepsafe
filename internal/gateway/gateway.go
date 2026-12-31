@@ -287,6 +287,13 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 		if status.AddGoogle {
 			state["add_google"] = true
 		}
+		if moving := status.Moving; moving != nil {
+			each := map[string]any{"journal": moving.JournalOn, "compartments": map[string]int{"on": moving.CompartmentsOn, "total": moving.Compartments}}
+			if moving.Files > 0 {
+				each["files"] = map[string]int{"moved": moving.FilesMoved, "total": moving.Files}
+			}
+			state["moving"] = each // what is still to move onto the accounts (#445)
+		}
 		if status.LessProtected != nil {
 			state["less_protected"] = *status.LessProtected
 		}
