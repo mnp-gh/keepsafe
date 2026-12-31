@@ -24,6 +24,7 @@ type Entry struct {
 	Versions []Version       `json:"versions,omitempty"` // oldest first
 	Trashed  time.Time       `json:"trashed,omitzero"`   // when it went to the Trash; zero if it isn't there
 	Mirrored bool            `json:"mirrored,omitempty"` // marked as a Mirrored Folder, which covers its whole subtree
+	Keep     string          `json:"keep,omitempty"`     // a folder's own journal.KeepOneCopy or journal.KeepCoded; empty follows its folder
 	By       string          `json:"by,omitempty"`       // the Guest who created it; empty for the Owner
 	Totals   journal.Totals  `json:"totals,omitzero"`    // a folder's: what is inside it, the Trash left out
 }
@@ -340,6 +341,14 @@ func (index *Index) applyEntries(change journal.Change, at time.Time, changed ma
 			}
 		}
 		entry.Mirrored = true
+	case journal.Keep:
+		if !entry.Folder {
+			return errors.New("only a folder chooses how new files are kept")
+		}
+		if change.Keep != "" && change.Keep != journal.KeepOneCopy && change.Keep != journal.KeepCoded {
+			return errors.New("unknown way of keeping")
+		}
+		entry.Keep = change.Keep
 	case journal.Unmirror:
 		if !entry.Mirrored {
 			return errors.New("not a Mirrored Folder; a folder inside one can't be unmarked on its own")
@@ -470,6 +479,26 @@ func (index *Index) mirrored(entry *Entry) bool {
 		return !marked
 	})
 	return marked
+}
+
+// KeptAs is what new files in folder id are kept as (#362): the choice of
+// the nearest folder from it upward that made one, or "" if none did, for
+// the drive's or Compartment's scheme. "" for the root, too.
+func (index *Index) KeptAs(id journal.EntryID) string {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	entry := index.entries[id]
+	if entry == nil {
+		return ""
+	}
+	kept := entry.Keep
+	index.ancestors(entry, func(ancestor *Entry) bool {
+		if kept == "" {
+			kept = ancestor.Keep
+		}
+		return kept == ""
+	})
+	return kept
 }
 
 // Entry returns a copy of one Entry.

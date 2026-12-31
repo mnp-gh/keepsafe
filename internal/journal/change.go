@@ -28,6 +28,7 @@ const (
 	Reseal     Kind = "reseal"    // Version's Chunks sealed again in a newer format: every Version sharing them takes its wrapped key, Chunks and thumbnail (#266)
 	Thumbnail  Kind = "thumbnail" // Version gets the thumbnail it was Stored without: every Version sharing its Chunks takes it (#339)
 	Protect    Kind = "scheme"    // how new files are kept on the Storage Accounts: Scheme says how (#362)
+	Keep       Kind = "keep"      // a folder's own choice for new files in it and below: Keep says which (#362)
 
 	// Only in a Compartment's Journal (ADR-0010):
 	Guest  Kind = "guest"  // lets Email into the Compartment
@@ -39,6 +40,14 @@ const (
 const (
 	AskAlways   = "always"   // a File Password is asked for, and skipping it is confirmed
 	AskOptional = "optional" // a File Password is offered
+)
+
+// What a folder chooses for new files in it and below (#362). One that
+// chooses neither follows its folder, up to the drive's or Compartment's
+// scheme.
+const (
+	KeepOneCopy = "one-copy" // each Chunk whole, on one account
+	KeepCoded   = "coded"    // by the scheme, inside a folder that keeps one copy
 )
 
 // Change is one alteration to the drive. Its JSON form is part of the stored
@@ -58,6 +67,7 @@ type Change struct {
 	By        string           `json:"by,omitempty"`         // Create, NewVersion: the Guest who added it; empty for the Owner
 	Asking    string           `json:"asking,omitempty"`     // Ask: AskAlways or AskOptional
 	Scheme    *content.Scheme  `json:"scheme,omitempty"`     // Protect
+	Keep      string           `json:"keep,omitempty"`       // Keep: KeepOneCopy, KeepCoded, or empty to follow its folder
 	Email     string           `json:"email,omitempty"`      // Guest, Handed
 	Store     string           `json:"store,omitempty"`      // Handed: the Store's ID
 	To        string           `json:"to,omitempty"`         // Handed

@@ -444,3 +444,28 @@ func TestSchemeSurvivesASnapshot(t *testing.T) {
 		t.Errorf("restored scheme %v", got)
 	}
 }
+
+func TestKeepIsAFoldersOwn(t *testing.T) {
+	built := New()
+	apply := func(changes ...journal.Change) error {
+		return built.Apply(journal.Record{Time: time.Now(), Changes: changes})
+	}
+	apply(journal.Change{Kind: journal.Create, Entry: "d", Name: "d", Folder: true},
+		journal.Change{Kind: journal.Create, Entry: "e", Parent: "d", Name: "e", Folder: true},
+		journal.Change{Kind: journal.Create, Entry: "f", Parent: "e", Name: "f"})
+	if err := apply(journal.Change{Kind: journal.Keep, Entry: "f", Keep: journal.KeepOneCopy}); err == nil {
+		t.Error("a file chose how it is kept")
+	}
+	if err := apply(journal.Change{Kind: journal.Keep, Entry: "d", Keep: "twice"}); err == nil {
+		t.Error("an unknown way was applied")
+	}
+	if err := apply(journal.Change{Kind: journal.Keep, Entry: "d", Keep: journal.KeepOneCopy}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, _ := built.Snapshot()
+	restored := New()
+	restored.Restore(snapshot)
+	if restored.KeptAs("e") != journal.KeepOneCopy || restored.KeptAs("") != "" {
+		t.Errorf("KeptAs e = %q", restored.KeptAs("e"))
+	}
+}

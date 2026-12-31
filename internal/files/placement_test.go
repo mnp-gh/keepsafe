@@ -143,3 +143,59 @@ func TestStoringFollowsTheScheme(t *testing.T) {
 		t.Error("the 3+3 file doesn't read back")
 	}
 }
+
+// A folder can keep one copy of new files in it and below, and a subfolder
+// can go back to coding (#362).
+func TestFoldersKeepingOneCopy(t *testing.T) {
+	f := newFiles(t)
+	withAccounts(f)
+	ctx := t.Context()
+	folder := func(parent journal.EntryID, name string) journal.EntryID {
+		t.Helper()
+		id := journal.EntryID(name)
+		if err := f.drive.Record(ctx, journal.Change{Kind: journal.Create, Entry: id, Parent: parent, Name: name, Folder: true}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	photos := folder("", "photos")
+	raw := folder(photos, "raw")
+	edited := folder(photos, "edited")
+	if err := f.SetOneCopy(ctx, photos, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SetOneCopy(ctx, edited, false); err != nil {
+		t.Fatal(err)
+	}
+	if !f.OneCopy(raw) || f.OneCopy(edited) || f.OneCopy("") {
+		t.Fatalf("one copy: raw %v, edited %v, root %v", f.OneCopy(raw), f.OneCopy(edited), f.OneCopy(""))
+	}
+	if entry, _ := f.drive.Index.Entry(raw); entry.Keep != "" {
+		t.Errorf("raw chose %q itself", entry.Keep)
+	}
+	if entry, _ := f.drive.Index.Entry(edited); entry.Keep != journal.KeepCoded {
+		t.Errorf("edited chose %q", entry.Keep)
+	}
+
+	inRaw := f.newFile(t, raw, "a.bin", randomText(3<<20))
+	inEdited := f.newFile(t, edited, "b.bin", randomText(3<<20))
+	f.storeAll(t)
+	for id, want := range map[journal.EntryID]content.Scheme{inRaw: placement.OneCopy, inEdited: placement.Default} {
+		entry, _ := f.drive.Index.Entry(id)
+		if chunk := entry.Versions[0].Chunks[0]; chunk.Scheme == nil || *chunk.Scheme != want {
+			t.Errorf("%s: %+v, want %v", entry.Name, chunk.Scheme, want)
+		}
+	}
+
+	// Turned off at photos, edited's own "coded" is now what it would follow
+	// anyway, but stays; raw follows photos back to coding.
+	if err := f.SetOneCopy(ctx, photos, false); err != nil {
+		t.Fatal(err)
+	}
+	if f.OneCopy(raw) || f.OneCopy(photos) {
+		t.Error("still one copy after turning it off")
+	}
+	if err := f.SetOneCopy(ctx, "missing", true); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a missing folder = %v", err)
+	}
+}

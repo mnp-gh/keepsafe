@@ -25,6 +25,7 @@ type Entries interface {
 	RestoreVersion(ctx context.Context, request vault.Request, entry, version string) ([]byte, error)
 	AddThumbnail(ctx context.Context, request vault.Request, entry, version string) ([]byte, error)
 	Mirror(ctx context.Context, request vault.Request, entry string, marked bool) ([]byte, error)
+	SetOneCopy(ctx context.Context, request vault.Request, entry string) ([]byte, error)
 	Settings(request vault.Request) ([]byte, error)
 	SetSettings(ctx context.Context, request vault.Request) ([]byte, error)
 }
@@ -139,6 +140,9 @@ func entryRoutes(handle func(string, http.HandlerFunc), v Entries) {
 	})
 	route("DELETE /entries/{entry}/mirror", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.Mirror(r.Context(), q, r.PathValue("entry"), false)
+	})
+	route("PUT /entries/{entry}/one-copy", func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.SetOneCopy(r.Context(), q, r.PathValue("entry"))
 	})
 	route("POST /settings", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.Settings(q)

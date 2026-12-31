@@ -6,11 +6,11 @@ import { makeZip } from "client-zip";
 import { Camera } from "./Camera";
 import { UPLOAD_PART_SIZE, overheadOf, plaintextSize, protectedSize, type Source } from "./crypto/keepsafe";
 import { download, downloadStream, play, sourceStream } from "./download";
-import { Cancelled, GatewayError, ROOM_WAIT, byteBudget, alreadyThere, asking, clutter, folderFinder, folderMaker, sleep, status, type Building, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
+import { Cancelled, GatewayError, ROOM_WAIT, byteBudget, alreadyThere, asking, clutter, folderFinder, folderMaker, schemeName, sleep, status, type Building, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
 import { More } from "./More";
 import { KeptPasswords, PasswordSheet, UploadSheet, type Kept, type PasswordQuestion } from "./Password";
 import { Player, imageURL } from "./Player";
-import { Barred, NewCompartment, SharedList, sameEmail, useCompartments } from "./Shared";
+import { Barred, NewCompartment, SharedList, sameEmail, useCompartments, useProtection } from "./Shared";
 import { plaintext, protect, unlockFile, type Stored } from "./protection";
 import { makeThumbnail, mediaType, thumbnailURL, videoThumbnail } from "./thumbnails";
 import { Skipped, THUMBNAILS_AT_ONCE, THUMBNAILS_KEPT, keeper, queue } from "./thumbnailQueue";
@@ -1040,7 +1040,7 @@ function BuildingIndex({ building }: { building: Building }) {
 // facts is an Entry's metadata line, as its row and its ⋯ sheet print it.
 function facts(entry: Entry): string {
   const meta = entry.folder
-    ? ["Folder", entry.size > 0 && formatSize(entry.size), entry.mirror && "Mirrored"]
+    ? ["Folder", entry.size > 0 && formatSize(entry.size), entry.mirror && "Mirrored", entry.one_copy && "One copy"]
     : [
         entry.protected && "File Password", // first, so a narrow row cuts the date rather than this
         formatSize(entry.protected ? plaintextSize(entry.size) : entry.size),
@@ -1209,6 +1209,16 @@ function EntryActions(props: {
   const notice = useNotice();
   const close = () => setSheet(null);
 
+  const owner = session.role === "owner";
+  const protection = useProtection(session, session.space, entry.folder && owner);
+  async function oneCopy() {
+    close();
+    await session
+      .call("PUT", `/entries/${entry.id}/one-copy`, { one_copy: !entry.one_copy })
+      .then(() => notice({ text: entry.one_copy ? `New files in ${entry.name} are coded` : `New files in ${entry.name} keep one copy` }), (err) => notice({ text: explain(err) }));
+    client.invalidateQueries();
+  }
+
   async function mirror() {
     close();
     await session
@@ -1251,6 +1261,15 @@ function EntryActions(props: {
                 theirs("lock", "Add File Password", () => (close(), ops.password(entry, "add")))
               ))}
             {entry.folder && !inCompartment && action("mirror", entry.mirror ? "Stop mirroring" : "Mirror this folder", mirror)}
+            {entry.folder && owner && protection.data && protection.data.offered.length > 0 && (
+              <button className="sheet-item" role="switch" aria-checked={!!entry.one_copy} onClick={oneCopy}>
+                <Icon name="file" size={20} />
+                <span className="sheet-text">
+                  Keep one copy of new files
+                  <span className="sheet-reason">{entry.one_copy ? "On: losing their account loses them." : `Off: ${schemeName(protection.data.scheme)}, like the rest.`}</span>
+                </span>
+              </button>
+            )}
             {theirs("trash", "Move to Trash", () => (close(), onDelete()), true)}
           </div>
         </Sheet>
