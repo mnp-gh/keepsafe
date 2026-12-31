@@ -5,7 +5,6 @@ package r2
 
 import (
 	"bufio"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,6 +22,7 @@ import (
 	"keepsafe/internal/keys"
 	"keepsafe/internal/seal"
 	"keepsafe/internal/storage"
+	"keepsafe/internal/storage/s3"
 )
 
 // ErrNotLoggedIn means `keepsafe login mirror` has not been run for this drive.
@@ -188,72 +188,5 @@ func (backend *Backend) Store(_ context.Context, name string) (storage.Store, er
 	if backend.client == nil {
 		return nil, errors.New("r2: not connected")
 	}
-	return &store{client: backend.client, bucket: backend.settings.bucket, prefix: name + "/"}, nil
-}
-
-type store struct {
-	client         *minio.Client
-	bucket, prefix string
-}
-
-// Put implements storage.Store. Names are unique in a bucket, so putting a
-// name again replaces that object.
-func (store *store) Put(ctx context.Context, name string, data io.Reader, size int64) (string, error) {
-	_, err := store.client.PutObject(ctx, store.bucket, store.prefix+name, data, size, minio.PutObjectOptions{ContentType: "application/octet-stream"})
-	return name, err
-}
-
-func (store *store) Get(ctx context.Context, ref string, offset, length int64) ([]byte, error) {
-	if offset < 0 || length < 0 {
-		return nil, io.ErrUnexpectedEOF
-	}
-	if length == 0 {
-		return []byte{}, nil
-	}
-	var options minio.GetObjectOptions
-	if err := options.SetRange(offset, offset+length-1); err != nil {
-		return nil, err
-	}
-	object, err := store.client.GetObject(ctx, store.bucket, store.prefix+ref, options)
-	if err != nil {
-		return nil, notFound(err)
-	}
-	defer object.Close()
-	data := make([]byte, length)
-	if _, err := io.ReadFull(object, data); err != nil {
-		return nil, notFound(err)
-	}
-	return data, nil
-}
-
-func notFound(err error) error {
-	if minio.ToErrorResponse(err).Code == minio.NoSuchKey {
-		return storage.ErrNotFound
-	}
-	return err
-}
-
-// Delete implements storage.Store. Deleting a missing key succeeds in S3.
-// shortcut: one request per object; use DeleteObjects if purges get large.
-func (store *store) Delete(ctx context.Context, refs ...string) error {
-	for _, ref := range refs {
-		if err := store.client.RemoveObject(ctx, store.bucket, store.prefix+ref, minio.RemoveObjectOptions{}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (store *store) List(ctx context.Context) ([]storage.Object, error) {
-	var list []storage.Object
-	var failed error
-	for object := range store.client.ListObjects(ctx, store.bucket, minio.ListObjectsOptions{Prefix: store.prefix, Recursive: true}) {
-		if object.Err != nil {
-			failed = cmp.Or(failed, object.Err) // keep draining, as minio-go requires
-			continue
-		}
-		name := strings.TrimPrefix(object.Key, store.prefix)
-		list = append(list, storage.Object{Ref: name, Name: name, Size: object.Size, Created: object.LastModified})
-	}
-	return list, failed
+	return s3.NewStore(backend.client, backend.settings.bucket, name), nil
 }
