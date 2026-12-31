@@ -1,0 +1,169 @@
+package content
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+
+	"keepsafe/internal/storage"
+)
+
+// Scheme is how a Chunk is kept across Storage Accounts (ADR-0017): cut
+// into Data pieces plus Parity pieces, any Data of which rebuild it, or as
+// Copies whole copies.
+type Scheme struct {
+	Data   int `json:"data,omitempty"`
+	Parity int `json:"parity,omitempty"`
+	Copies int `json:"copies,omitempty"`
+}
+
+// Place is where one piece, or one copy, of a Chunk is kept: the Storage
+// Account and the ref it gave. Account "" is the drive's own Content Store,
+// where every Chunk recorded before accounts is.
+type Place struct {
+	Account string `json:"account"`
+	Ref     string `json:"ref"`
+}
+
+// Placed says whether the Chunk is kept by its Scheme and Places; one that
+// isn't is a whole Chunk at Ref in the drive's own Content Store.
+func (chunk Chunk) Placed() bool { return chunk.Scheme != nil }
+
+// Stored says whether the Chunk is anywhere yet: a Staged Chunk not uploaded
+// has neither a Ref nor Places.
+func (chunk Chunk) Stored() bool { return chunk.Ref != "" || len(chunk.Places) > 0 }
+
+// Locations is every place the Chunk has an object: its Places, or its Ref
+// in the drive's own Content Store.
+func (chunk Chunk) Locations() []Place {
+	if chunk.Placed() {
+		return chunk.Places
+	}
+	if chunk.Ref == "" {
+		return nil
+	}
+	return []Place{{Ref: chunk.Ref}}
+}
+
+// PieceSize is the size of each piece of an erasure-coded Chunk: its sealed
+// bytes cut into Data consecutive slices, the last one padded (ADR-0017).
+func (chunk Chunk) PieceSize() int64 {
+	return (chunk.Size + int64(chunk.Scheme.Data) - 1) / int64(chunk.Scheme.Data)
+}
+
+// ErrNeedsParity means a piece of an erasure-coded Chunk is unreadable, and
+// rebuilding it from parity isn't supported yet (#359).
+var ErrNeedsParity = errors.New("content: a data piece is unreadable; rebuilding from parity isn't supported yet")
+
+// Stores are where a drive's Chunks are: Store is the drive's own Content
+// Store, which every Chunk recorded before accounts is in and new Chunks
+// are still written to, and Accounts are the Storage Accounts by ID.
+type Stores struct {
+	storage.Store
+	Accounts map[string]storage.Store
+}
+
+func (stores Stores) account(id string) (storage.Store, error) {
+	if id == "" {
+		return stores.Store, nil
+	}
+	if store := stores.Accounts[id]; store != nil {
+		return store, nil
+	}
+	return nil, fmt.Errorf("content: no Storage Account %q", id)
+}
+
+// GetChunk reads length sealed bytes of chunk from offset, from wherever it
+// is kept.
+func (stores Stores) GetChunk(ctx context.Context, chunk Chunk, offset, length int64) ([]byte, error) {
+	switch {
+	case !chunk.Placed():
+		return stores.Get(ctx, chunk.Ref, offset, length)
+	case chunk.Scheme.Copies > 0:
+		return stores.getCopy(ctx, chunk, offset, length)
+	}
+	return stores.getPieces(ctx, chunk, offset, length)
+}
+
+// getCopy reads from the first copy that answers.
+func (stores Stores) getCopy(ctx context.Context, chunk Chunk, offset, length int64) ([]byte, error) {
+	var failed []error
+	for _, place := range chunk.Places {
+		store, err := stores.account(place.Account)
+		if err == nil {
+			var data []byte
+			if data, err = store.Get(ctx, place.Ref, offset, length); err == nil {
+				return data, nil
+			}
+		}
+		failed = append(failed, err)
+	}
+	return nil, errors.Join(failed...)
+}
+
+// getPieces reads the range from the data pieces it falls in: they are
+// plain slices of the sealed Chunk, so a read needs no decoding.
+func (stores Stores) getPieces(ctx context.Context, chunk Chunk, offset, length int64) ([]byte, error) {
+	if offset < 0 || length < 0 || offset+length > chunk.Size || len(chunk.Places) < chunk.Scheme.Data {
+		return nil, io.ErrUnexpectedEOF
+	}
+	pieceSize := chunk.PieceSize()
+	out := make([]byte, 0, length)
+	for int64(len(out)) < length {
+		position := offset + int64(len(out))
+		piece, within := position/pieceSize, position%pieceSize
+		want := min(length-int64(len(out)), pieceSize-within)
+		place := chunk.Places[piece]
+		store, err := stores.account(place.Account)
+		if err != nil {
+			return nil, errors.Join(ErrNeedsParity, err)
+		}
+		data, err := store.Get(ctx, place.Ref, within, want)
+		if err != nil {
+			return nil, errors.Join(ErrNeedsParity, err)
+		}
+		out = append(out, data...)
+	}
+	return out, nil
+}
+
+// DeleteAt deletes the objects at places, each from its own account.
+func (stores Stores) DeleteAt(ctx context.Context, places ...Place) error {
+	byAccount := map[string][]string{}
+	for _, place := range places {
+		byAccount[place.Account] = append(byAccount[place.Account], place.Ref)
+	}
+	var failed []error
+	for account, refs := range byAccount {
+		store, err := stores.account(account)
+		if err == nil {
+			err = store.Delete(ctx, refs...)
+		}
+		failed = append(failed, err)
+	}
+	return errors.Join(failed...)
+}
+
+// Listed is what List found in one account.
+type Listed struct {
+	Account string
+	Objects []storage.Object
+}
+
+// ListAll lists the drive's own Content Store and every account.
+func (stores Stores) ListAll(ctx context.Context) ([]Listed, error) {
+	objects, err := stores.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	all := []Listed{{"", objects}}
+	for account, store := range stores.Accounts {
+		objects, err := store.List(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("content: listing Storage Account %q: %w", account, err)
+		}
+		all = append(all, Listed{account, objects})
+	}
+	return all, nil
+}

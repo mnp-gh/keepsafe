@@ -40,7 +40,7 @@ func TestRestoreIntoANewStorageAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Reconcile(ctx, old.Content, mirror.Named(contentName), Chunks(old.Index.MirroredVersions())); err != nil {
+	if _, err := Reconcile(ctx, old.Content, mirror.Named(contentName), Chunks(old.Content, old.Index.MirroredVersions())); err != nil {
 		t.Fatal(err)
 	}
 	listed, _ := lost.Named(journalName).List(ctx)

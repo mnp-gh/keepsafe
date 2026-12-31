@@ -522,12 +522,12 @@ func (vault *Vault) spaceFiles(id string) (*files.Files, bool, error) {
 }
 
 // source finds the Content Store a copy comes from.
-func (vault *Vault) source(id string) (storage.Store, error) {
+func (vault *Vault) source(id string) (content.Stores, error) {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
 	if id == "" {
 		if vault.drive == nil {
-			return nil, ErrNotReady
+			return content.Stores{}, ErrNotReady
 		}
 		return vault.drive.Content, nil
 	}
@@ -536,7 +536,7 @@ func (vault *Vault) source(id string) (storage.Store, error) {
 			return each.Drive.Content, nil
 		}
 	}
-	return nil, storage.ErrStoreGone
+	return content.Stores{}, storage.ErrStoreGone
 }
 
 // tidyDaily Expires and Purges what is due: at once, to catch up on the time
@@ -623,7 +623,7 @@ func reconcile(ctx context.Context, backend storage.Backend, contentName, journa
 	if err := mirrorFollows(ctx, journalStore, toJournal, listed, mirroredJournal); err != nil {
 		return 0, err
 	}
-	behind, err := mirror.Reconcile(ctx, opened.Content, toContent, mirror.Chunks(opened.Index.MirroredVersions()))
+	behind, err := mirror.Reconcile(ctx, opened.Content, toContent, mirror.Chunks(opened.Content, opened.Index.MirroredVersions()))
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return behind, err
 	}

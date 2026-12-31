@@ -402,3 +402,26 @@ func TestAThumbnailReachesEveryVersionSharingChunks(t *testing.T) {
 		t.Errorf("a Thumbnail Change without one = %v", err)
 	}
 }
+
+// Relocate makes every object whole at its new ref, as `keepsafe restore`
+// copies them back from the Mirror whole, Places or not (#356).
+func TestRelocateMakesChunksWhole(t *testing.T) {
+	index := New()
+	placed := content.Chunk{ID: "c", Scheme: &content.Scheme{Data: 4, Parity: 2}, Places: []content.Place{{Account: "a", Ref: "x"}}}
+	thumbnail := content.Chunk{ID: "t", Ref: "old"}
+	err := index.Apply(journal.Record{Changes: []journal.Change{
+		{Kind: journal.Create, Entry: "f", Name: "a.jpg"},
+		{Kind: journal.NewVersion, Entry: "f", Version: &content.Version{ID: "v", Chunks: []content.Chunk{placed}, Thumbnail: &thumbnail}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	index.Relocate(func(chunk content.Chunk) string { return "new-" + chunk.ID })
+	version := index.entries["f"].Versions[0]
+	if chunk := version.Chunks[0]; chunk.Ref != "new-c" || chunk.Placed() || chunk.Places != nil {
+		t.Errorf("Chunk after Relocate: %+v", chunk)
+	}
+	if version.Thumbnail.Ref != "new-t" {
+		t.Errorf("thumbnail after Relocate: %+v", version.Thumbnail)
+	}
+}

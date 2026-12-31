@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"keepsafe/internal/content"
 	"keepsafe/internal/index"
 	"keepsafe/internal/journal"
 	"keepsafe/internal/name"
@@ -46,28 +47,30 @@ func (drive *Drive) record(ctx context.Context, changes []journal.Change) error 
 		defer drive.Recorded()
 	}
 	after := drive.referencedChunks()
-	var unused []string
-	for ref := range before {
-		if !after[ref] && changes[0].Kind != journal.Reseal { // a re-sealed Version's old Chunks are left for Cleanup (#266)
-			unused = append(unused, ref)
+	var unused []content.Place
+	for place := range before {
+		if !after[place] && changes[0].Kind != journal.Reseal { // a re-sealed Version's old Chunks are left for Cleanup (#266)
+			unused = append(unused, place)
 		}
 	}
 	// The Changes are recorded either way; Chunks left behind are orphans
 	// that Cleanup deletes after a later Unlock.
-	if err := drive.Content.Delete(ctx, unused...); err != nil {
+	if err := drive.Content.DeleteAt(ctx, unused...); err != nil {
 		log.Printf("drive: deleting %d unused Chunks: %v", len(unused), err)
 	}
 	return nil
 }
 
-// referencedChunks is the refs of every Chunk and thumbnail a Version in
+// referencedChunks is the places of every Chunk and thumbnail a Version in
 // the Index refers to. Restored Versions share Chunks, so a Chunk goes only when no Version
 // is left that uses it.
-func (drive *Drive) referencedChunks() map[string]bool {
-	referenced := map[string]bool{}
+func (drive *Drive) referencedChunks() map[content.Place]bool {
+	referenced := map[content.Place]bool{}
 	for _, version := range drive.Index.Versions() {
 		for _, chunk := range version.Objects() {
-			referenced[chunk.Ref] = true
+			for _, place := range chunk.Locations() {
+				referenced[place] = true
+			}
 		}
 	}
 	return referenced

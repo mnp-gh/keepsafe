@@ -17,7 +17,7 @@ func TestCleanupDeletesOldOrphansOnly(t *testing.T) {
 	interrupted, _ := contentStore.Put(ctx, "orphan", bytes.NewReader([]byte("sealed")), 6)
 
 	now = now.Add(time.Hour)
-	if _, err := Cleanup(ctx, contentStore, []Version{kept}, now); err != nil {
+	if _, err := Cleanup(ctx, Stores{Store: contentStore}, []Version{kept}, now); err != nil {
 		t.Fatal(err)
 	}
 	if contentStore.Data(interrupted) == nil {
@@ -25,7 +25,7 @@ func TestCleanupDeletesOldOrphansOnly(t *testing.T) {
 	}
 
 	now = now.Add(OrphanAge)
-	if _, err := Cleanup(ctx, contentStore, []Version{kept}, now); err != nil {
+	if _, err := Cleanup(ctx, Stores{Store: contentStore}, []Version{kept}, now); err != nil {
 		t.Fatal(err)
 	}
 	if contentStore.Data(interrupted) != nil {
@@ -44,7 +44,7 @@ func TestCleanupReportsDamagedVersionsAndDeletesNothing(t *testing.T) {
 	broken := store(t, contentStore, key, pattern(int(2*chunkPlaintext)))
 	contentStore.Delete(ctx, broken.Chunks[0].Ref) // deleted by hand in the backend
 
-	damaged, err := Cleanup(ctx, contentStore, []Version{healthy, broken}, now.Add(2*OrphanAge))
+	damaged, err := Cleanup(ctx, Stores{Store: contentStore}, []Version{healthy, broken}, now.Add(2*OrphanAge))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestCleanupKeepsChunksOnlyARestoredVersionUses(t *testing.T) {
 	original := store(t, contentStore, key, pattern(100))
 
 	// The original has Expired; only its restored copy is left in the Index.
-	if _, err := Cleanup(ctx, contentStore, []Version{original.Restored()}, now.Add(2*OrphanAge)); err != nil {
+	if _, err := Cleanup(ctx, Stores{Store: contentStore}, []Version{original.Restored()}, now.Add(2*OrphanAge)); err != nil {
 		t.Fatal(err)
 	}
 	if contentStore.Data(original.Chunks[0].Ref) == nil {

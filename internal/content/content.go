@@ -81,8 +81,12 @@ func (version Version) Objects() []Chunk {
 // Chunk is one stored piece of a Version.
 type Chunk struct {
 	ID   string `json:"id"`   // random; also its object name, and its key in the Mirror
-	Ref  string `json:"ref"`  // where the Storage Backend keeps it
+	Ref  string `json:"ref"`  // where the drive's own Content Store keeps it, if it isn't Placed
 	Size int64  `json:"size"` // sealed bytes
+	// Scheme and Places say how and where a Chunk on Storage Accounts is
+	// kept (#356); a Chunk with neither is a whole Chunk at Ref.
+	Scheme *Scheme `json:"scheme,omitempty"`
+	Places []Place `json:"places,omitempty"`
 }
 
 // Restored returns a new Version with the same content, sharing this one's
@@ -161,7 +165,7 @@ func Store(ctx context.Context, store storage.Store, masterKey keys.MasterKeys, 
 // Data Keys, sealed as masterKey seals now, and returns the Version with
 // their new wrapped keys and Chunks; the old Chunks are left for Cleanup.
 // Each Chunk streams through, buffer bytes at a time.
-func Reseal(ctx context.Context, store storage.Store, masterKey keys.MasterKeys, version Version, buffer int) (Version, error) {
+func Reseal(ctx context.Context, store Stores, masterKey keys.MasterKeys, version Version, buffer int) (Version, error) {
 	id := version.sealedID()
 	oldKey, err := keys.UnwrapDataKeys(masterKey, []byte(id), version.WrappedKey)
 	if err != nil {
@@ -176,7 +180,7 @@ func Reseal(ctx context.Context, store storage.Store, masterKey keys.MasterKeys,
 	}
 	resealed.Chunks = nil
 	for number, chunk := range version.Chunks {
-		object, err := seal.Open(chunkReader{ctx, store, chunk.Ref}, chunk.Size, oldKey, chunkContext(id, number))
+		object, err := seal.Open(chunkReader{ctx, store, chunk}, chunk.Size, oldKey, chunkContext(id, number))
 		if err != nil {
 			return Version{}, err
 		}
@@ -194,7 +198,7 @@ func Reseal(ctx context.Context, store storage.Store, masterKey keys.MasterKeys,
 		resealed.Chunks = append(resealed.Chunks, moved)
 	}
 	if version.Thumbnail != nil {
-		thumbnail, err := ReadThumbnail(masterKey, version, func(chunk Chunk) ([]byte, error) { return store.Get(ctx, chunk.Ref, 0, chunk.Size) })
+		thumbnail, err := ReadThumbnail(masterKey, version, func(chunk Chunk) ([]byte, error) { return store.GetChunk(ctx, chunk, 0, chunk.Size) })
 		if errors.Is(err, storage.ErrNotFound) {
 			resealed.Thumbnail = nil // a lost thumbnail doesn't hold the Version back
 			return resealed, nil
@@ -422,13 +426,13 @@ func chunkContext(versionID string, number int) []byte {
 //
 // shortcut: the whole range is held in memory; stream it once M4 serves
 // large HTTP ranges.
-func Read(ctx context.Context, store storage.Store, masterKey keys.MasterKeys, version Version, offset, length int64) ([]byte, error) {
+func Read(ctx context.Context, store Stores, masterKey keys.MasterKeys, version Version, offset, length int64) ([]byte, error) {
 	return ReadFrom(FromStore(ctx, store), masterKey, version, offset, length)
 }
 
 // FromStore reads each Chunk's sealed bytes from the Content Store.
-func FromStore(ctx context.Context, store storage.Store) func(number int, chunk Chunk) io.ReaderAt {
-	return func(_ int, chunk Chunk) io.ReaderAt { return chunkReader{ctx, store, chunk.Ref} }
+func FromStore(ctx context.Context, store Stores) func(number int, chunk Chunk) io.ReaderAt {
+	return func(_ int, chunk Chunk) io.ReaderAt { return chunkReader{ctx, store, chunk} }
 }
 
 // ReadFrom is Read with each Chunk's sealed bytes read from source, such as
@@ -469,12 +473,12 @@ func ReadFrom(source func(number int, chunk Chunk) io.ReaderAt, masterKey keys.M
 // chunkReader reads a stored Chunk's sealed bytes on demand.
 type chunkReader struct {
 	ctx   context.Context
-	store storage.Store
-	ref   string
+	store Stores
+	chunk Chunk
 }
 
 func (reader chunkReader) ReadAt(buffer []byte, offset int64) (int, error) {
-	data, err := reader.store.Get(reader.ctx, reader.ref, offset, int64(len(buffer)))
+	data, err := reader.store.GetChunk(reader.ctx, reader.chunk, offset, int64(len(buffer)))
 	if errors.Is(err, storage.ErrNotFound) {
 		return 0, ErrContentMissing
 	}
