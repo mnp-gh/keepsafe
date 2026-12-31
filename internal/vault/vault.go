@@ -196,8 +196,10 @@ type Status struct {
 	Secure  string // the secure Compartments: "open", "closed", or "" with no Master Key C (#299)
 	// Building is how far the Index has got while it is "rebuilding".
 	Building Progress
-	// Accounts are the Storage Accounts while Unlocked (#359).
-	Accounts []accounts.State
+	// Accounts are the Storage Accounts while Unlocked (#359), and
+	// ProtectedRoom how much more can be Stored coded over them.
+	Accounts      []accounts.State
+	ProtectedRoom int64
 }
 
 // Progress is the step rebuilding the Index is on: "snapshot", "journal",
@@ -216,7 +218,7 @@ func (vault *Vault) Status() Status {
 		status.Building = vault.building
 	}
 	if vault.accounts != nil {
-		status.Accounts = vault.accounts.States()
+		status.Accounts, status.ProtectedRoom = vault.accounts.States(), vault.accounts.ProtectedRoom()
 	}
 	add := func(space *files.Files) {
 		status.Stuck += space.Stuck()

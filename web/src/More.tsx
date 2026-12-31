@@ -2,7 +2,7 @@
 // pinned fingerprints, Log out and, for the Owner, Lock.
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { status, type Session } from "./gateway";
+import { status, type Account, type Session } from "./gateway";
 import { KeptPasswords, type Kept } from "./Password";
 import { useAsking } from "./Shared";
 import { pinned } from "./pins";
@@ -48,6 +48,8 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
           </>
         )}
       </dl>
+
+      {owner && gateway.data?.accounts && gateway.data.accounts.length > 0 && <AccountsSection accounts={gateway.data.accounts} protectedRoom={gateway.data.protected_room ?? 0} />}
 
       {owner && gateway.data?.phrases === 1 && <PhraseBSection session={session} />}
 
@@ -122,6 +124,47 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
       )}
     </>
   );
+}
+
+/** The Storage Accounts (#359): the room left protected, then each account's room or why it is left out. */
+function AccountsSection({ accounts, protectedRoom }: { accounts: Account[]; protectedRoom: number }) {
+  return (
+    <>
+      <h2 className="section">Storage Accounts</h2>
+      <dl className="facts">
+        <dt>Protected room</dt>
+        <dd>
+          {protectedRoom > 0 ? (
+            <>
+              <span className="figure">{size(protectedRoom)}</span> <span className="quiet">· any 2 accounts can be lost</span>
+            </>
+          ) : (
+            <span className="quiet">None yet: coding needs 6 accounts with room</span>
+          )}
+        </dd>
+        {accounts.map((account) => (
+          <div key={account.id} className="facts-row">
+            <dt>{account.id}</dt>
+            <dd>
+              {account.state === "ok" ? <span className="figure">{size(account.room)} free</span> : account.state === "starting" ? <span className="quiet">Starting…</span> : <span className="error">{withCode(account.state.replace(/^error: /, ""))}</span>}
+              {account.journal && <span className="quiet"> · Journal</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  );
+}
+
+/** Text with each `command` in it set as code, as the Gateway's errors quote them. */
+function withCode(text: string) {
+  return text.split(/`([^`]+)`/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part));
+}
+
+/** A size in GB, 2^30 bytes each, or MB below one GB. */
+function size(bytes: number): string {
+  if (bytes >= 2 ** 30) return `${(bytes / 2 ** 30).toLocaleString(undefined, { maximumFractionDigits: 1 })} GB`;
+  return `${Math.floor(bytes / 2 ** 20).toLocaleString()} MB`;
 }
 
 /** Staging's row: the files not Stored yet and the disk they hold (#342). */

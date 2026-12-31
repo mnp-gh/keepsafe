@@ -96,6 +96,18 @@ export interface Status {
   secure?: "open" | "closed";
   /** While index is "rebuilding": the step it is on, and the Journal records replayed of all (#315). */
   building?: Building;
+  /** The Storage Accounts while Unlocked (#359): room is what the drive may still put there, in bytes. */
+  accounts?: Account[];
+  /** How much more can be stored coded 4+2 over the accounts, in bytes. */
+  protected_room?: number;
+}
+
+export interface Account {
+  id: string;
+  journal: boolean;
+  room: number;
+  /** "ok", "starting", or "error: …" */
+  state: string;
 }
 
 /** A step of rebuilding the Index; done of total counts only during "journal". */

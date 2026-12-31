@@ -563,9 +563,9 @@ func TestUnlockPasskeyIsServedLockedAndChangedSealed(t *testing.T) {
 
 func TestOnlyTheOwnerSeesStorageDetails(t *testing.T) {
 	v := &fakeVault{status: vault.Status{Storage: "connected as @someone", Index: "rebuilding", Mirror: "up to date", Phrases: 2, Secure: "closed", Building: vault.Progress{Step: "journal", Done: 40, Total: 120}, Staged: staging.Usage{Versions: 3, Bytes: 2048, Cap: 4096},
-		Accounts: []accounts.State{{ID: "gdrive", Journal: true, Room: 5, State: "ok"}}}}
+		Accounts: []accounts.State{{ID: "gdrive", Journal: true, Room: 5, State: "ok"}}, ProtectedRoom: 40}}
 	for email, want := range map[string]string{
-		owner:                  `{"accounts":[{"id":"gdrive","journal":true,"room":5,"state":"ok"}],"building":{"done":40,"step":"journal","total":120},"index":"rebuilding","mirror":"up to date","phrases":2,"secure":"closed","staging":{"bytes":2048,"cap":4096,"files":3},"state":"unlocked","storage":"connected as @someone","stuck":0}`,
+		owner:                  `{"accounts":[{"id":"gdrive","journal":true,"room":5,"state":"ok"}],"building":{"done":40,"step":"journal","total":120},"index":"rebuilding","mirror":"up to date","phrases":2,"protected_room":40,"secure":"closed","staging":{"bytes":2048,"cap":4096,"files":3},"state":"unlocked","storage":"connected as @someone","stuck":0}`,
 		guest:                  `{"phrases":2,"state":"unlocked"}`,
 		"stranger@example.com": `{"phrases":2,"state":"unlocked"}`,
 	} {

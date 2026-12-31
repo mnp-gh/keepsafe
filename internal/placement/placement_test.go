@@ -95,3 +95,21 @@ func TestAnyOneLostAccountLeavesEnough(t *testing.T) {
 		}
 	}
 }
+
+func TestProtectedRoom(t *testing.T) {
+	for _, tc := range []struct {
+		rooms []int64
+		want  int64
+	}{
+		{nil, 0},
+		{[]int64{10, 10, 10, 10, 10}, 0},          // five can't hold six pieces
+		{[]int64{10, 10, 10, 10, 10, 10}, 40},     // 6 × 10 = 1.5 × 40
+		{[]int64{100, 10, 10, 10, 10, 10}, 40},    // a big one counts only D/4
+		{[]int64{20, 20, 20, 20, 20, 20, 20}, 92}, // 7 × 20 = 140 ≥ 1.5 × 92 (23 each)
+		{[]int64{0, 10, 10, 10, 10, 10, 10}, 40},
+	} {
+		if got := ProtectedRoom(tc.rooms); got != tc.want {
+			t.Errorf("ProtectedRoom(%v) = %d, want %d", tc.rooms, got, tc.want)
+		}
+	}
+}

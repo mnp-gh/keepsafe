@@ -264,7 +264,7 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 			for _, account := range status.Accounts {
 				listed = append(listed, map[string]any{"id": account.ID, "journal": account.Journal, "room": account.Room, "state": account.State})
 			}
-			state["accounts"] = listed
+			state["accounts"], state["protected_room"] = listed, status.ProtectedRoom
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")

@@ -19,7 +19,7 @@ import (
 )
 
 // ErrNotLoggedIn means `keepsafe login account <id>` has not been run.
-var ErrNotLoggedIn = errors.New("rclone: account's secrets not entered")
+var ErrNotLoggedIn = errors.New("not logged in")
 
 // Secrets keeps each account's secret options in the data directory, in a
 // file of its own sealed under that account's backend keys
