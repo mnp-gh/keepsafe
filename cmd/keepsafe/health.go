@@ -25,7 +25,7 @@ func health(listen string) error {
 	}
 	response.Body.Close()
 	if response.StatusCode >= 500 {
-		return fmt.Errorf("Gateway answered %s", response.Status)
+		return fmt.Errorf("the Gateway answered %s", response.Status)
 	}
 	return nil
 }

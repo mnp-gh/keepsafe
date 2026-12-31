@@ -368,7 +368,10 @@ func serve(cfg config.Config) error {
 	if err := os.Chmod(cfg.ControlSocketPath(), 0o600); err != nil {
 		return err
 	}
-	go http.Serve(control, gateway.ControlHandler(keeper))
+	go func() {
+		// Serve only returns on failure; then `keepsafe unlock` and `lock` stop working.
+		log.Printf("control socket: %v", http.Serve(control, gateway.ControlHandler(keeper)))
+	}()
 
 	// docker stop sends SIGTERM: finish what's in flight, then Lock.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -558,7 +561,7 @@ func restore(cfg config.Config) error {
 			cancel()
 		})
 		if !ran {
-			restoreErr = fmt.Errorf("Mirror: %w", err)
+			restoreErr = fmt.Errorf("the Mirror: %w", err)
 			cancel()
 		}
 	})

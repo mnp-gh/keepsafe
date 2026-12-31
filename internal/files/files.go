@@ -426,7 +426,7 @@ func (files *Files) upload(ctx context.Context, version staging.Version, number 
 		err = files.staging.Uploaded(version.ID, number, ref)
 	}
 	if err != nil {
-		files.drive.Content.Delete(ctx, ref) // if this fails too, Cleanup deletes it later
+		_ = files.drive.Content.Delete(ctx, ref) // if this fails too, Cleanup deletes it later
 		return files.unlessDiscarded(version.ID, err)
 	}
 	return nil

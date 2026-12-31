@@ -1,0 +1,26 @@
+# Run in CI by the Go lint job (#221). Beyond go vet: unchecked errors,
+# ineffective assignments, and staticcheck's bug and API checks.
+version: "2"
+linters:
+  default: none
+  enable:
+    - errcheck
+    - ineffassign
+    - staticcheck
+  settings:
+    errcheck:
+      # Writing a response: a failure means the client has gone.
+      exclude-functions:
+        - (net/http.ResponseWriter).Write
+        - io.WriteString
+        - (*encoding/json.Encoder).Encode
+  exclusions:
+    # Errors from Close, Flush, Remove and printing, which are routinely
+    # ignored.
+    presets:
+      - std-error-handling
+    rules:
+      # Tests fail on what matters; an unchecked Close there is noise.
+      - path: _test\.go
+        linters:
+          - errcheck
