@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# The one entry point for checks: CI, .githooks/pre-commit and the Claude
+# Stop hook all run it (#398, #400).
+#
+#   scripts/check fast      changed files only: format, vet, lint, types
+#   scripts/check all       everything, including tests and the web build
+#   scripts/check STEP...   named steps on the whole tree:
+#                           fmt vet lint gotest webtypes webtest webbuild
+#
+# Prints "<step>-ok" after each step and stops at the first failure.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+
+GOLANGCI=github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+scope=all
+
+changed() {
+  local base
+  base=$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)
+  { git diff --name-only --diff-filter=ACMR "$base"; git ls-files --others --exclude-standard; } | sort -u
+}
+
+go_files() {
+  if [ "$scope" = fast ]; then changed | grep '\.go$' || true; else git ls-files '*.go'; fi
+}
+
+need_web() {
+  if [ ! -d web/node_modules ]; then
+    echo "web/node_modules is missing: run 'pnpm -C web install --frozen-lockfile', then check again." >&2
+    exit 1
+  fi
+}
+
+step_fmt() {
+  local files bad
+  files=$(go_files)
+  [ -z "$files" ] && return 0
+  bad=$(echo "$files" | xargs gofmt -l)
+  if [ -n "$bad" ]; then
+    echo "gofmt: these files are not formatted; run 'gofmt -w' on them:" >&2
+    echo "$bad" >&2
+    return 1
+  fi
+}
+
+step_vet() { go vet ./...; }
+step_lint() { CGO_ENABLED=0 go run "$GOLANGCI" run ./...; }
+step_gotest() { go test -race ./...; }
+step_webtypes() { need_web; pnpm -C web exec tsc --noEmit; }
+step_webtest() { need_web; pnpm -C web test; }
+step_webbuild() { need_web; pnpm -C web build; }
+
+run() {
+  local s
+  for s in "$@"; do
+    "step_$s"
+    echo "$s-ok"
+  done
+}
+
+case "${1:-fast}" in
+  fast)
+    scope=fast
+    files=$(changed)
+    steps=()
+    if echo "$files" | grep -qE '\.go$|^go\.(mod|sum)$|^\.golangci\.yml$'; then
+      steps+=(fmt vet lint)
+    fi
+    if echo "$files" | grep -qE '^web/(src/|package\.json|tsconfig\.json)'; then
+      steps+=(webtypes)
+    fi
+    if [ ${#steps[@]} -eq 0 ]; then
+      echo "nothing to check"
+      exit 0
+    fi
+    run "${steps[@]}"
+    ;;
+  all)
+    run fmt vet lint gotest webtest webbuild
+    ;;
+  *)
+    for s in "$@"; do
+      if ! declare -F "step_$s" >/dev/null; then
+        echo "unknown step: $s (steps: fmt vet lint gotest webtypes webtest webbuild)" >&2
+        exit 2
+      fi
+    done
+    run "$@"
+    ;;
+esac
+echo check-ok
