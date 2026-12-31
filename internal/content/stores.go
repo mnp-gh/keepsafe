@@ -84,15 +84,30 @@ var ErrTooFewPieces = errors.New("content: too few pieces of the Chunk remain")
 // are still written to, and Accounts are the Storage Accounts by ID.
 type Stores struct {
 	storage.Store
-	Accounts map[string]storage.Store
+	Accounts AccountStores // nil with none
 }
+
+// AccountStores are the Storage Accounts' Stores by ID, as they are now:
+// an account added while Unlocked joins them (#431).
+type AccountStores interface {
+	Store(id string) storage.Store // nil if there is no such account
+	All() map[string]storage.Store
+}
+
+// Fixed are AccountStores that don't change.
+type Fixed map[string]storage.Store
+
+func (fixed Fixed) Store(id string) storage.Store { return fixed[id] }
+func (fixed Fixed) All() map[string]storage.Store { return fixed }
 
 func (stores Stores) account(id string) (storage.Store, error) {
 	if id == "" {
 		return stores.Store, nil
 	}
-	if store := stores.Accounts[id]; store != nil {
-		return store, nil
+	if stores.Accounts != nil {
+		if store := stores.Accounts.Store(id); store != nil {
+			return store, nil
+		}
 	}
 	return nil, fmt.Errorf("content: no Storage Account %q", id)
 }
@@ -188,7 +203,10 @@ func (stores Stores) ListAll(ctx context.Context) ([]Listed, error) {
 		return nil, err
 	}
 	all := []Listed{{Objects: objects}}
-	for account, store := range stores.Accounts {
+	if stores.Accounts == nil {
+		return all, nil
+	}
+	for account, store := range stores.Accounts.All() {
 		objects, err := store.List(ctx)
 		if err != nil {
 			err = fmt.Errorf("content: listing Storage Account %q: %w", account, err)

@@ -15,7 +15,9 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -45,6 +47,9 @@ type Account struct {
 // An account ID names its bucket, so it follows S3's bucket-name rules.
 var validID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
 
+// ValidID says whether id can name an account.
+func ValidID(id string) bool { return validID.MatchString(id) }
+
 const (
 	poolRemote    = "pool"  // the combine remote served over S3
 	accountPrefix = "acct-" // before each account's remote, so none is called pool
@@ -52,10 +57,12 @@ const (
 
 // Pool is the sidecar serving the Storage Accounts for one Unlocked period.
 type Pool struct {
-	sidecar  Sidecar
-	client   *minio.Client
-	serveID  string
-	accounts []string
+	sidecar    Sidecar
+	client     *minio.Client
+	serveID    string
+	keyID, key string // the S3 server's credentials, kept when it restarts
+	accounts   []string
+	mu         sync.Mutex // one Add at a time
 }
 
 // Start gives the sidecar these accounts and serves them over S3. Whatever
@@ -65,12 +72,10 @@ func (sidecar Sidecar) Start(ctx context.Context, accounts []Account) (*Pool, er
 	if len(accounts) == 0 {
 		return nil, errors.New("rclone: no accounts")
 	}
-	var upstreams []string
 	for _, account := range accounts {
 		if !validID.MatchString(account.ID) {
 			return nil, fmt.Errorf("rclone: account ID %q: use 3 to 63 lowercase letters, digits and hyphens", account.ID)
 		}
-		upstreams = append(upstreams, account.ID+"="+accountPrefix+account.ID+":")
 	}
 	if err := sidecar.clear(ctx); err != nil {
 		return nil, err
@@ -88,27 +93,18 @@ func (sidecar Sidecar) Start(ctx context.Context, accounts []Account) (*Pool, er
 			return nil, fmt.Errorf("rclone: account %s: %w", account.ID, err)
 		}
 	}
-	if err := sidecar.call(ctx, "config/create", createRequest(poolRemote, "combine", map[string]string{"upstreams": strings.Join(upstreams, " ")}), nil); err != nil {
+	if err := pool.combine(ctx); err != nil {
 		return nil, err
 	}
 	// rclone's S3 server takes a key ID like AWS's, 20 characters, and
 	// rejects very short ones.
-	keyID, secret := rand.Text()[:20], rand.Text()+rand.Text()[:14]
-	var served struct {
-		ID string `json:"id"`
-	}
-	err := sidecar.call(ctx, "serve/start", map[string]any{
-		"type":     "s3",
-		"fs":       poolRemote + ":",
-		"addr":     ":" + port(sidecar.S3),
-		"auth_key": []string{keyID + "," + secret},
-	}, &served)
-	if err != nil {
+	pool.keyID, pool.key = rand.Text()[:20], rand.Text()+rand.Text()[:14]
+	if err := pool.serve(ctx); err != nil {
 		return nil, err
 	}
-	pool.serveID = served.ID
+	var err error
 	pool.client, err = minio.New(sidecar.S3, &minio.Options{
-		Creds:        credentials.NewStaticV4(keyID, secret, ""),
+		Creds:        credentials.NewStaticV4(pool.keyID, pool.key, ""),
 		Region:       "us-east-1",
 		BucketLookup: minio.BucketLookupPath,
 		Transport:    transport(sidecar.Client),
@@ -184,6 +180,56 @@ func (pool *Pool) Options(ctx context.Context, account string) (map[string]strin
 	}
 	delete(options, "type")
 	return options, nil
+}
+
+// combine (re)creates the remote served over S3, combining every account's.
+func (pool *Pool) combine(ctx context.Context) error {
+	var upstreams []string
+	for _, account := range pool.accounts {
+		upstreams = append(upstreams, account+"="+accountPrefix+account+":")
+	}
+	return pool.sidecar.call(ctx, "config/create", createRequest(poolRemote, "combine", map[string]string{"upstreams": strings.Join(upstreams, " ")}), nil)
+}
+
+// serve starts the S3 server over the combined remote.
+func (pool *Pool) serve(ctx context.Context) error {
+	var served struct {
+		ID string `json:"id"`
+	}
+	err := pool.sidecar.call(ctx, "serve/start", map[string]any{
+		"type":     "s3",
+		"fs":       poolRemote + ":",
+		"addr":     ":" + port(pool.sidecar.S3),
+		"auth_key": []string{pool.keyID + "," + pool.key},
+	}, &served)
+	pool.serveID = served.ID
+	return err
+}
+
+// Add gives the sidecar one more account while it serves (#431): its
+// remote joins the combined one, and the S3 server restarts on it under the
+// same key, so the Stores already made go on working.
+func (pool *Pool) Add(ctx context.Context, account Account) error {
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	if !validID.MatchString(account.ID) || slices.Contains(pool.accounts, account.ID) {
+		return fmt.Errorf("rclone: account ID %q is invalid or taken", account.ID)
+	}
+	if err := pool.sidecar.call(ctx, "config/create", createRequest(accountPrefix+account.ID, account.Type, account.Options), nil); err != nil {
+		return fmt.Errorf("rclone: account %s: %w", account.ID, err)
+	}
+	pool.accounts = append(pool.accounts, account.ID)
+	if err := pool.combine(ctx); err != nil {
+		return err
+	}
+	if err := pool.sidecar.call(ctx, "serve/stop", map[string]string{"id": pool.serveID}, nil); err != nil {
+		return err
+	}
+	pool.serveID = ""
+	if err := pool.sidecar.call(ctx, "fscache/clear", map[string]any{}, nil); err != nil {
+		return err // the S3 server would serve the old combined remote
+	}
+	return pool.serve(ctx)
 }
 
 // Stop ends the S3 server and deletes the remotes, at Lock. It goes on

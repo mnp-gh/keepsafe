@@ -334,13 +334,17 @@ func serve(cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	var storageAccounts *accounts.Runner // nil with none listed
-	if len(cfg.Accounts) > 0 {
-		password := os.Getenv("RCLONE_RC_PASS")
-		if password == "" {
-			return errors.New("config lists accounts, but RCLONE_RC_PASS isn't set: see docs/setup.md")
-		}
+	// The sidecar runs whenever its password is set, so accounts can be
+	// added in the browser even before any is listed (#431).
+	var storageAccounts *accounts.Runner // nil without the sidecar
+	if password := os.Getenv("RCLONE_RC_PASS"); password != "" {
 		storageAccounts = accounts.New(cfg, password)
+	} else if len(cfg.Accounts) > 0 {
+		return errors.New("config lists accounts, but RCLONE_RC_PASS isn't set: see docs/setup.md")
+	}
+	var google *vault.GoogleClient // nil without an OAuth client
+	if id, secret := os.Getenv("GOOGLE_CLIENT_ID"), os.Getenv("GOOGLE_CLIENT_SECRET"); id != "" && secret != "" {
+		google = &vault.GoogleClient{ID: id, Secret: secret}
 	}
 	keeper := vault.New(vault.Config{
 		KeyChecks:   keyChecks,
@@ -365,6 +369,7 @@ func serve(cfg config.Config) error {
 		NewMirror:         newMirrorBackend,
 		Cache:             readCache,
 		Accounts:          storageAccounts,
+		Google:            google,
 		WriteKeyChecks: func(checks keys.KeyChecks) error {
 			if err := atomicfile.Write(cfg.KeyCheckAPath(), checks.A); err != nil {
 				return err

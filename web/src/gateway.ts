@@ -102,6 +102,8 @@ export interface Status {
   protected_room?: number;
   /** Versions, drive and Compartments, the repair pass last left less protected than their scheme (#362); absent until it has run. */
   less_protected?: number;
+  /** Whether a Google Drive account can be added from the browser (#431). */
+  add_google?: boolean;
 }
 
 export interface Account {

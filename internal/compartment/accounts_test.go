@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"obsignet/internal/content"
 	"obsignet/internal/drive"
 	"obsignet/internal/journal"
 	"obsignet/internal/keys"
@@ -41,10 +42,10 @@ func (accounts *accountsForTest) JournalStores(name string) map[string]storage.S
 	return map[string]storage.Store{"ja": accounts.store("ja", name), "jb": accounts.store("jb", name)}
 }
 
-func (accounts *accountsForTest) Stores(name string) map[string]storage.Store {
+func (accounts *accountsForTest) Stores(name string) content.AccountStores {
 	stores := accounts.JournalStores(name)
 	stores["p1"] = accounts.store("p1", name)
-	return stores
+	return content.Fixed(stores)
 }
 
 func (accounts *accountsForTest) JournalNames(context.Context) ([]string, error) {

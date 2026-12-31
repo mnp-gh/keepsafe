@@ -60,7 +60,7 @@ func (vault *Vault) SetSettings(ctx context.Context, request Request) ([]byte, e
 // where new files don't go to Storage Accounts, such as a Compartment left
 // on Telegram.
 func (vault *Vault) offered(session opened) []content.Scheme {
-	if session.files.Placement == nil {
+	if !session.files.Placing() {
 		return nil
 	}
 	offered := placement.Offered(len(session.files.Placement.Rooms()))

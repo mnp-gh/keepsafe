@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"obsignet/internal/content"
 	"obsignet/internal/index"
 	"obsignet/internal/journal"
 	"obsignet/internal/keys"
@@ -34,7 +35,7 @@ type Accounts interface {
 	// Accounts, by account ID.
 	JournalStores(name string) map[string]storage.Store
 	// Stores are the Stores called name on every started account.
-	Stores(name string) map[string]storage.Store
+	Stores(name string) content.AccountStores
 	// JournalNames are the names of the Stores on the Journal Accounts.
 	JournalNames(ctx context.Context) ([]string, error)
 }
