@@ -267,6 +267,9 @@ func (index *Index) applyEntries(change journal.Change, at time.Time, changed ma
 	if change.Kind == journal.Reseal {
 		return index.reseal(change.Version)
 	}
+	if change.Kind == journal.Replace {
+		return index.replace(change.Chunk)
+	}
 	if change.Kind == journal.Thumbnail {
 		return index.addThumbnail(change.Version)
 	}
@@ -383,6 +386,36 @@ func (index *Index) reseal(resealed *content.Version) error {
 	}
 	if !found {
 		return errors.New("no such Version")
+	}
+	return nil
+}
+
+// replace gives every Version with a Chunk of the same ID and size the new
+// one, kept anew by the repair pass (#362). Callers hold mu.
+func (index *Index) replace(with *content.Chunk) error {
+	if with == nil {
+		return errors.New("no Chunk")
+	}
+	found := false
+	for _, entry := range index.entries {
+		var versions []Version
+		for i, version := range entry.Versions {
+			at := slices.IndexFunc(version.Chunks, func(chunk content.Chunk) bool { return chunk.ID == with.ID && chunk.Size == with.Size })
+			if at < 0 {
+				continue
+			}
+			if versions == nil {
+				versions = slices.Clone(entry.Versions) // Fits' trial shares the arrays with the real Index
+			}
+			versions[i].Chunks = slices.Clone(version.Chunks)
+			versions[i].Chunks[at] = *with
+		}
+		if versions != nil {
+			entry.Versions, found = versions, true
+		}
+	}
+	if !found {
+		return errors.New("no such Chunk")
 	}
 	return nil
 }

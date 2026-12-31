@@ -25,10 +25,10 @@ func TestChoose(t *testing.T) {
 		sizes    []int64
 		accounts []Account
 		overflow bool
-		scheme   string // "whole", "4+2" or "N copies"
+		scheme   string // "4+2" or "N copies"
 		where    []string
 	}{
-		{"no accounts: whole on Telegram, as today", big, nil, true, "whole", []string{""}},
+		{"no accounts: one copy on Telegram", big, nil, true, "1 copies", []string{""}},
 		{"six accounts, most room first", big, rooms(5*GB, 9*GB, 7*GB, 6*GB, 8*GB, 4*GB, 1*GB), true, "4+2", []string{"b", "e", "c", "d", "a", "f"}},
 		{"five accounts: Telegram takes the last parity piece", big, rooms(5*GB, 5*GB, 5*GB, 5*GB, 5*GB), true, "4+2", []string{"a", "b", "c", "d", "e", ""}},
 		{"five accounts, no Telegram: one holds two", big, rooms(5*GB, 5*GB, 5*GB, 5*GB, 5*GB), false, "4+2", []string{"a", "b", "c", "d", "e", "a"}},
@@ -151,7 +151,7 @@ func TestOneCopy(t *testing.T) {
 			t.Errorf("%v: %+v, %v", sizes, plan, err)
 		}
 	}
-	if plan, err := Choose([]int64{1000}, nil, true, OneCopy); err != nil || plan.Scheme != nil || !slices.Equal(plan.Accounts, []string{Overflow}) {
+	if plan, err := Choose([]int64{1000}, nil, true, OneCopy); err != nil || plan.Scheme == nil || *plan.Scheme != OneCopy || !slices.Equal(plan.Accounts, []string{Overflow}) {
 		t.Errorf("no accounts: %+v, %v", plan, err)
 	}
 	if _, err := Choose([]int64{1000}, nil, false, OneCopy); !errors.Is(err, ErrNoRoom) {

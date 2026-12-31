@@ -469,3 +469,35 @@ func TestKeepIsAFoldersOwn(t *testing.T) {
 		t.Errorf("KeptAs e = %q", restored.KeptAs("e"))
 	}
 }
+
+// The repair pass's Replace gives every Version sharing a Chunk its new
+// places, and a Chunk no Version has is refused (#362).
+func TestReplaceAChunk(t *testing.T) {
+	built := New()
+	old := content.Chunk{ID: "c", Size: 10, Scheme: &content.Scheme{Copies: 1}, Places: []content.Place{{Account: "", Ref: "1"}}}
+	version := content.Version{ID: "v", Chunks: []content.Chunk{old}}
+	if err := built.Apply(journal.Record{Time: time.Now(), Changes: []journal.Change{
+		{Kind: journal.Create, Entry: "f", Name: "f"}, {Kind: journal.NewVersion, Entry: "f", Version: &version},
+		{Kind: journal.Create, Entry: "g", Name: "g"}, {Kind: journal.NewVersion, Entry: "g", Version: &version},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	moved := old
+	moved.Places = []content.Place{{Account: "a", Ref: "2"}}
+	if _, err := built.Fits(journal.Change{Kind: journal.Replace, Chunk: &content.Chunk{ID: "other", Size: 10}}); err == nil {
+		t.Error("replaced a Chunk no Version has")
+	}
+	trial, err := built.Fits(journal.Change{Kind: journal.Replace, Chunk: &moved})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry, _ := built.Entry("f"); entry.Versions[0].Chunks[0].Places[0].Account != "" {
+		t.Error("Fits changed the Index")
+	}
+	built.Apply(journal.Record{Time: time.Now(), Changes: trial})
+	for _, id := range []journal.EntryID{"f", "g"} {
+		if entry, _ := built.Entry(id); entry.Versions[0].Chunks[0].Places[0].Account != "a" {
+			t.Errorf("%s: %+v", id, entry.Versions[0].Chunks[0])
+		}
+	}
+}

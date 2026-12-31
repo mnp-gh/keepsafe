@@ -74,6 +74,10 @@ type Vault struct {
 	accountsRunner  *accounts.Runner                      // nil with no Storage Accounts
 	cache           *cache.Cache                          // nil for none
 	now             func() time.Time
+	// repairSettle is how long the repair pass waits after the drive
+	// opens, or an account's state changes, before it runs (#362): long
+	// enough for the rest to have started too.
+	repairSettle time.Duration
 
 	mu        sync.Mutex
 	key       *guard.Secret  // the Master Key, nil while Locked
@@ -94,7 +98,10 @@ type Vault struct {
 	building   Progress       // how far "rebuilding" has got (#315)
 	mirror     string         // "off", "disconnected", "connecting", "up to date", "N behind" or an error
 	accounts   *accounts.Open // the Storage Accounts, while the drive is open
-	resealing  string         // the re-seal into format 2 (#266): "" until it starts, what is left, or "done"
+	// lessProtected is, by space ("" for the drive), how many Versions the
+	// repair pass last left less protected than their scheme (#362).
+	lessProtected map[string]int
+	resealing     string // the re-seal into format 2 (#266): "" until it starts, what is left, or "done"
 
 	period       context.Context      // this Unlocked period, nil while Locked
 	sharing      storage.Sharing      // nil while Locked, or if the Storage Backend can't share
@@ -168,6 +175,7 @@ func New(config Config) *Vault {
 		cache:           config.Cache,
 		accountsRunner:  config.Accounts,
 		now:             time.Now,
+		repairSettle:    time.Minute,
 		failures:        map[string]*failure{},
 		connection:      "disconnected",
 		index:           "not loaded",
@@ -201,6 +209,10 @@ type Status struct {
 	// ProtectedRoom how much more can be Stored coded over them.
 	Accounts      []accounts.State
 	ProtectedRoom int64
+	// LessProtected is how many Versions, drive and Compartments, the
+	// repair pass last left less protected than their scheme (#362); nil
+	// until it has run.
+	LessProtected *int
 }
 
 // Progress is the step rebuilding the Index is on: "snapshot", "journal",
@@ -224,6 +236,13 @@ func (vault *Vault) Status() Status {
 			scheme = vault.files.Scheme()
 		}
 		status.Accounts, status.ProtectedRoom = vault.accounts.States(), vault.accounts.ProtectedRoom(scheme)
+	}
+	if len(vault.lessProtected) > 0 {
+		total := 0
+		for _, count := range vault.lessProtected {
+			total += count
+		}
+		status.LessProtected = &total
 	}
 	add := func(space *files.Files) {
 		status.Stuck += space.Stuck()
@@ -440,6 +459,7 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	withStaging.Source = vault.source
 	if open != nil {
 		withStaging.Placement = open
+		go vault.keepRepaired(ctx, "", withStaging, open.Changed)
 	}
 	vault.setDrive(ctx, state, opened, withStaging, uploads)
 	go vault.tidyDaily(ctx, opened)
@@ -487,6 +507,7 @@ func (vault *Vault) openSpace(ctx context.Context, opened *compartment.Compartme
 	vault.mu.Lock()
 	if opened.OnAccounts() && vault.accounts != nil {
 		each.files.Placement = vault.accounts // shares the drive's view of the room left
+		go vault.keepRepaired(ctx, opened.ID, each.files, vault.accounts.Changed)
 	}
 	vault.mu.Unlock()
 	go vault.tidyDaily(ctx, opened.Drive)
@@ -595,6 +616,52 @@ func (vault *Vault) tidyDaily(ctx context.Context, opened *drive.Drive) {
 		case <-time.After(tidyInterval):
 		}
 	}
+}
+
+// repairEvery is how often the repair pass runs (#362), besides after an
+// account's state changes.
+const repairEvery = 24 * time.Hour
+
+// keepRepaired runs the repair pass over one space's Versions soon after
+// it opens, as the accounts start, then daily and soon after an account's
+// state changes, until this Unlocked period, or the space, ends.
+func (vault *Vault) keepRepaired(ctx context.Context, space string, kept *files.Files, changed func() <-chan struct{}) {
+	defer vault.setLessProtected(space, nil)
+	wait := time.After(vault.repairSettle)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-wait:
+		}
+		count, err := kept.Repair(ctx)
+		if err != nil && ctx.Err() == nil {
+			log.Printf("Repair: %v", err)
+		} else if err == nil {
+			vault.setLessProtected(space, &count)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-changed():
+			wait = time.After(vault.repairSettle)
+		case <-time.After(repairEvery):
+			wait = time.After(0)
+		}
+	}
+}
+
+func (vault *Vault) setLessProtected(space string, count *int) {
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	if count == nil {
+		delete(vault.lessProtected, space)
+		return
+	}
+	if vault.lessProtected == nil {
+		vault.lessProtected = map[string]int{}
+	}
+	vault.lessProtected[space] = *count
 }
 
 // keepMirror connects to the Mirror and reconciles it with the drive

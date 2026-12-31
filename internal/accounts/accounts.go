@@ -81,8 +81,9 @@ type Open struct {
 	pool    Pool                 // nil when none could start
 	started []config.Account
 
-	mu     sync.Mutex
-	states map[string]State
+	mu      sync.Mutex
+	states  map[string]State
+	changed chan struct{} // closed, and replaced, when an account's state changes
 }
 
 // Start opens each account's secrets and gives the sidecar those it can.
@@ -127,9 +128,27 @@ func (runner *Runner) Start(ctx context.Context, key keys.MasterKeys) *Open {
 func (open *Open) set(id string, change func(*State)) {
 	open.mu.Lock()
 	defer open.mu.Unlock()
-	state := open.states[id]
+	before := open.states[id]
+	state := before
 	change(&state)
 	open.states[id] = state
+	if state.State != before.State || (state.Room > 0) != (before.Room > 0) {
+		if open.changed != nil {
+			close(open.changed)
+		}
+		open.changed = make(chan struct{})
+	}
+}
+
+// Changed is closed the next time an account's state changes: it starts,
+// fails, comes back, fills up or has room again.
+func (open *Open) Changed() <-chan struct{} {
+	open.mu.Lock()
+	defer open.mu.Unlock()
+	if open.changed == nil {
+		open.changed = make(chan struct{})
+	}
+	return open.changed
 }
 
 // Stores are the started accounts' Stores called name, such as the drive's
@@ -251,6 +270,11 @@ func (open *Open) Rooms() []placement.Account {
 		}
 	}
 	return rooms
+}
+
+// Listed says whether account is in the config, started or not.
+func (open *Open) Listed(account string) bool {
+	return slices.ContainsFunc(open.runner.Listed, func(listed config.Account) bool { return listed.ID == account })
 }
 
 // Use counts bytes about to be put on an account against its room, so

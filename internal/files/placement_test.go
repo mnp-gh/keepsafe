@@ -15,9 +15,12 @@ import (
 )
 
 type fakePlacement struct {
-	rooms []placement.Account
-	used  map[string]int64
+	rooms    []placement.Account
+	used     map[string]int64
+	delisted map[string]bool
 }
+
+func (p *fakePlacement) Listed(account string) bool { return !p.delisted[account] }
 
 func (p *fakePlacement) Rooms() []placement.Account { return p.rooms }
 func (p *fakePlacement) Use(account string, bytes int64) {
