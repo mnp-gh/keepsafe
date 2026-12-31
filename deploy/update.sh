@@ -6,9 +6,7 @@
 set -u
 
 IMAGE=ghcr.io/mnp-gh/obsignet
-# The repo was mnp-gh/keepsafe until #185; images built just before the
-# rename carry that name, so both are accepted for now.
-IDENTITY='^https://github[.]com/mnp-gh/(obsignet|keepsafe)/[.]github/workflows/release[.]yml@refs/heads/main$'
+IDENTITY=https://github.com/mnp-gh/obsignet/.github/workflows/release.yml@refs/heads/main
 ISSUER=https://token.actions.githubusercontent.com
 SERVICE=obsignet
 COSIGN=ghcr.io/sigstore/cosign/cosign:v3.1.6@sha256:7d08ec40d6f6fd9ced81a498c367ee6d4dd90d73218f58a791f78661bdbef769
@@ -34,7 +32,7 @@ previous=$(cat image.env 2>/dev/null)
 [ "$(cat failed.env 2>/dev/null)" = "$pinned" ] && exit 0
 
 out=$(docker run --rm "$COSIGN" verify-attestation --type slsaprovenance1 \
-	--certificate-identity-regexp "$IDENTITY" --certificate-oidc-issuer "$ISSUER" \
+	--certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" \
 	"$IMAGE@$digest" 2>&1 >/dev/null) || fail "$IMAGE@$digest failed verification: $out"
 
 echo "$pinned" >image.env

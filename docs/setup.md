@@ -297,7 +297,7 @@ Turn on 2FA for the Storage Account before `login`, or soon after: sharing a Com
 
 ### Moving from a keepsafe deploy
 
-Deploys made before #185 run as `keepsafe`, with the volume `keepsafe-data`. Once, put this repo's `deploy/compose.yml`, `update.sh` and `cutover.sh` in a new directory on the VM and run `./cutover.sh /path/to/old/keepsafe/dir`. It stops the old Gateway and sidecar, copies `keepsafe-data` into `obsignet-data` and checks the copy, takes the old `.env`, and starts the new Gateway through `update.sh`. If that fails it prints how to start the old one again. Then point your crontab at the new `update.sh`, point the tunnel at `http://obsignet:8080`, and Unlock. Remove `keepsafe-data` once you are happy. Fingerprints and passkeys are unchanged.
+Deploys made before #185 run as `keepsafe`, with the volume `keepsafe-data`. Once, put this repo's `deploy/compose.yml`, `update.sh` and `cutover.sh` in a new directory on the VM and run `./cutover.sh /path/to/old/keepsafe/dir`. It stops the old Gateway and sidecar, copies `keepsafe-data` into `obsignet-data` and checks the copy, takes the old `.env` (adding `RCLONE_RC_PASS` if it has none), and starts the new Gateway through `update.sh`. If that fails it prints how to start the old one again. Then point your crontab at the new `update.sh`, point the tunnel at `http://obsignet:8080`, and Unlock. Remove `keepsafe-data` once you are happy. Fingerprints are unchanged. On a new hostname, each browser asks once to confirm them, and Passkey Unlock must be set up again, since a passkey belongs to its hostname.
 
 ### Updates
 
