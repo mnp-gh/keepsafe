@@ -134,7 +134,7 @@ func withTwoAccounts(t *testing.T, v *testVault) (unlock func()) {
 		eventually(t, "rooms read", func() bool {
 			v.mu.Lock()
 			defer v.mu.Unlock()
-			return v.accounts != nil && len(v.accounts.Rooms()) == 2
+			return v.accounts != nil && len(v.accounts.Rooms()) == len(v.accountsRunner.Listed)
 		})
 	}
 }
@@ -259,5 +259,44 @@ func TestTheRepairPassRunsOnceAccountsStart(t *testing.T) {
 	eventually(t, "a pass", func() bool { return v.Status().LessProtected != nil })
 	if got := *v.Status().LessProtected; got != 0 {
 		t.Errorf("%d less protected on an empty drive", got)
+	}
+}
+
+// The Owner removes an ordinary account for good from the drive; a Journal
+// Account is refused until a third is marked journal (#363).
+func TestRemovingAnAccount(t *testing.T) {
+	v := newVault(t)
+	unlock := withTwoAccounts(t, v)
+	runner := v.accountsRunner
+	runner.Listed = append(runner.Listed, config.Account{ID: "plain", Type: "koofr", Secrets: []string{"password"}})
+	if err := runner.Secrets.Login("plain", []string{"password"}, v.master.BackendKeys(rclone.BackendName("plain")), io.Discard, func() (string, error) { return "p", nil }); err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+	b := v.browser(t)
+	remove := func(account string) error {
+		return b.call(t, "POST", "/accounts/"+account+"/remove", nil, func(r Request) ([]byte, error) { return v.RemoveAccount(t.Context(), r, account) }, nil)
+	}
+	if err := remove("ja"); !errors.Is(err, ErrJournalAccount) {
+		t.Errorf("a Journal Account: %v", err)
+	}
+	if err := remove("nowhere"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an unknown account: %v", err)
+	}
+	if err := remove("plain"); err != nil {
+		t.Fatal(err)
+	}
+	if err := remove("plain"); err != nil {
+		t.Errorf("removing it again: %v", err)
+	}
+	states := v.Status().Accounts
+	if !states[2].Removed || states[0].Removed {
+		t.Errorf("states %+v", states)
+	}
+	v.mu.Lock()
+	rooms, removed := v.accounts.Rooms(), v.files.Removed()
+	v.mu.Unlock()
+	if len(rooms) != 2 || !slices.Equal(removed, []string{"plain"}) {
+		t.Errorf("rooms %+v, removed %v", rooms, removed)
 	}
 }

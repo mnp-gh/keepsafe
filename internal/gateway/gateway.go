@@ -263,6 +263,9 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 			var listed []map[string]any
 			for _, account := range status.Accounts {
 				each := map[string]any{"id": account.ID, "journal": account.Journal, "room": account.Room, "state": account.State}
+				if account.Removed {
+					each["removed"] = true
+				}
 				if account.Draining {
 					each["draining"] = true
 					if status.Held != nil {

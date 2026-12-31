@@ -1,12 +1,12 @@
 // The More tab: the Gateway's state, the File Passwords set this session, the
 // pinned fingerprints, Log out and, for the Owner, Lock.
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { schemeName, status, survives, type Account, type Scheme, type Session } from "./gateway";
 import { KeptPasswords, type Kept } from "./Password";
-import { ProtectionSheet, useAsking, useProtection } from "./Shared";
+import { Barred, ProtectionSheet, useAsking, useProtection } from "./Shared";
 import { pinned } from "./pins";
-import { Confirm, Fingerprint, explain, useNotice } from "./ui";
+import { Confirm, Fingerprint, Sheet, explain, useNotice } from "./ui";
 import { PasskeySection } from "./PasskeyUnlock";
 import { PhraseBSection } from "./PhraseB";
 
@@ -130,6 +130,16 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
 function AccountsSection({ session, accounts, protectedRoom, lessProtected }: { session: Session; accounts: Account[]; protectedRoom: number; lessProtected?: number }) {
   const { data } = useProtection(session.in(), "drive");
   const [choosing, setChoosing] = useState(false);
+  const [removing, setRemoving] = useState<"list" | Account | null>(null);
+  const client = useQueryClient();
+  const notice = useNotice();
+  const live = accounts.filter((account) => !account.removed);
+  const remove = (account: Account) =>
+    session
+      .in()
+      .call("POST", `/accounts/${account.id}/remove`)
+      .then(() => notice({ text: `${account.id} removed` }), (err) => notice({ text: explain(err) }))
+      .finally(() => client.invalidateQueries({ queryKey: ["status"] }));
   const scheme: Scheme = data?.scheme ?? { data: 4, parity: 2 };
   return (
     <>
@@ -161,7 +171,9 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected }: { 
           <div key={account.id} className="facts-row">
             <dt>{account.id}</dt>
             <dd>
-              {account.draining && account.state === "ok" ? (
+              {account.removed ? (
+                <span className="quiet">Removed</span>
+              ) : account.draining && account.state === "ok" ? (
                 <>
                   Draining
                   {account.left !== undefined && <span className="quiet"> · {account.left === 0 ? "empty" : `${size(account.left)} left`}</span>}
@@ -174,12 +186,47 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected }: { 
           </div>
         ))}
       </dl>
-      {data && data.offered.length > 1 && (
-        <div className="stack">
+      <div className="stack">
+        {data && data.offered.length > 1 && (
           <button className="button wide" onClick={() => setChoosing(true)}>
             Change protection
           </button>
-        </div>
+        )}
+        {live.length > 0 && (
+          <button className="button wide" onClick={() => setRemoving("list")}>
+            Remove an account
+          </button>
+        )}
+      </div>
+      {removing === "list" && (
+        <Sheet title="Remove an account" onClose={() => setRemoving(null)}>
+          <p className="sheet-body">Keepsafe stops using it for good. To lose nothing, mark it draining in config.json first and wait until it's empty.</p>
+          <div className="sheet-list">
+            {live.map((account) =>
+              account.journal ? (
+                <Barred key={account.id} label={account.id} reason="Holds the Journal. Mark a third account journal in config.json first." danger />
+              ) : (
+                <button key={account.id} className="sheet-item danger" onClick={() => setRemoving(account)}>
+                  {account.id}
+                </button>
+              ),
+            )}
+          </div>
+        </Sheet>
+      )}
+      {removing && removing !== "list" && (
+        <Confirm
+          title={`Remove ${removing.id}?`}
+          body={
+            removing.draining && removing.left === 0
+              ? "Nothing of yours is left on it. Keepsafe stops using it and deletes nothing there; close the account whenever you like."
+              : "What it holds is rebuilt on the other accounts from their pieces, and files kept as one copy there are lost. Keepsafe deletes nothing on it."
+          }
+          action="Remove"
+          danger
+          onConfirm={() => remove(removing)}
+          onClose={() => setRemoving(null)}
+        />
       )}
       {choosing && <ProtectionSheet session={session.in()} spaceKey="drive" title="Protection for the drive" onClose={() => setChoosing(false)} />}
     </>
