@@ -7,14 +7,14 @@ import (
 	"io/fs"
 	"time"
 
-	"keepsafe/internal/cache"
-	"keepsafe/internal/content"
-	"keepsafe/internal/files"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/seal"
-	"keepsafe/internal/session"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/transport"
+	"obsignet/internal/cache"
+	"obsignet/internal/content"
+	"obsignet/internal/files"
+	"obsignet/internal/journal"
+	"obsignet/internal/seal"
+	"obsignet/internal/session"
+	"obsignet/internal/storage"
+	"obsignet/internal/transport"
 )
 
 // MaxDownload is the most plaintext one download holds; the browser asks

@@ -5,9 +5,9 @@ import (
 	"slices"
 	"testing"
 
-	"keepsafe/internal/journal"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/transport"
+	"obsignet/internal/journal"
+	"obsignet/internal/storage"
+	"obsignet/internal/transport"
 )
 
 // thumbnail asks for a Version's thumbnail and opens it as the browser does.

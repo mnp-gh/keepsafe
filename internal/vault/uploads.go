@@ -7,14 +7,14 @@ import (
 	"io"
 	"strings"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/files"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/name"
-	"keepsafe/internal/session"
-	"keepsafe/internal/staging"
-	"keepsafe/internal/transport"
-	"keepsafe/internal/upload"
+	"obsignet/internal/content"
+	"obsignet/internal/files"
+	"obsignet/internal/journal"
+	"obsignet/internal/name"
+	"obsignet/internal/session"
+	"obsignet/internal/staging"
+	"obsignet/internal/transport"
+	"obsignet/internal/upload"
 )
 
 var (

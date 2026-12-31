@@ -7,8 +7,8 @@ import (
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 
-	"keepsafe/internal/index"
-	"keepsafe/internal/journal"
+	"obsignet/internal/index"
+	"obsignet/internal/journal"
 )
 
 // Cursor is where a page of a listing ends: its last Entry. The Gateway

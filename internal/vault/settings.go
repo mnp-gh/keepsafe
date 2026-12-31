@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/placement"
+	"obsignet/internal/content"
+	"obsignet/internal/journal"
+	"obsignet/internal/placement"
 )
 
 // settingsBody is a space's settings, as read and as set. Setting leaves

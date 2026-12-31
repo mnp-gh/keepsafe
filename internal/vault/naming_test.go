@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/journal"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/storage"
+	"obsignet/internal/journal"
+	"obsignet/internal/keys"
+	"obsignet/internal/storage"
 )
 
 func TestBadNamesAreRefused(t *testing.T) {

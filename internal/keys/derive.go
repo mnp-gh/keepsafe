@@ -8,13 +8,14 @@ import (
 
 	"golang.org/x/crypto/chacha20poly1305"
 
-	"keepsafe/internal/seal"
+	"obsignet/internal/seal"
 )
 
 // Each purpose's keys on a two-root drive: its label with "/aes" under A for
 // the AES-256-GCM layer, and with "/xchacha" under B for the XChaCha20-Poly1305
 // layer. V1, today's derivation from A, opens what was sealed before (#246).
 const (
+	// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 	journalKeyLabelV2     = "keepsafe/v2/journal"
 	wrapKeyLabelV2        = "keepsafe/v2/data-key-wrap"
 	backendKeyLabelV2     = "keepsafe/v2/backend/"

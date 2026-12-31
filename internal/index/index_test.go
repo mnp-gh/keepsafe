@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/journal"
+	"obsignet/internal/content"
+	"obsignet/internal/journal"
 )
 
 func TestApply(t *testing.T) {
@@ -404,7 +404,7 @@ func TestAThumbnailReachesEveryVersionSharingChunks(t *testing.T) {
 	}
 }
 
-// Relocate makes every object whole at its new ref, as `keepsafe restore`
+// Relocate makes every object whole at its new ref, as `obsignet restore`
 // copies them back from the Mirror whole, Places or not (#356).
 func TestRelocateMakesChunksWhole(t *testing.T) {
 	index := New()

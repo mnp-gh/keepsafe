@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"keepsafe/internal/guard"
-	"keepsafe/internal/transport"
+	"obsignet/internal/guard"
+	"obsignet/internal/transport"
 )
 
 const (

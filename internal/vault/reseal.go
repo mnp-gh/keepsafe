@@ -6,10 +6,10 @@ import (
 	"log"
 	"time"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/drive"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/keys"
+	"obsignet/internal/content"
+	"obsignet/internal/drive"
+	"obsignet/internal/journal"
+	"obsignet/internal/keys"
 )
 
 const (

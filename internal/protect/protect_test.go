@@ -7,7 +7,7 @@ import (
 
 	"golang.org/x/crypto/argon2"
 
-	"keepsafe/internal/seal"
+	"obsignet/internal/seal"
 )
 
 func TestProtectedRoundTrip(t *testing.T) {

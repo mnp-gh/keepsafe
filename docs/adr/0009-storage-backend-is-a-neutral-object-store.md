@@ -12,7 +12,7 @@ We chose this so that no third-party service is built into the core: swapping Te
 - After a new Snapshot, the records the previous Snapshot covers, and older Snapshots, are deleted by name.
 - A Chunk in a Journal Record stores its Chunk ID (also its object name, and its key in the Mirror) and the backend's `ref`, instead of a Telegram message ID.
 - Each backend seals the credentials it keeps on disk under its own key, HKDF(Master Key, `keepsafe/v1/backend/<name>`), replacing the Telegram session key of [ADR-0005](./0005-telegram-session-sealed-under-master-key.md).
-- `config.json` names the backend by a section of its own, `"storage": {"telegram": {...}}`, which only that adapter reads. A backend that needs a one-time login at a terminal implements `storage.Interactive`, which `keepsafe login` runs.
+- `config.json` names the backend by a section of its own, `"storage": {"telegram": {...}}`, which only that adapter reads. A backend that needs a one-time login at a terminal implements `storage.Interactive`, which `obsignet login` runs.
 
 ## What this does not change
 

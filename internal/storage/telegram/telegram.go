@@ -12,8 +12,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"keepsafe/internal/seal"
 	"net"
+	"obsignet/internal/seal"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -25,11 +25,11 @@ import (
 	"github.com/gotd/td/tg"
 	"golang.org/x/net/proxy"
 
-	"keepsafe/internal/storage"
+	"obsignet/internal/storage"
 )
 
-// ErrNotLoggedIn means `keepsafe login` has not been run for this drive.
-var ErrNotLoggedIn = errors.New("telegram: Storage Account not logged in; run `keepsafe login`")
+// ErrNotLoggedIn means `obsignet login` has not been run for this drive.
+var ErrNotLoggedIn = errors.New("telegram: Storage Account not logged in; run `obsignet login`")
 
 // Config is the "telegram" section of the Gateway's storage config.
 type Config struct {

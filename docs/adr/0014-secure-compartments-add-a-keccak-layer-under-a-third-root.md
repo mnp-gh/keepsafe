@@ -14,7 +14,7 @@
 - **Master Key C.** 512 random bits, shown as **Recovery Phrase C**: two standard 24-word BIP-39 phrases, C1 then C2, each with its own checksum, so a typo is reported in its half.
   - C roots every Keccak layer and nothing else. No AES or ChaCha key comes from C, and no Keccak key from A or B.
   - C's tree uses SHA-3 only, so a break of SHA-256 doesn't reach it either.
-  - It is made with the drive's first secure Compartment, in the web app or by `keepsafe key-c`. It is shown once, three random words are typed back as for phrase B, and the Gateway keeps only `key-check-c`, sealed by the Keccak layer alone.
+  - It is made with the drive's first secure Compartment, in the web app or by `obsignet key-c`. It is shown once, three random words are typed back as for phrase B, and the Gateway keeps only `key-check-c`, sealed by the Keccak layer alone.
 - **Opening.** Phrases A and B Unlock the drive as before. Secure Compartments stay closed, listed to the Owner as a count with no names, until phrase C is typed. They close again on Close or at Lock.
   - C is held in guarded memory only while they are open.
   - C is never in a Passkey Unlock record: it is always typed.

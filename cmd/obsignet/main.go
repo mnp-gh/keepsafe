@@ -1,15 +1,15 @@
-// Command keepsafe runs the Keepsafe Gateway.
+// Command obsignet runs the Obsignet Gateway.
 //
-//	keepsafe init  <config.json>
-//	keepsafe serve <config.json>
-//	keepsafe login <config.json>
-//	keepsafe login mirror <config.json>
-//	keepsafe restore <config.json>
-//	keepsafe unlock <config.json>
-//	keepsafe lock  <config.json>
-//	keepsafe fingerprint <config.json>
-//	keepsafe unlock-key rotate <config.json>
-//	keepsafe health <config.json>
+//	obsignet init  <config.json>
+//	obsignet serve <config.json>
+//	obsignet login <config.json>
+//	obsignet login mirror <config.json>
+//	obsignet restore <config.json>
+//	obsignet unlock <config.json>
+//	obsignet lock  <config.json>
+//	obsignet fingerprint <config.json>
+//	obsignet unlock-key rotate <config.json>
+//	obsignet health <config.json>
 package main
 
 import (
@@ -32,43 +32,43 @@ import (
 
 	"golang.org/x/term"
 
-	"keepsafe/internal/accounts"
-	"keepsafe/internal/atomicfile"
-	"keepsafe/internal/auth"
-	"keepsafe/internal/auth/cloudflare"
-	"keepsafe/internal/auth/local"
-	"keepsafe/internal/cache"
-	"keepsafe/internal/config"
-	"keepsafe/internal/gateway"
-	"keepsafe/internal/guard"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/mirror"
-	"keepsafe/internal/staging"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/r2"
-	"keepsafe/internal/storage/rclone"
-	"keepsafe/internal/storage/telegram"
-	"keepsafe/internal/transport"
-	"keepsafe/internal/vault"
-	"keepsafe/web"
+	"obsignet/internal/accounts"
+	"obsignet/internal/atomicfile"
+	"obsignet/internal/auth"
+	"obsignet/internal/auth/cloudflare"
+	"obsignet/internal/auth/local"
+	"obsignet/internal/cache"
+	"obsignet/internal/config"
+	"obsignet/internal/gateway"
+	"obsignet/internal/guard"
+	"obsignet/internal/keys"
+	"obsignet/internal/mirror"
+	"obsignet/internal/staging"
+	"obsignet/internal/storage"
+	"obsignet/internal/storage/r2"
+	"obsignet/internal/storage/rclone"
+	"obsignet/internal/storage/telegram"
+	"obsignet/internal/transport"
+	"obsignet/internal/vault"
+	"obsignet/web"
 )
 
 const usage = `usage:
-  keepsafe init  <config.json>
-  keepsafe serve <config.json>
-  keepsafe login <config.json>
-  keepsafe login mirror <config.json>
-  keepsafe login account <id> <config.json>
-  keepsafe restore <config.json>
-  keepsafe unlock <config.json>
-  keepsafe lock  <config.json>
-  keepsafe migrate <config.json>
-  keepsafe key-c <config.json>
-  keepsafe open-secure <config.json>
-  keepsafe close-secure <config.json>
-  keepsafe fingerprint <config.json>
-  keepsafe unlock-key rotate <config.json>
-  keepsafe health <config.json>`
+  obsignet init  <config.json>
+  obsignet serve <config.json>
+  obsignet login <config.json>
+  obsignet login mirror <config.json>
+  obsignet login account <id> <config.json>
+  obsignet restore <config.json>
+  obsignet unlock <config.json>
+  obsignet lock  <config.json>
+  obsignet migrate <config.json>
+  obsignet key-c <config.json>
+  obsignet open-secure <config.json>
+  obsignet close-secure <config.json>
+  obsignet fingerprint <config.json>
+  obsignet unlock-key rotate <config.json>
+  obsignet health <config.json>`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -181,7 +181,7 @@ func initDrive(cfg config.Config) error {
 		}
 		transportPairs = append(transportPairs, pair)
 	}
-	fmt.Printf("Gateway fingerprints (check both when a browser first connects; `keepsafe fingerprint` shows them again):\n\n")
+	fmt.Printf("Gateway fingerprints (check both when a browser first connects; `obsignet fingerprint` shows them again):\n\n")
 	fmt.Printf("Unlock Keys:    %s\nTransport keys: %s\n\n", keys.Fingerprint(transport.PublicKeys(unlockKeys)), keys.Fingerprint(transport.PublicKeys(transportPairs)))
 	return nil
 }
@@ -200,7 +200,7 @@ func writeNew(path string, data []byte) error {
 }
 
 // readKeyChecks reads whichever key checks the drive has; none before
-// `keepsafe init`.
+// `obsignet init`.
 func readKeyChecks(cfg config.Config) (keys.KeyChecks, error) {
 	var checks keys.KeyChecks
 	for _, each := range []struct {
@@ -253,7 +253,7 @@ func readUnlockKeys(cfg config.Config) ([]hpke.PrivateKey, error) {
 }
 
 // twoRootKeys makes a two-root drive's transport key pairs and Unlock Key B
-// if they are missing, as at `keepsafe init` or the first Unlock after phrase
+// if they are missing, as at `obsignet init` or the first Unlock after phrase
 // B was added, and returns the pairs' seeds, A's then B's (#247).
 func twoRootKeys(cfg config.Config, roots keys.MasterKeys) ([]byte, error) {
 	if _, err := os.Stat(cfg.UnlockKeyBPath()); errors.Is(err, os.ErrNotExist) {
@@ -285,7 +285,7 @@ func twoRootKeys(cfg config.Config, roots keys.MasterKeys) ([]byte, error) {
 // the new ones at once, and every browser must re-pin them (ADR-0008).
 func rotateUnlockKey(cfg config.Config) error {
 	if checks, err := readKeyChecks(cfg); err != nil || checks.Empty() {
-		return errors.Join(errors.New("run `keepsafe init` first"), err)
+		return errors.Join(errors.New("run `obsignet init` first"), err)
 	}
 	previous, err := readUnlockKeys(cfg)
 	if err != nil {
@@ -387,7 +387,7 @@ func serve(cfg config.Config) error {
 		return err
 	}
 	go func() {
-		// Serve only returns on failure; then `keepsafe unlock` and `lock` stop working.
+		// Serve only returns on failure; then `obsignet unlock` and `lock` stop working.
 		log.Printf("control socket: %v", http.Serve(control, gateway.ControlHandler(keeper)))
 	}()
 
@@ -531,7 +531,7 @@ func readSecret() ([]byte, error) {
 func askRecoveryPhrase(cfg config.Config) (keys.MasterKeys, error) {
 	checks, err := readKeyChecks(cfg)
 	if err != nil || checks.Empty() {
-		return keys.MasterKeys{}, errors.Join(errors.New("run `keepsafe init` first"), err)
+		return keys.MasterKeys{}, errors.Join(errors.New("run `obsignet init` first"), err)
 	}
 	phrases, err := typePhrases(checks.Phrases())
 	if err != nil {
@@ -572,7 +572,7 @@ func typeSecrets(names ...string) ([]byte, error) {
 }
 
 // restore moves the drive from the Mirror into the Storage Backend, a new
-// Storage Account logged in with `keepsafe login` (ADR-0011). Run it with
+// Storage Account logged in with `obsignet login` (ADR-0011). Run it with
 // the Gateway stopped.
 func restore(cfg config.Config) error {
 	newBackend, err := newStorage(cfg)
@@ -759,7 +759,7 @@ func keyC(cfg config.Config) error {
 		words[position+1] = word
 	}
 	body, _ := json.Marshal(words)
-	return post(cfg, "/key-c/confirm", body, "Phrase C added. The secure Compartments are open until the drive Locks or you run `keepsafe close-secure`.")
+	return post(cfg, "/key-c/confirm", body, "Phrase C added. The secure Compartments are open until the drive Locks or you run `obsignet close-secure`.")
 }
 
 // openSecure opens the secure Compartments with phrase C, typed hidden on
@@ -809,7 +809,7 @@ func readLine() (string, error) {
 func fingerprint(cfg config.Config) error {
 	unlockKeys, err := readUnlockKeys(cfg)
 	if err != nil {
-		return fmt.Errorf("run `keepsafe init` first: %w", err)
+		return fmt.Errorf("run `obsignet init` first: %w", err)
 	}
 	fmt.Printf("Unlock Key:    %s\n", keys.Fingerprint(transport.PublicKeys(unlockKeys)))
 	transportKeys, err := runningTransportKey(cfg)

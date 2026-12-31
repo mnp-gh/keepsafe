@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/storagetest"
-	"keepsafe/internal/transport"
+	"obsignet/internal/content"
+	"obsignet/internal/journal"
+	"obsignet/internal/keys"
+	"obsignet/internal/storage"
+	"obsignet/internal/storage/storagetest"
+	"obsignet/internal/transport"
 )
 
 // uploadInto uploads text as a new file in Compartment id's root.

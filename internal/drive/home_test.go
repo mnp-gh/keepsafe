@@ -4,10 +4,10 @@ import (
 	"errors"
 	"testing"
 
-	"keepsafe/internal/journal"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/storagetest"
+	"obsignet/internal/journal"
+	"obsignet/internal/keys"
+	"obsignet/internal/storage"
+	"obsignet/internal/storage/storagetest"
 )
 
 func TestJournalHomeMovesTheJournalOnce(t *testing.T) {

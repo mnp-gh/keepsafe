@@ -10,7 +10,7 @@ import (
 
 	"github.com/gotd/td/session"
 
-	"keepsafe/internal/keys"
+	"obsignet/internal/keys"
 )
 
 func TestSealedSession(t *testing.T) {

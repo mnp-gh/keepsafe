@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/storagetest"
+	"obsignet/internal/content"
+	"obsignet/internal/journal"
+	"obsignet/internal/keys"
+	"obsignet/internal/storage"
+	"obsignet/internal/storage/storagetest"
 )
 
 // mirrored lists the names in one of the Mirror's Stores.
@@ -104,7 +104,7 @@ func TestAMirrorAheadOfTheDriveIsLeftAlone(t *testing.T) {
 	}
 	<-fake.connected
 
-	eventually(t, "the Mirror to report it is ahead", func() bool { return strings.Contains(v.Status().Mirror, "keepsafe restore") })
+	eventually(t, "the Mirror to report it is ahead", func() bool { return strings.Contains(v.Status().Mirror, "obsignet restore") })
 	if got := mirrored(t, toContent); !slices.Equal(got, []string{"chunk"}) {
 		t.Errorf("Mirror's Content Store now holds %v", got)
 	}

@@ -14,18 +14,19 @@ import (
 	"crypto/sha256"
 	"errors"
 
-	"keepsafe/internal/keys"
-	"keepsafe/internal/seal"
+	"obsignet/internal/keys"
+	"obsignet/internal/seal"
 )
 
 const (
+	// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 	aesLabel     = "keepsafe/v2/passkey-unlock/aes"
 	xChaChaLabel = "keepsafe/v2/passkey-unlock/xchacha"
 	// UserIDSize is the passkey user ID's length; WebAuthn allows up to 64.
 	UserIDSize = 32
 )
 
-// ErrUserID means the user ID isn't one Keepsafe made.
+// ErrUserID means the user ID isn't one Obsignet made.
 var ErrUserID = errors.New("passkey: the user ID is not 32 bytes")
 
 // Seal seals phrases under the passkey's user ID and, if it gave one, PRF

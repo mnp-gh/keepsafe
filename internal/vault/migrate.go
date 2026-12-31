@@ -4,8 +4,8 @@ import (
 	"errors"
 	"strings"
 
-	"keepsafe/internal/guard"
-	"keepsafe/internal/keys"
+	"obsignet/internal/guard"
+	"obsignet/internal/keys"
 )
 
 // confirmWords is how many words of phrase B the Owner types back before it
@@ -52,7 +52,7 @@ func (vault *Vault) ConfirmKeyB(request Request) ([]byte, error) {
 	})
 }
 
-// NewKeyBLocal is NewKeyB for `keepsafe migrate` over the control socket.
+// NewKeyBLocal is NewKeyB for `obsignet migrate` over the control socket.
 func (vault *Vault) NewKeyBLocal() (string, error) {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
@@ -75,7 +75,7 @@ func (vault *Vault) NewKeyBLocal() (string, error) {
 	return keyB.RecoveryPhrase(), nil
 }
 
-// ConfirmKeyBLocal is ConfirmKeyB for `keepsafe migrate`. It writes the key
+// ConfirmKeyBLocal is ConfirmKeyB for `obsignet migrate`. It writes the key
 // checks, so Unlock needs both phrases from now on, and reopens the drive
 // under both roots without ending any session: new writes are format 2, and
 // what was sealed before still opens under A.

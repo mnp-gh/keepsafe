@@ -9,11 +9,11 @@ import (
 	"slices"
 	"strings"
 
-	"keepsafe/internal/compartment"
-	"keepsafe/internal/guard"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/seal"
-	"keepsafe/internal/transport"
+	"obsignet/internal/compartment"
+	"obsignet/internal/guard"
+	"obsignet/internal/keys"
+	"obsignet/internal/seal"
+	"obsignet/internal/transport"
 )
 
 var (
@@ -164,7 +164,7 @@ func (vault *Vault) CloseSecure(request Request) ([]byte, error) {
 	})
 }
 
-// NewKeyCLocal makes Master Key C for `keepsafe key-c` over the control
+// NewKeyCLocal makes Master Key C for `obsignet key-c` over the control
 // socket, so phrase C never passes through Cloudflare, and answers it as
 // C1 and C2, one per line.
 func (vault *Vault) NewKeyCLocal() (string, error) {
@@ -191,7 +191,7 @@ func (vault *Vault) NewKeyCLocal() (string, error) {
 	return keyC.RecoveryPhrases(), nil
 }
 
-// ConfirmKeyCLocal is ConfirmKeyC for `keepsafe key-c`. It writes
+// ConfirmKeyCLocal is ConfirmKeyC for `obsignet key-c`. It writes
 // key-check-c and leaves the secure Compartments open with C.
 func (vault *Vault) ConfirmKeyCLocal(words map[int]string) error {
 	vault.mu.Lock()
@@ -234,7 +234,7 @@ func typedBack(phrase []string, words map[int]string) bool {
 	return true
 }
 
-// OpenSecureLocal is OpenSecure for `keepsafe open-secure`, with the plain
+// OpenSecureLocal is OpenSecure for `obsignet open-secure`, with the plain
 // phrase C typed on the Gateway host. Clear phrase after.
 func (vault *Vault) OpenSecureLocal(phrase []byte, caller string) error {
 	err := vault.openSecure(caller, func([]hpke.PrivateKey) ([]byte, error) { return phrase, nil })

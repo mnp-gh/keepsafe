@@ -9,19 +9,19 @@ import (
 	"strconv"
 	"strings"
 
-	"keepsafe/internal/auth"
-	"keepsafe/internal/vault"
+	"obsignet/internal/auth"
+	"obsignet/internal/vault"
 )
 
 const (
 	// sessionHeader names the session on every request after POST /session.
-	sessionHeader = "X-Keepsafe-Session"
+	sessionHeader = "X-Obsignet-Session"
 	// rangeHeader says which plaintext bytes a sealed download holds, as
 	// "start-end/size". Content-Range would count the sealed bytes instead.
-	rangeHeader = "X-Keepsafe-Range"
+	rangeHeader = "X-Obsignet-Range"
 	// secureHeader marks a request sealed, both ways, with the session's
 	// secure transport secret (#310).
-	secureHeader = "X-Keepsafe-Secure"
+	secureHeader = "X-Obsignet-Secure"
 	// notReadyRetry is how long a browser waits while the Index rebuilds.
 	notReadyRetry = "5"
 )

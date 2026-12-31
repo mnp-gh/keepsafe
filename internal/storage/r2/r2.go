@@ -18,15 +18,15 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 
-	"keepsafe/internal/atomicfile"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/seal"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/s3"
+	"obsignet/internal/atomicfile"
+	"obsignet/internal/keys"
+	"obsignet/internal/seal"
+	"obsignet/internal/storage"
+	"obsignet/internal/storage/s3"
 )
 
-// ErrNotLoggedIn means `keepsafe login mirror` has not been run for this drive.
-var ErrNotLoggedIn = errors.New("r2: access key not entered; run `keepsafe login mirror`")
+// ErrNotLoggedIn means `obsignet login mirror` has not been run for this drive.
+var ErrNotLoggedIn = errors.New("r2: access key not entered; run `obsignet login mirror`")
 
 // Config is the "r2" section of the Gateway's config.
 type Config struct {
@@ -73,7 +73,7 @@ func (settings Settings) New(credentialKey seal.Keys) (*Backend, error) {
 	return &Backend{settings: settings, key: credentialKey}, nil
 }
 
-// accessKey is what `keepsafe login mirror` seals on disk.
+// accessKey is what `obsignet login mirror` seals on disk.
 type accessKey struct {
 	ID     string `json:"id"`
 	Secret string `json:"secret"`

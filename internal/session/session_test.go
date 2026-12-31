@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/transport"
+	"obsignet/internal/transport"
 )
 
 const owner = "owner@example.com"

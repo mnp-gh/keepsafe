@@ -35,7 +35,7 @@ import (
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/scrypt"
 
-	"keepsafe/internal/seal"
+	"obsignet/internal/seal"
 )
 
 const (
@@ -69,6 +69,7 @@ const (
 var (
 	magic = []byte("KSFP")
 
+	// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 	aesLabel     = "keepsafe/v2/file-password/aes"
 	xChaChaLabel = "keepsafe/v2/file-password/xchacha"
 	keccakLabel  = "keepsafe/v2/file-password/keccak"

@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"keepsafe/internal/cache"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/transport"
+	"obsignet/internal/cache"
+	"obsignet/internal/keys"
+	"obsignet/internal/storage"
+	"obsignet/internal/transport"
 )
 
 func TestReadsGoThroughTheCacheAndSurviveABadBlock(t *testing.T) {

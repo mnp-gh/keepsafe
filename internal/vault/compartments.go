@@ -5,10 +5,10 @@ import (
 	"errors"
 	"strings"
 
-	"keepsafe/internal/compartment"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/name"
-	"keepsafe/internal/storage"
+	"obsignet/internal/compartment"
+	"obsignet/internal/keys"
+	"obsignet/internal/name"
+	"obsignet/internal/storage"
 )
 
 var (

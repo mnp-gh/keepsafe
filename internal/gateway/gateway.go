@@ -20,8 +20,8 @@ import (
 	"strings"
 	"time"
 
-	"keepsafe/internal/auth"
-	"keepsafe/internal/vault"
+	"obsignet/internal/auth"
+	"obsignet/internal/vault"
 )
 
 // Locking is what the unlock handlers need: the Locked/Unlocked state and
@@ -295,7 +295,7 @@ func (h lockingHandlers) unlock(w http.ResponseWriter, r *http.Request) {
 	h.unlocked(w, h.vault.UnlockWrapped(wrapped, auth.Verified(r).Email, caller(r)))
 }
 
-// localUnlock takes the Recovery Phrase as plain text, from `keepsafe unlock`
+// localUnlock takes the Recovery Phrase as plain text, from `obsignet unlock`
 // over the control socket, which never passes through the reverse proxy.
 func (h lockingHandlers) localUnlock(w http.ResponseWriter, r *http.Request) {
 	phrase, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
@@ -340,7 +340,7 @@ func (h lockingHandlers) lock(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// newKeyB answers a new phrase B as plain text, for `keepsafe migrate` over
+// newKeyB answers a new phrase B as plain text, for `obsignet migrate` over
 // the control socket.
 func (h lockingHandlers) newKeyB(w http.ResponseWriter, r *http.Request) {
 	phrase, err := h.vault.NewKeyBLocal()
@@ -352,14 +352,14 @@ func (h lockingHandlers) newKeyB(w http.ResponseWriter, r *http.Request) {
 	io.WriteString(w, phrase)
 }
 
-// confirmKeyB takes the words of phrase B typed back at `keepsafe migrate`,
+// confirmKeyB takes the words of phrase B typed back at `obsignet migrate`,
 // as JSON by position.
 func (h lockingHandlers) confirmKeyB(w http.ResponseWriter, r *http.Request) {
 	h.confirmWords(w, r, h.vault.ConfirmKeyBLocal)
 }
 
 // newKeyC answers a new phrase C, C1 and C2 one per line, as plain text,
-// for `keepsafe key-c` over the control socket.
+// for `obsignet key-c` over the control socket.
 func (h lockingHandlers) newKeyC(w http.ResponseWriter, r *http.Request) {
 	phrase, err := h.vault.NewKeyCLocal()
 	if err != nil {
@@ -370,7 +370,7 @@ func (h lockingHandlers) newKeyC(w http.ResponseWriter, r *http.Request) {
 	io.WriteString(w, phrase)
 }
 
-// confirmKeyC takes the words of phrase C typed back at `keepsafe key-c`.
+// confirmKeyC takes the words of phrase C typed back at `obsignet key-c`.
 func (h lockingHandlers) confirmKeyC(w http.ResponseWriter, r *http.Request) {
 	h.confirmWords(w, r, h.vault.ConfirmKeyCLocal)
 }
@@ -389,7 +389,7 @@ func (h lockingHandlers) confirmWords(w http.ResponseWriter, r *http.Request, co
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// openSecure takes phrase C as plain text, from `keepsafe open-secure`.
+// openSecure takes phrase C as plain text, from `obsignet open-secure`.
 func (h lockingHandlers) openSecure(w http.ResponseWriter, r *http.Request) {
 	phrase, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
 	if err != nil {

@@ -8,10 +8,10 @@ import (
 	"slices"
 	"time"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/index"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/name"
+	"obsignet/internal/content"
+	"obsignet/internal/index"
+	"obsignet/internal/journal"
+	"obsignet/internal/name"
 )
 
 // Retention is how long the Trash and superseded Versions are kept.

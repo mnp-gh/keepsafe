@@ -3,8 +3,8 @@ package vault
 import (
 	"testing"
 
-	"keepsafe/internal/journal"
-	"keepsafe/internal/transport"
+	"obsignet/internal/journal"
+	"obsignet/internal/transport"
 )
 
 // A Staged Version downloads like a Stored one, and a download that spans

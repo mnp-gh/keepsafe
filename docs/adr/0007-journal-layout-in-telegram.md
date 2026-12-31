@@ -2,7 +2,7 @@
 
 # The Journal is a trimmed hash chain in a channel found by a derived title
 
-The drive lives in two private Telegram channels owned by the Storage Account: a **Content Channel** for Chunks and a **Journal Channel** for Journal Records and Snapshots, so a rebuild reads only the small channel and never scans Chunks. Their titles are derived from the Master Key (an HMAC under a fixed label, shortened), so a Gateway starting from an empty disk finds them by listing the account's channels and matching titles, while Telegram learns nothing from the names. The Gateway creates them on the first Unlock after `keepsafe login` if they don't exist.
+The drive lives in two private Telegram channels owned by the Storage Account: a **Content Channel** for Chunks and a **Journal Channel** for Journal Records and Snapshots, so a rebuild reads only the small channel and never scans Chunks. Their titles are derived from the Master Key (an HMAC under a fixed label, shortened), so a Gateway starting from an empty disk finds them by listing the account's channels and matching titles, while Telegram learns nothing from the names. The Gateway creates them on the first Unlock after `obsignet login` if they don't exist.
 
 ## Journal rules
 
@@ -20,7 +20,7 @@ The drive lives in two private Telegram channels owned by the Storage Account: a
 
 ## Considered Options
 
-- **Fixed channel titles** ("keepsafe-journal"): simplest to find, but tells Telegram what the channel is.
+- **Fixed channel titles** ("obsignet-journal"): simplest to find, but tells Telegram what the channel is.
 - **One channel for everything**: one less channel, but a rebuild has to page past every Chunk.
 - **Order by Telegram message ID alone**: no extra fields, but a deleted record or a duplicate from a retried send goes unnoticed.
 - **A truly append-only Journal**: complete history, but the name of a purged file stays in Telegram and the Mirror forever. Trimming is what lets the drive forget.

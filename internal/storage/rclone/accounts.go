@@ -13,12 +13,12 @@ import (
 
 	"github.com/minio/minio-go/v7"
 
-	"keepsafe/internal/atomicfile"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/seal"
+	"obsignet/internal/atomicfile"
+	"obsignet/internal/keys"
+	"obsignet/internal/seal"
 )
 
-// ErrNotLoggedIn means `keepsafe login account <id>` has not been run.
+// ErrNotLoggedIn means `obsignet login account <id>` has not been run.
 var ErrNotLoggedIn = errors.New("not logged in")
 
 // Secrets keeps each account's secret options in the data directory, in a
@@ -77,7 +77,7 @@ func (secrets Secrets) write(id string, key seal.Keys, values map[string]string)
 func (secrets Secrets) Read(id string, key seal.Keys) (map[string]string, error) {
 	sealed, err := os.ReadFile(secrets.path(id))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("%w: run `keepsafe login account %s`", ErrNotLoggedIn, id)
+		return nil, fmt.Errorf("%w: run `obsignet login account %s`", ErrNotLoggedIn, id)
 	}
 	if err != nil {
 		return nil, err

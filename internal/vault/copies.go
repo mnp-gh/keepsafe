@@ -3,9 +3,9 @@ package vault
 import (
 	"context"
 
-	"keepsafe/internal/files"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/keys"
+	"obsignet/internal/files"
+	"obsignet/internal/journal"
+	"obsignet/internal/keys"
 )
 
 // copyBody is the sealed body of POST /copies. An empty Compartment is the

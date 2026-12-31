@@ -1,8 +1,10 @@
-# Keepsafe
+# Obsignet
+
+Called Keepsafe until #185. Stored formats keep that name in their labels (`keepsafe/v1/...`), so existing drives open unchanged.
 
 A personal, iCloud-Drive-like file drive whose bytes live, encrypted, in a Storage Backend (a dedicated Telegram account in v1, swappable later) and fronted by a single Go service (the **Gateway**, built on [gotd](https://github.com/gotd/td)) reached through a Cloudflare Tunnel.
 
-Status: M5 (Deploy + mirror) in progress. See the [milestones](https://github.com/mnp-gh/keepsafe/milestones) for the v1 plan.
+Status: M5 (Deploy + mirror) in progress. See the [milestones](https://github.com/mnp-gh/obsignet/milestones) for the v1 plan.
 
 ## Read first
 
@@ -35,8 +37,8 @@ You need Docker and a dedicated Telegram account for the drive (never your perso
 3. Create the drive, write down the two 24-word Recovery Phrases it prints (A and B), then log in the Telegram account:
 
    ```sh
-   docker compose -f deploy/compose.local.yml run --rm --build keepsafe init /config.json
-   docker compose -f deploy/compose.local.yml run --rm keepsafe login /config.json
+   docker compose -f deploy/compose.local.yml run --rm --build obsignet init /config.json
+   docker compose -f deploy/compose.local.yml run --rm obsignet login /config.json
    ```
 
 4. Start it, open <http://localhost:8080> and Unlock with both Recovery Phrases:

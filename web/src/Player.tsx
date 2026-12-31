@@ -3,7 +3,7 @@
 // Swipes, the arrow keys and the edge chevrons step through the folder's
 // media. Back closes it. What it can't play, it offers to download.
 import { useEffect, useRef, useState } from "react";
-import type { Source } from "./crypto/keepsafe";
+import type { Source } from "./crypto/obsignet";
 import { play } from "./download";
 import { drawable, isHeic } from "./heic";
 import { Icon, explain } from "./ui";

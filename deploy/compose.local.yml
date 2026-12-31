@@ -1,16 +1,16 @@
 # The Gateway on your own machine, with no Cloudflare in front of it. See
 # "Run it locally" in README.md.
-name: keepsafe-local
+name: obsignet-local
 
 services:
-  keepsafe:
+  obsignet:
     build: ..
     environment:
       - TELEGRAM_API_ID=${TELEGRAM_API_ID}
       - TELEGRAM_API_HASH=${TELEGRAM_API_HASH}
     command: ["serve", "/config.json"]
     volumes:
-      - keepsafe-local-data:/data
+      - obsignet-local-data:/data
       - ./config.local.json:/config.json:ro
     # This machine only: the local login lets in anyone who reaches the port.
     ports:
@@ -20,4 +20,4 @@ services:
       memlock: 65536
 
 volumes:
-  keepsafe-local-data:
+  obsignet-local-data:

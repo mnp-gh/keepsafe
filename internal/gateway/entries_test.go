@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"keepsafe/internal/vault"
+	"obsignet/internal/vault"
 )
 
 // fakeEntries records each Files API call as "Method args..." and answers

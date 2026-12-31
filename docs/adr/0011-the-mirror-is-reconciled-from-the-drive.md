@@ -10,8 +10,8 @@ We chose this so the Mirror needs no format of its own: its objects are the same
 - **Reconciled, not queued:** the Gateway keeps no Mirror state of its own. After each rebuild and after each Journal Record it writes, it lists the Mirror, works out what should be there from the Index, copies what is missing and deletes what is not wanted. Backfill when a folder is marked, deletes when Versions expire, the Journal is trimmed or a folder is unmarked, and catching up after R2 was unreachable are all the same pass.
 - **After Stored:** a Version is Stored once it is in the Storage Backend, as before. Mirroring follows in the background, so an R2 outage never stalls a save; it is retried on the next pass. `GET /status` reports how many objects the Mirror is behind.
 - **Copied from the Storage Backend:** Chunks are read through the read cache, as a download would read them, and uploaded unchanged. New saves and backfill take the same path.
-- **Credentials:** the R2 bucket and account are named in `config.json` under `"mirror": {"r2": {...}}`. The access key is entered in `keepsafe login` (the adapter implements `storage.Interactive`) and sealed under HKDF(Master Key, `keepsafe/v1/backend/r2`), so it is unreadable while Locked.
-- **Recovery:** `keepsafe restore` rebuilds the Index from the Mirror and the Recovery Phrase, uploads the Mirrored Chunks to a new Storage Account, and starts its Journal with a Snapshot recording their new refs. Versions outside Mirrored Folders are reported as damaged, as for missing Chunks today.
+- **Credentials:** the R2 bucket and account are named in `config.json` under `"mirror": {"r2": {...}}`. The access key is entered in `obsignet login` (the adapter implements `storage.Interactive`) and sealed under HKDF(Master Key, `keepsafe/v1/backend/r2`), so it is unreadable while Locked.
+- **Recovery:** `obsignet restore` rebuilds the Index from the Mirror and the Recovery Phrase, uploads the Mirrored Chunks to a new Storage Account, and starts its Journal with a Snapshot recording their new refs. Versions outside Mirrored Folders are reported as damaged, as for missing Chunks today.
 
 ## What this does not change
 

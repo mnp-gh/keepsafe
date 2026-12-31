@@ -6,16 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"keepsafe/internal/progress"
-	"keepsafe/internal/seal"
+	"obsignet/internal/progress"
+	"obsignet/internal/seal"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"keepsafe/internal/keys"
-	"keepsafe/internal/storage/storagetest"
+	"obsignet/internal/keys"
+	"obsignet/internal/storage/storagetest"
 )
 
 var ctx = context.Background()

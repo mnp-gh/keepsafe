@@ -12,7 +12,7 @@ One Owner, the only person who Unlocks and the only one who sees the whole drive
 
 ## Product Purpose
 
-Keepsafe is a personal, iCloud-Drive-like drive whose bytes live encrypted in a Storage Backend (a dedicated Telegram account in v1), fronted by the Gateway, a single Go service reached through a Cloudflare Tunnel. The web app is the browser UI for it. Success: the Owner can do everything a file drive needs from any browser, and recover from mistakes (Trash, Versions) and restarts (Unlock), without Cloudflare ever seeing file contents or names.
+Obsignet is a personal, iCloud-Drive-like drive whose bytes live encrypted in a Storage Backend (a dedicated Telegram account in v1), fronted by the Gateway, a single Go service reached through a Cloudflare Tunnel. The web app is the browser UI for it. Success: the Owner can do everything a file drive needs from any browser, and recover from mistakes (Trash, Versions) and restarts (Unlock), without Cloudflare ever seeing file contents or names.
 
 ## Positioning
 
@@ -35,7 +35,7 @@ Files and their names are encrypted in the browser before they leave it, and the
 - The Session Secret and File Passwords live in memory only, never in browser storage, so a reload starts a new session.
 - Vocabulary follows GLOSSARY.md (Entry, Version, Staged, Stored, Trash, Mirror, Conflict Copy, Unlock, Lock, Compartment, Guest, Keeper, Shred).
 - File Passwords on single files, chosen on the last step of every upload or camera batch (one password per batch), or later from the file's menu. Each space asks for one on every upload (skipping it takes a second, confirmed tap) unless the Owner makes it optional for that space; the drive and new Compartments ask by default. They are entered once, copied to the clipboard, and remembered only for the tab. Protected files have no thumbnails.
-- Thumbnails for images and video, a full-screen player for media the browser can play, and a camera inside the page whose captures never land outside Keepsafe.
+- Thumbnails for images and video, a full-screen player for media the browser can play, and a camera inside the page whose captures never land outside Obsignet.
 
 ## Brand Commitments
 

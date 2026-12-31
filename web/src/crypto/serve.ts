@@ -1,4 +1,4 @@
-// The worker's side of KeepsafeCrypto: it runs cmd/keepsafe-wasm and answers
+// The worker's side of ObsignetCrypto: it runs cmd/obsignet-wasm and answers
 // the page's calls (#175).
 import "./wasm_exec.js";
 
@@ -8,7 +8,7 @@ declare class Go {
   run(instance: WebAssembly.Instance): Promise<void>;
 }
 
-// What cmd/keepsafe-wasm sets on globalThis. Failures come back as Errors.
+// What cmd/obsignet-wasm sets on globalThis. Failures come back as Errors.
 export interface Wasm {
   fingerprint(publicKey: Uint8Array): string | Error;
   newHandoff(transportKeys: Uint8Array, identity: string): { wrapped: Uint8Array<ArrayBuffer>; secret: Uint8Array<ArrayBuffer> } | Error;
@@ -35,7 +35,7 @@ export interface Port {
   onmessage: ((event: MessageEvent) => void) | null;
 }
 
-/** Runs the WebAssembly for the KeepsafeCrypto at the other end of port. Its first message is the module. */
+/** Runs the WebAssembly for the ObsignetCrypto at the other end of port. Its first message is the module. */
 export function serve(port: Port) {
   let wasm: Promise<Wasm>;
   port.onmessage = async ({ data: { id, name, args } }) => {
@@ -55,6 +55,6 @@ export function serve(port: Port) {
 async function start(module: BufferSource): Promise<Wasm> {
   const go = new Go();
   const { instance } = await WebAssembly.instantiate(module, go.importObject);
-  void go.run(instance); // settles only if the Go program exits; it sets keepsafeWasm before it waits
-  return (globalThis as unknown as { keepsafeWasm: Wasm }).keepsafeWasm;
+  void go.run(instance); // settles only if the Go program exits; it sets obsignetWasm before it waits
+  return (globalThis as unknown as { obsignetWasm: Wasm }).obsignetWasm;
 }

@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/auth"
+	"obsignet/internal/auth"
 )
 
 const (

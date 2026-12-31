@@ -34,6 +34,7 @@ const (
 
 	sealedSegmentSize = SegmentSize + SegmentOverhead
 
+	// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 	aesKeyLabel     = "keepsafe/v1/layer/aes-256-gcm"
 	xChaChaKeyLabel = "keepsafe/v1/layer/xchacha20-poly1305"
 

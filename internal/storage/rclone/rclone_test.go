@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"keepsafe/internal/storage"
+	"obsignet/internal/storage"
 )
 
 // fakeRC answers rc commands, recording each with its input.
@@ -25,7 +25,7 @@ type fakeRC struct {
 }
 
 func (rc *fakeRC) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if user, password, _ := r.BasicAuth(); user != "keepsafe" || password != "pw" {
+	if user, password, _ := r.BasicAuth(); user != "obsignet" || password != "pw" {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
@@ -68,7 +68,7 @@ func (rc *fakeRC) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func sidecar(t *testing.T, rc *fakeRC) Sidecar {
 	server := httptest.NewServer(rc)
 	t.Cleanup(server.Close)
-	return Sidecar{RC: server.URL, S3: "rclone:8080", User: "keepsafe", Password: "pw"}
+	return Sidecar{RC: server.URL, S3: "rclone:8080", User: "obsignet", Password: "pw"}
 }
 
 var accounts = []Account{
@@ -156,19 +156,19 @@ func TestAWrongPasswordFails(t *testing.T) {
 }
 
 // TestWithTheRealSidecar runs against a real `rclone rcd`, given as
-// KEEPSAFE_RCLONE_RC (its rc URL, user keepsafe, password pw) and
-// KEEPSAFE_RCLONE_S3 (host:port its S3 server will listen on), for
+// OBSIGNET_RCLONE_RC (its rc URL, user obsignet, password pw) and
+// OBSIGNET_RCLONE_S3 (host:port its S3 server will listen on), for
 // checking each rclone upgrade, since `serve s3` is Experimental:
 //
-//	docker run --rm -p 5572:5572 -p 8080:8080 -e RCLONE_RC_USER=keepsafe \
+//	docker run --rm -p 5572:5572 -p 8080:8080 -e RCLONE_RC_USER=obsignet \
 //	  -e RCLONE_RC_PASS=pw <image> rcd --rc-addr=:5572 --config=""
 func TestWithTheRealSidecar(t *testing.T) {
-	rcURL, s3Addr := os.Getenv("KEEPSAFE_RCLONE_RC"), os.Getenv("KEEPSAFE_RCLONE_S3")
+	rcURL, s3Addr := os.Getenv("OBSIGNET_RCLONE_RC"), os.Getenv("OBSIGNET_RCLONE_S3")
 	if rcURL == "" || s3Addr == "" {
-		t.Skip("KEEPSAFE_RCLONE_RC and KEEPSAFE_RCLONE_S3 not set")
+		t.Skip("OBSIGNET_RCLONE_RC and OBSIGNET_RCLONE_S3 not set")
 	}
 	ctx := context.Background()
-	side := Sidecar{RC: rcURL, S3: s3Addr, User: "keepsafe", Password: "pw"}
+	side := Sidecar{RC: rcURL, S3: s3Addr, User: "obsignet", Password: "pw"}
 	pool, err := side.Start(ctx, []Account{{ID: "one", Type: "memory"}, {ID: "two", Type: "memory"}})
 	if err != nil {
 		t.Fatal(err)

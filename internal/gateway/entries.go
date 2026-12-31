@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"keepsafe/internal/vault"
+	"obsignet/internal/vault"
 )
 
 // Entries is what the Files API routes need: browse and organise the drive

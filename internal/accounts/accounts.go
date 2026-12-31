@@ -16,13 +16,13 @@ import (
 	"sync"
 	"time"
 
-	"keepsafe/internal/config"
-	"keepsafe/internal/content"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/placement"
-	"keepsafe/internal/seal"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/rclone"
+	"obsignet/internal/config"
+	"obsignet/internal/content"
+	"obsignet/internal/keys"
+	"obsignet/internal/placement"
+	"obsignet/internal/seal"
+	"obsignet/internal/storage"
+	"obsignet/internal/storage/rclone"
 )
 
 // TouchEvery is how often each account gets a small object written and
@@ -71,7 +71,7 @@ func New(cfg config.Config, password string) *Runner {
 	return &Runner{
 		Listed:  cfg.Accounts,
 		Secrets: rclone.Secrets{DataDir: cfg.DataDir},
-		Sidecar: RcloneSidecar{rclone.Sidecar{RC: cfg.Rclone.RC, S3: cfg.Rclone.S3, User: "keepsafe", Password: password}},
+		Sidecar: RcloneSidecar{rclone.Sidecar{RC: cfg.Rclone.RC, S3: cfg.Rclone.S3, User: "obsignet", Password: password}},
 	}
 }
 
@@ -301,7 +301,7 @@ func (open *Open) Touch(ctx context.Context) {
 			continue
 		}
 		store := storage.StoreWithTimeouts(open.pool.Store(account.ID, ActivityStore))
-		ref, err := store.Put(ctx, "touch", strings.NewReader("keepsafe"), int64(len("keepsafe")))
+		ref, err := store.Put(ctx, "touch", strings.NewReader("obsignet"), int64(len("obsignet")))
 		if err == nil {
 			err = store.Delete(ctx, ref)
 		}

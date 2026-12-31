@@ -11,8 +11,8 @@ import (
 	"errors"
 	"fmt"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/storage"
+	"obsignet/internal/content"
+	"obsignet/internal/storage"
 )
 
 // Object is one object the Mirror should hold, and where the Storage

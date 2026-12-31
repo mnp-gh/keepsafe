@@ -8,10 +8,10 @@ import (
 	"errors"
 	"io"
 
-	"keepsafe/internal/keys"
-	"keepsafe/internal/progress"
-	"keepsafe/internal/seal"
-	"keepsafe/internal/storage"
+	"obsignet/internal/keys"
+	"obsignet/internal/progress"
+	"obsignet/internal/seal"
+	"obsignet/internal/storage"
 )
 
 // ErrMoved means the Journal Store's Journal has moved to the Journal

@@ -7,7 +7,7 @@ export type PinnedKey = "transport" | "unlock";
 /** How a fingerprint compares with the one pinned for its key. */
 export type PinCheck = "match" | "first-use" | "changed";
 
-const storageKey = (key: PinnedKey) => `keepsafe.pin.${key}`;
+const storageKey = (key: PinnedKey) => `obsignet.pin.${key}`;
 
 /** The fingerprint pinned for key, if any. */
 export function pinned(key: PinnedKey): string | null {

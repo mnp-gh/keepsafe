@@ -32,15 +32,15 @@ import (
 	"sync"
 	"time"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/drive"
-	"keepsafe/internal/index"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/name"
-	"keepsafe/internal/seal"
-	"keepsafe/internal/staging"
-	"keepsafe/internal/storage"
+	"obsignet/internal/content"
+	"obsignet/internal/drive"
+	"obsignet/internal/index"
+	"obsignet/internal/journal"
+	"obsignet/internal/keys"
+	"obsignet/internal/name"
+	"obsignet/internal/seal"
+	"obsignet/internal/staging"
+	"obsignet/internal/storage"
 )
 
 const (
@@ -260,7 +260,7 @@ func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, loc
 			return nil, nil, err
 		}
 		if !ok {
-			continue // a Content Store, or not Keepsafe's
+			continue // a Content Store, or not Obsignet's
 		}
 		if h.Moved {
 			movedFrom[h.ID] = info.ID

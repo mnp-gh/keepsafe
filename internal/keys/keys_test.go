@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"errors"
-	"keepsafe/internal/seal"
+	"obsignet/internal/seal"
 	"strings"
 	"testing"
 )

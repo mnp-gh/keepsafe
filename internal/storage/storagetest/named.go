@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"keepsafe/internal/storage"
+	"obsignet/internal/storage"
 )
 
 // ErrDown is what a Named Store set Down answers.

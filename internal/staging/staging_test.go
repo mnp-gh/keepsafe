@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/seal"
+	"obsignet/internal/content"
+	"obsignet/internal/keys"
+	"obsignet/internal/seal"
 )
 
 func open(t *testing.T, dir string, key keys.MasterKeys) *Staging {

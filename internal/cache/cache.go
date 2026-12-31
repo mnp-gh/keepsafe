@@ -27,7 +27,7 @@ import (
 	"sync"
 	"time"
 
-	"keepsafe/internal/storage"
+	"obsignet/internal/storage"
 )
 
 // BlockSize is what the cache fetches and keeps at a time: the most one

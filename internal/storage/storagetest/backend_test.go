@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"keepsafe/internal/storage"
+	"obsignet/internal/storage"
 )
 
 func TestSharing(t *testing.T) {

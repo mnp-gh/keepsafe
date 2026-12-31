@@ -4,7 +4,7 @@ import (
 	"crypto/hpke"
 	"errors"
 
-	"keepsafe/internal/seal"
+	"obsignet/internal/seal"
 )
 
 // Phrase C (#250) travels sealed with seal suite 2, inside the session's own
@@ -13,6 +13,7 @@ import (
 // B's, and the 512-bit Keccak key half from each. So a recording of the
 // handoff stays sealed after a break of AES and ChaCha, and of SHA-256, as
 // long as the key exchange holds.
+// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 const phraseCLabel = "keepsafe/v2/phrase-c"
 
 // NewPhraseCHandoff starts a phrase C handoff in the browser, with the two

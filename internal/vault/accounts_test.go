@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/accounts"
-	"keepsafe/internal/config"
-	"keepsafe/internal/content"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/placement"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/rclone"
-	"keepsafe/internal/storage/storagetest"
+	"obsignet/internal/accounts"
+	"obsignet/internal/config"
+	"obsignet/internal/content"
+	"obsignet/internal/keys"
+	"obsignet/internal/placement"
+	"obsignet/internal/storage"
+	"obsignet/internal/storage/rclone"
+	"obsignet/internal/storage/storagetest"
 )
 
 type sidecarForTest struct {

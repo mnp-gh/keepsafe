@@ -1,7 +1,7 @@
 // A bulk Download is one zip of decrypted Sources, read a part at a time (#288).
 import { makeZip } from "client-zip";
 import { describe, expect, it } from "vitest";
-import type { Source } from "./crypto/keepsafe";
+import type { Source } from "./crypto/obsignet";
 import { sourceStream } from "./download";
 
 /** A Source over bytes that records every range read from it. */

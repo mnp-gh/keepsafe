@@ -16,8 +16,8 @@ import (
 	"sync"
 	"testing"
 
-	"keepsafe/internal/keys"
-	"keepsafe/internal/storage"
+	"obsignet/internal/keys"
+	"obsignet/internal/storage"
 )
 
 func TestConfigure(t *testing.T) {

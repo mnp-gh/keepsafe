@@ -5,10 +5,10 @@ import (
 	"errors"
 	"testing"
 
-	"keepsafe/internal/drive"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/seal"
-	"keepsafe/internal/storage/storagetest"
+	"obsignet/internal/drive"
+	"obsignet/internal/keys"
+	"obsignet/internal/seal"
+	"obsignet/internal/storage/storagetest"
 )
 
 // A secure Compartment is found Closed without C, its name unreadable, and

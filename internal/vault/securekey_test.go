@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"keepsafe/internal/keys"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/transport"
+	"obsignet/internal/keys"
+	"obsignet/internal/storage"
+	"obsignet/internal/transport"
 )
 
 // newKeyC asks for phrase C as the browser does, and opens it.

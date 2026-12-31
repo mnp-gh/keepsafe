@@ -11,10 +11,10 @@ import (
 	"slices"
 	"strings"
 
-	"keepsafe/internal/index"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/storage"
+	"obsignet/internal/index"
+	"obsignet/internal/journal"
+	"obsignet/internal/keys"
+	"obsignet/internal/storage"
 )
 
 // AccountsJournalSuffix ends the name of a Compartment's Journal Store on

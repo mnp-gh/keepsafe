@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/journal"
+	"obsignet/internal/content"
+	"obsignet/internal/journal"
 )
 
 // Entry is a file or folder. Its JSON form is part of the Snapshot format.
@@ -616,7 +616,7 @@ func (index *Index) MirroredVersions() []content.Version {
 	return versions
 }
 
-// Relocate sets every stored object's ref to where(it), as when `keepsafe
+// Relocate sets every stored object's ref to where(it), as when `obsignet
 // restore` moves the drive to a new Storage Backend. Each becomes a whole
 // object at that ref, whatever Places it had (#356).
 func (index *Index) Relocate(where func(content.Chunk) string) {

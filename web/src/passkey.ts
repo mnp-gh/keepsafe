@@ -5,7 +5,7 @@
 // manager gives one. The Gateway keeps the sealed record and can't open it;
 // a passkey tap gives the phrases back, and they then Unlock exactly as typed
 // ones do.
-import type { KeepsafeCrypto } from "./crypto/keepsafe";
+import type { ObsignetCrypto } from "./crypto/obsignet";
 import { unlockKey, type Session } from "./gateway";
 
 /** The record the Gateway keeps, as GET /unlock-passkey answers it (base64 fields). */
@@ -20,19 +20,20 @@ export interface PasskeyRecord {
 /** Thrown when a record was made before #248, so the passkey must be set up again. */
 export class OldRecordError extends Error {
   constructor() {
-    super("This passkey was set up before an update and no longer unlocks Keepsafe. Set it up again in More.");
+    super("This passkey was set up before an update and no longer unlocks Obsignet. Set it up again in More.");
   }
 }
 
-/** Thrown when the passkey manager gives back no user ID, which Keepsafe needs. */
+/** Thrown when the passkey manager gives back no user ID, which Obsignet needs. */
 export class NoUserIDError extends Error {
   constructor() {
-    super("This passkey can't unlock Keepsafe: its passkey manager doesn't return what Keepsafe gave it.");
+    super("This passkey can't unlock Obsignet: its passkey manager doesn't return what Obsignet gave it.");
   }
 }
 
 const RECORD_VERSION = 4;
 const USER_ID_SIZE = 32;
+// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 const BOUND_LABEL = new TextEncoder().encode("keepsafe/v2/passkey-unlock-bound");
 
 /** Whether this browser can make and use passkeys at all. */
@@ -55,7 +56,7 @@ export async function setUp(session: Session, phrases: string, reuse?: Uint8Arra
   const salt = random(32);
   const created = (await navigator.credentials.create({
     publicKey: {
-      rp: { name: "Keepsafe", id: location.hostname },
+      rp: { name: "Obsignet", id: location.hostname },
       user: { id: userID, name: session.identity, displayName: session.identity },
       challenge: random(32),
       pubKeyCredParams: [
@@ -85,7 +86,7 @@ export async function userIDOf(record: PasskeyRecord): Promise<Uint8Array<ArrayB
 }
 
 /** Asks the passkey for its secret and opens the Recovery Phrases in record, for identity on the drive whose Unlock Key is unlockKeyBytes. */
-export async function openPhrase(crypto: KeepsafeCrypto, record: PasskeyRecord, identity: string, unlockKeyBytes: Uint8Array<ArrayBuffer>): Promise<string> {
+export async function openPhrase(crypto: ObsignetCrypto, record: PasskeyRecord, identity: string, unlockKeyBytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const credential = fromBase64(record.credential);
   const tapped = await tapFor(record);
   return crypto.passkeyOpen(tapped.userID, tapped.prf, boundTo(credential, identity, await sha256(unlockKeyBytes)), fromBase64(record.sealed));

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"keepsafe/internal/seal"
+	"obsignet/internal/seal"
 )
 
 func TestSecureCompartmentKeys(t *testing.T) {

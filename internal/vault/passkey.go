@@ -6,8 +6,8 @@ import (
 	"io/fs"
 	"os"
 
-	"keepsafe/internal/atomicfile"
-	"keepsafe/internal/keys"
+	"obsignet/internal/atomicfile"
+	"obsignet/internal/keys"
 )
 
 // passkeyRecord is the Recovery Phrases sealed in the browser under a

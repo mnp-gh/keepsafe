@@ -4,7 +4,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 # The browser's encryption, which the web app bundles.
-RUN GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o web/public/keepsafe.wasm ./cmd/keepsafe-wasm \
+RUN GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o web/public/obsignet.wasm ./cmd/obsignet-wasm \
  && cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/src/crypto/
 
 FROM --platform=$BUILDPLATFORM node:26.15.1-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS web
@@ -19,14 +19,14 @@ RUN pnpm exec vite build
 FROM source AS build
 ARG TARGETARCH
 COPY --from=web /web/dist web/dist
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /keepsafe ./cmd/keepsafe
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /obsignet ./cmd/obsignet
 RUN mkdir /data
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
-COPY --from=build /keepsafe /keepsafe
+COPY --from=build /obsignet /obsignet
 # COPY makes the target 755 whatever the source; the Gateway refuses that.
 COPY --from=build --chown=65532:65532 --chmod=700 /data /data
 # The only volume: config.json, key-check, sealed Telegram session.
 VOLUME /data
-ENTRYPOINT ["/keepsafe"]
+ENTRYPOINT ["/obsignet"]
 CMD ["serve", "/data/config.json"]

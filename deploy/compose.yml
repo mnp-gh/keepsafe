@@ -1,20 +1,20 @@
 # The Gateway on the home lab, as its own project so home-lab's deploys never
 # restart (and Lock) it. See docs/setup.md, "Home lab".
-name: keepsafe
+name: obsignet
 
 services:
-  keepsafe:
+  obsignet:
     # A verified digest, pinned in image.env by update.sh.
-    image: ${KEEPSAFE_IMAGE:?run ./update.sh first}
-    container_name: keepsafe
+    image: ${OBSIGNET_IMAGE:?run ./update.sh first}
+    container_name: obsignet
     restart: unless-stopped
-    # So update.sh's `up -d keepsafe` starts the sidecar too.
+    # So update.sh's `up -d obsignet` starts the sidecar too.
     depends_on: [rclone]
     # The Gateway drains requests for 25 s on SIGTERM, then Locks (#197).
     stop_grace_period: 30s
     # update.sh waits for healthy after a deploy, and rolls back if it isn't.
     healthcheck:
-      test: ["CMD", "/keepsafe", "health", "/data/config.json"]
+      test: ["CMD", "/obsignet", "health", "/data/config.json"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -33,7 +33,7 @@ services:
       # Below mem_limit, so the Go runtime collects before the kernel kills it.
       - GOMEMLIMIT=450MiB
     volumes:
-      - keepsafe-data:/data
+      - obsignet-data:/data
     read_only: true
     cap_drop: [ALL]
     security_opt:
@@ -46,21 +46,21 @@ services:
       memlock: 65536
     networks:
       - homelab-net
-      - keepsafe-rclone
+      - obsignet-rclone
 
   # The Storage Accounts' rclone (ADR-0017, #357). It holds no config: at
   # each Unlock the Gateway gives it the accounts over the rc API and it
-  # serves them over S3 at keepsafe-rclone:8080 under a key for that
+  # serves them over S3 at obsignet-rclone:8080 under a key for that
   # Unlocked period; at Lock it drops them. Pinned by digest, since
   # `serve s3` is Experimental: run the rclone package's real-sidecar test
   # before moving it.
   rclone:
     image: rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
-    container_name: keepsafe-rclone
+    container_name: obsignet-rclone
     restart: unless-stopped
     command: ["rcd", "--rc-addr=:5572", "--config="]
     environment:
-      - RCLONE_RC_USER=keepsafe
+      - RCLONE_RC_USER=obsignet
       - RCLONE_RC_PASS=${RCLONE_RC_PASS:?set RCLONE_RC_PASS in .env; see docs/setup.md}
       - RCLONE_CACHE_DIR=/tmp/rclone
       # Out through home-lab's WARP, as Telegram is.
@@ -85,18 +85,18 @@ services:
       # homelab-net only to reach gluetun; the rc API and S3 also need the
       # rc password or the Unlock's key.
       - homelab-net
-      - keepsafe-rclone
+      - obsignet-rclone
 
 volumes:
-  keepsafe-data:
-    name: keepsafe-data
+  obsignet-data:
+    name: obsignet-data
 
-# home-lab's network: cloudflared reaches keepsafe:8080, and keepsafe reaches
+# home-lab's network: cloudflared reaches obsignet:8080, and obsignet reaches
 # Telegram through gluetun:1080 (home-lab's warp-socks5).
 networks:
   homelab-net:
     external: true
   # The Gateway and its rclone, with no way out.
-  keepsafe-rclone:
-    name: keepsafe-rclone
+  obsignet-rclone:
+    name: obsignet-rclone
     internal: true
