@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/gotd/td v0.180.0
+	github.com/klauspost/reedsolomon v1.15.0
 	github.com/minio/minio-go/v7 v7.4.1
 	golang.org/x/crypto v0.62.0
 	golang.org/x/net v0.65.0
@@ -31,7 +32,7 @@ require (
 	github.com/gotd/log v0.1.0 // indirect
 	github.com/gotd/neo v0.1.5 // indirect
 	github.com/klauspost/compress v1.20.2 // indirect
-	github.com/klauspost/cpuid/v2 v2.4.0 // indirect
+	github.com/klauspost/cpuid/v2 v2.4.2 // indirect
 	github.com/klauspost/crc32 v1.3.0 // indirect
 	github.com/kr/pretty v0.3.1 // indirect
 	github.com/mattn/go-colorable v0.1.15 // indirect
