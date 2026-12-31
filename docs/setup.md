@@ -179,6 +179,8 @@ At each Unlock the Gateway opens each account's secrets and gives the sidecar th
 
 New files go onto the accounts as they are Stored. Telegram counts as one of them, with unlimited room, and More lists it first (#438). Each sealed Chunk is cut into 4 data pieces and 2 parity pieces: Telegram takes the last parity piece, and the other 5 go one each on the accounts with the most free room. Any 4 rebuild it, so any 2 of those 6 places can be lost. A read fetches only the data pieces it needs, so it stays off Telegram, and rebuilds from parity only when one fails. With fewer accounts, one takes a second piece, never more than two. With fewer than 3 accounts with room, each Chunk is copied whole to each of them and to Telegram. Files under 1 MB get 3 copies, one of them on Telegram. A Version's objects all go to the same accounts, chosen before its first upload and kept across a restart. Files Stored before accounts stay on Telegram.
 
+To cap how much of an account Obsignet uses, tap it under Storage Accounts in More and set **Use at most** in GB (#443). The drive's Journal records it, so it holds on every device and after a restore. At the limit the account takes no new pieces and new files go to the others; nothing already there moves. **No limit** takes it off.
+
 The sidecar's addresses default to `obsignet-rclone:5572` (rc) and `obsignet-rclone:8080` (S3). An `"rclone": {"rc": "…", "s3": "…"}` section moves them. Its rc password is the `RCLONE_RC_PASS` environment variable (see [Home lab](#home-lab)).
 
 ## Restore from the Mirror

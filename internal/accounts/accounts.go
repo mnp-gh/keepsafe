@@ -85,7 +85,8 @@ type State struct {
 	Journal  bool
 	Draining bool
 	Removed  bool   // removed for good from More (#363), though config.json lists it
-	Room     int64  // what the Gateway may still put there, as last read
+	Room     int64  // what the Gateway may still put there, as last read, within its Limit
+	Limit    int64  // the most Obsignet uses of it, in bytes, 0 for none (#443)
 	State    string // "ok", "starting", or why it is left out
 }
 
@@ -100,8 +101,10 @@ type Open struct {
 	pool    Pool                 // nil until one has started
 	started []config.Account
 	states  map[string]State
-	changed chan struct{} // closed, and replaced, when an account's state changes
-	removed []string      // accounts removed for good (#363)
+	changed chan struct{}    // closed, and replaced, when an account's state changes
+	removed []string         // accounts removed for good (#363)
+	limits  map[string]int64 // the most Obsignet uses of each account with a limit (#443)
+	used    map[string]int64 // what Obsignet keeps on each, as the repair pass last counted, plus what was put since
 }
 
 // SetRemoved notes the accounts removed for good, as the drive's Journal
@@ -114,6 +117,32 @@ func (open *Open) SetRemoved(removed []string) {
 	for _, id := range removed {
 		open.set(id, func(state *State) { state.Removed = true })
 	}
+}
+
+// SetLimits notes the most Obsignet uses of each account with a limit, as
+// the drive's Journal records them (#443): an account at its limit takes no
+// new pieces.
+func (open *Open) SetLimits(limits map[string]int64) {
+	open.mu.Lock()
+	defer open.mu.Unlock()
+	open.limits = maps.Clone(limits)
+}
+
+// SetUsed notes what Obsignet keeps on each account, as the repair pass
+// counted it (#443).
+func (open *Open) SetUsed(used map[string]int64) {
+	open.mu.Lock()
+	defer open.mu.Unlock()
+	open.used = maps.Clone(used)
+}
+
+// withinLimit is room, as an account's own, cut to what its limit leaves.
+// Call with mu held.
+func (open *Open) withinLimit(id string, room int64) int64 {
+	if limit, ok := open.limits[id]; ok {
+		room = min(room, max(limit-open.used[id], 0))
+	}
+	return room
 }
 
 func (open *Open) isRemoved(id string) bool {
@@ -398,8 +427,9 @@ func (open *Open) Rooms() []placement.Account {
 	defer open.mu.Unlock()
 	var rooms []placement.Account
 	for _, account := range open.started {
-		if state := open.states[account.ID]; state.State == "ok" && state.Room > 0 && !account.Draining && !state.Removed {
-			rooms = append(rooms, placement.Account{ID: account.ID, Room: state.Room})
+		state := open.states[account.ID]
+		if room := open.withinLimit(account.ID, state.Room); state.State == "ok" && room > 0 && !account.Draining && !state.Removed {
+			rooms = append(rooms, placement.Account{ID: account.ID, Room: room})
 		}
 	}
 	return rooms
@@ -429,6 +459,12 @@ func (open *Open) InConfig(account string) bool {
 // uploads between two reads of free room don't overfill it.
 func (open *Open) Use(account string, bytes int64) {
 	open.set(account, func(state *State) { state.Room = max(state.Room-bytes, 0) })
+	open.mu.Lock()
+	defer open.mu.Unlock()
+	if open.used == nil {
+		open.used = map[string]int64{}
+	}
+	open.used[account] += bytes
 }
 
 // ProtectedRoom is how much more can be Stored coded over the accounts
@@ -448,7 +484,9 @@ func (open *Open) States() []State {
 	defer open.mu.Unlock()
 	var states []State
 	for _, listed := range open.listed {
-		states = append(states, open.states[listed.ID])
+		state := open.states[listed.ID]
+		state.Room, state.Limit = open.withinLimit(listed.ID, state.Room), open.limits[listed.ID]
+		states = append(states, state)
 	}
 	return slices.Clip(states)
 }

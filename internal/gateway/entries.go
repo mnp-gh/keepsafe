@@ -29,6 +29,7 @@ type Entries interface {
 	Settings(request vault.Request) ([]byte, error)
 	SetSettings(ctx context.Context, request vault.Request) ([]byte, error)
 	RemoveAccount(ctx context.Context, request vault.Request, account string) ([]byte, error)
+	SetLimit(ctx context.Context, request vault.Request, account string) ([]byte, error)
 	StartGoogle(request vault.Request) ([]byte, error)
 }
 
@@ -151,6 +152,9 @@ func entryRoutes(handle func(string, http.HandlerFunc), v Entries) {
 	})
 	route("POST /accounts/{account}/remove", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.RemoveAccount(r.Context(), q, r.PathValue("account"))
+	})
+	route("PUT /accounts/{account}/limit", func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.SetLimit(r.Context(), q, r.PathValue("account"))
 	})
 	route("POST /settings", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.Settings(q)

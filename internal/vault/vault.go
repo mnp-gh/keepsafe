@@ -509,6 +509,7 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	if open != nil {
 		withStaging.Placement = open
 		open.SetRemoved(opened.Index.Removed())
+		open.SetLimits(opened.Index.Limits())
 		go vault.keepRepaired(ctx, "", withStaging, open.Changed)
 	}
 	vault.setDrive(ctx, state, opened, withStaging, uploads)
@@ -737,6 +738,15 @@ func (vault *Vault) setRepaired(space string, report *files.Report) {
 		vault.repaired = map[string]files.Report{}
 	}
 	vault.repaired[space] = *report
+	if vault.accounts != nil {
+		used := map[string]int64{}
+		for _, report := range vault.repaired {
+			for account, bytes := range report.Held {
+				used[account] += bytes
+			}
+		}
+		vault.accounts.SetUsed(used) // what a limit counts against (#443)
+	}
 }
 
 // keepMirror connects to the Mirror and reconciles it with the drive

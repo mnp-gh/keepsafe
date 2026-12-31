@@ -6,7 +6,7 @@ import { schemeName, status, survives, type Account, type Moving, type Scheme, t
 import { KeptPasswords, type Kept } from "./Password";
 import { Barred, ProtectionSheet, useAsking, useProtection } from "./Shared";
 import { pinned } from "./pins";
-import { Confirm, Fingerprint, Sheet, explain, useNotice } from "./ui";
+import { Confirm, Fingerprint, Icon, Sheet, explain, useNotice } from "./ui";
 import { PasskeySection } from "./PasskeyUnlock";
 import { PhraseBSection } from "./PhraseB";
 
@@ -135,6 +135,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, addG
   const { data } = useProtection(session.in(), "drive");
   const [choosing, setChoosing] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [limiting, setLimiting] = useState<Account | null>(null);
   const [removing, setRemoving] = useState<"list" | Account | null>(null);
   const client = useQueryClient();
   const notice = useNotice();
@@ -185,10 +186,14 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, addG
               </span>
             )}
           </dd>
-          {accounts.map((account) => (
-            <div key={account.id} className="facts-row">
-              <dt>{account.id || "Telegram"}</dt>
-              <dd>
+        </dl>
+      )}
+      {removable.length > 0 && (
+        <ul className="account-rows">
+          {accounts.map((account) => {
+            const name = account.id || "Telegram";
+            const facts = (
+              <>
                 {account.removed ? (
                   <span className="quiet">Removed</span>
                 ) : account.draining && account.state === "ok" ? (
@@ -200,13 +205,30 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, addG
                   <>
                     {account.used !== undefined && <span className="figure">{size(account.used)} used · </span>}
                     <span className="figure">{account.id === "" ? "unlimited" : `${size(account.room)} free`}</span>
+                    {account.limit !== undefined && <span className="quiet"> · at most {size(account.limit)}</span>}
                   </>
                 ) : account.state === "starting" ? <span className="quiet">Starting…</span> : <span className="error">{withCode(account.state.replace(/^error: /, ""))}</span>}
                 {account.journal && <span className="quiet"> · Journal</span>}
-              </dd>
-            </div>
-          ))}
-        </dl>
+              </>
+            );
+            return (
+              <li key={account.id}>
+                {account.removed || account.id === "" ? (
+                  <div className="account-row">
+                    <span>{name}</span>
+                    <span>{facts}</span>
+                  </div>
+                ) : (
+                  <button className="account-row" onClick={() => setLimiting(account)} aria-label={`${name}: set how much Obsignet may use`}>
+                    <span>{name}</span>
+                    <span>{facts}</span>
+                    <Icon name="chevron" size={20} />
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
       <div className="stack">
         {addGoogle && (
@@ -256,6 +278,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, addG
           onClose={() => setRemoving(null)}
         />
       )}
+      {limiting && <LimitSheet session={session} account={limiting} onClose={() => setLimiting(null)} />}
       {adding && <AddGoogleSheet session={session} taken={accounts.map((account) => account.id)} onClose={() => setAdding(false)} />}
       {choosing && <ProtectionSheet session={session.in()} spaceKey="drive" title="Protection for the drive" onClose={() => setChoosing(false)} />}
     </>
@@ -354,6 +377,66 @@ function MovingSection({ moving }: { moving: Moving }) {
         )}
       </dl>
     </>
+  );
+}
+
+/** Sets the most Obsignet uses of an account, recorded in the drive's Journal (#443): at the limit it takes no new pieces. */
+function LimitSheet({ session, account, onClose }: { session: Session; account: Account; onClose: () => void }) {
+  const client = useQueryClient();
+  const notice = useNotice();
+  const [gb, setGb] = useState(account.limit ? String(+(account.limit / 2 ** 30).toFixed(1)) : "");
+  const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
+  const send = (bytes: number) => {
+    setSending(true);
+    setError("");
+    session
+      .in()
+      .call("PUT", `/accounts/${account.id}/limit`, { bytes })
+      .then(
+        () => {
+          notice({ text: bytes ? `${account.id}: Obsignet uses at most ${size(bytes)}` : `${account.id}: no limit` });
+          client.invalidateQueries({ queryKey: ["status"] });
+          onClose();
+        },
+        (err) => (setSending(false), setError(explain(err))),
+      );
+  };
+  const save = (event: React.FormEvent) => {
+    event.preventDefault();
+    const n = Number(gb.replace(",", "."));
+    if (!gb.trim() || !Number.isFinite(n) || n <= 0) return setError("Enter a size in GB above 0, or choose No limit.");
+    send(Math.round(n * 2 ** 30));
+  };
+  return (
+    <Sheet title={account.id} onClose={onClose}>
+      <form className="name-form" onSubmit={save}>
+        <label htmlFor="account-limit">Use at most (GB)</label>
+        <input id="account-limit" inputMode="decimal" value={gb} onChange={(event) => (setGb(event.target.value), setError(""))} autoFocus autoComplete="off" placeholder="No limit" aria-describedby="account-limit-note account-limit-error" />
+        <p id="account-limit-note" className="quiet">
+          {account.used !== undefined ? `Obsignet keeps ${size(account.used)} here now. ` : ""}At the limit, new files go to the other accounts; nothing already here moves.
+        </p>
+        {error && (
+          <p id="account-limit-error" className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="sheet-actions">
+          {account.limit ? (
+            <button type="button" className="button" disabled={sending} onClick={() => send(0)}>
+              No limit
+            </button>
+          ) : (
+            <button type="button" className="button" onClick={onClose}>
+              Cancel
+            </button>
+          )}
+          <button className="button primary" disabled={sending} aria-busy={sending}>
+            {sending ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </form>
+    </Sheet>
   );
 }
 

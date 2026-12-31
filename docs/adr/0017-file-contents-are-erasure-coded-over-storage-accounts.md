@@ -132,3 +132,7 @@ Telegram, until then only the overflow, is an account with unlimited room: it ta
 
 The repair pass codes Chunks kept whole on Telegram from before Storage Accounts onto the accounts by the scheme of where they are, about 1 GB a pass, the next pass a minute after one that moved some. It reads every new piece back before the Replace, so the Telegram copy goes only once they are sound. A "Moving to the accounts" block in More shows where the drive's Journal is, how many Compartments are on the accounts, and how many Versions have moved, and goes once everything is in place.
 
+## A limit per account (#443)
+
+The Owner can cap what Obsignet uses of an account. The drive's Journal records it as a `limit` Change (account, bytes; 0 takes it off), and the Index keeps the current limits in its snapshot. An account's room is the smaller of its own free space and its limit less what the last repair pass counted there, plus what was put since. At the limit it takes no new pieces; nothing moves off it.
+

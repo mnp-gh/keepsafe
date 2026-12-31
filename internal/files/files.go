@@ -1023,6 +1023,15 @@ func (files *Files) RemoveAccount(ctx context.Context, account string) error {
 	return files.drive.Record(ctx, journal.Change{Kind: journal.RemoveAccount, Account: account})
 }
 
+// SetLimit records the most Obsignet uses of a Storage Account, 0 for no
+// limit (#443).
+func (files *Files) SetLimit(ctx context.Context, account string, bytes int64) error {
+	return files.drive.Record(ctx, journal.Change{Kind: journal.Limit, Account: account, Bytes: bytes})
+}
+
+// Limits are the most Obsignet uses of each Storage Account with a limit.
+func (files *Files) Limits() map[string]int64 { return files.drive.Index.Limits() }
+
 // Removed are the Storage Accounts removed for good.
 func (files *Files) Removed() []string { return files.drive.Index.Removed() }
 

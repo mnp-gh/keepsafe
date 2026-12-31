@@ -79,6 +79,35 @@ func offers(offered []content.Scheme, scheme content.Scheme) bool {
 	return false
 }
 
+// SetLimit sets the most Obsignet uses of a Storage Account, 0 for no
+// limit, for the Owner, from the drive: the drive's Journal records it, and
+// an account at its limit takes no new pieces (#443).
+func (vault *Vault) SetLimit(ctx context.Context, request Request, account string) ([]byte, error) {
+	var body struct {
+		Bytes int64 `json:"bytes"`
+	}
+	return vault.respond(request, &body, func(session opened) (any, error) {
+		vault.mu.Lock()
+		open := vault.accounts
+		vault.mu.Unlock()
+		switch {
+		case session.by != "":
+			return nil, ErrForbidden
+		case session.compartment:
+			return nil, ErrRefused
+		case body.Bytes < 0:
+			return nil, ErrBadRequest
+		case open == nil || !open.Listed(account):
+			return nil, ErrNotFound
+		}
+		if err := session.files.SetLimit(ctx, account, body.Bytes); err != nil {
+			return nil, err
+		}
+		open.SetLimits(session.files.Limits())
+		return nil, nil
+	})
+}
+
 // ErrJournalAccount means a Journal Account can't be removed until a third
 // account is marked journal to take its place (#363).
 var ErrJournalAccount = errors.New("vault: a Journal Account can't be removed until another account is marked journal")
