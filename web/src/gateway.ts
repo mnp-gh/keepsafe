@@ -116,6 +116,8 @@ export interface Account {
   draining?: boolean;
   /** A draining account's bytes still on it, once a repair pass has counted. */
   left?: number;
+  /** What Obsignet keeps there, drive and Compartments, in bytes, as the daily repair pass last counted (#439); absent until it has run. */
+  used?: number;
   /** Removed for good from More (#363), though config.json still lists it. */
   removed?: boolean;
 }

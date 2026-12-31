@@ -271,6 +271,9 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 				if account.Removed {
 					each["removed"] = true
 				}
+				if status.Held != nil {
+					each["used"] = status.Held[account.ID] // what Obsignet keeps there (#439)
+				}
 				if account.Draining {
 					each["draining"] = true
 					if status.Held != nil {
