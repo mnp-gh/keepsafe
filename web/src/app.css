@@ -917,6 +917,10 @@ textarea[aria-invalid="true"] {
   line-height: 16px;
   color: var(--muted);
 }
+/* A setting with its glyph: its state underneath. */
+.sheet-item[role="switch"]:has(> .icon) {
+  padding-block: 8px;
+}
 /* A choice among several: what it is and its cost, the one chosen checked. */
 .sheet-item[role="radio"] {
   display: flex;

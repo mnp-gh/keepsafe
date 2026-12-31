@@ -431,7 +431,7 @@ func (files *Files) plan(version staging.Version) (staging.Version, error) {
 	for _, chunk := range version.Chunks {
 		sizes = append(sizes, chunk.Size)
 	}
-	scheme := files.Scheme()
+	scheme := files.schemeFor(version)
 	chunks, err := placement.Choose(sizes, rooms, true, scheme)
 	if err != nil {
 		return version, err
@@ -953,6 +953,52 @@ func (files *Files) Scheme() content.Scheme {
 		return *scheme
 	}
 	return placement.Default
+}
+
+// schemeFor is how a Staged Version is kept: One copy if its folder keeps
+// one copy (#362), and otherwise the scheme here, or the default if that is
+// One copy and its folder chose coding.
+func (files *Files) schemeFor(version staging.Version) content.Scheme {
+	folder := version.Parent
+	if !version.New {
+		entry, _ := files.drive.Index.Entry(version.Entry)
+		folder = entry.Parent
+	}
+	scheme := files.Scheme()
+	switch files.drive.Index.KeptAs(folder) {
+	case journal.KeepOneCopy:
+		return placement.OneCopy
+	case journal.KeepCoded:
+		if scheme == placement.OneCopy {
+			return placement.Default
+		}
+	}
+	return scheme
+}
+
+// OneCopy says whether new files in folder id are kept as one copy.
+func (files *Files) OneCopy(id journal.EntryID) bool {
+	return files.drive.Index.KeptAs(id) == journal.KeepOneCopy
+}
+
+// SetOneCopy makes new files in folder id and below keep one copy, or not:
+// it follows its folder when that already gives what is asked, and says so
+// itself otherwise.
+func (files *Files) SetOneCopy(ctx context.Context, id journal.EntryID, on bool) error {
+	return files.stored(id, func() error {
+		entry, _ := files.drive.Index.Entry(id)
+		keep := ""
+		switch inherited := files.drive.Index.KeptAs(entry.Parent) == journal.KeepOneCopy; {
+		case on && !inherited:
+			keep = journal.KeepOneCopy
+		case !on && inherited:
+			keep = journal.KeepCoded
+		}
+		if keep == entry.Keep {
+			return nil
+		}
+		return files.drive.Record(ctx, journal.Change{Kind: journal.Keep, Entry: id, Keep: keep})
+	})
 }
 
 // SetScheme records how new files here are kept; files already stored stay

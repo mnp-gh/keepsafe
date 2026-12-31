@@ -53,7 +53,8 @@ type item struct {
 	Size         int64           `json:"size"`                    // a folder's: its files' newest Versions, the Trash left out
 	VersionsSize *int64          `json:"versions_size,omitempty"` // a folder's: every Version its files keep
 	Modified     time.Time       `json:"modified,omitzero"`
-	Mirror       bool            `json:"mirror"` // marked for the Mirror
+	Mirror       bool            `json:"mirror"`             // marked for the Mirror
+	OneCopy      bool            `json:"one_copy,omitempty"` // a folder whose new files keep one copy (#362)
 	Trashed      time.Time       `json:"trashed,omitzero"`
 	Protected    bool            `json:"protected"`          // the newest Version has a File Password
 	Thumbnail    bool            `json:"thumbnail"`          // the newest Version has a thumbnail
@@ -169,6 +170,7 @@ func (vault *Vault) listItem(f *files.Files, store string, entry files.Entry) it
 	listed := item{ID: entry.ID, Name: entry.Name, Folder: entry.Folder, State: "stored", Mirror: f.Marked(entry), Trashed: entry.Trashed, AddedBy: entry.Adder()}
 	if entry.Folder {
 		listed.Size, listed.VersionsSize = entry.Totals.Size, &entry.Totals.VersionsSize
+		listed.OneCopy = f.OneCopy(entry.ID)
 	}
 	if staged := len(entry.Staged); staged > 0 {
 		newest := entry.Staged[staged-1]
@@ -459,6 +461,23 @@ func (vault *Vault) AddThumbnail(ctx context.Context, request Request, entry, ve
 			return nil, ErrRefused
 		}
 		return nil, err
+	})
+}
+
+// oneCopyBody turns One copy on or off for a folder (#362).
+type oneCopyBody struct {
+	OneCopy bool `json:"one_copy"`
+}
+
+// SetOneCopy makes new files in a folder and below keep one copy, or not;
+// only the Owner may.
+func (vault *Vault) SetOneCopy(ctx context.Context, request Request, entry string) ([]byte, error) {
+	var body oneCopyBody
+	return vault.respond(request, &body, func(session opened) (any, error) {
+		if session.by != "" {
+			return nil, ErrForbidden
+		}
+		return nil, session.files.SetOneCopy(ctx, journal.EntryID(entry), body.OneCopy)
 	})
 }
 

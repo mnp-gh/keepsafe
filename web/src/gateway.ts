@@ -171,6 +171,8 @@ export interface Entry {
   versions_size?: number; // a folder's: every Version its files keep
   modified?: string;
   mirror: boolean;
+  /** A folder whose new files keep one copy, its own choice or its folder's (#362). */
+  one_copy?: boolean;
   trashed?: string;
   protected: boolean; // the newest Version has a File Password
   thumbnail: boolean; // the newest Version has a thumbnail
@@ -299,6 +301,11 @@ export class Session {
    */
   in(compartment?: string, secure = !!compartment && this.shared.secureIDs.has(compartment)): Session {
     return new Session(this.basics, this.transportKey, compartment ? `/compartments/${compartment}` : "", this, secure);
+  }
+
+  /** The space it calls: "drive", or the Compartment's ID, as settings are cached by. */
+  get space(): string {
+    return this.prefix.replace("/compartments/", "") || "drive";
   }
 
   /** Notes which Compartments are secure, so in() seals their calls in suite 2. */

@@ -215,3 +215,33 @@ func TestSettingTheScheme(t *testing.T) {
 		t.Errorf("after: Compartment %v, drive %v", got.Scheme, settings(o).Scheme)
 	}
 }
+
+// The Owner keeps one copy of new files in a folder (#362), shown in the
+// listing; a Guest may not.
+func TestFoldersKeepOneCopy(t *testing.T) {
+	v := newVault(t)
+	withTwoAccounts(t, v)()
+	o := v.browser(t)
+	id := o.mkdir(t, "root", "Scans")
+	set := func(b browser, on bool) error {
+		return b.call(t, "PUT", "/entries/"+id+"/one-copy", map[string]any{"one_copy": on}, func(r Request) ([]byte, error) { return v.SetOneCopy(t.Context(), r, id) }, nil)
+	}
+	if o.listed(t, id).OneCopy {
+		t.Fatal("one copy before it was chosen")
+	}
+	if err := set(o, true); err != nil {
+		t.Fatal(err)
+	}
+	if !o.listed(t, id).OneCopy {
+		t.Error("not listed as one copy")
+	}
+
+	album := shareWith(t, v, "Album", "guest@example.com")
+	g := v.browserAs(t, "guest@example.com")
+	g.in = album
+	inside := g.mkdir(t, "root", "Theirs")
+	err := g.call(t, "PUT", "/entries/"+inside+"/one-copy", map[string]any{"one_copy": true}, func(r Request) ([]byte, error) { return v.SetOneCopy(t.Context(), r, inside) }, nil)
+	if !errors.Is(err, ErrForbidden) {
+		t.Errorf("a Guest's change = %v", err)
+	}
+}
