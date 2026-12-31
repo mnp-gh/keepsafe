@@ -9,6 +9,7 @@
 //	keepsafe lock  <config.json>
 //	keepsafe fingerprint <config.json>
 //	keepsafe unlock-key rotate <config.json>
+//	keepsafe health <config.json>
 package main
 
 import (
@@ -63,7 +64,8 @@ const usage = `usage:
   keepsafe open-secure <config.json>
   keepsafe close-secure <config.json>
   keepsafe fingerprint <config.json>
-  keepsafe unlock-key rotate <config.json>`
+  keepsafe unlock-key rotate <config.json>
+  keepsafe health <config.json>`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -116,6 +118,8 @@ func main() {
 		err = fingerprint(cfg)
 	case "unlock-key rotate":
 		err = rotateUnlockKey(cfg)
+	case "health":
+		err = health(cfg.Listen)
 	default:
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
