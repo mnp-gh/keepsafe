@@ -120,18 +120,28 @@ func TestGetChunkFromDataPieces(t *testing.T) {
 // codedChunk stores sealed as 4+2 pieces with real parity, one account each.
 func codedChunk(t *testing.T, sealed []byte) (Chunk, Stores) {
 	t.Helper()
-	chunk := Chunk{Size: int64(len(sealed)), Scheme: &Scheme{Data: 4, Parity: 2}}
-	var parity [2]bytes.Buffer
-	if err := EncodeParity(bytes.NewReader(sealed), chunk, []io.Writer{&parity[0], &parity[1]}); err != nil {
+	return codedAs(t, sealed, Scheme{Data: 4, Parity: 2})
+}
+
+// codedAs codes sealed as scheme, each piece on its own account: "a", "b"….
+func codedAs(t *testing.T, sealed []byte, scheme Scheme) (Chunk, Stores) {
+	t.Helper()
+	chunk := Chunk{Size: int64(len(sealed)), Scheme: &scheme}
+	parity := make([]bytes.Buffer, scheme.Parity)
+	writers := make([]io.Writer, scheme.Parity)
+	for i := range parity {
+		writers[i] = &parity[i]
+	}
+	if err := EncodeParity(bytes.NewReader(sealed), chunk, writers); err != nil {
 		t.Fatal(err)
 	}
 	stores := Stores{Accounts: Fixed{}}
-	for i := range 6 {
+	for i := range scheme.Data + scheme.Parity {
 		var piece []byte
-		if i < 4 {
+		if i < scheme.Data {
 			piece, _ = io.ReadAll(DataPiece(bytes.NewReader(sealed), chunk, i))
 		} else {
-			piece = parity[i-4].Bytes()
+			piece = parity[i-scheme.Data].Bytes()
 		}
 		if int64(len(piece)) != chunk.PieceSize() {
 			t.Fatalf("piece %d is %d bytes, want %d", i, len(piece), chunk.PieceSize())
@@ -178,6 +188,25 @@ func TestGetChunkRebuildsFromParity(t *testing.T) {
 	data[5] ^= 1
 	delete(stores.Accounts.(Fixed), "a") // forces a rebuild, which must skip c
 	check("one lost, one rotten", stores, chunk)
+}
+
+// The schemes that fit 5 accounts rebuild with up to Parity pieces lost (#434).
+func TestNarrowSchemesRebuild(t *testing.T) {
+	sealed := make([]byte, 1001)
+	rand.Read(sealed)
+	for _, scheme := range []Scheme{{Data: 4, Parity: 1}, {Data: 3, Parity: 2}} {
+		chunk, stores := codedAs(t, sealed, scheme)
+		for i := range scheme.Parity {
+			delete(stores.Accounts.(Fixed), string(rune('a'+i))) // data pieces, so parity is needed
+		}
+		if got, err := stores.GetChunk(t.Context(), chunk, 0, 1001); err != nil || !bytes.Equal(got, sealed) {
+			t.Errorf("%d+%d with %d lost: %d bytes, %v", scheme.Data, scheme.Parity, scheme.Parity, len(got), err)
+		}
+		delete(stores.Accounts.(Fixed), string(rune('a'+scheme.Parity)))
+		if _, err := stores.GetChunk(t.Context(), chunk, 0, 1); !errors.Is(err, ErrTooFewPieces) {
+			t.Errorf("%d+%d with one too many lost: %v", scheme.Data, scheme.Parity, err)
+		}
+	}
 }
 
 func TestDeleteAtEachAccount(t *testing.T) {

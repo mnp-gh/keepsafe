@@ -636,7 +636,7 @@ export const sameScheme = (a: Scheme, b: Scheme) => (a.data ?? 0) === (b.data ??
 export const schemeName = (scheme: Scheme) => (scheme.copies ? "One copy" : `${scheme.data}+${scheme.parity}`);
 
 /** What a scheme survives, as a sentence fragment. */
-export const survives = (scheme: Scheme) => (scheme.copies ? "Losing its account loses the file" : `Any ${scheme.parity} accounts can be lost`);
+export const survives = (scheme: Scheme) => (scheme.copies ? "Losing its account loses the file" : scheme.parity === 1 ? "Any 1 account can be lost" : `Any ${scheme.parity} accounts can be lost`);
 
 /** The space it takes, against the file's own size. */
 export const spaceUse = (scheme: Scheme) =>

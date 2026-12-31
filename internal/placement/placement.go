@@ -27,8 +27,10 @@ var (
 	// OneCopy keeps each Chunk whole on one account: a Compartment's
 	// choice, giving up protection for room (#362).
 	OneCopy = content.Scheme{Copies: 1}
-	// coded are the coded schemes the Owner can choose (#362).
-	coded = []content.Scheme{Default, {Data: 6, Parity: 2}, {Data: 6, Parity: 3}, {Data: 8, Parity: 3}}
+	// coded are the coded schemes the Owner can choose (#362), from the
+	// fewest accounts that can be lost to the most; 4+1 and 3+2 fit 5
+	// accounts (#434).
+	coded = []content.Scheme{{Data: 4, Parity: 1}, {Data: 3, Parity: 2}, Default, {Data: 6, Parity: 2}, {Data: 6, Parity: 3}, {Data: 8, Parity: 3}}
 )
 
 // Offered are the coded schemes the Owner can choose with this many accounts
