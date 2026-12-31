@@ -56,6 +56,10 @@ We chose this so that adding room needs only a new free account, not new code. I
 - **Written to both Journal Accounts.** A record counts as written once both hold it. If either is unreachable, saves wait rather than let the two differ. Rebuilds read from either.
 - **Every Journal Store:** this holds for the drive's Journal and each Compartment's.
 - **Moving the Journal:** copy each Journal Store to both accounts, rebuild an Index from the copy and compare it with the running one, then switch. The old Telegram Journal channels are kept until the Owner deletes them.
+  - **When (#360):** automatically, at the first Unlock where both Journal Accounts answer. A move that fails leaves the Journal where it was, to try again at the next Unlock; what was copied stays.
+  - **The switch:** the move ends by appending one last record to the Telegram Journal, naming the two accounts. Every later Unlock reads it, even on an empty disk, and goes there. It is sealed under its own Context, so an older Gateway can't open it and refuses the Journal as altered rather than write where no one reads.
+  - **Evening out:** each Unlock copies to each Journal Account any object only the other holds, such as a record a cut-short save left on one.
+  - **Compartments' Journal Stores** follow in #361.
 - **The Mirror is unchanged.** It still copies the drive's Journal Store and the Chunks of Mirrored Folders to R2. A Chunk is copied there whole, rebuilt from its data pieces.
 
 ### Compartments and Owners

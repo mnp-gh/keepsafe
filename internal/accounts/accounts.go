@@ -138,6 +138,18 @@ func (open *Open) Stores(name string) map[string]storage.Store {
 	return stores
 }
 
+// JournalStores are the Stores called name on the started Journal
+// Accounts, by account ID (#360).
+func (open *Open) JournalStores(name string) map[string]storage.Store {
+	stores := map[string]storage.Store{}
+	for _, account := range open.started {
+		if account.Journal {
+			stores[account.ID] = storage.StoreWithTimeouts(open.pool.Store(account.ID, name))
+		}
+	}
+	return stores
+}
+
 // Refresh reads each started account's free room, and seals again any
 // secret rclone now holds differently, such as a refreshed OAuth token.
 func (open *Open) Refresh(ctx context.Context) {

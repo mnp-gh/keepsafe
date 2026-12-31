@@ -351,7 +351,7 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	if vault.cache != nil {
 		backend = vault.cache.Backend(backend, key.ContentStoreName())
 	}
-	var accountStores map[string]storage.Store
+	var accountStores, journalAccounts map[string]storage.Store
 	var open *accounts.Open
 	if vault.accountsRunner != nil {
 		open = vault.accountsRunner.Start(ctx, key)
@@ -362,8 +362,13 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 		vault.mu.Unlock()
 		go open.Run(ctx) // drops them from the sidecar at Lock
 		accountStores = open.Stores(key.ContentStoreName())
+		journalAccounts = open.JournalStores(key.JournalStoreName())
 	}
-	opened, err := drive.OpenWithAccounts(vault.reporting(ctx, ""), backend, accountStores, key, stagedVersions)
+	journalHome, err := drive.JournalHome(vault.reporting(ctx, ""), backend, key, journalAccounts)
+	var opened *drive.Drive
+	if err == nil {
+		opened, err = drive.OpenWithAccounts(vault.reporting(ctx, ""), backend, accountStores, journalHome, key, stagedVersions)
+	}
 	var found []*compartment.Compartment
 	var closed []compartment.Closed
 	if err == nil && sharing != nil {
@@ -424,13 +429,7 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 			default: // a pass is already due
 			}
 		}
-		journal, err := backend.Store(ctx, key.JournalStoreName())
-		if err != nil {
-			log.Printf("Mirror: %v", err)
-			vault.setMirror(ctx, "error: "+err.Error())
-		} else {
-			go vault.keepMirror(ctx, vault.newMirror(key), key.ContentStoreName(), key.JournalStoreName(), opened, journal, wake)
-		}
+		go vault.keepMirror(ctx, vault.newMirror(key), key.ContentStoreName(), key.JournalStoreName(), opened, journalHome, wake)
 	}
 	withStaging, uploads := files.New(opened, staged), upload.New()
 	withStaging.Source = vault.source
