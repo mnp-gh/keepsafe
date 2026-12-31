@@ -266,6 +266,9 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 			}
 			state["accounts"], state["protected_room"] = listed, status.ProtectedRoom
 		}
+		if status.LessProtected != nil {
+			state["less_protected"] = *status.LessProtected
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(state)

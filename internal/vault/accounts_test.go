@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"keepsafe/internal/accounts"
 	"keepsafe/internal/config"
@@ -243,5 +244,20 @@ func TestFoldersKeepOneCopy(t *testing.T) {
 	err := g.call(t, "PUT", "/entries/"+inside+"/one-copy", map[string]any{"one_copy": true}, func(r Request) ([]byte, error) { return v.SetOneCopy(t.Context(), r, inside) }, nil)
 	if !errors.Is(err, ErrForbidden) {
 		t.Errorf("a Guest's change = %v", err)
+	}
+}
+
+// The repair pass runs soon after the accounts start, and Status carries
+// what it left less protected (#362).
+func TestTheRepairPassRunsOnceAccountsStart(t *testing.T) {
+	v := newVault(t)
+	v.repairSettle = 10 * time.Millisecond
+	if v.Status().LessProtected != nil {
+		t.Fatal("a count before any pass")
+	}
+	withTwoAccounts(t, v)()
+	eventually(t, "a pass", func() bool { return v.Status().LessProtected != nil })
+	if got := *v.Status().LessProtected; got != 0 {
+		t.Errorf("%d less protected on an empty drive", got)
 	}
 }

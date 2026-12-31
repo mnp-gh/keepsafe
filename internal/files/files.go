@@ -75,6 +75,9 @@ type Placement interface {
 	// Use counts bytes about to be put on an account against its room, until
 	// its room is next read.
 	Use(account string, bytes int64)
+	// Listed says whether account is in the config, started or not: what
+	// was on one removed from it is lost (#362).
+	Listed(account string) bool
 }
 
 // Stuck is how many Staged Versions Storing has set aside after failing
@@ -955,15 +958,20 @@ func (files *Files) Scheme() content.Scheme {
 	return placement.Default
 }
 
-// schemeFor is how a Staged Version is kept: One copy if its folder keeps
-// one copy (#362), and otherwise the scheme here, or the default if that is
-// One copy and its folder chose coding.
+// schemeFor is how a Staged Version is kept: as schemeIn its folder.
 func (files *Files) schemeFor(version staging.Version) content.Scheme {
 	folder := version.Parent
 	if !version.New {
 		entry, _ := files.drive.Index.Entry(version.Entry)
 		folder = entry.Parent
 	}
+	return files.schemeIn(folder)
+}
+
+// schemeIn is how new files in folder are kept: One copy if it keeps one
+// copy (#362), and otherwise the scheme here, or the default if that is One
+// copy and the folder chose coding.
+func (files *Files) schemeIn(folder journal.EntryID) content.Scheme {
 	scheme := files.Scheme()
 	switch files.drive.Index.KeptAs(folder) {
 	case journal.KeepOneCopy:

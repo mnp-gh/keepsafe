@@ -49,7 +49,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
         )}
       </dl>
 
-      {owner && gateway.data?.accounts && gateway.data.accounts.length > 0 && <AccountsSection session={session} accounts={gateway.data.accounts} protectedRoom={gateway.data.protected_room ?? 0} />}
+      {owner && gateway.data?.accounts && gateway.data.accounts.length > 0 && <AccountsSection session={session} accounts={gateway.data.accounts} protectedRoom={gateway.data.protected_room ?? 0} lessProtected={gateway.data.less_protected} />}
 
       {owner && gateway.data?.phrases === 1 && <PhraseBSection session={session} />}
 
@@ -127,7 +127,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
 }
 
 /** The Storage Accounts (#359): the drive's protection (#362) and the room left under it, then each account's room or why it is left out. */
-function AccountsSection({ session, accounts, protectedRoom }: { session: Session; accounts: Account[]; protectedRoom: number }) {
+function AccountsSection({ session, accounts, protectedRoom, lessProtected }: { session: Session; accounts: Account[]; protectedRoom: number; lessProtected?: number }) {
   const { data } = useProtection(session.in(), "drive");
   const [choosing, setChoosing] = useState(false);
   const scheme: Scheme = data?.scheme ?? { data: 4, parity: 2 };
@@ -139,6 +139,14 @@ function AccountsSection({ session, accounts, protectedRoom }: { session: Sessio
         <dd>
           {schemeName(scheme)} <span className="quiet">· {survives(scheme).toLowerCase()}</span>
         </dd>
+        {lessProtected !== undefined && (
+          <div className="facts-row">
+            <dt>Repair</dt>
+            <dd>
+              {lessProtected === 0 ? "All kept as chosen" : `${lessProtected.toLocaleString()} ${lessProtected === 1 ? "Version" : "Versions"} less protected`}
+            </dd>
+          </div>
+        )}
         <dt>Protected room</dt>
         <dd>
           {protectedRoom > 0 ? (

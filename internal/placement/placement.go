@@ -133,10 +133,15 @@ func oneCopy(ids []string, overflow bool) (Plan, error) {
 	case len(ids) > 0:
 		return Plan{Scheme: &content.Scheme{Copies: 1}, Accounts: ids[:1]}, nil
 	case overflow:
-		return Plan{Accounts: []string{Overflow}}, nil
+		return onOverflow, nil
 	}
 	return Plan{}, ErrNoRoom
 }
+
+// onOverflow is one copy on Telegram, for want of room: marked as a copy,
+// unlike a whole Chunk from before accounts, so the repair pass moves it
+// once there is room (#362).
+var onOverflow = Plan{Scheme: &content.Scheme{Copies: 1}, Accounts: []string{Overflow}}
 
 // copies puts a copy on each of up to most accounts, and one on the overflow
 // when that leaves fewer than SmallCopies, or only the overflow: whole, as
@@ -147,7 +152,7 @@ func copies(ids []string, most int, overflow bool) (Plan, error) {
 		if !overflow {
 			return Plan{}, ErrNoRoom
 		}
-		return Plan{Accounts: []string{Overflow}}, nil
+		return onOverflow, nil
 	}
 	if len(ids) < SmallCopies && overflow {
 		ids = append(ids, Overflow)

@@ -29,6 +29,7 @@ const (
 	Thumbnail  Kind = "thumbnail" // Version gets the thumbnail it was Stored without: every Version sharing its Chunks takes it (#339)
 	Protect    Kind = "scheme"    // how new files are kept on the Storage Accounts: Scheme says how (#362)
 	Keep       Kind = "keep"      // a folder's own choice for new files in it and below: Keep says which (#362)
+	Replace    Kind = "replace"   // a Chunk kept anew by the repair pass: every Version with it takes Chunk's Scheme and Places (#362)
 
 	// Only in a Compartment's Journal (ADR-0010):
 	Guest  Kind = "guest"  // lets Email into the Compartment
@@ -68,6 +69,7 @@ type Change struct {
 	Asking    string           `json:"asking,omitempty"`     // Ask: AskAlways or AskOptional
 	Scheme    *content.Scheme  `json:"scheme,omitempty"`     // Protect
 	Keep      string           `json:"keep,omitempty"`       // Keep: KeepOneCopy, KeepCoded, or empty to follow its folder
+	Chunk     *content.Chunk   `json:"chunk,omitempty"`      // Replace
 	Email     string           `json:"email,omitempty"`      // Guest, Handed
 	Store     string           `json:"store,omitempty"`      // Handed: the Store's ID
 	To        string           `json:"to,omitempty"`         // Handed

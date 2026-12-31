@@ -100,6 +100,8 @@ export interface Status {
   accounts?: Account[];
   /** How much more can be stored coded 4+2 over the accounts, in bytes. */
   protected_room?: number;
+  /** Versions, drive and Compartments, the repair pass last left less protected than their scheme (#362); absent until it has run. */
+  less_protected?: number;
 }
 
 export interface Account {
