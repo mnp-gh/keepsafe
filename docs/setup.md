@@ -134,6 +134,29 @@ After Unlock the Gateway connects to Telegram, and `GET /status` shows `"storage
 
 Once connected, the Gateway rebuilds the Index from the Storage Backend (ADR-0001, ADR-0007, ADR-0009). On the first Unlock it creates the drive's two Stores, the Content Store and the Journal Store (in Telegram, two private channels); their names look random and are derived from Recovery Phrase A, so don't rename them. `/status` shows `"index":"rebuilding"`, then `"ready"`. `"ready, N damaged Versions"` means Chunks are missing from the Storage Backend (the Gateway log names the Versions; nothing is deleted for them). An `"error: ..."` about a missing, reordered or altered Journal Record means the Journal Store was tampered with, and the Gateway refuses to trust any of it. After each rebuild, Chunks that no Journal Record refers to and that are more than a day old (left by an interrupted upload) are deleted.
 
+## Storage Accounts
+
+Storage Accounts (ADR-0017) are services such as Google Drive or a B2 bucket, reached through the rclone sidecar. List them under `accounts` in `config.json`:
+
+```json
+"accounts": [
+  {"id": "gdrive-main", "type": "drive", "options": {"scope": "drive.file", "client_id": "…"}, "secrets": ["client_secret", "token"], "journal": true},
+  {"id": "b2-free", "type": "b2", "secrets": ["account", "key"], "journal": true, "size_gb": 10}
+]
+```
+
+- **`id`** names the account for good: it is recorded with every piece stored there, so never change or reuse one. Use 3 to 63 lowercase letters, digits and hyphens.
+- **`type` and `options`** are rclone's backend name and its options that aren't secret, as `rclone config create` takes them.
+- **`secrets`** names the backend's secret options. They never go in `config.json`.
+- **`journal`** marks the two accounts that hold the Journal. Mark exactly two, on different services. They hold file pieces too, and about 1 GB is kept free on each.
+- **`size_gb`** is a bucket's free-tier size, for a service that doesn't report its free room. The Gateway counts what it has stored there against it.
+
+Then, for each account, run `keepsafe login account <id> /path/to/config.json`. It asks for the Recovery Phrases, then each secret named, with hidden input. It keeps them sealed in `data_dir/account-<id>` under that account's backend keys. It doesn't try them, because the sidecar serves only the running Gateway's accounts, so a wrong secret shows up at the next Unlock.
+
+For Google Drive, `token` is the JSON that `rclone authorize "drive" <client_id> <client_secret>` prints, run on any computer with a browser. One OAuth client serves any number of Google accounts, each with its own token. Give it the `drive.file` scope and publish it: a client left in Testing gets refresh tokens that expire after 7 days. When rclone refreshes a token, the Gateway seals the new one.
+
+The sidecar's addresses default to `keepsafe-rclone:5572` (rc) and `keepsafe-rclone:8080` (S3). An `"rclone": {"rc": "…", "s3": "…"}` section moves them. Its rc password is the `RCLONE_RC_PASS` environment variable (see [Home lab](#home-lab)).
+
 ## Restore from the Mirror
 
 If the Storage Account is banned or lost, the Mirror (ADR-0011) still holds the Journal and every Mirrored Folder. With the Gateway stopped:
