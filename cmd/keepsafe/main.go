@@ -311,7 +311,7 @@ func serve(cfg config.Config) error {
 			if err != nil {
 				return failedBackend{err}
 			}
-			return backend
+			return storage.WithTimeouts(backend)
 		}
 	}
 	if err := cfg.PrepareDataDir(); err != nil {
@@ -334,7 +334,7 @@ func serve(cfg config.Config) error {
 			if err != nil {
 				return failedBackend{err}
 			}
-			return backend
+			return storage.WithTimeouts(backend)
 		},
 		NewStaging: func(key keys.MasterKeys, compartment string) (*staging.Staging, error) {
 			dir := cfg.StagingDir()
@@ -549,6 +549,7 @@ func restore(cfg config.Config) error {
 	if err != nil {
 		return err
 	}
+	backend, mirrored = storage.WithTimeouts(backend), storage.WithTimeouts(mirrored)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
