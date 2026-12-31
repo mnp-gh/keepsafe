@@ -12,6 +12,7 @@ import (
 	"log"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,6 +24,14 @@ import (
 	"keepsafe/internal/storage"
 	"keepsafe/internal/storage/rclone"
 )
+
+// TouchEvery is how often each account gets a small object written and
+// deleted, so that a free service which closes idle accounts sees it used
+// (#363); also at each Unlock.
+const TouchEvery = 7 * 24 * time.Hour
+
+// ActivityStore is the Store that write goes to.
+const ActivityStore = "activity"
 
 // RefreshEvery is how often free room is read again and refreshed tokens
 // are sealed.
@@ -68,10 +77,11 @@ func New(cfg config.Config, password string) *Runner {
 
 // State is one account as /status shows it.
 type State struct {
-	ID      string
-	Journal bool
-	Room    int64  // what the Gateway may still put there, as last read
-	State   string // "ok", "starting", or why it is left out
+	ID       string
+	Journal  bool
+	Draining bool
+	Room     int64  // what the Gateway may still put there, as last read
+	State    string // "ok", "starting", or why it is left out
 }
 
 // Open is the accounts of one Unlocked period.
@@ -93,7 +103,7 @@ func (runner *Runner) Start(ctx context.Context, key keys.MasterKeys) *Open {
 	var accounts []rclone.Account
 	var started []config.Account
 	for _, listed := range runner.Listed {
-		state := State{ID: listed.ID, Journal: listed.Journal, State: "starting"}
+		state := State{ID: listed.ID, Journal: listed.Journal, Draining: listed.Draining, State: "starting"}
 		backendKeys := key.BackendKeys(rclone.BackendName(listed.ID))
 		secrets, err := runner.Secrets.Read(listed.ID, backendKeys)
 		if err != nil {
@@ -233,8 +243,13 @@ func (open *Open) Run(ctx context.Context) {
 	}
 	ticker := time.NewTicker(RefreshEvery)
 	defer ticker.Stop()
+	var touched time.Time
 	for {
 		open.Refresh(ctx)
+		if time.Since(touched) >= TouchEvery {
+			open.Touch(ctx)
+			touched = time.Now()
+		}
 		select {
 		case <-ctx.Done():
 			open.close()
@@ -259,13 +274,42 @@ func (open *Open) close() {
 	}
 }
 
-// Rooms are the accounts that can take pieces now: ok, with room.
+// Touch writes a small object to each account that is ok, and deletes it.
+func (open *Open) Touch(ctx context.Context) {
+	for _, account := range open.started {
+		if open.state(account.ID).State != "ok" {
+			continue
+		}
+		store := storage.StoreWithTimeouts(open.pool.Store(account.ID, ActivityStore))
+		ref, err := store.Put(ctx, "touch", strings.NewReader("keepsafe"), int64(len("keepsafe")))
+		if err == nil {
+			err = store.Delete(ctx, ref)
+		}
+		if err != nil {
+			log.Printf("Storage Account %s: the weekly activity write: %v", account.ID, err)
+		}
+	}
+}
+
+func (open *Open) state(id string) State {
+	open.mu.Lock()
+	defer open.mu.Unlock()
+	return open.states[id]
+}
+
+// Draining says whether account is marked draining in the config.
+func (open *Open) Draining(account string) bool {
+	return slices.ContainsFunc(open.runner.Listed, func(listed config.Account) bool { return listed.ID == account && listed.Draining })
+}
+
+// Rooms are the accounts that can take pieces now: ok, with room, and not
+// draining.
 func (open *Open) Rooms() []placement.Account {
 	open.mu.Lock()
 	defer open.mu.Unlock()
 	var rooms []placement.Account
 	for _, account := range open.started {
-		if state := open.states[account.ID]; state.State == "ok" && state.Room > 0 {
+		if state := open.states[account.ID]; state.State == "ok" && state.Room > 0 && !account.Draining {
 			rooms = append(rooms, placement.Account{ID: account.ID, Room: state.Room})
 		}
 	}

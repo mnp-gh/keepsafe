@@ -33,6 +33,7 @@ func (sidecar *fakeSidecar) Start(_ context.Context, accounts []rclone.Account) 
 
 type fakePool struct {
 	mu      sync.Mutex
+	touched map[string]int // puts to ActivityStore, by account
 	stores  map[string]*storagetest.Store
 	room    map[string]int64
 	roomErr error
@@ -46,7 +47,27 @@ func (pool *fakePool) Store(account, name string) storage.Store {
 	if pool.stores[account] == nil {
 		pool.stores[account] = &storagetest.Store{}
 	}
+	if name == ActivityStore {
+		return touching{pool.stores[account], func() {
+			pool.mu.Lock()
+			defer pool.mu.Unlock()
+			if pool.touched == nil {
+				pool.touched = map[string]int{}
+			}
+			pool.touched[account]++
+		}}
+	}
 	return pool.stores[account]
+}
+
+type touching struct {
+	*storagetest.Store
+	put func()
+}
+
+func (store touching) Put(ctx context.Context, name string, data io.Reader, size int64) (string, error) {
+	store.put()
+	return store.Store.Put(ctx, name, data, size)
 }
 
 func (pool *fakePool) Names(context.Context, string) ([]string, error) { return nil, nil }
@@ -177,4 +198,31 @@ func TestASidecarThatWontStart(t *testing.T) {
 	ctx, lock := context.WithCancel(t.Context())
 	lock()
 	open.Run(ctx) // returns at once
+}
+
+// A draining account takes no new pieces; the weekly activity write puts
+// and deletes a small object on each account that is ok (#363).
+func TestDrainingAndTouch(t *testing.T) {
+	key := keys.NewMasterKeys()
+	runner, sidecar := runner(t, key)
+	runner.Listed[1].Draining = true
+	open := runner.Start(t.Context(), key)
+	sidecar.pool.room["gdrive"] = 5 << 30
+	open.Refresh(t.Context())
+	if rooms := open.Rooms(); len(rooms) != 1 || rooms[0].ID != "gdrive" {
+		t.Errorf("Rooms %+v", rooms)
+	}
+	if !open.Draining("b2-free") || open.Draining("gdrive") || !open.States()[1].Draining {
+		t.Error("draining isn't said")
+	}
+	open.Touch(t.Context())
+	pool := sidecar.pool
+	if pool.touched["gdrive"] != 1 || pool.touched["b2-free"] != 1 {
+		t.Errorf("touched %v", pool.touched)
+	}
+	for id, store := range pool.stores {
+		if objects, _ := store.List(t.Context()); len(objects) != 0 {
+			t.Errorf("%s keeps %d objects after the write", id, len(objects))
+		}
+	}
 }

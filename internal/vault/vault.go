@@ -98,10 +98,10 @@ type Vault struct {
 	building   Progress       // how far "rebuilding" has got (#315)
 	mirror     string         // "off", "disconnected", "connecting", "up to date", "N behind" or an error
 	accounts   *accounts.Open // the Storage Accounts, while the drive is open
-	// lessProtected is, by space ("" for the drive), how many Versions the
-	// repair pass last left less protected than their scheme (#362).
-	lessProtected map[string]int
-	resealing     string // the re-seal into format 2 (#266): "" until it starts, what is left, or "done"
+	// repaired is, by space ("" for the drive), what the repair pass last
+	// left (#362).
+	repaired  map[string]files.Report
+	resealing string // the re-seal into format 2 (#266): "" until it starts, what is left, or "done"
 
 	period       context.Context      // this Unlocked period, nil while Locked
 	sharing      storage.Sharing      // nil while Locked, or if the Storage Backend can't share
@@ -213,6 +213,9 @@ type Status struct {
 	// repair pass last left less protected than their scheme (#362); nil
 	// until it has run.
 	LessProtected *int
+	// Held is how many bytes each account holds, drive and Compartments,
+	// as the repair pass last counted: what is left on a draining one (#363).
+	Held map[string]int64
 }
 
 // Progress is the step rebuilding the Index is on: "snapshot", "journal",
@@ -237,10 +240,14 @@ func (vault *Vault) Status() Status {
 		}
 		status.Accounts, status.ProtectedRoom = vault.accounts.States(), vault.accounts.ProtectedRoom(scheme)
 	}
-	if len(vault.lessProtected) > 0 {
+	if len(vault.repaired) > 0 {
 		total := 0
-		for _, count := range vault.lessProtected {
-			total += count
+		status.Held = map[string]int64{}
+		for _, report := range vault.repaired {
+			total += report.LessProtected
+			for account, bytes := range report.Held {
+				status.Held[account] += bytes
+			}
 		}
 		status.LessProtected = &total
 	}
@@ -626,7 +633,7 @@ const repairEvery = 24 * time.Hour
 // it opens, as the accounts start, then daily and soon after an account's
 // state changes, until this Unlocked period, or the space, ends.
 func (vault *Vault) keepRepaired(ctx context.Context, space string, kept *files.Files, changed func() <-chan struct{}) {
-	defer vault.setLessProtected(space, nil)
+	defer vault.setRepaired(space, nil)
 	wait := time.After(vault.repairSettle)
 	for {
 		select {
@@ -634,11 +641,11 @@ func (vault *Vault) keepRepaired(ctx context.Context, space string, kept *files.
 			return
 		case <-wait:
 		}
-		count, err := kept.Repair(ctx)
+		report, err := kept.Repair(ctx)
 		if err != nil && ctx.Err() == nil {
 			log.Printf("Repair: %v", err)
 		} else if err == nil {
-			vault.setLessProtected(space, &count)
+			vault.setRepaired(space, &report)
 		}
 		select {
 		case <-ctx.Done():
@@ -651,17 +658,17 @@ func (vault *Vault) keepRepaired(ctx context.Context, space string, kept *files.
 	}
 }
 
-func (vault *Vault) setLessProtected(space string, count *int) {
+func (vault *Vault) setRepaired(space string, report *files.Report) {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
-	if count == nil {
-		delete(vault.lessProtected, space)
+	if report == nil {
+		delete(vault.repaired, space)
 		return
 	}
-	if vault.lessProtected == nil {
-		vault.lessProtected = map[string]int{}
+	if vault.repaired == nil {
+		vault.repaired = map[string]files.Report{}
 	}
-	vault.lessProtected[space] = *count
+	vault.repaired[space] = *report
 }
 
 // keepMirror connects to the Mirror and reconciles it with the drive

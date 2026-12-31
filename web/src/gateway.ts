@@ -110,6 +110,10 @@ export interface Account {
   room: number;
   /** "ok", "starting", or "error: …" */
   state: string;
+  /** Marked draining in config.json: it takes no new pieces, and the repair pass empties it (#363). */
+  draining?: boolean;
+  /** A draining account's bytes still on it, once a repair pass has counted. */
+  left?: number;
 }
 
 /** A step of rebuilding the Index; done of total counts only during "journal". */

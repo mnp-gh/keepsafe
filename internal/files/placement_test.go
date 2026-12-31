@@ -18,7 +18,10 @@ type fakePlacement struct {
 	rooms    []placement.Account
 	used     map[string]int64
 	delisted map[string]bool
+	draining map[string]bool
 }
+
+func (p *fakePlacement) Draining(account string) bool { return p.draining[account] }
 
 func (p *fakePlacement) Listed(account string) bool { return !p.delisted[account] }
 

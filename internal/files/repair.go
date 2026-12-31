@@ -21,18 +21,19 @@ import (
 // Telegram for want of room by the scheme of where they are now. Each
 // Chunk moved is a Replace Change, after which the objects it no longer
 // uses are deleted. It returns how many Versions are still less protected
-// than their scheme.
-func (files *Files) Repair(ctx context.Context) (int, error) {
+// than their scheme. A draining account's pieces and copies are moved to
+// other accounts too (#363).
+func (files *Files) Repair(ctx context.Context) (Report, error) {
 	if files.Placement == nil {
-		return 0, nil
+		return Report{}, nil
 	}
 	listed, err := files.drive.Content.ListAll(ctx)
 	if err != nil {
-		return 0, err
+		return Report{}, err
 	}
 	seen := seen{stored: map[content.Place]bool{}, answered: map[string]bool{}, delisted: func(account string) bool {
 		return account != placement.Overflow && !files.Placement.Listed(account)
-	}}
+	}, draining: files.Placement.Draining}
 	for _, each := range listed {
 		if each.Err != nil {
 			log.Printf("Repair: %v; its pieces count as there until it can be listed", each.Err)
@@ -47,23 +48,47 @@ func (files *Files) Repair(ctx context.Context) (int, error) {
 	chunks, targets := files.chunksAndSchemes()
 	for _, chunk := range chunks {
 		if ctx.Err() != nil {
-			return 0, ctx.Err()
+			return Report{}, ctx.Err()
 		}
 		if err := files.repairChunk(ctx, chunk, targets[chunk.ID], seen); err != nil {
 			log.Printf("Repair: Chunk %s: %v", chunk.ID, err)
 		}
 	}
 
-	count := 0
+	report := Report{Held: map[string]int64{}}
 	for _, entry := range files.drive.Index.Entries() {
 		target := files.schemeIn(entry.Parent)
 		for _, version := range entry.Versions {
 			if slices.ContainsFunc(version.Chunks, func(chunk content.Chunk) bool { return seen.lessProtected(chunk, target) }) {
-				count++
+				report.LessProtected++
 			}
 		}
 	}
-	return count, nil
+	chunks, _ = files.chunksAndSchemes()
+	for _, chunk := range chunks {
+		if !chunk.Placed() {
+			continue
+		}
+		size := chunk.Size
+		if chunk.Scheme.Data > 0 {
+			size = chunk.PieceSize()
+		}
+		for _, place := range chunk.Places {
+			if place.Account != placement.Overflow {
+				report.Held[place.Account] += size
+			}
+		}
+	}
+	return report, nil
+}
+
+// Report is what a repair pass leaves.
+type Report struct {
+	// LessProtected is how many Versions are still less protected than
+	// their scheme.
+	LessProtected int
+	// Held is how many bytes of pieces and copies each account holds.
+	Held map[string]int64
 }
 
 // seen is what one listing of the accounts says.
@@ -71,6 +96,7 @@ type seen struct {
 	stored   map[content.Place]bool
 	answered map[string]bool // accounts that could be listed
 	delisted func(account string) bool
+	draining func(account string) bool
 }
 
 // lost says whether the object at place is gone: its account was removed
@@ -218,7 +244,7 @@ func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen
 	}
 	pick := func(limit int) string {
 		for i := range rooms {
-			if rooms[i].Room >= size && held[rooms[i].ID] < limit && !seen.delisted(rooms[i].ID) {
+			if rooms[i].Room >= size && held[rooms[i].ID] < limit && !seen.delisted(rooms[i].ID) && !seen.draining(rooms[i].ID) {
 				rooms[i].Room -= size
 				return rooms[i].ID
 			}
@@ -248,6 +274,14 @@ func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen
 			}
 		case isFallback && place.Account == placement.Overflow && chunk.Scheme.Copies > 0:
 			if to := pick(1); to != "" {
+				move(i, to)
+			}
+		case seen.draining(place.Account):
+			to := pick(1)
+			if to == "" {
+				to = pick(most)
+			}
+			if to != "" {
 				move(i, to)
 			}
 		}

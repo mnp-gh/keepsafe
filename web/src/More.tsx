@@ -161,7 +161,14 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected }: { 
           <div key={account.id} className="facts-row">
             <dt>{account.id}</dt>
             <dd>
-              {account.state === "ok" ? <span className="figure">{size(account.room)} free</span> : account.state === "starting" ? <span className="quiet">Starting…</span> : <span className="error">{withCode(account.state.replace(/^error: /, ""))}</span>}
+              {account.draining && account.state === "ok" ? (
+                <>
+                  Draining
+                  {account.left !== undefined && <span className="quiet"> · {account.left === 0 ? "empty" : `${size(account.left)} left`}</span>}
+                </>
+              ) : account.state === "ok" ? (
+                <span className="figure">{size(account.room)} free</span>
+              ) : account.state === "starting" ? <span className="quiet">Starting…</span> : <span className="error">{withCode(account.state.replace(/^error: /, ""))}</span>}
               {account.journal && <span className="quiet"> · Journal</span>}
             </dd>
           </div>

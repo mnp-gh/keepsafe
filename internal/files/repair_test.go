@@ -20,8 +20,8 @@ func (f *testFiles) chunk(t *testing.T, id journal.EntryID) content.Chunk {
 
 func (f *testFiles) repair(t *testing.T, want int) {
 	t.Helper()
-	if count, err := f.Repair(t.Context()); err != nil || count != want {
-		t.Fatalf("Repair: %d less protected, %v; want %d", count, err, want)
+	if report, err := f.Repair(t.Context()); err != nil || report.LessProtected != want {
+		t.Fatalf("Repair: %d less protected, %v; want %d", report.LessProtected, err, want)
 	}
 }
 
@@ -142,5 +142,34 @@ func TestRepairWaitsForAFailingAccount(t *testing.T) {
 	f.repair(t, 0)
 	if after := f.chunk(t, id); after.Places[1] != before.Places[1] {
 		t.Errorf("moved off a failing account: %+v", after.Places[1])
+	}
+}
+
+// A draining account's pieces move to accounts that aren't, and the report
+// says it holds nothing more (#363).
+func TestRepairDrainsAnAccount(t *testing.T) {
+	f := newFiles(t)
+	p, stores := withAccounts(f)
+	stores["g"] = &storagetest.Store{}
+	p.rooms = append(p.rooms, placement.Account{ID: "g", Room: 5 << 30})
+	text := randomText(3 << 20)
+	id := f.newFile(t, "", "big.bin", text)
+	f.storeAll(t)
+	on := ""
+	for _, place := range f.chunk(t, id).Places {
+		on = place.Account // any one holding a piece
+	}
+	p.draining = map[string]bool{on: true}
+	report, err := f.Repair(t.Context())
+	if err != nil || report.LessProtected != 0 || report.Held[on] != 0 {
+		t.Fatalf("Repair: %+v, %v", report, err)
+	}
+	for _, place := range f.chunk(t, id).Places {
+		if place.Account == on {
+			t.Errorf("a piece is still on draining %s", on)
+		}
+	}
+	if objectCount(t, stores[on]) != 0 || f.read(t, id) != text {
+		t.Error("the draining account wasn't emptied, or the file reads back different")
 	}
 }
