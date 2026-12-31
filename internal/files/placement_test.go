@@ -1,0 +1,112 @@
+package files
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"io"
+	"testing"
+
+	"keepsafe/internal/placement"
+	"keepsafe/internal/storage"
+	"keepsafe/internal/storage/storagetest"
+)
+
+type fakePlacement struct {
+	rooms []placement.Account
+	used  map[string]int64
+}
+
+func (p *fakePlacement) Rooms() []placement.Account { return p.rooms }
+func (p *fakePlacement) Use(account string, bytes int64) {
+	p.used[account] += bytes
+}
+
+// withAccounts gives f six empty Storage Accounts with room.
+func withAccounts(f *testFiles) (*fakePlacement, map[string]storage.Store) {
+	stores := map[string]storage.Store{}
+	p := &fakePlacement{used: map[string]int64{}}
+	for _, id := range []string{"a", "b", "c", "d", "e", "f"} {
+		stores[id] = &storagetest.Store{}
+		p.rooms = append(p.rooms, placement.Account{ID: id, Room: 5 << 30})
+	}
+	f.drive.Content.Accounts = stores
+	f.Placement = p
+	return p, stores
+}
+
+func randomText(n int) string {
+	data := make([]byte, n)
+	rand.Read(data)
+	return string(data)
+}
+
+// With Storage Accounts, a Version is coded over them, or copied when it
+// is small, and reads back the same (#359).
+func TestStoringPlacesVersionsOnTheAccounts(t *testing.T) {
+	f := newFiles(t)
+	p, _ := withAccounts(f)
+	big, small := randomText(3<<20), "a small note"
+	bigID, smallID := f.newFile(t, "", "big.bin", big), f.newFile(t, "", "note.txt", small)
+	f.storeAll(t)
+
+	entry, _ := f.drive.Index.Entry(bigID)
+	chunk := entry.Versions[0].Chunks[0]
+	if chunk.Scheme == nil || chunk.Scheme.Data != 4 || chunk.Scheme.Parity != 2 || len(chunk.Places) != 6 || chunk.Ref != "" {
+		t.Fatalf("big file's Chunk: %+v", chunk)
+	}
+	if f.read(t, bigID) != big {
+		t.Error("the big file reads back different")
+	}
+	entry, _ = f.drive.Index.Entry(smallID)
+	if chunk := entry.Versions[0].Chunks[0]; chunk.Scheme == nil || chunk.Scheme.Copies != 3 {
+		t.Fatalf("small file's Chunk: %+v", chunk)
+	}
+	if f.read(t, smallID) != small {
+		t.Error("the small file reads back different")
+	}
+	if p.used["a"] == 0 {
+		t.Errorf("room not counted: %v", p.used)
+	}
+	if len(f.staging.Versions()) != 0 {
+		t.Error("still Staged")
+	}
+
+	// A drive reopened over the same accounts finds every piece: nothing
+	// damaged, nothing deleted as an orphan.
+	accounts := f.drive.Content.Accounts
+	f.reopenWith(t, accounts)
+	if len(f.drive.Damaged) != 0 || f.read(t, bigID) != big {
+		t.Errorf("after reopening: %d damaged", len(f.drive.Damaged))
+	}
+}
+
+type refusing struct{ *storagetest.Store }
+
+func (refusing) Put(context.Context, string, io.Reader, int64) (string, error) {
+	return "", errors.New("account suspended")
+}
+
+// An upload that fails before anything of its Version is stored chooses
+// its accounts again next time.
+func TestAFailedPlacementIsChosenAgain(t *testing.T) {
+	f := newFiles(t)
+	p, stores := withAccounts(f)
+	stores["c"] = refusing{&storagetest.Store{}}
+	id := f.newFile(t, "", "big.bin", randomText(2<<20))
+	version := f.staging.Versions()[0]
+	if err := f.store(t.Context(), version); err == nil {
+		t.Fatal("stored over a refusing account")
+	}
+	if f.staging.Versions()[0].Plan != nil {
+		t.Error("the plan was kept after a failure")
+	}
+	p.rooms = p.rooms[:2] // c and the rest are gone: 2 accounts, so copies plus Telegram
+	if err := f.store(t.Context(), f.staging.Versions()[0]); err != nil {
+		t.Fatal(err)
+	}
+	entry, _ := f.drive.Index.Entry(id)
+	if chunk := entry.Versions[0].Chunks[0]; chunk.Scheme == nil || chunk.Scheme.Copies != 3 || chunk.Places[2].Account != "" {
+		t.Errorf("chosen again: %+v", chunk)
+	}
+}

@@ -2,9 +2,13 @@ package content
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"sync"
 
 	"github.com/klauspost/reedsolomon"
 )
@@ -94,4 +98,108 @@ func (stores Stores) rebuild(ctx context.Context, chunk Chunk, offset, length in
 		position += n
 	}
 	return out, nil
+}
+
+// PutPlaced uploads a sealed Chunk as scheme says, piece or copy i to
+// accounts[i] ("" being the drive's own Content Store), and records its
+// Scheme and Places; with scheme nil it is put whole, as PutChunk does.
+// Parity is streamed to files in tempDir, so memory stays small. If any
+// object fails, those already put are deleted again.
+func PutPlaced(ctx context.Context, stores Stores, chunk *Chunk, sealed io.ReaderAt, scheme *Scheme, accounts []string, tempDir string) error {
+	if scheme == nil {
+		return PutChunk(ctx, stores.Store, chunk, io.NewSectionReader(sealed, 0, chunk.Size))
+	}
+	placed := *chunk
+	placed.Ref, placed.SHA256, placed.Scheme = "", "", scheme
+	var objects []func() (io.Reader, int64, string) // each object's bytes, size and name
+	switch {
+	case scheme.Copies > 0 && len(accounts) == scheme.Copies:
+		for range accounts {
+			objects = append(objects, func() (io.Reader, int64, string) {
+				return io.NewSectionReader(sealed, 0, chunk.Size), chunk.Size, chunk.ID
+			})
+		}
+	case scheme.Data > 0 && len(accounts) == scheme.Data+scheme.Parity:
+		parity, err := writeParity(sealed, placed, tempDir)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			for _, file := range parity {
+				file.Close()
+				os.Remove(file.Name())
+			}
+		}()
+		pieceSize := placed.PieceSize()
+		for i := range accounts {
+			objects = append(objects, func() (io.Reader, int64, string) {
+				name := fmt.Sprintf("%s.%d", chunk.ID, i)
+				if i < scheme.Data {
+					return DataPiece(sealed, placed, i), pieceSize, name
+				}
+				return io.NewSectionReader(parity[i-scheme.Data], 0, pieceSize), pieceSize, name
+			})
+		}
+	default:
+		return fmt.Errorf("content: %d accounts don't fit scheme %+v", len(accounts), *scheme)
+	}
+
+	places := make([]Place, len(accounts))
+	errs := make([]error, len(accounts))
+	var putting sync.WaitGroup
+	for i, account := range accounts {
+		putting.Go(func() {
+			store, err := stores.account(account)
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			data, size, name := objects[i]()
+			hash := sha256.New()
+			ref, err := store.Put(ctx, name, io.TeeReader(data, hash), size)
+			if err != nil {
+				errs[i] = fmt.Errorf("content: putting %s on %q: %w", name, account, err)
+				return
+			}
+			places[i] = Place{Account: account, Ref: ref, SHA256: hex.EncodeToString(hash.Sum(nil))}
+		})
+	}
+	putting.Wait()
+	if err := errors.Join(errs...); err != nil {
+		var put []Place
+		for _, place := range places {
+			if place.Ref != "" {
+				put = append(put, place)
+			}
+		}
+		_ = stores.DeleteAt(context.WithoutCancel(ctx), put...) // what's left, Cleanup deletes once a day old
+		return err
+	}
+	placed.Places = places
+	*chunk = placed
+	return nil
+}
+
+// writeParity encodes chunk's parity pieces into new files in dir.
+func writeParity(sealed io.ReaderAt, chunk Chunk, dir string) ([]*os.File, error) {
+	var files []*os.File
+	var writers []io.Writer
+	fail := func(err error) ([]*os.File, error) {
+		for _, file := range files {
+			file.Close()
+			os.Remove(file.Name())
+		}
+		return nil, err
+	}
+	for range chunk.Scheme.Parity {
+		file, err := os.CreateTemp(dir, "parity-*")
+		if err != nil {
+			return fail(err)
+		}
+		files, writers = append(files, file), append(writers, file)
+	}
+	if err := EncodeParity(sealed, chunk, writers); err != nil {
+		return fail(err)
+	}
+	return files, nil
 }

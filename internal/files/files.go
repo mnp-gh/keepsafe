@@ -26,6 +26,7 @@ import (
 	"keepsafe/internal/journal"
 	"keepsafe/internal/keys"
 	"keepsafe/internal/name"
+	"keepsafe/internal/placement"
 	"keepsafe/internal/staging"
 	"keepsafe/internal/storage"
 )
@@ -54,6 +55,10 @@ type Files struct {
 	// Source finds the Content Store a Staged copy comes from: the drive's
 	// for "", or a Compartment's. Set it before Run if there can be copies.
 	Source func(space string) (content.Stores, error)
+	// Placement, if set, says where new Versions go among the Storage
+	// Accounts (#359); nil keeps every object whole in the drive's own
+	// Content Store, as before them. Set it before Run.
+	Placement Placement
 
 	mu      sync.Mutex // a Staged file is not edited while Storing records it
 	drive   *drive.Drive
@@ -61,6 +66,15 @@ type Files struct {
 	stuck   atomic.Int64 // Versions Run has set aside
 
 	firstRetry, maxRetry time.Duration // the constants, unless a test shortens them
+}
+
+// Placement is the Storage Accounts as Storing sees them.
+type Placement interface {
+	// Rooms are the accounts that can take objects now, with their room.
+	Rooms() []placement.Account
+	// Use counts bytes about to be put on an account against its room, until
+	// its room is next read.
+	Use(account string, bytes int64)
 }
 
 // Stuck is how many Staged Versions Storing has set aside after failing
@@ -334,16 +348,24 @@ func forgetGone(versions []staging.Version, failures map[string]int, aside map[s
 // uploads nothing and shares that Version's Chunks (#56).
 func (files *Files) store(ctx context.Context, version staging.Version) error {
 	_, duplicate := files.duplicate(version.Version)
+	if !duplicate {
+		var err error
+		if version, err = files.plan(version); err != nil {
+			return err
+		}
+	}
 	for number, chunk := range version.Chunks {
 		if chunk.Stored() || duplicate {
 			continue
 		}
 		if err := files.upload(ctx, version, number, chunk); err != nil {
+			files.replan(version)
 			return err
 		}
 	}
 	if thumbnail := version.Thumbnail; thumbnail != nil && !thumbnail.Stored() && !duplicate {
 		if err := files.upload(ctx, version, -1, *thumbnail); err != nil {
+			files.replan(version)
 			return err
 		}
 	}
@@ -398,6 +420,55 @@ func (files *Files) store(ctx context.Context, version staging.Version) error {
 	return files.staging.Remove(version.ID)
 }
 
+// plan chooses where the Version's objects go, once, before the first is
+// uploaded, and keeps the choice in Staging.
+func (files *Files) plan(version staging.Version) (staging.Version, error) {
+	if files.Placement == nil || version.Plan != nil || slices.ContainsFunc(version.Chunks, content.Chunk.Stored) {
+		return version, nil // no accounts, chosen already, or begun before accounts
+	}
+	rooms := files.Placement.Rooms()
+	var sizes []int64
+	for _, chunk := range version.Chunks {
+		sizes = append(sizes, chunk.Size)
+	}
+	chunks, err := placement.Choose(sizes, rooms, true)
+	if err != nil {
+		return version, err
+	}
+	var thumbnail *placement.Plan
+	if version.Thumbnail != nil {
+		plan, err := placement.Choose([]int64{version.Thumbnail.Size}, rooms, true)
+		if err != nil {
+			return version, err
+		}
+		thumbnail = &plan
+		files.use(plan, []int64{version.Thumbnail.Size})
+	}
+	files.use(chunks, sizes)
+	version.Plan, version.ThumbnailPlan = &chunks, thumbnail
+	return version, files.staging.SetPlan(version.ID, version.Plan, version.ThumbnailPlan)
+}
+
+func (files *Files) use(plan placement.Plan, sizes []int64) {
+	for account, bytes := range plan.Uses(sizes) {
+		if account != placement.Overflow {
+			files.Placement.Use(account, bytes)
+		}
+	}
+}
+
+// replan clears the plan of a Version none of whose objects is stored yet,
+// after an upload failed, so the next attempt chooses again around an
+// account that is failing. One begun keeps its accounts.
+func (files *Files) replan(version staging.Version) {
+	if version.Plan == nil || slices.ContainsFunc(version.Chunks, content.Chunk.Stored) {
+		return
+	}
+	if err := files.staging.SetPlan(version.ID, nil, nil); err != nil && !errors.Is(err, staging.ErrNotFound) {
+		log.Printf("files: clearing the plan of %s: %v", version.ID, err)
+	}
+}
+
 // upload puts one object of a Staged Version, number -1 being its
 // thumbnail, into the Content Store and saves its ref. A copy whose source
 // is gone is discarded.
@@ -416,7 +487,15 @@ func (files *Files) upload(ctx context.Context, version staging.Version, number 
 		return files.unlessDiscarded(version.ID, err)
 	}
 	stored := chunk
-	err = content.PutChunk(ctx, files.drive.Content, &stored, data)
+	plan := version.Plan
+	if number < 0 {
+		plan = version.ThumbnailPlan
+	}
+	if plan == nil {
+		err = content.PutChunk(ctx, files.drive.Content, &stored, data)
+	} else {
+		err = content.PutPlaced(ctx, files.drive.Content, &stored, readerAt(data), plan.Scheme, plan.Accounts, files.staging.TempDir())
+	}
 	done()
 	if err != nil {
 		return err
@@ -866,6 +945,23 @@ func (files *Files) Asking() string { return files.drive.Index.Asking() }
 func (files *Files) SetAsking(ctx context.Context, asking string) error {
 	return files.drive.Record(ctx, journal.Change{Kind: journal.Ask, Asking: asking})
 }
+
+// readerAt is data as an io.ReaderAt, which a staged file and a copy's
+// bytes already are.
+func readerAt(data io.Reader) io.ReaderAt {
+	if at, ok := data.(io.ReaderAt); ok {
+		return at
+	}
+	all, err := io.ReadAll(data)
+	if err != nil {
+		return failingReaderAt{err}
+	}
+	return bytes.NewReader(all)
+}
+
+type failingReaderAt struct{ err error }
+
+func (r failingReaderAt) ReadAt([]byte, int64) (int, error) { return 0, r.err }
 
 // unstored is chunk as a copy starts with it: nowhere yet.
 func unstored(chunk content.Chunk) content.Chunk {

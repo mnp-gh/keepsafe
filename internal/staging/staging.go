@@ -27,6 +27,7 @@ import (
 	"keepsafe/internal/content"
 	"keepsafe/internal/journal"
 	"keepsafe/internal/keys"
+	"keepsafe/internal/placement"
 	"keepsafe/internal/seal"
 )
 
@@ -54,6 +55,11 @@ type Version struct {
 	Staged          time.Time       `json:"staged"`             // when it was committed
 	By              string          `json:"by,omitempty"`       // the Guest saving it; empty for the Owner
 	Copy            *Copy           `json:"copy,omitempty"`     // set if it is a copy of Stored content
+	// Plan and ThumbnailPlan say where its objects go among the Storage
+	// Accounts, chosen once before the first is uploaded so all of them
+	// land on the same accounts, even across a restart (#359).
+	Plan          *placement.Plan `json:"plan,omitempty"`
+	ThumbnailPlan *placement.Plan `json:"thumbnail_plan,omitempty"`
 }
 
 // Copy says where a Staged copy's objects are Stored now, in another space:
@@ -218,6 +224,23 @@ func (staging *Staging) UploadedThumbnail(versionID string, stored content.Chunk
 		return versions, nil
 	})
 }
+
+// SetPlan records where a Version's objects go, or clears it with nil
+// plans so the next attempt chooses again.
+func (staging *Staging) SetPlan(versionID string, chunks, thumbnail *placement.Plan) error {
+	return staging.edit(func(versions []Version) ([]Version, error) {
+		at := slices.IndexFunc(versions, func(version Version) bool { return version.ID == versionID })
+		if at < 0 {
+			return nil, ErrNotFound
+		}
+		versions[at].Plan, versions[at].ThumbnailPlan = chunks, thumbnail
+		return versions, nil
+	})
+}
+
+// TempDir is where Storing may keep short-lived files, such as parity
+// pieces on their way to the Storage Accounts.
+func (staging *Staging) TempDir() string { return staging.dir }
 
 // Uploaded records where a Chunk was uploaded, and its SHA-256, so a
 // restart does not upload it again.

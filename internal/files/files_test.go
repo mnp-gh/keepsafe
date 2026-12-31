@@ -54,6 +54,21 @@ func (f *testFiles) reopen(t *testing.T) {
 	f.Files = New(opened, staged)
 }
 
+// reopenWith is reopen with the drive's Storage Accounts given.
+func (f *testFiles) reopenWith(t *testing.T, accounts map[string]storage.Store) {
+	t.Helper()
+	f.staging.Close()
+	staged, err := staging.Open(f.dir, 1<<30, f.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened, err := drive.OpenWithAccounts(t.Context(), f.backend, accounts, f.key, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Files = New(opened, staged)
+}
+
 func (f *testFiles) save(t *testing.T, upload *staging.Upload, err error, text string) journal.EntryID {
 	t.Helper()
 	if err != nil {

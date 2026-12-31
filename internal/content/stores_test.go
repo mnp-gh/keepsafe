@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -299,5 +301,73 @@ func TestCleanupPastAnAccountItCantList(t *testing.T) {
 	}
 	if down.Data(there) == nil {
 		t.Error("deleted from the account it couldn't list")
+	}
+}
+
+type failingPut struct{ *storagetest.Store }
+
+func (failingPut) Put(context.Context, string, io.Reader, int64) (string, error) {
+	return "", errors.New("quota exceeded")
+}
+
+func TestPutPlaced(t *testing.T) {
+	sealed := make([]byte, 3000)
+	rand.Read(sealed)
+	home := &storagetest.Store{}
+	stores := Stores{Store: home, Accounts: map[string]storage.Store{}}
+	for _, id := range []string{"a", "b", "c", "d", "e"} {
+		stores.Accounts[id] = &storagetest.Store{}
+	}
+	temp := t.TempDir()
+	readBack := func(what string, chunk Chunk) {
+		t.Helper()
+		if got, err := stores.GetChunk(t.Context(), chunk, 0, chunk.Size); err != nil || !bytes.Equal(got, sealed) {
+			t.Errorf("%s: read back %d bytes, %v", what, len(got), err)
+		}
+	}
+
+	coded := Chunk{ID: "c1", Size: int64(len(sealed))}
+	if err := PutPlaced(t.Context(), stores, &coded, bytes.NewReader(sealed), &Scheme{Data: 4, Parity: 2}, []string{"a", "b", "c", "d", "a", ""}, temp); err != nil {
+		t.Fatal(err)
+	}
+	if !coded.Placed() || len(coded.Places) != 6 || coded.Ref != "" || coded.Places[5].Account != "" || coded.Places[0].SHA256 == "" {
+		t.Fatalf("coded: %+v", coded)
+	}
+	readBack("coded", coded)
+	delete(stores.Accounts, "a") // two pieces gone: still readable
+	readBack("coded, a lost", coded)
+	stores.Accounts["a"] = &storagetest.Store{}
+	if entries, _ := os.ReadDir(temp); len(entries) != 0 {
+		t.Errorf("left %d parity files behind", len(entries))
+	}
+
+	copies := Chunk{ID: "c2", Size: int64(len(sealed))}
+	if err := PutPlaced(t.Context(), stores, &copies, bytes.NewReader(sealed), &Scheme{Copies: 3}, []string{"b", "c", ""}, temp); err != nil {
+		t.Fatal(err)
+	}
+	if copies.Scheme.Copies != 3 || len(copies.Places) != 3 || home.Data(copies.Places[2].Ref) == nil {
+		t.Fatalf("copies: %+v", copies)
+	}
+	readBack("copies", copies)
+
+	whole := Chunk{ID: "c3", Size: int64(len(sealed))}
+	if err := PutPlaced(t.Context(), stores, &whole, bytes.NewReader(sealed), nil, []string{""}, temp); err != nil || whole.Placed() || whole.Ref == "" {
+		t.Fatalf("whole: %+v, %v", whole, err)
+	}
+	readBack("whole", whole)
+
+	// One account refusing undoes the rest.
+	stores.Accounts["e"] = failingPut{&storagetest.Store{}}
+	failed := Chunk{ID: "c4", Size: int64(len(sealed))}
+	count := func(id string) int { listed, _ := stores.Accounts[id].List(t.Context()); return len(listed) }
+	before := count("b")
+	if err := PutPlaced(t.Context(), stores, &failed, bytes.NewReader(sealed), &Scheme{Data: 4, Parity: 2}, []string{"a", "b", "c", "d", "e", ""}, temp); err == nil || !strings.Contains(err.Error(), "quota exceeded") {
+		t.Fatalf("err = %v", err)
+	}
+	if failed.Placed() || count("b") != before {
+		t.Errorf("a failed put left pieces or a plan: %+v", failed)
+	}
+	if err := PutPlaced(t.Context(), stores, &failed, bytes.NewReader(sealed), &Scheme{Data: 4, Parity: 2}, []string{"a"}, temp); err == nil {
+		t.Error("put 4+2 on one account")
 	}
 }
