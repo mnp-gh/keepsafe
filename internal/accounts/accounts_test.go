@@ -1,0 +1,178 @@
+package accounts
+
+import (
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"keepsafe/internal/config"
+	"keepsafe/internal/keys"
+	"keepsafe/internal/storage"
+	"keepsafe/internal/storage/rclone"
+	"keepsafe/internal/storage/storagetest"
+)
+
+type fakeSidecar struct {
+	fail    error
+	started []rclone.Account
+	pool    *fakePool
+}
+
+func (sidecar *fakeSidecar) Start(_ context.Context, accounts []rclone.Account) (Pool, error) {
+	if sidecar.fail != nil {
+		return nil, sidecar.fail
+	}
+	sidecar.started = accounts
+	sidecar.pool = &fakePool{stores: map[string]*storagetest.Store{}, room: map[string]int64{}, options: map[string]map[string]string{}}
+	return sidecar.pool, nil
+}
+
+type fakePool struct {
+	mu      sync.Mutex
+	stores  map[string]*storagetest.Store
+	room    map[string]int64
+	roomErr error
+	options map[string]map[string]string
+	stopped bool
+}
+
+func (pool *fakePool) Store(account, name string) storage.Store {
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	if pool.stores[account] == nil {
+		pool.stores[account] = &storagetest.Store{}
+	}
+	return pool.stores[account]
+}
+
+func (pool *fakePool) Room(_ context.Context, account string, size int64, journal bool) (int64, error) {
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	room := pool.room[account]
+	if size > 0 {
+		room = size
+	}
+	if journal {
+		room -= 1 << 30
+	}
+	return room, pool.roomErr
+}
+
+func (pool *fakePool) Options(_ context.Context, account string) (map[string]string, error) {
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	return pool.options[account], nil
+}
+
+func (pool *fakePool) Stop(context.Context) error {
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	pool.stopped = true
+	return nil
+}
+
+func answers(values ...string) func() (string, error) {
+	return func() (string, error) {
+		value := values[0]
+		values = values[1:]
+		return value, nil
+	}
+}
+
+func runner(t *testing.T, key keys.MasterKeys) (*Runner, *fakeSidecar) {
+	t.Helper()
+	sidecar := &fakeSidecar{}
+	runner := &Runner{
+		Listed: []config.Account{
+			{ID: "gdrive", Type: "drive", Options: map[string]string{"scope": "drive.file"}, Secrets: []string{"token"}, Journal: true},
+			{ID: "b2-free", Type: "b2", Secrets: []string{"account", "key"}, SizeGB: 10},
+			{ID: "never-logged-in", Type: "b2", Secrets: []string{"key"}, Journal: true},
+		},
+		Secrets: rclone.Secrets{DataDir: t.TempDir()},
+		Sidecar: sidecar,
+	}
+	login := func(id string, names []string, values ...string) {
+		if err := runner.Secrets.Login(id, names, key.BackendKeys(rclone.BackendName(id)), io.Discard, answers(values...)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	login("gdrive", []string{"token"}, `{"access_token":"old"}`)
+	login("b2-free", []string{"account", "key"}, "acc", "k")
+	return runner, sidecar
+}
+
+func TestStartRefreshAndLock(t *testing.T) {
+	key := keys.NewMasterKeys()
+	runner, sidecar := runner(t, key)
+	open := runner.Start(t.Context(), key)
+
+	if len(sidecar.started) != 2 || sidecar.started[0].Options["scope"] != "drive.file" || sidecar.started[0].Options["token"] != `{"access_token":"old"}` || sidecar.started[1].Options["key"] != "k" {
+		t.Fatalf("sidecar got %+v", sidecar.started)
+	}
+	states := open.States()
+	if len(states) != 3 || states[0].State != "starting" || !strings.Contains(states[2].State, "login account never-logged-in") {
+		t.Errorf("states %+v", states)
+	}
+	if stores := open.Stores("content"); len(stores) != 2 || stores["gdrive"] == nil || stores["never-logged-in"] != nil {
+		t.Errorf("Stores %v", stores)
+	}
+
+	pool := sidecar.pool
+	pool.room["gdrive"] = 5 << 30
+	pool.options["gdrive"] = map[string]string{"scope": "drive.file", "token": `{"access_token":"new"}`}
+	open.Refresh(t.Context())
+	states = open.States()
+	if states[0].State != "ok" || states[0].Room != 4<<30 || states[1].Room != 10<<30 {
+		t.Errorf("after Refresh: %+v", states)
+	}
+	if rooms := open.Rooms(); len(rooms) != 2 || rooms[0].ID != "gdrive" || rooms[1].Room != 10<<30 {
+		t.Errorf("Rooms %+v", rooms)
+	}
+	values, _ := runner.Secrets.Read("gdrive", key.BackendKeys(rclone.BackendName("gdrive")))
+	if values["token"] != `{"access_token":"new"}` || values["scope"] != "" {
+		t.Errorf("sealed again: %v", values)
+	}
+
+	// A failing account is left out of Rooms until it answers again.
+	pool.roomErr = errors.New("quota API down")
+	open.Refresh(t.Context())
+	if rooms := open.Rooms(); len(rooms) != 0 || !strings.Contains(open.States()[0].State, "quota API down") {
+		t.Errorf("failing: %+v, %+v", rooms, open.States())
+	}
+
+	ctx, lock := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { open.Run(ctx); close(done) }()
+	lock()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run didn't end at Lock")
+	}
+	if !pool.stopped {
+		t.Error("the accounts weren't dropped from the sidecar at Lock")
+	}
+}
+
+func TestASidecarThatWontStart(t *testing.T) {
+	key := keys.NewMasterKeys()
+	runner, sidecar := runner(t, key)
+	sidecar.fail = errors.New("connection refused")
+	open := runner.Start(t.Context(), key)
+	if stores := open.Stores("content"); len(stores) != 0 {
+		t.Errorf("Stores %v", stores)
+	}
+	if states := open.States(); !strings.Contains(states[0].State, "connection refused") || !strings.Contains(states[1].State, "connection refused") {
+		t.Errorf("states %+v", states)
+	}
+	if rooms := open.Rooms(); len(rooms) != 0 {
+		t.Errorf("Rooms %v", rooms)
+	}
+	ctx, lock := context.WithCancel(t.Context())
+	lock()
+	open.Run(ctx) // returns at once
+}

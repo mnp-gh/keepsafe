@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"keepsafe/internal/accounts"
 	"keepsafe/internal/cache"
 	"keepsafe/internal/compartment"
 	"keepsafe/internal/content"
@@ -69,6 +70,7 @@ type Vault struct {
 	resealPause     time.Duration
 	resealRetry     time.Duration
 	newMirror       func(keys.MasterKeys) storage.Backend // nil for no Mirror
+	accountsRunner  *accounts.Runner                      // nil with no Storage Accounts
 	cache           *cache.Cache                          // nil for none
 	now             func() time.Time
 
@@ -82,15 +84,16 @@ type Vault struct {
 	keyC      *guard.Secret  // Master Key C while the secure Compartments are open, else nil
 	failures  map[string]*failure
 
-	disconnect func()        // ends the Storage Backend connection, nil while Locked
-	connection string        // "disconnected", "connecting", "connected as ..." or an error
-	drive      *drive.Drive  // the opened drive, nil until the Index is rebuilt
-	files      *files.Files  // the drive with its Staged Versions, nil with drive
-	uploads    *upload.Table // the uploads in progress, nil with drive
-	index      string        // "not loaded", "rebuilding", "ready ..." or an error
-	building   Progress      // how far "rebuilding" has got (#315)
-	mirror     string        // "off", "disconnected", "connecting", "up to date", "N behind" or an error
-	resealing  string        // the re-seal into format 2 (#266): "" until it starts, what is left, or "done"
+	disconnect func()         // ends the Storage Backend connection, nil while Locked
+	connection string         // "disconnected", "connecting", "connected as ..." or an error
+	drive      *drive.Drive   // the opened drive, nil until the Index is rebuilt
+	files      *files.Files   // the drive with its Staged Versions, nil with drive
+	uploads    *upload.Table  // the uploads in progress, nil with drive
+	index      string         // "not loaded", "rebuilding", "ready ..." or an error
+	building   Progress       // how far "rebuilding" has got (#315)
+	mirror     string         // "off", "disconnected", "connecting", "up to date", "N behind" or an error
+	accounts   *accounts.Open // the Storage Accounts, while the drive is open
+	resealing  string         // the re-seal into format 2 (#266): "" until it starts, what is left, or "done"
 
 	period       context.Context      // this Unlocked period, nil while Locked
 	sharing      storage.Sharing      // nil while Locked, or if the Storage Backend can't share
@@ -140,6 +143,9 @@ type Config struct {
 	NewMirror func(keys.MasterKeys) storage.Backend
 	// Cache is the read cache, or nil for none.
 	Cache *cache.Cache
+	// Accounts starts the Storage Accounts at each Unlock, or is nil with
+	// none listed (#359).
+	Accounts *accounts.Runner
 }
 
 // New returns a Locked Vault.
@@ -159,6 +165,7 @@ func New(config Config) *Vault {
 		resealRetry:     resealRetry,
 		newMirror:       config.NewMirror,
 		cache:           config.Cache,
+		accountsRunner:  config.Accounts,
 		now:             time.Now,
 		failures:        map[string]*failure{},
 		connection:      "disconnected",
@@ -189,6 +196,8 @@ type Status struct {
 	Secure  string // the secure Compartments: "open", "closed", or "" with no Master Key C (#299)
 	// Building is how far the Index has got while it is "rebuilding".
 	Building Progress
+	// Accounts are the Storage Accounts while Unlocked (#359).
+	Accounts []accounts.State
 }
 
 // Progress is the step rebuilding the Index is on: "snapshot", "journal",
@@ -205,6 +214,9 @@ func (vault *Vault) Status() Status {
 	status := Status{Locked: vault.key == nil, Phrases: vault.keyChecks.Phrases(), Storage: vault.connection, Index: vault.index, Mirror: vault.mirror, Reseal: vault.resealing, Secure: vault.secureState()}
 	if vault.index == "rebuilding" {
 		status.Building = vault.building
+	}
+	if vault.accounts != nil {
+		status.Accounts = vault.accounts.States()
 	}
 	add := func(space *files.Files) {
 		status.Stuck += space.Stuck()
@@ -275,7 +287,7 @@ func (vault *Vault) closeDrive() {
 		close()
 	}
 	vault.closers = nil
-	vault.drive, vault.files, vault.uploads = nil, nil, nil
+	vault.drive, vault.files, vault.uploads, vault.accounts = nil, nil, nil, nil
 	vault.period, vault.sharing, vault.compartments, vault.closed = nil, nil, nil, nil
 	vault.index = "not loaded"
 	vault.mirror = mirrorOff(vault.newMirror)
@@ -337,7 +349,18 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	if vault.cache != nil {
 		backend = vault.cache.Backend(backend, key.ContentStoreName())
 	}
-	opened, err := drive.Open(vault.reporting(ctx, ""), backend, key, stagedVersions)
+	var accountStores map[string]storage.Store
+	if vault.accountsRunner != nil {
+		open := vault.accountsRunner.Start(ctx, key)
+		vault.mu.Lock()
+		if ctx.Err() == nil {
+			vault.accounts = open
+		}
+		vault.mu.Unlock()
+		go open.Run(ctx) // drops them from the sidecar at Lock
+		accountStores = open.Stores(key.ContentStoreName())
+	}
+	opened, err := drive.OpenWithAccounts(vault.reporting(ctx, ""), backend, accountStores, key, stagedVersions)
 	var found []*compartment.Compartment
 	var closed []compartment.Closed
 	if err == nil && sharing != nil {

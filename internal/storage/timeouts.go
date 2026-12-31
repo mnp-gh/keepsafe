@@ -43,6 +43,14 @@ func WithTimeouts(backend Backend) Backend {
 	return timed
 }
 
+// StoreWithTimeouts gives every call through store a deadline, as
+// WithTimeouts does a backend's Stores: for a Store not found through a
+// Backend, such as a Storage Account's.
+func StoreWithTimeouts(store Store) Store {
+	timed, _ := timedStore{}.wrap(store, nil)
+	return timed
+}
+
 type timedBackend struct{ Backend }
 
 func (backend timedBackend) Store(ctx context.Context, name string) (Store, error) {

@@ -2,6 +2,7 @@ package content
 
 import (
 	"context"
+	"log"
 	"time"
 )
 
@@ -20,8 +21,12 @@ func Cleanup(ctx context.Context, store Stores, versions []Version, now time.Tim
 	if err != nil {
 		return nil, err
 	}
-	stored := map[Place]bool{}
+	stored, unlisted := map[Place]bool{}, map[string]bool{}
 	for _, each := range listed {
+		if each.Err != nil {
+			log.Printf("Cleanup: %v; its pieces count as present until it can be listed", each.Err)
+			unlisted[each.Account] = true
+		}
 		for _, object := range each.Objects {
 			stored[Place{Account: each.Account, Ref: object.Ref}] = true
 		}
@@ -34,7 +39,7 @@ func Cleanup(ctx context.Context, store Stores, versions []Version, now time.Tim
 			for _, place := range chunk.Locations() {
 				referenced[place] = true
 			}
-			isDamaged = isDamaged || missing(chunk, stored)
+			isDamaged = isDamaged || missing(chunk, stored, unlisted)
 		}
 		if version.Thumbnail != nil {
 			for _, place := range version.Thumbnail.Locations() {
@@ -59,11 +64,12 @@ func Cleanup(ctx context.Context, store Stores, versions []Version, now time.Tim
 
 // missing says whether too few of a Chunk's objects are listed to read it:
 // none of its copies, more pieces than it has parity, or a whole Chunk's
-// only object.
-func missing(chunk Chunk, stored map[Place]bool) bool {
+// only object. An object on an account that couldn't be listed isn't
+// counted lost: a failing account doesn't damage Versions.
+func missing(chunk Chunk, stored map[Place]bool, unlisted map[string]bool) bool {
 	lost := 0
 	for _, place := range chunk.Locations() {
-		if !stored[place] {
+		if !stored[place] && !unlisted[place.Account] {
 			lost++
 		}
 	}

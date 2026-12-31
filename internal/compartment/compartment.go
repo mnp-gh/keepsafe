@@ -367,7 +367,7 @@ func open(ctx context.Context, key keys.MasterKeys, local Local, closed Closed, 
 	contentStore, journalStore = watched{contentStore, failed}, watched{journalStore, failed}
 	built := index.New()
 	s := &state{index: built}
-	opened, err := drive.OpenStores(ctx, contentStore, journalStore, key.CompartmentJournalKeys(h.ID), built, s, stagedVersions)
+	opened, err := drive.OpenStores(ctx, content.Stores{Store: contentStore}, journalStore, key.CompartmentJournalKeys(h.ID), built, s, stagedVersions)
 	if err == nil {
 		err = writeNote(local.Dir, key, h.ID, note{Journal: journalInfo.ID, Content: contentInfo.ID})
 	}
