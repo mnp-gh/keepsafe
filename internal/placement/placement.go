@@ -33,13 +33,24 @@ var (
 	coded = []content.Scheme{{Data: 4, Parity: 1}, {Data: 3, Parity: 2}, Default, {Data: 6, Parity: 2}, {Data: 6, Parity: 3}, {Data: 8, Parity: 3}}
 )
 
+// Needs is how many accounts with room coding by scheme takes, besides
+// Telegram when it takes a piece: those holding at most Parity pieces each.
+func Needs(scheme content.Scheme, telegram bool) int {
+	pieces := scheme.Data + scheme.Parity
+	if telegram {
+		pieces--
+	}
+	return (pieces + scheme.Parity - 1) / scheme.Parity
+}
+
 // Offered are the coded schemes the Owner can choose with this many accounts
-// with room: Default always, since it falls back to doubling pieces or
-// copies, and the others once each piece can go on its own account.
+// with room besides Telegram, which takes a piece of each Chunk (#438):
+// Default always, since it falls back to doubling pieces or copies, and the
+// others once each piece can go on its own account.
 func Offered(accounts int) []content.Scheme {
 	var offered []content.Scheme
 	for _, scheme := range coded {
-		if scheme == Default || accounts >= scheme.Data+scheme.Parity {
+		if scheme == Default || accounts+1 >= scheme.Data+scheme.Parity {
 			offered = append(offered, scheme)
 		}
 	}
@@ -87,6 +98,10 @@ func (plan Plan) Uses(sizes []int64) map[string]int64 {
 	return uses
 }
 
+// Unlimited is Telegram's room, as an account (#438): more than any other,
+// small enough to add up without overflowing.
+const Unlimited int64 = 1 << 50
+
 // ErrNoRoom means neither the accounts nor the overflow can take the Version.
 var ErrNoRoom = errors.New("placement: no Storage Account has room")
 
@@ -108,7 +123,11 @@ func Choose(sizes []int64, accounts []Account, overflow bool, scheme content.Sch
 		return oneCopy(fitting(accounts, total, 1), overflow)
 	}
 	if total < SmallFile {
-		return copies(fitting(accounts, total, 1), SmallCopies, overflow)
+		most := SmallCopies
+		if overflow {
+			most-- // Telegram holds one
+		}
+		return copies(fitting(accounts, total, 1), most, overflow)
 	}
 	if plan, ok := codedPlan(accounts, perPiece, overflow, scheme); ok {
 		return plan, nil
@@ -145,9 +164,9 @@ func oneCopy(ids []string, overflow bool) (Plan, error) {
 // once there is room (#362).
 var onOverflow = Plan{Scheme: &content.Scheme{Copies: 1}, Accounts: []string{Overflow}}
 
-// copies puts a copy on each of up to most accounts, and one on the overflow
-// when that leaves fewer than SmallCopies, or only the overflow: whole, as
-// before Storage Accounts.
+// copies puts a copy on each of up to most accounts and, being an account
+// like the others (#438), on Telegram; or only on Telegram, as One copy for
+// want of room.
 func copies(ids []string, most int, overflow bool) (Plan, error) {
 	ids = ids[:min(len(ids), most)]
 	if len(ids) == 0 {
@@ -156,28 +175,30 @@ func copies(ids []string, most int, overflow bool) (Plan, error) {
 		}
 		return onOverflow, nil
 	}
-	if len(ids) < SmallCopies && overflow {
+	if overflow {
 		ids = append(ids, Overflow)
 	}
 	return Plan{Scheme: &content.Scheme{Copies: len(ids)}, Accounts: ids}, nil
 }
 
-// codedPlan spreads Data+Parity pieces, one per account while there are
-// enough, then the overflow for the last parity piece, then up to Parity per
-// account, so that losing any one account loses no more than Parity pieces.
-// It needs Data+Parity over Parity accounts with room, rounded up: 3 for 4+2.
+// codedPlan spreads Data+Parity pieces: Telegram, an account with
+// unlimited room, takes the last, a parity piece, so reads, which fetch
+// data pieces, stay off it (#438); the rest go one per account while there
+// are enough, then up to Parity per account, so that losing any one account
+// loses no more than Parity pieces. It needs the pieces besides Telegram's
+// over Parity accounts with room, rounded up: 3 for 4+2.
 func codedPlan(accounts []Account, perPiece int64, overflow bool, scheme content.Scheme) (Plan, bool) {
 	ones := fitting(accounts, perPiece, 1)
 	slots := scheme.Data + scheme.Parity
-	if len(ones) < (slots+scheme.Parity-1)/scheme.Parity {
+	if len(ones) < Needs(scheme, overflow) {
 		return Plan{}, false
+	}
+	useOverflow := overflow
+	if useOverflow {
+		slots-- // Telegram takes the last, a parity piece
 	}
 	pieces := make([]string, 0, slots)
 	pieces = append(pieces, ones[:min(len(ones), slots)]...)
-	useOverflow := len(pieces) < slots && overflow
-	if useOverflow {
-		slots-- // the overflow takes the last, a parity piece
-	}
 	for round := int64(2); round <= int64(scheme.Parity); round++ { // a second piece on each that has room, then a third…
 		for _, id := range fitting(accounts, perPiece, round) {
 			if len(pieces) < slots {
@@ -196,8 +217,8 @@ func codedPlan(accounts []Account, perPiece int64, overflow bool, scheme content
 
 // ProtectedRoom is how much more can be Stored coded by scheme on accounts
 // with this much room each: the most D for which the accounts, each counted
-// at most D/Data, hold (Data+Parity)/Data × D (#359). The overflow isn't
-// counted. For One copy it is all the room there is.
+// at most D/Data, hold (Data+Parity)/Data × D (#359). Count Telegram among
+// them as Unlimited (#438). For One copy it is all the room there is.
 func ProtectedRoom(rooms []int64, scheme content.Scheme) int64 {
 	if scheme.Data == 0 {
 		var total int64

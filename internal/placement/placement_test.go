@@ -29,7 +29,8 @@ func TestChoose(t *testing.T) {
 		where    []string
 	}{
 		{"no accounts: one copy on Telegram", big, nil, true, "1 copies", []string{""}},
-		{"six accounts, most room first", big, rooms(5*GB, 9*GB, 7*GB, 6*GB, 8*GB, 4*GB, 1*GB), true, "4+2", []string{"b", "e", "c", "d", "a", "f"}},
+		{"six accounts, most room first: Telegram still takes the last parity piece", big, rooms(5*GB, 9*GB, 7*GB, 6*GB, 8*GB, 4*GB, 1*GB), true, "4+2", []string{"b", "e", "c", "d", "a", ""}},
+		{"six accounts, no Telegram", big, rooms(5*GB, 9*GB, 7*GB, 6*GB, 8*GB, 4*GB, 1*GB), false, "4+2", []string{"b", "e", "c", "d", "a", "f"}},
 		{"five accounts: Telegram takes the last parity piece", big, rooms(5*GB, 5*GB, 5*GB, 5*GB, 5*GB), true, "4+2", []string{"a", "b", "c", "d", "e", ""}},
 		{"five accounts, no Telegram: one holds two", big, rooms(5*GB, 5*GB, 5*GB, 5*GB, 5*GB), false, "4+2", []string{"a", "b", "c", "d", "e", "a"}},
 		{"four accounts: Telegram, then one doubled", big, rooms(5*GB, 5*GB, 5*GB, 5*GB), true, "4+2", []string{"a", "b", "c", "d", "a", ""}},
@@ -38,7 +39,7 @@ func TestChoose(t *testing.T) {
 		{"two accounts: a copy each, and Telegram", big, rooms(5*GB, 5*GB), true, "3 copies", []string{"a", "b", ""}},
 		{"one account: a copy, and Telegram", big, rooms(5 * GB), true, "2 copies", []string{"a", ""}},
 		{"full accounts are left out", big, rooms(5*GB, 1<<20, 5*GB), true, "3 copies", []string{"a", "c", ""}},
-		{"a small file: three copies", []int64{1000}, rooms(1*GB, 3*GB, 2*GB, 4*GB), true, "3 copies", []string{"d", "b", "c"}},
+		{"a small file: three copies, Telegram holding one", []int64{1000}, rooms(1*GB, 3*GB, 2*GB, 4*GB), true, "3 copies", []string{"d", "b", ""}},
 		{"a small file, two accounts: Telegram holds one", []int64{1000}, rooms(1*GB, 3*GB), true, "3 copies", []string{"b", "a", ""}},
 		{"a small file, no Telegram", []int64{1000}, rooms(1*GB, 3*GB), false, "2 copies", []string{"b", "a"}},
 	} {
@@ -76,9 +77,11 @@ func TestChoose(t *testing.T) {
 func TestAnyOneLostAccountLeavesEnough(t *testing.T) {
 	for _, scheme := range coded {
 		Data, Parity := scheme.Data, scheme.Parity
-		least := (Data + Parity + Parity - 1) / Parity
-		for n := least; n <= Data+Parity+1; n++ {
+		for n := Needs(scheme, true); n <= Data+Parity+1; n++ {
 			for _, overflow := range []bool{false, true} {
+				if n < Needs(scheme, overflow) {
+					continue
+				}
 				plan, err := Choose([]int64{128 << 20}, rooms(slices.Repeat([]int64{5 * GB}, n)...), overflow, scheme)
 				if err != nil || plan.Scheme == nil || *plan.Scheme != scheme {
 					t.Fatalf("%v, %d accounts: %+v, %v", scheme, n, plan, err)
@@ -87,6 +90,7 @@ func TestAnyOneLostAccountLeavesEnough(t *testing.T) {
 			}
 		}
 		// One account fewer than coding needs: copies instead.
+		least := Needs(scheme, true)
 		plan, err := Choose([]int64{128 << 20}, rooms(slices.Repeat([]int64{5 * GB}, least-1)...), true, scheme)
 		if err != nil || plan.Scheme == nil || plan.Scheme.Copies == 0 {
 			t.Errorf("%v with %d accounts: %+v, %v", scheme, least-1, plan, err)
@@ -177,10 +181,10 @@ func TestOfferedAndValid(t *testing.T) {
 	}
 }
 
-// With 5 accounts, 4+1 and 3+2 put one piece on each and none on Telegram (#434).
+// With 5 accounts and no Telegram, 4+1 and 3+2 put one piece on each (#434).
 func TestNarrowSchemesUseFiveAccounts(t *testing.T) {
 	for _, scheme := range []content.Scheme{{Data: 4, Parity: 1}, {Data: 3, Parity: 2}} {
-		plan, err := Choose([]int64{8 << 20}, rooms(GB, GB, GB, GB, GB), true, scheme)
+		plan, err := Choose([]int64{8 << 20}, rooms(GB, GB, GB, GB, GB), false, scheme)
 		if err != nil || plan.Scheme == nil || *plan.Scheme != scheme || len(plan.Accounts) != 5 || slices.Contains(plan.Accounts, Overflow) {
 			t.Errorf("%v: %+v, %v", scheme, plan, err)
 			continue

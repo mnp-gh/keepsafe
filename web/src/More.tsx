@@ -138,6 +138,8 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, addG
   const client = useQueryClient();
   const notice = useNotice();
   const live = accounts.filter((account) => !account.removed);
+  // Telegram, listed first with ID "" (#438), can't be removed from here yet.
+  const removable = live.filter((account) => account.id !== "");
   const remove = (account: Account) =>
     session
       .in()
@@ -148,8 +150,8 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, addG
   return (
     <>
       <h2 className="section">Storage Accounts</h2>
-      {accounts.length === 0 && <p className="quiet">None yet. Files are kept on Telegram until you add some.</p>}
-      {accounts.length > 0 && (
+      {removable.length === 0 && <p className="quiet">None yet. Files are kept on Telegram until you add some.</p>}
+      {removable.length > 0 && (
         <dl className="facts">
           <dt>Protection</dt>
           <dd>
@@ -184,7 +186,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, addG
           </dd>
           {accounts.map((account) => (
             <div key={account.id} className="facts-row">
-              <dt>{account.id}</dt>
+              <dt>{account.id || "Telegram"}</dt>
               <dd>
                 {account.removed ? (
                   <span className="quiet">Removed</span>
@@ -196,7 +198,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, addG
                 ) : account.state === "ok" ? (
                   <>
                     {account.used !== undefined && <span className="figure">{size(account.used)} used · </span>}
-                    <span className="figure">{size(account.room)} free</span>
+                    <span className="figure">{account.id === "" ? "unlimited" : `${size(account.room)} free`}</span>
                   </>
                 ) : account.state === "starting" ? <span className="quiet">Starting…</span> : <span className="error">{withCode(account.state.replace(/^error: /, ""))}</span>}
                 {account.journal && <span className="quiet"> · Journal</span>}
@@ -216,7 +218,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, addG
             Change protection
           </button>
         )}
-        {live.length > 0 && (
+        {removable.length > 0 && (
           <button className="button wide" onClick={() => setRemoving("list")}>
             Remove an account
           </button>
@@ -226,7 +228,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, addG
         <Sheet title="Remove an account" onClose={() => setRemoving(null)}>
           <p className="sheet-body">Obsignet stops using it for good. To lose nothing, mark it draining in config.json first and wait until it's empty.</p>
           <div className="sheet-list">
-            {live.map((account) =>
+            {removable.map((account) =>
               account.journal ? (
                 <Barred key={account.id} label={account.id} reason="Holds the Journal. Mark a third account journal in config.json first." danger />
               ) : (

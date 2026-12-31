@@ -93,7 +93,7 @@ func TestAccountsFollowUnlockAndLock(t *testing.T) {
 	}
 	eventually(t, "ready", func() bool { return v.Status().Index == "ready" })
 	eventually(t, "room read", func() bool {
-		states := v.Status().Accounts
+		states := v.Status().Accounts[1:] // after Telegram (#438)
 		return len(states) == 1 && states[0].State == "ok" && states[0].Room == 5<<30
 	})
 	v.mu.Lock()
@@ -294,7 +294,7 @@ func TestRemovingAnAccount(t *testing.T) {
 	if err := remove("plain"); err != nil {
 		t.Errorf("removing it again: %v", err)
 	}
-	states := v.Status().Accounts
+	states := v.Status().Accounts[1:] // after Telegram (#438)
 	if !states[2].Removed || states[0].Removed {
 		t.Errorf("states %+v", states)
 	}
@@ -331,7 +331,7 @@ func TestAddingGoogleDrive(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "ready", func() bool { return v.Status().Index == "ready" })
-	if !v.Status().AddGoogle || len(v.Status().Accounts) != 0 {
+	if !v.Status().AddGoogle || len(v.Status().Accounts) != 1 {
 		t.Fatalf("status %+v", v.Status())
 	}
 	b := v.browser(t)
@@ -372,7 +372,7 @@ func TestAddingGoogleDrive(t *testing.T) {
 		t.Error("a state was used twice")
 	}
 	eventually(t, "the account ok", func() bool {
-		states := v.Status().Accounts
+		states := v.Status().Accounts[1:] // after Telegram (#438)
 		return len(states) == 1 && states[0].State == "ok" && states[0].Journal
 	})
 	v.mu.Lock()
@@ -384,5 +384,15 @@ func TestAddingGoogleDrive(t *testing.T) {
 	}
 	if _, err := start("gdrive-1", "https://gw.example/oauth/google"); !errors.Is(err, ErrAccountTaken) {
 		t.Errorf("the same ID again: %v", err)
+	}
+}
+
+// Telegram is listed first, an account with unlimited room (#438).
+func TestTelegramIsListed(t *testing.T) {
+	v := newVault(t)
+	withTwoAccounts(t, v)()
+	states := v.Status().Accounts
+	if len(states) != 3 || states[0].ID != placement.Overflow || states[0].Room != placement.Unlimited || states[0].State != "ok" {
+		t.Errorf("accounts %+v", states)
 	}
 }

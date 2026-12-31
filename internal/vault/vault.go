@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -249,7 +250,13 @@ func (vault *Vault) Status() Status {
 		if vault.files != nil {
 			scheme = vault.files.Scheme()
 		}
-		status.Accounts, status.ProtectedRoom = vault.accounts.States(), vault.accounts.ProtectedRoom(scheme)
+		// Telegram first, an account with unlimited room (#438).
+		telegram := accounts.State{ID: placement.Overflow, Room: placement.Unlimited, State: "ok"}
+		if !strings.HasPrefix(vault.connection, "connected") {
+			telegram.State = "error: " + vault.connection
+		}
+		status.Accounts = append([]accounts.State{telegram}, vault.accounts.States()...)
+		status.ProtectedRoom = vault.accounts.ProtectedRoom(scheme)
 	}
 	status.AddGoogle = vault.google != nil && vault.accounts != nil
 	if len(vault.repaired) > 0 {

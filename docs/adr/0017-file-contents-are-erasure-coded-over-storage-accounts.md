@@ -123,3 +123,7 @@ We chose this so that adding room needs only a new free account, not new code. I
 - **Terms of service:** pooling several free accounts of one service may break its terms, and an account it closes is a lost account.
 - **rclone:** `serve s3` is marked Experimental, so the image is pinned and S3 behaviour is tested on each upgrade.
 - **The VM runs one more container.** The drive can't Store anywhere but Telegram until the sidecar is up.
+
+## Telegram as an account (#438)
+
+Telegram, until then only the overflow, is an account with unlimited room: it takes the last parity piece of each coded Chunk and one copy of each small file, and is listed first in More. Reads fetch data pieces, so they stay off it. A scheme needs its pieces besides Telegram's over Parity accounts with room, rounded up, and is offered once those plus Telegram give each piece its own place. Protected room counts Telegram's room as unlimited. A piece on Telegram is as spread as one anywhere, so the repair pass no longer moves it; a Chunk kept only on Telegram for want of room is still recoded once there is room. Draining and removing Telegram come later: the drive's Journal until it has moved, files from before accounts, and Compartments handed to a Keeper live there.

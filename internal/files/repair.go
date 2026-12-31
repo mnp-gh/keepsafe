@@ -74,9 +74,7 @@ func (files *Files) Repair(ctx context.Context) (Report, error) {
 			size = chunk.PieceSize()
 		}
 		for _, place := range chunk.Places {
-			if place.Account != placement.Overflow {
-				report.Held[place.Account] += size
-			}
+			report.Held[place.Account] += size // Telegram's under "" (#438)
 		}
 	}
 	return report, nil
@@ -107,22 +105,23 @@ func (seen seen) lost(place content.Place) bool {
 }
 
 // fallback says whether chunk is kept as it is only for want of room when
-// it was stored: copies of a large Chunk, a copy on Telegram, or, where
-// One copy is wanted, its one copy on Telegram.
+// it was stored: copies of a large Chunk, or its one copy on Telegram.
+// Telegram is an account like the others (#438), so a copy there among
+// others, as small files keep, is no fallback.
 func fallback(chunk content.Chunk, target content.Scheme) bool {
 	if !chunk.Placed() || chunk.Scheme.Copies == 0 {
 		return false
 	}
-	onOverflow := slices.ContainsFunc(chunk.Places, func(place content.Place) bool { return place.Account == placement.Overflow })
+	onlyOverflow := chunk.Scheme.Copies == 1 && chunk.Places[0].Account == placement.Overflow
 	if target == placement.OneCopy {
-		return onOverflow && chunk.Scheme.Copies == 1
+		return onlyOverflow
 	}
-	return onOverflow || chunk.Scheme.Copies >= 2 && chunk.Size >= placement.SmallFile
+	return onlyOverflow || chunk.Scheme.Copies >= 2 && chunk.Size >= placement.SmallFile
 }
 
 // lessProtected says whether chunk is kept less well than target asks:
-// something of it lost, more than one piece on an account or one on
-// Telegram, or a fallback.
+// something of it lost, more than one piece on an account, or a fallback.
+// One piece on Telegram is as spread as one anywhere (#438).
 // A whole Chunk from before accounts stays as it is, and isn't counted.
 func (seen seen) lessProtected(chunk content.Chunk, target content.Scheme) bool {
 	if !chunk.Placed() {
@@ -136,7 +135,7 @@ func (seen seen) lessProtected(chunk content.Chunk, target content.Scheme) bool 
 		held[place.Account]++
 	}
 	unspread := chunk.Scheme.Data > 0 && slices.ContainsFunc(chunk.Places, func(place content.Place) bool {
-		return held[place.Account] > 1 || place.Account == placement.Overflow
+		return held[place.Account] > 1
 	})
 	return unspread || fallback(chunk, target)
 }
@@ -223,7 +222,7 @@ func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen
 	isFallback := fallback(chunk, target)
 
 	if isFallback && target.Data > 0 && (chunk.Size >= placement.SmallFile || chunk.Scheme.Copies == 1) {
-		if plan, err := placement.Choose([]int64{chunk.Size}, rooms, false, target); err == nil && achieves(plan, target, chunk.Size) {
+		if plan, err := placement.Choose([]int64{chunk.Size}, rooms, true, target); err == nil && achieves(plan, target, chunk.Size) {
 			from = make([]int, len(plan.Accounts))
 			for i := range from {
 				from[i] = -1
@@ -288,7 +287,7 @@ func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen
 	}
 	if chunk.Scheme.Data > 0 {
 		for i, place := range chunk.Places {
-			if from[i] >= 0 && (place.Account == placement.Overflow || held[place.Account] > 1) {
+			if from[i] >= 0 && held[place.Account] > 1 {
 				if to := pick(1); to != "" {
 					move(i, to)
 				}
@@ -298,10 +297,11 @@ func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen
 	return *chunk.Scheme, targets, from, ok
 }
 
-// achieves says whether plan keeps a Chunk of size as target asks, wholly
-// on accounts: target's coding, or for a small file its copies.
+// achieves says whether plan keeps a Chunk of size as target asks:
+// target's coding, or for a small file its copies, Telegram counted as an
+// account (#438) but not as the only one.
 func achieves(plan placement.Plan, target content.Scheme, size int64) bool {
-	if plan.Scheme == nil || slices.Contains(plan.Accounts, placement.Overflow) {
+	if plan.Scheme == nil || slices.Equal(plan.Accounts, []string{placement.Overflow}) {
 		return false
 	}
 	if size < placement.SmallFile {

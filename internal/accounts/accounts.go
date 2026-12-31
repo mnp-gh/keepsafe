@@ -434,7 +434,7 @@ func (open *Open) Use(account string, bytes int64) {
 // ProtectedRoom is how much more can be Stored coded over the accounts
 // that are ok now (placement.ProtectedRoom).
 func (open *Open) ProtectedRoom(scheme content.Scheme) int64 {
-	var rooms []int64
+	rooms := []int64{placement.Unlimited} // Telegram, which takes a piece of each Chunk (#438)
 	for _, room := range open.Rooms() {
 		rooms = append(rooms, room.Room)
 	}

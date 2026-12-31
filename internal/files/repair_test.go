@@ -56,7 +56,7 @@ func TestRepairRebuildsLostPieces(t *testing.T) {
 	p.rooms = append(p.rooms, placement.Account{ID: "g", Room: 5 << 30})
 	f.repair(t, 0)
 	after := f.chunk(t, id)
-	if after.Places[3].Account != "g" {
+	if to := after.Places[3].Account; to != "f" && to != "g" { // f held none: Telegram took its piece (#438)
 		t.Errorf("the delisted account's piece: %+v", after.Places[3])
 	}
 	for _, i := range []int{0, 1} {
@@ -84,10 +84,13 @@ func TestRepairSpreadsDoubledPieces(t *testing.T) {
 	for _, place := range f.chunk(t, id).Places {
 		held[place.Account]++
 	}
-	for _, account := range []string{"a", "b", "c", "d", "e", "f"} {
+	for _, account := range []string{"a", "b", "c", "d", "e"} {
 		if held[account] != 1 || objectCount(t, stores[account]) != 1 {
 			t.Errorf("%s: %d pieces recorded, %d objects", account, held[account], objectCount(t, stores[account]))
 		}
+	}
+	if held[placement.Overflow] != 1 { // Telegram keeps the last parity piece (#438)
+		t.Errorf("Telegram: %d pieces", held[placement.Overflow])
 	}
 }
 
@@ -111,8 +114,8 @@ func TestRepairRecodesOverflow(t *testing.T) {
 
 	p.rooms = all
 	f.repair(t, 0)
-	if chunk := f.chunk(t, id); chunk.Scheme.Data != 4 || len(chunk.Places) != 6 {
-		t.Errorf("recoded: %+v", chunk)
+	if chunk := f.chunk(t, id); chunk.Scheme.Data != 4 || len(chunk.Places) != 6 || chunk.Places[5].Account != placement.Overflow {
+		t.Errorf("recoded, Telegram taking the last parity piece: %+v", chunk)
 	}
 	if f.read(t, id) != text {
 		t.Error("reads back different")
@@ -120,8 +123,8 @@ func TestRepairRecodesOverflow(t *testing.T) {
 	if chunk := f.chunk(t, old); chunk.Placed() {
 		t.Errorf("the whole Chunk from before accounts moved: %+v", chunk)
 	}
-	if n := objectCount(t, f.drive.Content.Store); n != 1 {
-		t.Errorf("Telegram holds %d objects, want the old Chunk alone", n)
+	if n := objectCount(t, f.drive.Content.Store); n != 2 {
+		t.Errorf("Telegram holds %d objects, want the old Chunk and the new parity piece", n)
 	}
 }
 
@@ -155,10 +158,7 @@ func TestRepairDrainsAnAccount(t *testing.T) {
 	text := randomText(3 << 20)
 	id := f.newFile(t, "", "big.bin", text)
 	f.storeAll(t)
-	on := ""
-	for _, place := range f.chunk(t, id).Places {
-		on = place.Account // any one holding a piece
-	}
+	on := f.chunk(t, id).Places[0].Account // any account holding a piece
 	p.draining = map[string]bool{on: true}
 	report, err := f.Repair(t.Context())
 	if err != nil || report.LessProtected != 0 || report.Held[on] != 0 {
