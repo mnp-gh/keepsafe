@@ -163,6 +163,8 @@ Then, for each account, run `obsignet login account <id> /path/to/config.json`. 
 
 For Google Drive, `token` is the JSON that `rclone authorize "drive" <client_id> <client_secret>` prints, run on any computer with a browser. One OAuth client serves any number of Google accounts, each with its own token. Give it the `drive.file` scope and publish it: a client left in Testing gets refresh tokens that expire after 7 days. When rclone refreshes a token, the Gateway seals the new one.
 
+On drive-like services (Google Drive, OneDrive, Dropbox, Box, pCloud, Koofr, MEGA), everything of Obsignet's sits in one folder named `Obsignet` at the account's root, so its folders with derived names are plain to tell from yours (#436). Don't rename or tidy it. Accounts that kept their Stores at the root before move them into it at the next Unlock, server-side with no re-upload: only folders with Obsignet's names move, and the Gateway checks none is left behind. If one is, the log says so and that account sits out the Unlock as failing, so nothing on it counts as lost, and the next Unlock tries again. Bucket services such as B2 are left as they are.
+
 ### Add Google Drive in the browser
 
 A Google Drive account can be added from More instead, while Unlocked, with no config change or restart (#431):

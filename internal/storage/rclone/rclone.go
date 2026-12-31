@@ -13,6 +13,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -62,8 +64,28 @@ type Pool struct {
 	serveID    string
 	keyID, key string // the S3 server's credentials, kept when it restarts
 	accounts   []string
-	mu         sync.Mutex // one Add at a time
+	folders    map[string]bool  // the accounts kept under Folder (#436)
+	left       map[string]error // accounts left out: their Stores couldn't all move into Folder
+	mu         sync.Mutex       // one Add at a time
 }
+
+// Folder is where a drive-like account keeps everything of Obsignet's, at
+// its root, so it is plain which folders are whose (#436). Bucket services
+// are Obsignet's alone and keep their Stores at the top.
+const Folder = "Obsignet"
+
+// folderTypes are the rclone backends kept under Folder: services whose top
+// level the Owner also uses.
+var folderTypes = map[string]bool{"drive": true, "onedrive": true, "dropbox": true, "box": true, "pcloud": true, "koofr": true, "mega": true}
+
+// storeFolder matches the folders an account's Stores are kept in: a
+// derived name, a Compartment's Journal beside its pieces, or the activity
+// Store (#363).
+var storeFolder = regexp.MustCompile(`^([0-9a-f]{16}(\.journal)?|activity)$`)
+
+// Left are the accounts Start left out because their Stores couldn't all be
+// moved into Folder, with why; the next Start tries again.
+func (pool *Pool) Left() map[string]error { return pool.left }
 
 // Start gives the sidecar these accounts and serves them over S3. Whatever
 // the sidecar still held, from a Gateway that stopped without Locking, is
@@ -80,7 +102,7 @@ func (sidecar Sidecar) Start(ctx context.Context, accounts []Account) (*Pool, er
 	if err := sidecar.clear(ctx); err != nil {
 		return nil, err
 	}
-	pool := &Pool{sidecar: sidecar}
+	pool := &Pool{sidecar: sidecar, folders: map[string]bool{}, left: map[string]error{}}
 	started := false
 	defer func() {
 		if !started {
@@ -88,10 +110,18 @@ func (sidecar Sidecar) Start(ctx context.Context, accounts []Account) (*Pool, er
 		}
 	}()
 	for _, account := range accounts {
-		pool.accounts = append(pool.accounts, account.ID)
 		if err := sidecar.call(ctx, "config/create", createRequest(accountPrefix+account.ID, account.Type, account.Options), nil); err != nil {
 			return nil, fmt.Errorf("rclone: account %s: %w", account.ID, err)
 		}
+		if err := pool.intoFolder(ctx, account); err != nil {
+			pool.left[account.ID] = err
+			_ = sidecar.call(ctx, "config/delete", map[string]string{"name": accountPrefix + account.ID}, nil)
+			continue
+		}
+		pool.accounts = append(pool.accounts, account.ID)
+	}
+	if len(pool.accounts) == 0 {
+		return nil, errors.Join(slices.Collect(maps.Values(pool.left))...)
 	}
 	if err := pool.combine(ctx); err != nil {
 		return nil, err
@@ -182,11 +212,63 @@ func (pool *Pool) Options(ctx context.Context, account string) (map[string]strin
 	return options, nil
 }
 
-// combine (re)creates the remote served over S3, combining every account's.
+// intoFolder moves a drive-like account's Stores from its root into
+// Folder (#436), each a server-side move, and checks none is left behind.
+// It is a no-op once they are all there, and for bucket services.
+func (pool *Pool) intoFolder(ctx context.Context, account Account) error {
+	if !folderTypes[account.Type] {
+		return nil
+	}
+	pool.folders[account.ID] = true
+	root := accountPrefix + account.ID + ":"
+	stores := func() ([]string, error) {
+		var listed struct {
+			List []struct {
+				Name  string
+				IsDir bool
+			} `json:"list"`
+		}
+		if err := pool.sidecar.call(ctx, "operations/list", map[string]any{"fs": root, "remote": "", "opt": map[string]bool{"dirsOnly": true}}, &listed); err != nil {
+			return nil, err
+		}
+		var names []string
+		for _, entry := range listed.List {
+			if entry.IsDir && storeFolder.MatchString(entry.Name) {
+				names = append(names, entry.Name)
+			}
+		}
+		return names, nil
+	}
+	names, err := stores()
+	if err != nil {
+		return fmt.Errorf("rclone: account %s: listing it to move its Stores into %s: %w", account.ID, Folder, err)
+	}
+	for _, name := range names {
+		if err := pool.sidecar.call(ctx, "sync/move", map[string]any{"srcFs": root + name, "dstFs": root + Folder + "/" + name, "deleteEmptySrcDirs": true}, nil); err != nil {
+			return fmt.Errorf("rclone: account %s: moving %s into %s: %w", account.ID, name, Folder, err)
+		}
+		_ = pool.sidecar.call(ctx, "operations/rmdirs", map[string]any{"fs": root, "remote": name, "leaveRoot": false}, nil)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	if left, err := stores(); err != nil || len(left) > 0 {
+		return fmt.Errorf("rclone: account %s: %d Stores still outside %s (%v); the next Unlock tries again", account.ID, len(left), Folder, err)
+	}
+	log.Printf("Storage Account %s: moved %d Stores into %s", account.ID, len(names), Folder)
+	return nil
+}
+
+// combine (re)creates the remote served over S3, combining every account's:
+// a drive-like account's from its Folder.
 func (pool *Pool) combine(ctx context.Context) error {
 	var upstreams []string
 	for _, account := range pool.accounts {
-		upstreams = append(upstreams, account+"="+accountPrefix+account+":")
+		at := accountPrefix + account + ":"
+		if pool.folders[account] {
+			at += Folder
+		}
+		upstreams = append(upstreams, account+"="+at)
 	}
 	return pool.sidecar.call(ctx, "config/create", createRequest(poolRemote, "combine", map[string]string{"upstreams": strings.Join(upstreams, " ")}), nil)
 }
@@ -217,6 +299,9 @@ func (pool *Pool) Add(ctx context.Context, account Account) error {
 	}
 	if err := pool.sidecar.call(ctx, "config/create", createRequest(accountPrefix+account.ID, account.Type, account.Options), nil); err != nil {
 		return fmt.Errorf("rclone: account %s: %w", account.ID, err)
+	}
+	if err := pool.intoFolder(ctx, account); err != nil {
+		return err
 	}
 	pool.accounts = append(pool.accounts, account.ID)
 	if err := pool.combine(ctx); err != nil {

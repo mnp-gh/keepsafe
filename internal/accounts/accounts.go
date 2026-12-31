@@ -49,6 +49,9 @@ type Pool interface {
 	Options(ctx context.Context, account string) (map[string]string, error)
 	Names(ctx context.Context, account string) ([]string, error)
 	Add(ctx context.Context, account rclone.Account) error
+	// Left are the accounts Start left out, with why: their Stores couldn't
+	// all move into the Obsignet folder (#436).
+	Left() map[string]error
 	Stop(ctx context.Context) error
 }
 
@@ -164,6 +167,11 @@ func (runner *Runner) Start(ctx context.Context, key keys.MasterKeys) *Open {
 			open.set(account.ID, func(state *State) { state.State = "error: " + err.Error() })
 		}
 		return open
+	}
+	for id, err := range pool.Left() {
+		log.Printf("Storage Account %s: %v", id, err)
+		open.set(id, func(state *State) { state.State = "error: " + err.Error() })
+		started = slices.DeleteFunc(started, func(account config.Account) bool { return account.ID == id })
 	}
 	open.pool, open.started = pool, started
 	return open

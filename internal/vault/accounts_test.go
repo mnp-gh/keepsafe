@@ -56,6 +56,7 @@ func (p poolForTest) Room(context.Context, string, int64, bool) (int64, error) {
 }
 func (p poolForTest) Options(context.Context, string) (map[string]string, error) { return nil, nil }
 func (p poolForTest) Add(context.Context, rclone.Account) error                  { return nil }
+func (p poolForTest) Left() map[string]error                                     { return nil }
 func (p poolForTest) Names(_ context.Context, account string) ([]string, error) {
 	p.sidecar.mu.Lock()
 	defer p.sidecar.mu.Unlock()
