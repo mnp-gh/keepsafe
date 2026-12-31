@@ -63,15 +63,25 @@ type Copy struct {
 	From      string   `json:"from"`                // the Compartment it comes from; empty for the drive
 	Chunks    []string `json:"chunks"`              // the source refs, in order
 	Thumbnail string   `json:"thumbnail,omitempty"` // the source ref of its thumbnail
+	// Sources and ThumbnailSource are the source objects whole, so a copy
+	// of a Chunk on Storage Accounts finds its pieces (#356). Copies made
+	// before them have only the refs above.
+	Sources         []content.Chunk `json:"sources,omitempty"`
+	ThumbnailSource *content.Chunk  `json:"thumbnail_source,omitempty"`
 }
 
-// Source is the source ref of a copy's object number, or of its thumbnail
-// for -1.
-func (copied *Copy) Source(number int) string {
-	if number < 0 {
-		return copied.Thumbnail
+// Source is where a copy's object number is copied from, or its
+// thumbnail's for -1.
+func (copied *Copy) Source(number int) content.Chunk {
+	switch {
+	case number < 0 && copied.ThumbnailSource != nil:
+		return *copied.ThumbnailSource
+	case number < 0:
+		return content.Chunk{Ref: copied.Thumbnail}
+	case number < len(copied.Sources):
+		return copied.Sources[number]
 	}
-	return copied.Chunks[number]
+	return content.Chunk{Ref: copied.Chunks[number]}
 }
 
 func (version Version) sealedSize() int64 {

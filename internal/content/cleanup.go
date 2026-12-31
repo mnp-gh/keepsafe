@@ -3,8 +3,6 @@ package content
 import (
 	"context"
 	"time"
-
-	"keepsafe/internal/storage"
 )
 
 // OrphanAge is how old a Chunk no Version refers to must be before Cleanup
@@ -17,36 +15,63 @@ const OrphanAge = 24 * time.Hour
 // refers to and that are older than OrphanAge, and returns the Versions with
 // a Chunk missing as damaged, deleting nothing of theirs. It only lists the
 // Store; no Chunk is downloaded.
-func Cleanup(ctx context.Context, store storage.Store, versions []Version, now time.Time) (damaged []Version, err error) {
-	objects, err := store.List(ctx)
+func Cleanup(ctx context.Context, store Stores, versions []Version, now time.Time) (damaged []Version, err error) {
+	listed, err := store.ListAll(ctx)
 	if err != nil {
 		return nil, err
 	}
-	stored := map[string]bool{}
-	for _, object := range objects {
-		stored[object.Ref] = true
+	stored := map[Place]bool{}
+	for _, each := range listed {
+		for _, object := range each.Objects {
+			stored[Place{each.Account, object.Ref}] = true
+		}
 	}
 
-	referenced := map[string]bool{}
+	referenced := map[Place]bool{}
 	for _, version := range versions {
 		isDamaged := false
 		for _, chunk := range version.Chunks {
-			referenced[chunk.Ref] = true
-			isDamaged = isDamaged || !stored[chunk.Ref]
+			for _, place := range chunk.Locations() {
+				referenced[place] = true
+			}
+			isDamaged = isDamaged || missing(chunk, stored)
 		}
 		if version.Thumbnail != nil {
-			referenced[version.Thumbnail.Ref] = true // a lost thumbnail doesn't damage the Version
+			for _, place := range version.Thumbnail.Locations() {
+				referenced[place] = true // a lost thumbnail doesn't damage the Version
+			}
 		}
 		if isDamaged {
 			damaged = append(damaged, version)
 		}
 	}
 
-	var orphans []string
-	for _, object := range objects {
-		if !referenced[object.Ref] && now.Sub(object.Created) > OrphanAge {
-			orphans = append(orphans, object.Ref)
+	var orphans []Place
+	for _, each := range listed {
+		for _, object := range each.Objects {
+			if place := (Place{each.Account, object.Ref}); !referenced[place] && now.Sub(object.Created) > OrphanAge {
+				orphans = append(orphans, place)
+			}
 		}
 	}
-	return damaged, store.Delete(ctx, orphans...)
+	return damaged, store.DeleteAt(ctx, orphans...)
+}
+
+// missing says whether too few of a Chunk's objects are listed to read it:
+// none of its copies, more pieces than it has parity, or a whole Chunk's
+// only object.
+func missing(chunk Chunk, stored map[Place]bool) bool {
+	lost := 0
+	for _, place := range chunk.Locations() {
+		if !stored[place] {
+			lost++
+		}
+	}
+	switch {
+	case !chunk.Placed():
+		return chunk.Ref == "" || lost > 0 // no Ref: lost before a restore
+	case chunk.Scheme.Copies > 0:
+		return lost == len(chunk.Places)
+	}
+	return lost > chunk.Scheme.Parity
 }

@@ -17,7 +17,7 @@ func put(t *testing.T, store storage.Store, name, data string) Object {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Object{name, ref, int64(len(data))}
+	return Object{Name: name, Ref: ref, Size: int64(len(data))}
 }
 
 func names(t *testing.T, store storage.Store) []string {
@@ -67,7 +67,7 @@ func TestReconcileSkipsWhatTheStorageBackendLost(t *testing.T) {
 	ctx := context.Background()
 	from, to := &storagetest.Store{}, &storagetest.Store{}
 	a := put(t, from, "a", "alpha")
-	lost := Object{"lost", "999", 4}
+	lost := Object{Name: "lost", Ref: "999", Size: 4}
 	b := put(t, from, "b", "bravo")
 	put(t, to, "old", "unwanted")
 

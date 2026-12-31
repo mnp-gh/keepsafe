@@ -26,7 +26,9 @@ type Drive struct {
 
 	Index   *index.Index
 	Journal *journal.Journal
-	Content storage.Store
+	// Content is where the drive's Chunks are: its own Content Store, and
+	// Storage Accounts once there are any (#356).
+	Content content.Stores
 	// Damaged lists the Versions with a Chunk missing from the Storage Backend.
 	Damaged []content.Version
 	// Recorded, if set before the drive is used, is called after each
@@ -56,13 +58,13 @@ func Open(ctx context.Context, backend storage.Backend, key keys.MasterKeys, sta
 // (ADR-0010). state is what replaying the Journal rebuilds: built itself,
 // or a State that keeps built in step along with more of its own.
 func OpenStores(ctx context.Context, contentStore, journalStore storage.Store, journalKey seal.Keys, built *index.Index, state journal.State, staged []content.Version) (*Drive, error) {
-	drive := &Drive{Index: built, Content: contentStore}
+	drive := &Drive{Index: built, Content: content.Stores{Store: contentStore}}
 	var err error
 	if drive.Journal, err = journal.Open(ctx, journalStore, journalKey, state); err != nil {
 		return nil, err
 	}
 	progress.Step(ctx, "files", 0, 0)
-	if drive.Damaged, err = content.Cleanup(ctx, contentStore, append(drive.Index.Versions(), uploaded(staged)...), time.Now()); err != nil {
+	if drive.Damaged, err = content.Cleanup(ctx, drive.Content, append(drive.Index.Versions(), uploaded(staged)...), time.Now()); err != nil {
 		return nil, err
 	}
 	return drive, nil
@@ -72,7 +74,7 @@ func OpenStores(ctx context.Context, contentStore, journalStore storage.Store, j
 func uploaded(staged []content.Version) []content.Version {
 	var versions []content.Version
 	for _, version := range staged {
-		version.Chunks = slices.DeleteFunc(slices.Clone(version.Chunks), func(chunk content.Chunk) bool { return chunk.Ref == "" })
+		version.Chunks = slices.DeleteFunc(slices.Clone(version.Chunks), func(chunk content.Chunk) bool { return !chunk.Stored() })
 		versions = append(versions, version)
 	}
 	return versions

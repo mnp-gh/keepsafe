@@ -521,7 +521,8 @@ func (index *Index) MirroredVersions() []content.Version {
 }
 
 // Relocate sets every stored object's ref to where(it), as when `keepsafe
-// restore` moves the drive to a new Storage Backend.
+// restore` moves the drive to a new Storage Backend. Each becomes a whole
+// object at that ref, whatever Places it had (#356).
 func (index *Index) Relocate(where func(content.Chunk) string) {
 	index.mu.Lock()
 	defer index.mu.Unlock()
@@ -530,13 +531,18 @@ func (index *Index) Relocate(where func(content.Chunk) string) {
 			version := &entry.Versions[i]
 			version.Chunks = slices.Clone(version.Chunks)
 			for j := range version.Chunks {
-				version.Chunks[j].Ref = where(version.Chunks[j])
+				version.Chunks[j] = relocated(version.Chunks[j], where)
 			}
 			if version.Thumbnail != nil {
 				thumbnail := *version.Thumbnail
-				thumbnail.Ref = where(thumbnail)
+				thumbnail = relocated(thumbnail, where)
 				version.Thumbnail = &thumbnail
 			}
 		}
 	}
+}
+
+func relocated(chunk content.Chunk, where func(content.Chunk) string) content.Chunk {
+	chunk.Ref, chunk.Scheme, chunk.Places = where(chunk), nil, nil
+	return chunk
 }

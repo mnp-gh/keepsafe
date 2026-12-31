@@ -67,11 +67,11 @@ func TestSecureVersionRoundTrips(t *testing.T) {
 	if sealed[1] != seal.SuiteKeccak || int64(len(sealed)) != seal.SealedSizeIn(seal.SuiteKeccak, secureChunkPlaintext) {
 		t.Fatalf("Chunk in suite %d, %d bytes", sealed[1], len(sealed))
 	}
-	got, err := Read(ctx, contentStore, key, version, secureChunkPlaintext-10, 20)
+	got, err := Read(ctx, Stores{Store: contentStore}, key, version, secureChunkPlaintext-10, 20)
 	if err != nil || !bytes.Equal(got, want[secureChunkPlaintext-10:secureChunkPlaintext+10]) {
 		t.Fatalf("range across Chunks: %v", err)
 	}
-	if _, err := Read(ctx, contentStore, drive, version, 0, 10); err == nil {
+	if _, err := Read(ctx, Stores{Store: contentStore}, drive, version, 0, 10); err == nil {
 		t.Error("read without C")
 	}
 
@@ -105,13 +105,13 @@ func TestMultiChunkVersionRoundTrips(t *testing.T) {
 	if len(version.Chunks) != 3 {
 		t.Fatalf("%d Chunks, want 3", len(version.Chunks))
 	}
-	got, err := Read(ctx, contentStore, key, version, 0, version.Size)
+	got, err := Read(ctx, Stores{Store: contentStore}, key, version, 0, version.Size)
 	if err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("round trip: %v", err)
 	}
 
 	// A range that straddles a Chunk boundary.
-	got, err = Read(ctx, contentStore, key, version, chunkPlaintext-10, 20)
+	got, err = Read(ctx, Stores{Store: contentStore}, key, version, chunkPlaintext-10, 20)
 	if err != nil || !bytes.Equal(got, want[chunkPlaintext-10:chunkPlaintext+10]) {
 		t.Fatalf("range across Chunks: %v", err)
 	}
@@ -124,7 +124,7 @@ func TestRangeReadDownloadsOnlyItsSegment(t *testing.T) {
 	version := store(t, contentStore, key, want)
 
 	offset := chunkPlaintext + seal.SegmentSize + 100 // the middle segment of the second Chunk
-	got, err := Read(ctx, contentStore, key, version, offset, 10)
+	got, err := Read(ctx, Stores{Store: contentStore}, key, version, offset, 10)
 	if err != nil || !bytes.Equal(got, want[offset:offset+10]) {
 		t.Fatalf("range read: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestMissingChunkGivesNoData(t *testing.T) {
 	version := store(t, contentStore, key, pattern(int(2*chunkPlaintext)))
 	contentStore.Delete(ctx, version.Chunks[1].Ref)
 
-	got, err := Read(ctx, contentStore, key, version, 0, version.Size)
+	got, err := Read(ctx, Stores{Store: contentStore}, key, version, 0, version.Size)
 	if !errors.Is(err, ErrContentMissing) || got != nil {
 		t.Errorf("got %d bytes, err %v; want no data and ErrContentMissing", len(got), err)
 	}
@@ -151,7 +151,7 @@ func TestSwappedChunksFailToOpen(t *testing.T) {
 	version := store(t, contentStore, key, pattern(int(2*chunkPlaintext)))
 	version.Chunks[0], version.Chunks[1] = version.Chunks[1], version.Chunks[0]
 
-	if _, err := Read(ctx, contentStore, key, version, 0, 10); !errors.Is(err, seal.ErrAuth) {
+	if _, err := Read(ctx, Stores{Store: contentStore}, key, version, 0, 10); !errors.Is(err, seal.ErrAuth) {
 		t.Errorf("swapped Chunks: %v, want seal.ErrAuth", err)
 	}
 }
@@ -170,10 +170,10 @@ func TestRestoredVersionReadsTheSameChunks(t *testing.T) {
 	original := store(t, contentStore, key, data)
 	restored := original.Restored().Restored() // a restore of a restore still opens
 
-	if restored.ID == original.ID || restored.SealedAs != original.ID || restored.Chunks[0] != original.Chunks[0] {
+	if restored.ID == original.ID || restored.SealedAs != original.ID || restored.Chunks[0].ID != original.Chunks[0].ID {
 		t.Fatalf("restored = %+v", restored)
 	}
-	got, err := Read(ctx, contentStore, key, restored, 0, restored.Size)
+	got, err := Read(ctx, Stores{Store: contentStore}, key, restored, 0, restored.Size)
 	if err != nil || !bytes.Equal(got, data) {
 		t.Errorf("Read = %v, %v", len(got), err)
 	}
@@ -216,7 +216,7 @@ func TestWriterSealsWhatReadOpensOnceUploaded(t *testing.T) {
 		version.Chunks[number].Ref, _ = contentStore.Put(ctx, chunk.ID, sealed[number], chunk.Size)
 	}
 
-	got, err := Read(ctx, contentStore, key, version, chunkPlaintext-10, 20)
+	got, err := Read(ctx, Stores{Store: contentStore}, key, version, chunkPlaintext-10, 20)
 	if err != nil || !bytes.Equal(got, want[chunkPlaintext-10:chunkPlaintext+10]) {
 		t.Errorf("range across Chunks: %v", err)
 	}
@@ -267,7 +267,7 @@ func TestFormat1VersionReadsAfterMigration(t *testing.T) {
 	contentStore, roots := &storagetest.Store{}, keys.NewMasterKeys()
 	want := pattern(int(chunkPlaintext) + 10)
 	old := store(t, contentStore, keys.MasterKeys{A: roots.A, Roots: 1}, want)
-	if got, err := Read(ctx, contentStore, roots, old, 0, old.Size); err != nil || !bytes.Equal(got, want) {
+	if got, err := Read(ctx, Stores{Store: contentStore}, roots, old, 0, old.Size); err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("old Version: %v", err)
 	}
 	if contentStore.Data(old.Chunks[0].Ref)[0] != seal.FormatV1 {
@@ -292,7 +292,7 @@ func TestResealMovesAVersionToFormat2(t *testing.T) {
 		t.Fatal("a format 1 Version isn't outdated")
 	}
 
-	resealed, err := Reseal(ctx, contentStore, roots, version, 1000)
+	resealed, err := Reseal(ctx, Stores{Store: contentStore}, roots, version, 1000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,18 +305,18 @@ func TestResealMovesAVersionToFormat2(t *testing.T) {
 			t.Errorf("Chunk %d not sealed again in format 2", i)
 		}
 	}
-	if got, err := Read(ctx, contentStore, roots, resealed, 0, resealed.Size); err != nil || !bytes.Equal(got, want) {
+	if got, err := Read(ctx, Stores{Store: contentStore}, roots, resealed, 0, resealed.Size); err != nil || !bytes.Equal(got, want) {
 		t.Errorf("content after re-seal: %v", err)
 	}
 	if got, err := ReadThumbnail(roots, resealed, func(chunk Chunk) ([]byte, error) { return contentStore.Get(ctx, chunk.Ref, 0, chunk.Size) }); err != nil || string(got) != "jpeg" {
 		t.Errorf("thumbnail after re-seal = %q, %v", got, err)
 	}
-	if got, err := Read(ctx, contentStore, roots, version, 0, version.Size); err != nil || !bytes.Equal(got, want) {
+	if got, err := Read(ctx, Stores{Store: contentStore}, roots, version, 0, version.Size); err != nil || !bytes.Equal(got, want) {
 		t.Errorf("the old Chunks are gone: %v", err)
 	}
 
 	contentStore.Delete(ctx, ref)
-	if resealed, err := Reseal(ctx, contentStore, roots, version, 1000); err != nil || resealed.Thumbnail != nil {
+	if resealed, err := Reseal(ctx, Stores{Store: contentStore}, roots, version, 1000); err != nil || resealed.Thumbnail != nil {
 		t.Errorf("a lost thumbnail: %+v, %v", resealed.Thumbnail, err)
 	}
 }
