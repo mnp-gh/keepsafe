@@ -12,13 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/drive"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/seal"
-	"keepsafe/internal/staging"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/storagetest"
+	"obsignet/internal/drive"
+	"obsignet/internal/journal"
+	"obsignet/internal/keys"
+	"obsignet/internal/seal"
+	"obsignet/internal/staging"
+	"obsignet/internal/storage"
+	"obsignet/internal/storage/storagetest"
 )
 
 func TestCreateFindAndHand(t *testing.T) {

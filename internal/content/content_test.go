@@ -8,9 +8,9 @@ import (
 	"slices"
 	"testing"
 
-	"keepsafe/internal/keys"
-	"keepsafe/internal/seal"
-	"keepsafe/internal/storage/storagetest"
+	"obsignet/internal/keys"
+	"obsignet/internal/seal"
+	"obsignet/internal/storage/storagetest"
 )
 
 var ctx = context.Background()

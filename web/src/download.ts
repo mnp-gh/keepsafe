@@ -1,7 +1,7 @@
 // Hands decrypted files to the browser through public/download-sw.js: this
 // page reads and opens each range as it is needed, and the worker passes the
 // plaintext on as a download or to a media player.
-import type { Source } from "./crypto/keepsafe";
+import type { Source } from "./crypto/obsignet";
 
 async function worker(): Promise<ServiceWorker> {
   const registration = await navigator.serviceWorker.register("/download-sw.js", { scope: "/" });

@@ -17,7 +17,7 @@ import (
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
 
-	"keepsafe/internal/storage"
+	"obsignet/internal/storage"
 )
 
 // fakeTelegram answers the calls a channel makes, holding one channel's

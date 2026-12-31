@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/transport"
-	"keepsafe/internal/upload"
+	"obsignet/internal/transport"
+	"obsignet/internal/upload"
 )
 
 // Locking while downloads and uploads are in flight lets each one finish or

@@ -7,10 +7,10 @@ import (
 	"slices"
 	"time"
 
-	"keepsafe/internal/guard"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/session"
-	"keepsafe/internal/transport"
+	"obsignet/internal/guard"
+	"obsignet/internal/keys"
+	"obsignet/internal/session"
+	"obsignet/internal/transport"
 )
 
 const (
@@ -19,8 +19,8 @@ const (
 )
 
 var (
-	// ErrNotInitialised means `keepsafe init` has not been run.
-	ErrNotInitialised = errors.New("vault: not initialised; run `keepsafe init` first")
+	// ErrNotInitialised means `obsignet init` has not been run.
+	ErrNotInitialised = errors.New("vault: not initialised; run `obsignet init` first")
 	// ErrAlreadyUnlocked means Unlock was called while Unlocked.
 	ErrAlreadyUnlocked = errors.New("vault: already Unlocked")
 	// ErrWrongPhrase means a well-formed Recovery Phrase of another drive. On
@@ -48,7 +48,7 @@ type failure struct {
 
 // UnlockPublicKey is the Unlock Keys' public halves, A's then B's, which
 // browsers wrap the Recovery Phrases to (ADR-0008, #247). They are read from
-// disk each time, so `keepsafe unlock-key rotate` takes effect at once.
+// disk each time, so `obsignet unlock-key rotate` takes effect at once.
 func (vault *Vault) UnlockPublicKey() ([]byte, error) {
 	unlockKeys, err := vault.unlockKeys()
 	if err != nil {
@@ -70,7 +70,7 @@ func (vault *Vault) UnlockWrapped(wrapped []byte, identity, caller string) error
 	})
 }
 
-// Unlock Unlocks with the plain Recovery Phrases, A then B, as typed at `keepsafe unlock`
+// Unlock Unlocks with the plain Recovery Phrases, A then B, as typed at `obsignet unlock`
 // on the Gateway host.
 func (vault *Vault) Unlock(phrase []byte, caller string) error {
 	return vault.unlock(caller, func() ([]byte, error) { return phrase, nil })

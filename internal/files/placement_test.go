@@ -7,11 +7,11 @@ import (
 	"io"
 	"testing"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/placement"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/storagetest"
+	"obsignet/internal/content"
+	"obsignet/internal/journal"
+	"obsignet/internal/placement"
+	"obsignet/internal/storage"
+	"obsignet/internal/storage/storagetest"
 )
 
 type fakePlacement struct {

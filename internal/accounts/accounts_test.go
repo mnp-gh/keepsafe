@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/config"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/rclone"
-	"keepsafe/internal/storage/storagetest"
+	"obsignet/internal/config"
+	"obsignet/internal/keys"
+	"obsignet/internal/storage"
+	"obsignet/internal/storage/rclone"
+	"obsignet/internal/storage/storagetest"
 )
 
 type fakeSidecar struct {

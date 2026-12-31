@@ -3,7 +3,7 @@ package staging
 import (
 	"testing"
 
-	"keepsafe/internal/content"
+	"obsignet/internal/content"
 )
 
 // A copy made before #356 has only source refs; a newer one has the source

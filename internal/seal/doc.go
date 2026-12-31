@@ -1,6 +1,6 @@
-// Package seal implements Keepsafe's on-storage encryption format (ADR-0004).
+// Package seal implements Obsignet's on-storage encryption format (ADR-0004).
 //
-// Everything Keepsafe stores (Chunks, Journal records, Snapshots, wrapped Data
+// Everything Obsignet stores (Chunks, Journal records, Snapshots, wrapped Data
 // Keys) is a "sealed object" laid out like this:
 //
 //	┌──────────────────────────── header (22 bytes, readable) ───────────────────────────┐

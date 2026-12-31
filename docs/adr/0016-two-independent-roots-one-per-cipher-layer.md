@@ -6,7 +6,7 @@
 
 ## Rules
 
-- **Two Recovery Phrases.** `keepsafe init` makes Master Keys A and B, each 256 random bits, and prints them as Recovery Phrase A and Recovery Phrase B (24 BIP-39 words each). Unlock needs both; the web form has a field for each and says which one is wrong.
+- **Two Recovery Phrases.** `obsignet init` makes Master Keys A and B, each 256 random bits, and prints them as Recovery Phrase A and Recovery Phrase B (24 BIP-39 words each). Unlock needs both; the web form has a field for each and says which one is wrong.
 - **`seal` format 2.** A sealed object's header says format 2, and its caller gives one key per layer: an AES key derived from A and an XChaCha key derived from B. Each object's two layer keys are derived from those with the object's salt, under `keepsafe/v2/layer/aes-256-gcm` and `keepsafe/v2/layer/xchacha20-poly1305`. The header layout, segments, nonces and associated data are as in ADR-0004.
 - **Every purpose gets one key from each root.** The Journal, Compartment, backend and staging keys of ADR-0004 and later ADRs become pairs: HKDF(A, `keepsafe/v2/<purpose>/aes`) and HKDF(B, `keepsafe/v2/<purpose>/xchacha`).
 - **Two Data Keys per Version**, both random: one for the AES layer, one for the XChaCha layer. The Journal record stores them as one 133-byte blob, `[2][AES-256-GCM wrap under A][XChaCha20-Poly1305 wrap under B]`, each wrap a random nonce then the sealed key, bound to the Version's ID.
@@ -18,7 +18,7 @@
 
 ## Migration (#257)
 
-- **Adding B.** While Unlocked, the Gateway makes Master Key B and shows phrase B once: in the web app's More, or with `keepsafe migrate` on the host so B never passes through Cloudflare. The Owner types three random words of it back. Only then does the Gateway write `key-check-a` and `key-check-b` and reopen the drive under both roots, without ending any session. From then on Unlock needs both phrases and new writes are format 2. A Passkey Unlock record is sealed again to hold both phrases with one tap, or turned off.
+- **Adding B.** While Unlocked, the Gateway makes Master Key B and shows phrase B once: in the web app's More, or with `obsignet migrate` on the host so B never passes through Cloudflare. The Owner types three random words of it back. Only then does the Gateway write `key-check-a` and `key-check-b` and reopen the drive under both roots, without ending any session. From then on Unlock needs both phrases and new writes are format 2. A Passkey Unlock record is sealed again to hold both phrases with one tap, or turned off.
 - **First Unlock with both phrases.** The Gateway makes transport key pairs A and B and Unlock Key B, and every browser re-pins once (#247).
 - **Re-seal in the background.** While Unlocked, the Gateway copies each Version still in format 1 into format 2 under fresh Data Keys, one at a time with a short pause, and records a `reseal` Change that every Version sharing its Chunks takes. Compartment headers and names are put again. The Telegram session, the R2 key and the Staging Manifest are sealed again when they are next read. What is left is worked out from the objects on each pass, with no progress file, so a Lock or restart resumes at the next Unlock. More shows it under Re-seal.
 - **Old objects.** Old Chunks are left for the usual Cleanup. Once nothing is left, two forced Snapshots let ADR-0007 trimming delete the format 1 Journal Records and Snapshots; the hash chain isn't rewritten. The Mirror isn't re-sealed on its own: Reconcile copies the new objects across.
@@ -27,7 +27,7 @@
 
 - **A break of both ciphers**, or the Owner losing either phrase. Either phrase alone opens nothing, so losing one loses the drive.
 - **Format 1 objects**, until the re-seal reaches them, and old Chunks until Cleanup deletes them. They depend on A alone.
-- **Phrase B shown in the browser.** It reaches the browser over the session channel of a drive not yet migrated, which is rooted in A alone. This was accepted; `keepsafe migrate` avoids it.
+- **Phrase B shown in the browser.** It reaches the browser over the session channel of a drive not yet migrated, which is rooted in A alone. This was accepted; `obsignet migrate` avoids it.
 - **A drive not yet migrated** keeps every single-root path: one transport pair and one Unlock Key, both under A.
 
 ## Considered Options
@@ -39,6 +39,6 @@
 ## Consequences
 
 - The Owner keeps two pieces of paper (or one with both phrases) instead of one. Back them up the same way.
-- `keepsafe init` and `keepsafe unlock` ask for and print two phrases. A one-phrase drive still Unlocks with one, and two phrases for it are refused.
+- `obsignet init` and `obsignet unlock` ask for and print two phrases. A one-phrase drive still Unlocks with one, and two phrases for it are refused.
 - A Version's wrapped Data Keys take 133 bytes in its Journal record instead of 86.
 - Independent Python implementations of both `seal` formats are checked in CI against frozen digests.

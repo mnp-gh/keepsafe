@@ -1,5 +1,5 @@
 ---
-name: Keepsafe
+name: Obsignet
 description: A personal encrypted drive, printed like security paper.
 colors:
   paper: "#eef1ea"
@@ -213,13 +213,13 @@ components:
     size: "72px"
 ---
 
-# Design System: Keepsafe
+# Design System: Obsignet
 
 ## Overview
 
 **Creative North Star: "The Security-Paper Drive"**
 
-Keepsafe's drive is printed, not painted. The ground is pale security paper; the header band, the primary actions and the Stored seals are pulled in one intaglio blue-green ink; figures (counts and percentages) print quietly in Muted with tabular numerals. Safety state is a printed mark you can trust at a glance, a guilloche rosette with its word beside it, never a coloured pill or badge.
+Obsignet's drive is printed, not painted. The ground is pale security paper; the header band, the primary actions and the Stored seals are pulled in one intaglio blue-green ink; figures (counts and percentages) print quietly in Muted with tabular numerals. Safety state is a printed mark you can trust at a glance, a guilloche rosette with its word beside it, never a coloured pill or badge.
 
 The folder owns the screen. Rows run as one continuous sheet on hairline rules, the shape of the iOS Files app, so the tool disappears into the task. Fine guilloche linework appears in exactly two places, the band and the seals, and that scarcity is what makes it read as a mark of authenticity rather than decoration. At night the paper turns to deep intaglio; when the Gateway is Locked the whole shell prints in negative so the state cannot be missed.
 
@@ -270,7 +270,7 @@ Two inks on a pale green-grey paper, with a night printing and a negative printi
 The platform face keeps the drive native on every phone; hierarchy comes from weight (400, 600, 650) and a tight size ramp, not from a second family.
 
 ### Hierarchy
-- **Wordmark** (650, 20px, 0.02em): "Keepsafe" in the band, nowhere else.
+- **Wordmark** (650, 20px, 0.02em): "Obsignet" in the band, nowhere else.
 - **Page title** (650, 24px/32px): form screens (Unlock, pin confirm).
 - **Sheet title** (650, 17px/24px): action sheets and confirms; wraps anywhere.
 - **Body** (400, 16px/24px): row names, sheet items, inputs (16px keeps iOS from zooming).

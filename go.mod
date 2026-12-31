@@ -1,4 +1,4 @@
-module keepsafe
+module obsignet
 
 go 1.27.5
 

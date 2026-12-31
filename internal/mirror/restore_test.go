@@ -5,11 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/drive"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/storage/storagetest"
+	"obsignet/internal/content"
+	"obsignet/internal/drive"
+	"obsignet/internal/journal"
+	"obsignet/internal/keys"
+	"obsignet/internal/storage/storagetest"
 )
 
 func TestRestoreIntoANewStorageAccount(t *testing.T) {

@@ -1,4 +1,4 @@
-# Keepsafe
+# Obsignet
 
 A personal, iCloud-Drive-like file drive whose encrypted bytes live in a Storage Backend (Telegram in v1), fronted by a single service in the owner's home lab.
 

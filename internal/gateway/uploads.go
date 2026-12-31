@@ -7,17 +7,17 @@ import (
 	"strconv"
 	"sync"
 
-	"keepsafe/internal/auth"
-	"keepsafe/internal/protect"
-	"keepsafe/internal/seal"
-	"keepsafe/internal/transport"
-	"keepsafe/internal/vault"
+	"obsignet/internal/auth"
+	"obsignet/internal/protect"
+	"obsignet/internal/seal"
+	"obsignet/internal/transport"
+	"obsignet/internal/vault"
 )
 
 const (
 	// requestHeader carries the random ID a request's sealed body and its
 	// response are bound to.
-	requestHeader = "X-Keepsafe-Request"
+	requestHeader = "X-Obsignet-Request"
 	// offsetHeader is tus's Upload-Offset: where a Part starts, or how far
 	// an upload has got.
 	offsetHeader = "Upload-Offset"

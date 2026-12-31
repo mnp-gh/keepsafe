@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/transport"
+	"obsignet/internal/content"
+	"obsignet/internal/journal"
+	"obsignet/internal/keys"
+	"obsignet/internal/storage"
+	"obsignet/internal/transport"
 )
 
 // unlockWithDrive Unlocks with an in-memory Storage Account and waits until

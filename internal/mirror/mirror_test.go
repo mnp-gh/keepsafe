@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/storagetest"
+	"obsignet/internal/storage"
+	"obsignet/internal/storage/storagetest"
 )
 
 func put(t *testing.T, store storage.Store, name, data string) Object {

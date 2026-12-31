@@ -49,8 +49,8 @@ jobs:
         with:
           context: .
           platforms: linux/arm64
-          tags: ghcr.io/mnp-gh/keepsafe:${{ github.event.workflow_run.head_sha }}
-          labels: org.opencontainers.image.source=https://github.com/mnp-gh/keepsafe
+          tags: ghcr.io/mnp-gh/obsignet:${{ github.event.workflow_run.head_sha }}
+          labels: org.opencontainers.image.source=https://github.com/mnp-gh/obsignet
           cache-from: type=gha
           cache-to: type=gha,mode=max
           push: true
@@ -58,7 +58,7 @@ jobs:
       # checks it with cosign before deploying.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-name: ghcr.io/mnp-gh/keepsafe
+          subject-name: ghcr.io/mnp-gh/obsignet
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
       # update.sh on the VM follows :main, so it never sees an image before its
@@ -67,6 +67,6 @@ jobs:
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
-          docker buildx imagetools create -t ghcr.io/mnp-gh/keepsafe:main "ghcr.io/mnp-gh/keepsafe@$DIGEST"
-          moved=$(docker buildx imagetools inspect ghcr.io/mnp-gh/keepsafe:main --format '{{json .Manifest}}' | grep -m1 -o 'sha256:[0-9a-f]\{64\}')
+          docker buildx imagetools create -t ghcr.io/mnp-gh/obsignet:main "ghcr.io/mnp-gh/obsignet@$DIGEST"
+          moved=$(docker buildx imagetools inspect ghcr.io/mnp-gh/obsignet:main --format '{{json .Manifest}}' | grep -m1 -o 'sha256:[0-9a-f]\{64\}')
           [ "$moved" = "$DIGEST" ] || { echo "::error:::main is $moved, not the attested $DIGEST"; exit 1; }

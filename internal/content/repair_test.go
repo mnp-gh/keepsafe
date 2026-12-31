@@ -6,8 +6,8 @@ import (
 	"errors"
 	"testing"
 
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/storagetest"
+	"obsignet/internal/storage"
+	"obsignet/internal/storage/storagetest"
 )
 
 // A lost piece is rebuilt, the same bytes the upload streamed, onto another

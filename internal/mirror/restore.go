@@ -7,11 +7,11 @@ import (
 	"errors"
 	"io"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/index"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/storage"
+	"obsignet/internal/content"
+	"obsignet/internal/index"
+	"obsignet/internal/journal"
+	"obsignet/internal/keys"
+	"obsignet/internal/storage"
 )
 
 // Restore moves the drive from the Mirror into a new Storage Backend

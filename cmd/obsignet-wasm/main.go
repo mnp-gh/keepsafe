@@ -1,8 +1,8 @@
 //go:build js && wasm
 
-// Command keepsafe-wasm is the browser's encryption, compiled to WebAssembly
+// Command obsignet-wasm is the browser's encryption, compiled to WebAssembly
 // so the browser seals and opens exactly as the Gateway does (ADR-0006). It
-// sets globalThis.keepsafeWasm to the functions below and then waits; the
+// sets globalThis.obsignetWasm to the functions below and then waits; the
 // typed API in web/src/crypto wraps them.
 //
 // Each function takes and returns Uint8Arrays and strings. A failure comes
@@ -13,15 +13,15 @@ import (
 	"errors"
 	"syscall/js"
 
-	"keepsafe/internal/keys"
-	"keepsafe/internal/passkey"
-	"keepsafe/internal/protect"
-	"keepsafe/internal/seal"
-	"keepsafe/internal/transport"
+	"obsignet/internal/keys"
+	"obsignet/internal/passkey"
+	"obsignet/internal/protect"
+	"obsignet/internal/seal"
+	"obsignet/internal/transport"
 )
 
 func main() {
-	js.Global().Set("keepsafeWasm", js.ValueOf(map[string]any{
+	js.Global().Set("obsignetWasm", js.ValueOf(map[string]any{
 		"fingerprint": fn(func(args []js.Value) (any, error) {
 			return keys.Fingerprint(bytes(args[0])), nil
 		}),
@@ -54,7 +54,7 @@ func main() {
 		"openPhraseC": fn(func(args []js.Value) (any, error) {
 			joined := bytes(args[0])
 			if len(joined) != 2*seal.KeySize+seal.KeccakKeySize {
-				return nil, errors.New("keepsafe: phrase C keys of the wrong size")
+				return nil, errors.New("obsignet: phrase C keys of the wrong size")
 			}
 			sealKeys := seal.Keys{AES: joined[:seal.KeySize], XChaCha: joined[seal.KeySize : 2*seal.KeySize], Keccak: joined[2*seal.KeySize:]}
 			defer sealKeys.Clear()

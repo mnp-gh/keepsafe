@@ -20,15 +20,15 @@ import (
 	"sync/atomic"
 	"time"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/drive"
-	"keepsafe/internal/index"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/name"
-	"keepsafe/internal/placement"
-	"keepsafe/internal/staging"
-	"keepsafe/internal/storage"
+	"obsignet/internal/content"
+	"obsignet/internal/drive"
+	"obsignet/internal/index"
+	"obsignet/internal/journal"
+	"obsignet/internal/keys"
+	"obsignet/internal/name"
+	"obsignet/internal/placement"
+	"obsignet/internal/staging"
+	"obsignet/internal/storage"
 )
 
 const (

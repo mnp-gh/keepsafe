@@ -16,22 +16,22 @@ import (
 	"sync"
 	"time"
 
-	"keepsafe/internal/accounts"
-	"keepsafe/internal/cache"
-	"keepsafe/internal/compartment"
-	"keepsafe/internal/content"
-	"keepsafe/internal/drive"
-	"keepsafe/internal/files"
-	"keepsafe/internal/guard"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/mirror"
-	"keepsafe/internal/placement"
-	"keepsafe/internal/progress"
-	"keepsafe/internal/session"
-	"keepsafe/internal/staging"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/upload"
+	"obsignet/internal/accounts"
+	"obsignet/internal/cache"
+	"obsignet/internal/compartment"
+	"obsignet/internal/content"
+	"obsignet/internal/drive"
+	"obsignet/internal/files"
+	"obsignet/internal/guard"
+	"obsignet/internal/journal"
+	"obsignet/internal/keys"
+	"obsignet/internal/mirror"
+	"obsignet/internal/placement"
+	"obsignet/internal/progress"
+	"obsignet/internal/session"
+	"obsignet/internal/staging"
+	"obsignet/internal/storage"
+	"obsignet/internal/upload"
 )
 
 const (
@@ -48,17 +48,17 @@ var (
 	// ErrLocked means the operation needs an Unlocked Vault.
 	ErrLocked = errors.New("vault: Locked")
 	// ErrMirrorAhead means the Mirror holds Journal Records the drive
-	// doesn't, so it is left alone until `keepsafe restore` (ADR-0011).
-	ErrMirrorAhead = errors.New("the Mirror's Journal is ahead of the Storage Backend's; it is left untouched (run `keepsafe restore` if the Storage Account was lost)")
+	// doesn't, so it is left alone until `obsignet restore` (ADR-0011).
+	ErrMirrorAhead = errors.New("the Mirror's Journal is ahead of the Storage Backend's; it is left untouched (run `obsignet restore` if the Storage Account was lost)")
 	// ErrMirrorDiverged means the Mirror's Journal isn't an earlier copy of
 	// the drive's, as after Unlocking on a new Storage Account without
-	// `keepsafe restore`, so it is left alone too.
-	ErrMirrorDiverged = errors.New("the Mirror's Journal doesn't match the Storage Backend's; it is left untouched (run `keepsafe restore` if the Storage Account was lost)")
+	// `obsignet restore`, so it is left alone too.
+	ErrMirrorDiverged = errors.New("the Mirror's Journal doesn't match the Storage Backend's; it is left untouched (run `obsignet restore` if the Storage Account was lost)")
 )
 
 // Vault holds the Locked/Unlocked state and, while Unlocked, the Master Key.
 type Vault struct {
-	keyChecks       keys.KeyChecks // empty until `keepsafe init` has run; guarded by mu once Unlocked
+	keyChecks       keys.KeyChecks // empty until `obsignet init` has run; guarded by mu once Unlocked
 	unlockKeys      func() ([]hpke.PrivateKey, error)
 	twoRootKeys     func(keys.MasterKeys) ([]byte, error)
 	newBackend      func(keys.MasterKeys) storage.Backend
@@ -120,7 +120,7 @@ type space struct {
 
 // Config is what a Vault is made from.
 type Config struct {
-	// KeyChecks are the key checks written by `keepsafe init`, empty if the
+	// KeyChecks are the key checks written by `obsignet init`, empty if the
 	// drive has not been initialised.
 	KeyChecks keys.KeyChecks
 	// UnlockKeys reads the Unlock Keys each time they are needed: A, then B

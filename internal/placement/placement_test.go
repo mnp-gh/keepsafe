@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"keepsafe/internal/content"
+	"obsignet/internal/content"
 )
 
 const GB = 1 << 30

@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/drive"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/transport"
+	"obsignet/internal/content"
+	"obsignet/internal/drive"
+	"obsignet/internal/journal"
+	"obsignet/internal/transport"
 )
 
 // call sends one Files API request with body (nil for none) sealed, and

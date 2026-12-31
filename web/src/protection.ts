@@ -1,7 +1,7 @@
 // Reading a Version's plaintext by range, through its File Password layer if
 // it has one, and the File Passwords entered this session. They live in
 // this module's memory only, never in browser storage, and go with the tab.
-import { PROTECT_HEADER_SIZE, overheadOf, plaintextSize, protectedRange, type Source } from "./crypto/keepsafe";
+import { PROTECT_HEADER_SIZE, overheadOf, plaintextSize, protectedRange, type Source } from "./crypto/obsignet";
 import type { Protection, Session } from "./gateway";
 
 /** A protected file's first sealed segment, in either suite: 64 KiB and at most 96 bytes. */
@@ -22,7 +22,7 @@ async function readStored(session: Session, stored: Stored, start: number, end: 
   const out = new Uint8Array(end - start);
   for (let filled = 0; filled < out.length; ) {
     const { data } = await session.read(stored.entry, stored.version, start + filled, end);
-    if (!data.length) throw new Error("keepsafe: the Gateway sent an empty range");
+    if (!data.length) throw new Error("obsignet: the Gateway sent an empty range");
     out.set(data, filled);
     filled += data.length;
   }

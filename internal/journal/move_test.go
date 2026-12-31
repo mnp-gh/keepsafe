@@ -6,9 +6,9 @@ import (
 	"slices"
 	"testing"
 
-	"keepsafe/internal/seal"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/storagetest"
+	"obsignet/internal/seal"
+	"obsignet/internal/storage"
+	"obsignet/internal/storage/storagetest"
 )
 
 func newEntries() State { return &entries{} }

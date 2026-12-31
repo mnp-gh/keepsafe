@@ -1,6 +1,6 @@
 # Compartment names are sealed; their Stores' titles are random
 
-[ADR-0010](./0010-sharing-is-a-compartment-the-guest-owns.md) titled a Compartment's two channels with its name, so a Keeper could recognise them in Telegram. That made the name, for example "Medical records", the only unencrypted name in Keepsafe. Telegram and anyone who can see the Storage Account's channel list could read it, and anyone holding the Storage Account could rename the Compartment. Now the name is sealed under the Master Key, and the Stores get a random title.
+[ADR-0010](./0010-sharing-is-a-compartment-the-guest-owns.md) titled a Compartment's two channels with its name, so a Keeper could recognise them in Telegram. That made the name, for example "Medical records", the only unencrypted name in Obsignet. Telegram and anyone who can see the Storage Account's channel list could read it, and anyone holding the Storage Account could rename the Compartment. Now the name is sealed under the Master Key, and the Stores get a random title.
 
 ## Rules
 

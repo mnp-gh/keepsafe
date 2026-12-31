@@ -13,14 +13,14 @@ import (
 	"sync"
 	"time"
 
-	"keepsafe/internal/progress"
-	"keepsafe/internal/seal"
+	"obsignet/internal/progress"
+	"obsignet/internal/seal"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/index"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/storage"
+	"obsignet/internal/content"
+	"obsignet/internal/index"
+	"obsignet/internal/journal"
+	"obsignet/internal/keys"
+	"obsignet/internal/storage"
 )
 
 // Drive is an opened drive. Make every Change through Record or the methods

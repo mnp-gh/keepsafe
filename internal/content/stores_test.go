@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/keys"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/storagetest"
+	"obsignet/internal/keys"
+	"obsignet/internal/storage"
+	"obsignet/internal/storage/storagetest"
 )
 
 // A Chunk recorded before accounts encodes exactly as it did, so Journals

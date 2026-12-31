@@ -21,9 +21,9 @@ import (
 	"io"
 	"slices"
 
-	"keepsafe/internal/keys"
-	"keepsafe/internal/seal"
-	"keepsafe/internal/storage"
+	"obsignet/internal/keys"
+	"obsignet/internal/seal"
+	"obsignet/internal/storage"
 )
 
 // MaxChunkSize is the most sealed bytes one Chunk holds.

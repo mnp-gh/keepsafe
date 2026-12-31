@@ -10,7 +10,7 @@ import (
 	"errors"
 	"slices"
 
-	"keepsafe/internal/content"
+	"obsignet/internal/content"
 )
 
 const (

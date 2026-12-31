@@ -20,8 +20,8 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/s3"
+	"obsignet/internal/storage"
+	"obsignet/internal/storage/s3"
 )
 
 // Sidecar is where the sidecar listens and its rc password, from the

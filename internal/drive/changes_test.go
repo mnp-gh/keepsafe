@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/storage/storagetest"
+	"obsignet/internal/content"
+	"obsignet/internal/journal"
+	"obsignet/internal/keys"
+	"obsignet/internal/storage/storagetest"
 )
 
 func change(t *testing.T, drive *Drive, changes ...journal.Change) {

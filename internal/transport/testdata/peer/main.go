@@ -26,9 +26,9 @@ import (
 	"strconv"
 	"strings"
 
-	"keepsafe/internal/protect"
-	"keepsafe/internal/seal"
-	"keepsafe/internal/transport"
+	"obsignet/internal/protect"
+	"obsignet/internal/seal"
+	"obsignet/internal/transport"
 )
 
 func main() {

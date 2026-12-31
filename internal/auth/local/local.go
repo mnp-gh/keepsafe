@@ -13,7 +13,7 @@ import (
 	"net/url"
 	"time"
 
-	"keepsafe/internal/auth"
+	"obsignet/internal/auth"
 )
 
 // never is the Login's expiry: sessions end only on Lock, logout or restart.

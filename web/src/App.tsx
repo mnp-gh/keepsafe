@@ -71,12 +71,12 @@ export function App() {
           name={keyNames[state.key]}
           fingerprint={state.fingerprint}
           onConfirm={() => start(basics!, state.key)}
-          onRefuse={() => setState({ name: "failed", message: `You said the ${keyNames[state.key]} fingerprint doesn't match. Nothing was sent. Compare with the output of keepsafe init on the Gateway before going on.` })}
+          onRefuse={() => setState({ name: "failed", message: `You said the ${keyNames[state.key]} fingerprint doesn't match. Nothing was sent. Compare with the output of obsignet init on the Gateway before going on.` })}
         />
       )}
       {state.name === "pin-changed" && (
         <Notice title={`The ${keyNames[state.key]} changed`}>
-          This browser pinned <Fingerprint value={state.pinned} /> but the Gateway now shows <Fingerprint value={state.fingerprint} />. Keepsafe won't send anything to it. If you rotated the
+          This browser pinned <Fingerprint value={state.pinned} /> but the Gateway now shows <Fingerprint value={state.fingerprint} />. Obsignet won't send anything to it. If you rotated the
           key yourself, or added Recovery Phrase B since this browser last connected, clear this site's data to pin the new one; otherwise someone may be between you and the Gateway.
         </Notice>
       )}
@@ -93,13 +93,13 @@ export function App() {
         />
       )}
       {state.name === "logged-out" && (
-        <Notice title="You're logged out" action={{ label: "Open Keepsafe", run: () => start(basics!) }}>
+        <Notice title="You're logged out" action={{ label: "Open Obsignet", run: () => start(basics!) }}>
           This browser's session has ended. The Gateway is still Unlocked.
         </Notice>
       )}
       {state.name === "ask-owner" &&
         (state.locked ? (
-          <Notice title="Keepsafe is locked" locked action={{ label: "Reload", run: () => location.reload() }}>
+          <Notice title="Obsignet is locked" locked action={{ label: "Reload", run: () => location.reload() }}>
             Ask the Owner to unlock it, then reload this page.
           </Notice>
         ) : (
@@ -172,7 +172,7 @@ function ConfirmPin({ name, fingerprint, onConfirm, onRefuse }: { name: string; 
       <main className="page form">
         <h1>Check the Gateway's {name}</h1>
         <p>
-          This browser hasn't met this Gateway before. Compare this fingerprint with the one <code>keepsafe init</code> printed:
+          This browser hasn't met this Gateway before. Compare this fingerprint with the one <code>obsignet init</code> printed:
         </p>
         <Fingerprint value={fingerprint} />
         <p className="quiet">Once you confirm, this browser remembers it and refuses any other.</p>
@@ -235,7 +235,7 @@ function Unlock(props: { basics: gateway.Basics; phrases: 1 | 2; unlockKey: Uint
                     : status === 409
                       ? "The Gateway is already Unlocked."
                       : status === 503
-                        ? "The Gateway isn't set up yet. Run keepsafe init on it first."
+                        ? "The Gateway isn't set up yet. Run obsignet init on it first."
                         : String((err as Error).message),
       );
       if (status === 409) onUnlocked();

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"keepsafe/internal/keys"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/storagetest"
+	"obsignet/internal/keys"
+	"obsignet/internal/storage"
+	"obsignet/internal/storage/storagetest"
 )
 
 // reopenedBackend is one in-memory Storage Account that can be connected to

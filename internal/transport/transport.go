@@ -21,7 +21,7 @@ import (
 	"crypto/sha3"
 	"errors"
 
-	"keepsafe/internal/seal"
+	"obsignet/internal/seal"
 )
 
 // SecretSize is the length of a single Session Secret; a two-key one is
@@ -44,6 +44,7 @@ const (
 )
 
 const (
+	// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 	wrapLabel   = "keepsafe/v1/session-secret"
 	phraseLabel = "keepsafe/v1/recovery-phrase"
 	deriveLabel = "keepsafe/v1/transport/"

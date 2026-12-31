@@ -1,4 +1,4 @@
-// The browser's encryption: the Gateway's own Go code (cmd/keepsafe-wasm),
+// The browser's encryption: the Gateway's own Go code (cmd/obsignet-wasm),
 // compiled to WebAssembly, so Cloudflare only ever sees ciphertext
 // (ADR-0006). This module only gives it types and reads files in Parts.
 // The module runs in a Web Worker (worker.ts), so deriving a File Password
@@ -87,7 +87,7 @@ export interface UploadPart {
   sealed: Uint8Array<ArrayBuffer>;
 }
 
-export class KeepsafeCrypto {
+export class ObsignetCrypto {
   private readonly pending = new Map<number, (result: unknown) => void>();
   private nextID = 0;
 
@@ -99,13 +99,13 @@ export class KeepsafeCrypto {
   }
 
   /**
-   * Starts the WebAssembly module (public/keepsafe.wasm) in a Web Worker, or
+   * Starts the WebAssembly module (public/obsignet.wasm) in a Web Worker, or
    * behind port, a channel whose other end is served (tests: Node has no Worker).
    */
-  static async load(module: BufferSource, port: Port = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" })): Promise<KeepsafeCrypto> {
-    const keepsafe = new KeepsafeCrypto(port);
-    check(await keepsafe.send("load", [module]));
-    return keepsafe;
+  static async load(module: BufferSource, port: Port = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" })): Promise<ObsignetCrypto> {
+    const obsignet = new ObsignetCrypto(port);
+    check(await obsignet.send("load", [module]));
+    return obsignet;
   }
 
   private send(name: string, args: unknown[]): Promise<unknown> {
@@ -201,7 +201,7 @@ export class KeepsafeCrypto {
     const blocks = Math.max(1, Math.ceil(file.size / UPLOAD_PART_SIZE));
     const blockSize = protectedBlockSize(overheadOf(header));
     const firstBlock = fromOffset === 0 ? 0 : (fromOffset - PROTECT_HEADER_SIZE) / blockSize;
-    if (!Number.isInteger(firstBlock)) throw new Error("keepsafe: an offset between protected Parts");
+    if (!Number.isInteger(firstBlock)) throw new Error("obsignet: an offset between protected Parts");
     for (let block = firstBlock; block < blocks; block++) {
       const plaintext = new Uint8Array(await file.slice(block * UPLOAD_PART_SIZE, (block + 1) * UPLOAD_PART_SIZE).arrayBuffer());
       const sealed = await this.call("protectSeal", key, header, (block * UPLOAD_PART_SIZE) / SEGMENT_SIZE, plaintext, block === blocks - 1);
@@ -239,7 +239,7 @@ export class KeepsafeCrypto {
   }
 
   /**
-   * A new request ID, sent in the X-Keepsafe-Request header. Every request
+   * A new request ID, sent in the X-Obsignet-Request header. Every request
    * gets its own, and its body and response are bound to it.
    */
   newRequestID(): string {

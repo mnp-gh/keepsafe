@@ -3,8 +3,8 @@ package files
 import (
 	"testing"
 
-	"keepsafe/internal/index"
-	"keepsafe/internal/journal"
+	"obsignet/internal/index"
+	"obsignet/internal/journal"
 )
 
 func names(entries []Entry) []string {

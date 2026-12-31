@@ -2,7 +2,7 @@
 // to the clipboard) or entering one to open a protected file; and the list of
 // those set this session, since a phone's clipboard may keep only the last.
 import { useRef, useState } from "react";
-import { MIN_FILE_PASSWORD, generateFilePassword } from "./crypto/keepsafe";
+import { MIN_FILE_PASSWORD, generateFilePassword } from "./crypto/obsignet";
 import { Confirm, Icon, Sheet } from "./ui";
 
 /** A File Password set this session, with the file it protects. */
@@ -143,7 +143,7 @@ export function UploadSheet(props: {
     return (
       <Sheet title="Upload without a File Password?" onClose={onCancel}>
         <p className="sheet-body">
-          {names.length === 1 ? "This file won't have" : `These ${names.length} files won't have`} a File Password. They are still encrypted, but anyone who can open Keepsafe can open them.
+          {names.length === 1 ? "This file won't have" : `These ${names.length} files won't have`} a File Password. They are still encrypted, but anyone who can open Obsignet can open them.
         </p>
         <div className="sheet-actions">
           <button className="button" onClick={() => setSkipping(false)}>

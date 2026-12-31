@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/seal"
-	"keepsafe/internal/transport"
+	"obsignet/internal/content"
+	"obsignet/internal/journal"
+	"obsignet/internal/seal"
+	"obsignet/internal/transport"
 )
 
 // browser is one session, as the web app holds it.

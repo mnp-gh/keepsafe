@@ -78,7 +78,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
 
       <h2 className="section">Pinned fingerprints</h2>
       <p className="quiet">
-        Compare these with what <code>keepsafe init</code> printed. A changed key is refused.
+        Compare these with what <code>obsignet init</code> printed. A changed key is refused.
       </p>
       <dl className="facts">
         <dt>Transport key</dt>
@@ -200,7 +200,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected }: { 
       </div>
       {removing === "list" && (
         <Sheet title="Remove an account" onClose={() => setRemoving(null)}>
-          <p className="sheet-body">Keepsafe stops using it for good. To lose nothing, mark it draining in config.json first and wait until it's empty.</p>
+          <p className="sheet-body">Obsignet stops using it for good. To lose nothing, mark it draining in config.json first and wait until it's empty.</p>
           <div className="sheet-list">
             {live.map((account) =>
               account.journal ? (
@@ -219,8 +219,8 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected }: { 
           title={`Remove ${removing.id}?`}
           body={
             removing.draining && removing.left === 0
-              ? "Nothing of yours is left on it. Keepsafe stops using it and deletes nothing there; close the account whenever you like."
-              : "What it holds is rebuilt on the other accounts from their pieces, and files kept as one copy there are lost. Keepsafe deletes nothing on it."
+              ? "Nothing of yours is left on it. Obsignet stops using it and deletes nothing there; close the account whenever you like."
+              : "What it holds is rebuilt on the other accounts from their pieces, and files kept as one copy there are lost. Obsignet deletes nothing on it."
           }
           action="Remove"
           danger

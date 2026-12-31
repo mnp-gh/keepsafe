@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"keepsafe/internal/seal"
+	"obsignet/internal/seal"
 )
 
 // MasterKeyC is the third root (#250): 512 random bits that root every
@@ -75,6 +75,7 @@ func (key MasterKeyC) derive(label string) []byte {
 	return derived
 }
 
+// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 const checkKeyCLabel = "keepsafe/v2/key-check-c"
 
 // ErrWrongKeyC means phrase C is well-formed but not this drive's.

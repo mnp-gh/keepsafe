@@ -12,7 +12,7 @@ import (
 
 	"github.com/minio/minio-go/v7"
 
-	"keepsafe/internal/storage"
+	"obsignet/internal/storage"
 )
 
 // NewStore is the Store under prefix (with no trailing slash) in bucket.

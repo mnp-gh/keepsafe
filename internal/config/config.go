@@ -56,7 +56,7 @@ type Account struct {
 	Type string `json:"type"`
 	// Options are the backend's options that aren't secret.
 	Options map[string]string `json:"options"`
-	// Secrets name the backend's secret options, which `keepsafe login
+	// Secrets name the backend's secret options, which `obsignet login
 	// account <id>` asks for and seals on disk.
 	Secrets []string `json:"secrets"`
 	// Journal marks one of the two accounts that hold the Journal, as well
@@ -75,10 +75,10 @@ var accountID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
 
 // Rclone is the "rclone" section, needed only to move the sidecar.
 type Rclone struct {
-	// RC is the rc API's URL. It defaults to http://keepsafe-rclone:5572.
+	// RC is the rc API's URL. It defaults to http://obsignet-rclone:5572.
 	RC string `json:"rc"`
 	// S3 is the host:port its S3 server listens on. It defaults to
-	// keepsafe-rclone:8080.
+	// obsignet-rclone:8080.
 	S3 string `json:"s3"`
 }
 
@@ -137,10 +137,10 @@ func Load(path string) (Config, error) {
 		cfg.CacheGB = 20
 	}
 	if cfg.Rclone.RC == "" {
-		cfg.Rclone.RC = "http://keepsafe-rclone:5572"
+		cfg.Rclone.RC = "http://obsignet-rclone:5572"
 	}
 	if cfg.Rclone.S3 == "" {
-		cfg.Rclone.S3 = "keepsafe-rclone:8080"
+		cfg.Rclone.S3 = "obsignet-rclone:8080"
 	}
 	return cfg, cfg.validate()
 }
@@ -180,7 +180,7 @@ func validateAccounts(accounts []Account) error {
 		}
 		for _, name := range account.Secrets {
 			if _, ok := account.Options[name]; ok {
-				return fmt.Errorf("config: account %s: %s is a secret, so it belongs in `keepsafe login account %s`, not options", account.ID, name, account.ID)
+				return fmt.Errorf("config: account %s: %s is a secret, so it belongs in `obsignet login account %s`, not options", account.ID, name, account.ID)
 			}
 		}
 		seen[account.ID] = true
@@ -207,7 +207,7 @@ func (cfg Config) Account(id string) (Account, bool) {
 // KeyCheckPath is where a drive not yet on two roots keeps its key check.
 func (cfg Config) KeyCheckPath() string { return filepath.Join(cfg.DataDir, "key-check") }
 
-// KeyCheckAPath and KeyCheckBPath are where `keepsafe init` leaves the key
+// KeyCheckAPath and KeyCheckBPath are where `obsignet init` leaves the key
 // checks for Master Keys A and B (#246).
 func (cfg Config) KeyCheckAPath() string { return filepath.Join(cfg.DataDir, "key-check-a") }
 func (cfg Config) KeyCheckBPath() string { return filepath.Join(cfg.DataDir, "key-check-b") }
@@ -216,7 +216,7 @@ func (cfg Config) KeyCheckBPath() string { return filepath.Join(cfg.DataDir, "ke
 // drive gets its first secure Compartment (#299).
 func (cfg Config) KeyCheckCPath() string { return filepath.Join(cfg.DataDir, "key-check-c") }
 
-// UnlockKeyPath is where `keepsafe init` leaves the Unlock Key, unsealed
+// UnlockKeyPath is where `obsignet init` leaves the Unlock Key, unsealed
 // (ADR-0008).
 func (cfg Config) UnlockKeyPath() string { return filepath.Join(cfg.DataDir, "unlock-key") }
 
@@ -252,7 +252,7 @@ func (cfg Config) CacheDir() string { return filepath.Join(cfg.DataDir, "cache")
 // CacheBytes is CacheGB in bytes.
 func (cfg Config) CacheBytes() int64 { return cfg.CacheGB << 30 }
 
-// ControlSocketPath is the local socket `keepsafe lock` talks to.
+// ControlSocketPath is the local socket `obsignet lock` talks to.
 func (cfg Config) ControlSocketPath() string { return filepath.Join(cfg.DataDir, "control.sock") }
 
 // PrepareDataDir creates DataDir if it is missing and refuses to use one that

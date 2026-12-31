@@ -37,7 +37,7 @@ export function Camera({ onDone, onClose }: { onDone: (files: File[]) => void; o
     navigator.mediaDevices
       ?.getUserMedia({ video: { facingMode: facing }, audio: mode === "video" })
       .then((media) => ((opened = media), setStream(media), setError("")))
-      .catch((err: Error) => setError(err.name === "NotAllowedError" ? "Keepsafe isn't allowed to use the camera. Allow it in the browser's site settings." : "No camera is available."));
+      .catch((err: Error) => setError(err.name === "NotAllowedError" ? "Obsignet isn't allowed to use the camera. Allow it in the browser's site settings." : "No camera is available."));
     if (!navigator.mediaDevices) setError("This browser can't use the camera here.");
     return () => opened?.getTracks().forEach((track) => track.stop());
   }, [facing, mode, taken]);

@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"keepsafe/internal/keys"
+	"obsignet/internal/keys"
 )
 
 func TestUnlockPasskeyIsCheckedKeptAndRemoved(t *testing.T) {

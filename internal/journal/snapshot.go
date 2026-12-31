@@ -8,9 +8,9 @@ import (
 	"slices"
 	"time"
 
-	"keepsafe/internal/keys"
-	"keepsafe/internal/seal"
-	"keepsafe/internal/storage"
+	"obsignet/internal/keys"
+	"obsignet/internal/seal"
+	"obsignet/internal/storage"
 )
 
 const (
@@ -122,7 +122,7 @@ func (journal *Journal) Snapshot(ctx context.Context) error {
 }
 
 // SnapshotTo saves state as of the newest record into another, empty
-// Journal Store, which then continues this Journal's chain. `keepsafe
+// Journal Store, which then continues this Journal's chain. `obsignet
 // restore` uses it to move the drive to a new Storage Backend.
 func (journal *Journal) SnapshotTo(ctx context.Context, store storage.Store) error {
 	journal.writeMu.Lock()

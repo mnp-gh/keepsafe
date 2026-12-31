@@ -6,7 +6,7 @@ import (
 	"crypto/hpke"
 	"crypto/sha3"
 
-	"keepsafe/internal/seal"
+	"obsignet/internal/seal"
 )
 
 // A secure transport secret (#310) seals what a session sends or receives
@@ -18,6 +18,7 @@ import (
 // stays sealed after a break of AES and ChaCha, as long as the key exchange
 // holds.
 const (
+	// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 	secureLabel = "keepsafe/v3/secure-transport"
 	// SecureSecretSize is a secure transport secret's length: AES, XChaCha,
 	// then the two Keccak halves.

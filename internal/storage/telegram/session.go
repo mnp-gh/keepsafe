@@ -7,9 +7,9 @@ import (
 
 	"github.com/gotd/td/session"
 
-	"keepsafe/internal/atomicfile"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/seal"
+	"obsignet/internal/atomicfile"
+	"obsignet/internal/keys"
+	"obsignet/internal/seal"
 )
 
 // sealedSession keeps the Telegram session on disk sealed under this

@@ -12,5 +12,5 @@ The Gateway's Telegram session (the login for the Storage Account) is stored on 
 ## Consequences
 
 - After a restart nothing happens in the background (no Storing, no Journal writes) until the Owner Unlocks. Staged files wait.
-- The one-time `keepsafe login` needs the Master Key, so it runs Unlocked or prompts for the Recovery Phrase.
-- Unlock must be able to tell a wrong phrase from a right one before touching anything, so `keepsafe init` also writes a small sealed key-check file.
+- The one-time `obsignet login` needs the Master Key, so it runs Unlocked or prompts for the Recovery Phrase.
+- Unlock must be able to tell a wrong phrase from a right one before touching anything, so `obsignet init` also writes a small sealed key-check file.

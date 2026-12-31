@@ -10,7 +10,7 @@ import (
 
 	"golang.org/x/crypto/chacha20poly1305"
 
-	"keepsafe/internal/seal"
+	"obsignet/internal/seal"
 )
 
 // MasterKeys are a drive's roots (#246): A roots every AES-256-GCM layer
@@ -111,18 +111,19 @@ var (
 )
 
 const (
+	// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 	checkKeyALabel = "keepsafe/v2/key-check-a"
 	checkKeyBLabel = "keepsafe/v2/key-check-b"
 )
 
-// SealKeyChecks makes the checks `keepsafe init` writes for a two-root drive:
+// SealKeyChecks makes the checks `obsignet init` writes for a two-root drive:
 // A's with AES-256-GCM only, B's with XChaCha20-Poly1305 only, each a random
 // nonce then the sealed keyCheckPlaintext.
 func SealKeyChecks(keys MasterKeys) KeyChecks {
 	return KeyChecks{A: sealCheck(aesGCM(keys.A)), B: sealCheck(xChaCha(keys.B))}
 }
 
-// Empty says `keepsafe init` has not run.
+// Empty says `obsignet init` has not run.
 func (checks KeyChecks) Empty() bool { return checks.V1 == nil && checks.A == nil }
 
 // Phrases is how many Recovery Phrases the drive has.
@@ -229,6 +230,7 @@ const (
 	transportSeedBLabel = "keepsafe/v2/transport-seed-b"
 )
 
+// Says keepsafe, the name before #185, on purpose: it derives the pinned transport key.
 var transportSeedContext = []byte("keepsafe transport seed")
 
 // NewTransportSeeds makes the seeds of a two-root drive's transport key

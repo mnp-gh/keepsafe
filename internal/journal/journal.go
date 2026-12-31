@@ -33,10 +33,10 @@ import (
 	"sync"
 	"time"
 
-	"keepsafe/internal/keys"
-	"keepsafe/internal/progress"
-	"keepsafe/internal/seal"
-	"keepsafe/internal/storage"
+	"obsignet/internal/keys"
+	"obsignet/internal/progress"
+	"obsignet/internal/seal"
+	"obsignet/internal/storage"
 )
 
 const (
@@ -98,7 +98,7 @@ func recordContext(sequence uint64, previousHash [32]byte) []byte {
 	return seal.Context("journal-record", binary.BigEndian.AppendUint64(nil, sequence), previousHash[:])
 }
 
-// State is what replaying the Journal rebuilds: in Keepsafe, the Index.
+// State is what replaying the Journal rebuilds: in Obsignet, the Index.
 type State interface {
 	// Restore replaces the State with one saved by Snapshot.
 	Restore(snapshot []byte) error

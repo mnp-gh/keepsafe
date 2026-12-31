@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"io"
 
-	"keepsafe/internal/storage"
+	"obsignet/internal/storage"
 )
 
 // Scheme is how a Chunk is kept across Storage Accounts (ADR-0017): cut

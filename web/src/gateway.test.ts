@@ -6,20 +6,20 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { KeepsafeCrypto, UPLOAD_PART_SIZE } from "./crypto/keepsafe";
+import { ObsignetCrypto, UPLOAD_PART_SIZE } from "./crypto/obsignet";
 import { serve } from "./crypto/serve";
 import { Cancelled, Session, alreadyThere, byteBudget, clutter, folderFinder, folderMaker } from "./gateway";
 import { plaintext, protect, unlockFile } from "./protection";
 
 const repo = join(import.meta.dirname, "../..");
-let crypto: KeepsafeCrypto;
+let crypto: ObsignetCrypto;
 let peerBinary: string;
 let privateKey: string;
 let publicKey: Uint8Array<ArrayBuffer>;
 
 beforeAll(async () => {
-  crypto = await KeepsafeCrypto.load(readFileSync(join(repo, "web/public/keepsafe.wasm")), channel());
-  peerBinary = join(mkdtempSync(join(tmpdir(), "keepsafe-peer-")), "peer");
+  crypto = await ObsignetCrypto.load(readFileSync(join(repo, "web/public/obsignet.wasm")), channel());
+  peerBinary = join(mkdtempSync(join(tmpdir(), "obsignet-peer-")), "peer");
   execFileSync("go", ["build", "-o", peerBinary, "./internal/transport/testdata/peer"], { cwd: repo });
   const [privateHex, publicHex] = new TextDecoder().decode(peer(["keypair"])).trim().split("\n");
   privateKey = privateHex;
@@ -53,16 +53,16 @@ function gateway(handle: (method: string, path: string, body: Uint8Array, header
       secrets.set(id, Buffer.from(peer(["unwrap-session-secret", privateKey, "owner@example.com"], body)).toString("hex"));
       return new Response(id, { status: 201 });
     }
-    const secret = secrets.get(headers.get("X-Keepsafe-Session") ?? "");
+    const secret = secrets.get(headers.get("X-Obsignet-Session") ?? "");
     if (!secret) return new Response("no session", { status: 401 });
-    const requestID = headers.get("X-Keepsafe-Request") ?? "";
+    const requestID = headers.get("X-Obsignet-Request") ?? "";
     const opened = path.startsWith("/uploads/") || method === "GET" ? body : peer(["open-request", secret, requestID, method, path], body);
     const answer = handle(method, path, method === "PATCH" ? peer(["open-upload-part", secret, path.slice(9), headers.get("Upload-Offset")!], body) : opened, headers);
     if (answer instanceof Response) return answer;
     if (answer === null) return new Response(null, { status: 204 });
     return new Response(peer(["seal-response", secret, requestID, method, path], new TextEncoder().encode(JSON.stringify(answer))));
   });
-  return { calls, forget: () => secrets.clear(), secret: (headers: Headers) => secrets.get(headers.get("X-Keepsafe-Session") ?? "")! };
+  return { calls, forget: () => secrets.clear(), secret: (headers: Headers) => secrets.get(headers.get("X-Obsignet-Session") ?? "")! };
 }
 
 const newSession = () => new Session({ crypto, identity: "owner@example.com", role: "owner", csrf: "token" }, publicKey);
@@ -99,13 +99,13 @@ describe("Session", () => {
       const method = init.method ?? "GET";
       const headers = new Headers(init.headers);
       const body = new Uint8Array((init.body as Uint8Array | undefined) ?? []);
-      const secure = headers.get("X-Keepsafe-Secure") === "1";
+      const secure = headers.get("X-Obsignet-Secure") === "1";
       calls.push(`${method} ${path}${secure ? " secure" : ""}`);
       if (path === "/session") {
         sessionSecret = Buffer.from(peer(["unwrap-session-secret", privateKeys, "owner@example.com"], body)).toString("hex");
         return new Response("s1", { status: 201 });
       }
-      const requestID = headers.get("X-Keepsafe-Request")!;
+      const requestID = headers.get("X-Obsignet-Request")!;
       if (path === "/secure/keys") {
         const { handoff } = JSON.parse(new TextDecoder().decode(peer(["open-request", sessionSecret, requestID, method, path], body)));
         secureSecret = Buffer.from(peer(["open-secure-handoff", privateKeys, "owner@example.com"], Buffer.from(handoff, "base64"))).toString("hex");
@@ -318,7 +318,7 @@ describe("Session", () => {
       const start = Number(from);
       const end = Math.min(stored.length, to ? Number(to) + 1 : stored.length, start + (8 << 20));
       return new Response(peer(["seal-download", fake.secret(headers), path, "v1", start], stored.subarray(start, end)), {
-        headers: { "X-Keepsafe-Range": `${start}-${end - 1}/${stored.length}` },
+        headers: { "X-Obsignet-Range": `${start}-${end - 1}/${stored.length}` },
       });
     });
     const session = newSession();

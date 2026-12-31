@@ -27,7 +27,7 @@ import (
 	"errors"
 	"strings"
 
-	"keepsafe/internal/seal"
+	"obsignet/internal/seal"
 )
 
 // Epoch is the Master Key generation. v1 drives only ever use epoch 1; a later
@@ -35,6 +35,7 @@ import (
 const Epoch uint32 = 1
 
 const (
+	// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 	journalKeyLabel = "keepsafe/v1/journal"
 	wrapKeyLabel    = "keepsafe/v1/data-key-wrap"
 	backendKeyLabel = "keepsafe/v1/backend/"
@@ -128,9 +129,10 @@ func Fingerprint(publicKey []byte) string {
 }
 
 // keyCheckPlaintext is public on purpose: the check proves the key, not a secret.
+// Says keepsafe, the name before #185, on purpose: key checks on disk hold it.
 var keyCheckPlaintext = []byte("keepsafe key check")
 
-// SealKeyCheck makes the small file `keepsafe init` writes so that Unlock can
+// SealKeyCheck makes the small file `obsignet init` writes so that Unlock can
 // tell a wrong Recovery Phrase from a right one before doing anything else.
 func SealKeyCheck(key MasterKey) ([]byte, error) {
 	return seal.Seal(seal.Keys{V1: key.derive(checkKeyLabel)}, Epoch, seal.Context(purposeKeyCheck), keyCheckPlaintext)

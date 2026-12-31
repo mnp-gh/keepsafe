@@ -23,12 +23,12 @@ import (
 	"sync"
 	"time"
 
-	"keepsafe/internal/atomicfile"
-	"keepsafe/internal/content"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/placement"
-	"keepsafe/internal/seal"
+	"obsignet/internal/atomicfile"
+	"obsignet/internal/content"
+	"obsignet/internal/journal"
+	"obsignet/internal/keys"
+	"obsignet/internal/placement"
+	"obsignet/internal/seal"
 )
 
 var (

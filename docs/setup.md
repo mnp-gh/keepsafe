@@ -1,6 +1,6 @@
 # Setup
 
-How to bring up a Keepsafe Gateway, in order:
+How to bring up a Obsignet Gateway, in order:
 
 1. [Build the image](#container-image)
 2. Write the [configuration](#configuration)
@@ -17,18 +17,18 @@ On the home lab, the [Home lab](#home-lab) section does steps 1, 4, 5 and 6 with
 
 The Gateway ships as a static Linux ARM64 binary on a distroless base, running as a non-root user. Its only volume is `/data`.
 
-CI publishes it to `ghcr.io/mnp-gh/keepsafe` after every merge to main that passes the checks, tagged `:main` and with the commit SHA (pin a SHA to roll back). The first time, make the package public under the repo's Packages settings so hosts pull without logging in. To build it yourself instead:
+CI publishes it to `ghcr.io/mnp-gh/obsignet` after every merge to main that passes the checks, tagged `:main` and with the commit SHA (pin a SHA to roll back). The first time, make the package public under the repo's Packages settings so hosts pull without logging in. To build it yourself instead:
 
 ```sh
-docker buildx build --platform linux/arm64 -t keepsafe .
-docker volume create keepsafe-data
+docker buildx build --platform linux/arm64 -t obsignet .
+docker volume create obsignet-data
 ```
 
 Put `config.json` in the volume with `"data_dir": "/data"`. The one-time commands run in the same image:
 
 ```sh
-docker run -it --rm -v keepsafe-data:/data keepsafe init /data/config.json
-docker run -it --rm -v keepsafe-data:/data -e TELEGRAM_API_ID -e TELEGRAM_API_HASH keepsafe login /data/config.json
+docker run -it --rm -v obsignet-data:/data obsignet init /data/config.json
+docker run -it --rm -v obsignet-data:/data -e TELEGRAM_API_ID -e TELEGRAM_API_HASH obsignet login /data/config.json
 ```
 
 Make sure the container's `RLIMIT_MEMLOCK` allows at least two memory pages (see [Memory hardening limits](#memory-hardening-limits)), and that `storage.telegram.proxy` is an address the container can reach (inside the container `127.0.0.1` is the container itself).
@@ -65,7 +65,7 @@ The Gateway reads one JSON file:
 | `auth.cloudflare.audience` | The Access application's audience (AUD) tag. Tokens for any other application are refused. |
 | `listen` | Where the Gateway serves plain HTTP for `cloudflared`. Defaults to `127.0.0.1:8080`. In a container use `0.0.0.0:8080` and publish the port to no one: put only `cloudflared` on the same Docker network. |
 | `storage.<backend>` | Exactly one Storage Backend's section, named after it. Today that is `telegram`; another backend is a new adapter in `internal/storage/` plus a line in `main.go` (ADR-0009). |
-| `mirror.r2.account_id`, `mirror.r2.bucket` | Optional. The Cloudflare account and R2 bucket holding the Mirror (ADR-0011). Its access key is not here: `keepsafe login mirror` asks for it and seals it. |
+| `mirror.r2.account_id`, `mirror.r2.bucket` | Optional. The Cloudflare account and R2 bucket holding the Mirror (ADR-0011). Its access key is not here: `obsignet login mirror` asks for it and seals it. |
 | `storage.telegram.proxy` | SOCKS5 address all Telegram traffic goes through. Required: the Gateway won't start without it. |
 | `staging_cap_gb` | Optional. The most disk Staging may use, in GB, for saved files not yet Stored. Past it, new saves are refused (507) until the Gateway catches up. Defaults to `50`. Staged files live in `data_dir/staging`, sealed, and each Compartment's in `data_dir/compartments/<id>/staging`, each with this cap. |
 | `cache_gb` | Optional. The most disk the read cache may use, in GB, for Chunks as downloaded (still sealed). Past it, the least recently read Chunk is evicted. Defaults to `20`. It lives in `data_dir/cache`, survives restarts, and can be deleted at any time while the Gateway is stopped. |
@@ -78,7 +78,7 @@ Devices reach the Gateway through a Cloudflare Tunnel, behind Cloudflare Access 
 One-time, in the Cloudflare Zero Trust dashboard:
 
 1. Create a **Tunnel** and a public hostname that points at `http://<gateway>:8080`. Run `cloudflared` on the same private Docker network as the Gateway, with the tunnel token in its environment.
-2. Create a **self-hosted Access application** for that hostname, with one policy that allows your email and your Guests' emails (ADR-0010). The policy is the real gate: while Locked, the Gateway can't read the Guest lists, so it shows anyone the policy lets in that Keepsafe is locked.
+2. Create a **self-hosted Access application** for that hostname, with one policy that allows your email and your Guests' emails (ADR-0010). The policy is the real gate: while Locked, the Gateway can't read the Guest lists, so it shows anyone the policy lets in that Obsignet is locked.
 3. Copy the application's **AUD tag** into `auth.cloudflare.audience`, and your team domain (Settings, Custom Pages) into `auth.cloudflare.team_domain`.
 4. Turn on **HSTS** for the hostname (SSL/TLS, Edge Certificates: max-age 12 months, include subdomains). The Gateway doesn't send it itself (#205).
 
@@ -93,23 +93,23 @@ Secrets never go in the config file. They are passed as environment variables, a
 ## First run: create the drive
 
 ```sh
-keepsafe init /path/to/config.json
+obsignet init /path/to/config.json
 ```
 
 Prints two 24-word **Recovery Phrases**, A and B, once (ADR-0016). Write both on paper and keep them in more than one safe place: they are the only copy, and losing either one loses the drive. On disk it leaves two small sealed key checks (`key-check-a`, `key-check-b`), so a wrong phrase can be rejected at Unlock and named, and the **Unlock Key** (`data_dir/unlock-key`, ADR-0008), which lets a browser send the phrase to a Locked Gateway without Cloudflare reading it. Running it again refuses.
 
-It also prints two **fingerprints**: the Unlock Key's, and the transport key's (ADR-0006). Note both down: when a browser connects for the first time, check that it shows the same values; it then pins them, and a changed fingerprint is a hard error. `keepsafe fingerprint /path/to/config.json` (or `docker exec keepsafe /keepsafe fingerprint /data/config.json`) shows them again: the Unlock Key's always, the transport key's only while the Gateway is Unlocked, since it is derived from the Master Key and never changes.
+It also prints two **fingerprints**: the Unlock Key's, and the transport key's (ADR-0006). Note both down: when a browser connects for the first time, check that it shows the same values; it then pins them, and a changed fingerprint is a hard error. `obsignet fingerprint /path/to/config.json` (or `docker exec obsignet /obsignet fingerprint /data/config.json`) shows them again: the Unlock Key's always, the transport key's only while the Gateway is Unlocked, since it is derived from the Master Key and never changes.
 
-If you suspect someone has copied `data_dir`, replace the Unlock Key with `keepsafe unlock-key rotate /path/to/config.json`. It prints the new fingerprint; the running Gateway uses the new key at once, and every browser must re-pin it before it can Unlock again: the web app refuses the changed key until that site's data is cleared in the browser, after which it shows the new fingerprint to confirm.
+If you suspect someone has copied `data_dir`, replace the Unlock Key with `obsignet unlock-key rotate /path/to/config.json`. It prints the new fingerprint; the running Gateway uses the new key at once, and every browser must re-pin it before it can Unlock again: the web app refuses the changed key until that site's data is cleared in the browser, after which it shows the new fingerprint to confirm.
 
 ## Running
 
 ```sh
-docker run -d --name keepsafe --restart unless-stopped -v keepsafe-data:/data \
-  -e TELEGRAM_API_ID -e TELEGRAM_API_HASH keepsafe
+docker run -d --name obsignet --restart unless-stopped -v obsignet-data:/data \
+  -e TELEGRAM_API_ID -e TELEGRAM_API_HASH obsignet
 ```
 
-(or `keepsafe serve /path/to/config.json` without Docker).
+(or `obsignet serve /path/to/config.json` without Docker).
 
 The Gateway starts **Locked**. From a Device signed in through Access, `GET https://<your hostname>/status` reports `{"state":"locked"}`, and every other path returns `423`.
 
@@ -119,18 +119,18 @@ Create a dedicated Telegram account for the drive (never your personal one) and 
 
 ```sh
 export TELEGRAM_API_ID=... TELEGRAM_API_HASH=...
-keepsafe login /path/to/config.json
+obsignet login /path/to/config.json
 ```
 
 It asks for the Recovery Phrases (hidden, A then B), then the Storage Account's phone number, the code Telegram sends, and the 2FA password if set. Only Telegram's session is kept, sealed under keys derived from the Master Keys (ADR-0005); the phone, code and password are not stored. Run it once, with `storage.telegram.proxy` configured.
 
-With a `mirror` section, also run `keepsafe login mirror /path/to/config.json`. It asks for the Recovery Phrases and an R2 access key (create one in the Cloudflare dashboard with Object Read & Write on the one bucket), checks it reaches the bucket, and keeps it sealed in `data_dir/r2-access-key` under the `r2` backend key.
+With a `mirror` section, also run `obsignet login mirror /path/to/config.json`. It asks for the Recovery Phrases and an R2 access key (create one in the Cloudflare dashboard with Object Read & Write on the one bucket), checks it reaches the bucket, and keeps it sealed in `data_dir/r2-access-key` under the `r2` backend key.
 
-Once the Index is ready, the Gateway keeps the Mirror in step (ADR-0011): at once, after every change, and every 5 minutes. It copies the Journal, its Snapshots and the Chunks of every Version under a Mirrored Folder (Trash and older Versions too), reading them through the read cache, and deletes from the bucket what the drive no longer keeps. A Chunk stored since #228 records its SHA-256. Its Mirror copy carries the hash as object metadata, and each pass checks it with one HEAD request per Chunk, copying again any that differ. A Chunk whose bytes on the Storage Backend don't match is reported, not copied. `GET /status` shows it as `"mirror"`: `"off"` with no `mirror` section, `"connecting"`, `"up to date"`, `"N behind"` while copying or after a failed pass (with the error, which the log repeats; it is retried every 5 minutes), or `"disconnected"` while Locked. A Chunk missing from the Storage Backend stays behind for good, like the damaged Version it belongs to. If the Mirror's Journal is ahead of the drive's, as after Unlocking on a new Storage Account, it shows an error and the Gateway leaves the Mirror untouched: run `keepsafe restore` first.
+Once the Index is ready, the Gateway keeps the Mirror in step (ADR-0011): at once, after every change, and every 5 minutes. It copies the Journal, its Snapshots and the Chunks of every Version under a Mirrored Folder (Trash and older Versions too), reading them through the read cache, and deletes from the bucket what the drive no longer keeps. A Chunk stored since #228 records its SHA-256. Its Mirror copy carries the hash as object metadata, and each pass checks it with one HEAD request per Chunk, copying again any that differ. A Chunk whose bytes on the Storage Backend don't match is reported, not copied. `GET /status` shows it as `"mirror"`: `"off"` with no `mirror` section, `"connecting"`, `"up to date"`, `"N behind"` while copying or after a failed pass (with the error, which the log repeats; it is retried every 5 minutes), or `"disconnected"` while Locked. A Chunk missing from the Storage Backend stays behind for good, like the damaged Version it belongs to. If the Mirror's Journal is ahead of the drive's, as after Unlocking on a new Storage Account, it shows an error and the Gateway leaves the Mirror untouched: run `obsignet restore` first.
 
 All Telegram traffic goes through the SOCKS5 `proxy`. Without one the Gateway refuses to start, unless `insecure_direct` is set for local development.
 
-After Unlock the Gateway connects to Telegram, and `GET /status` shows `"storage":"connected as <username>"`. If login hasn't been done it shows an error telling you to run `keepsafe login`. Lock disconnects, so a Locked Gateway has no Telegram connection at all.
+After Unlock the Gateway connects to Telegram, and `GET /status` shows `"storage":"connected as <username>"`. If login hasn't been done it shows an error telling you to run `obsignet login`. Lock disconnects, so a Locked Gateway has no Telegram connection at all.
 
 Once connected, the Gateway rebuilds the Index from the Storage Backend (ADR-0001, ADR-0007, ADR-0009). On the first Unlock it creates the drive's two Stores, the Content Store and the Journal Store (in Telegram, two private channels); their names look random and are derived from Recovery Phrase A, so don't rename them. `/status` shows `"index":"rebuilding"`, then `"ready"`. `"ready, N damaged Versions"` means Chunks are missing from the Storage Backend (the Gateway log names the Versions; nothing is deleted for them). An `"error: ..."` about a missing, reordered or altered Journal Record means the Journal Store was tampered with, and the Gateway refuses to trust any of it. After each rebuild, Chunks that no Journal Record refers to and that are more than a day old (left by an interrupted upload) are deleted.
 
@@ -150,7 +150,7 @@ Storage Accounts (ADR-0017) are services such as Google Drive or a B2 bucket, re
 - **`secrets`** names the backend's secret options. They never go in `config.json`.
 - **`journal`** marks the two accounts that hold the Journal. Mark exactly two, on different services. They hold file pieces too, and about 1 GB is kept free on each.
 
-New files are coded 4+2 until you choose otherwise: **More → Storage Accounts → Change protection** offers 6+2, 6+3 and 8+3 once enough accounts have room, and each Compartment has its own **Protection** in its ⋯ menu, where One copy is offered too. To retire an account, mark it `"draining": true` in `config.json` and restart: it takes no new pieces, and the repair pass moves what it holds to the others while it still answers. More shows how much is left, then "empty". Then **More → Storage Accounts → Remove an account** stops Keepsafe using it for good; nothing on it is deleted, so close the account yourself. Removing one that isn't empty rebuilds what it held from the other accounts' pieces, and loses files kept as one copy there. Every account also gets a tiny object written and deleted at each Unlock and weekly, so services that close idle accounts see it used.
+New files are coded 4+2 until you choose otherwise: **More → Storage Accounts → Change protection** offers 6+2, 6+3 and 8+3 once enough accounts have room, and each Compartment has its own **Protection** in its ⋯ menu, where One copy is offered too. To retire an account, mark it `"draining": true` in `config.json` and restart: it takes no new pieces, and the repair pass moves what it holds to the others while it still answers. More shows how much is left, then "empty". Then **More → Storage Accounts → Remove an account** stops Obsignet using it for good; nothing on it is deleted, so close the account yourself. Removing one that isn't empty rebuilds what it held from the other accounts' pieces, and loses files kept as one copy there. Every account also gets a tiny object written and deleted at each Unlock and weekly, so services that close idle accounts see it used.
 
 A repair pass runs a minute after Unlock, then daily and after an account's state changes. It rebuilds what a lost account held, spreads pieces once more accounts have room, and codes files kept on Telegram or as copies for want of room; More → Storage Accounts → **Repair** says how many Versions are still less protected than chosen. An account that stops answering is waited for; one removed from `config.json` counts as lost.
 
@@ -159,7 +159,7 @@ A folder's ⋯ menu has **Keep one copy of new files**, which its subfolders fol
 At the first Unlock where both Journal Accounts answer, the Gateway moves the drive's Journal there from Telegram (#360). `/status` shows `"building":{"step":"moving",…}` with the objects copied. Once it has checked that the copy rebuilds the same Index, it appends a last record to the Telegram Journal channel naming the two accounts, and from then on writes only to them; the channel is kept until you delete it. A save counts once both accounts hold it: while one can't be reached, saves wait. Compartments follow (#361): new ones keep their Journal on both Journal Accounts and their new files coded over the accounts, and existing ones move at Unlock, except any handed to a Keeper, which stay on Telegram. One on the accounts can't be handed to a Keeper; its ⋯ menu has no **Make Keeper**. The Mirror copies the Journal from the Journal Accounts. If the move fails, the log says why (`Journal: not moved to the Journal Accounts yet: …`) and the next Unlock tries again. Once moved, a Gateway whose config lacks either account refuses to open the drive, and an older image refuses the Journal as altered: don't roll back past this version.
 - **`size_gb`** is a bucket's free-tier size, for a service that doesn't report its free room. The Gateway counts what it has stored there against it.
 
-Then, for each account, run `keepsafe login account <id> /path/to/config.json`. It asks for the Recovery Phrases, then each secret named, with hidden input. It keeps them sealed in `data_dir/account-<id>` under that account's backend keys. It doesn't try them, because the sidecar serves only the running Gateway's accounts, so a wrong secret shows up at the next Unlock.
+Then, for each account, run `obsignet login account <id> /path/to/config.json`. It asks for the Recovery Phrases, then each secret named, with hidden input. It keeps them sealed in `data_dir/account-<id>` under that account's backend keys. It doesn't try them, because the sidecar serves only the running Gateway's accounts, so a wrong secret shows up at the next Unlock.
 
 For Google Drive, `token` is the JSON that `rclone authorize "drive" <client_id> <client_secret>` prints, run on any computer with a browser. One OAuth client serves any number of Google accounts, each with its own token. Give it the `drive.file` scope and publish it: a client left in Testing gets refresh tokens that expire after 7 days. When rclone refreshes a token, the Gateway seals the new one.
 
@@ -167,21 +167,21 @@ At each Unlock the Gateway opens each account's secrets and gives the sidecar th
 
 New files go onto the accounts as they are Stored. Each sealed Chunk is cut into 4 data pieces and 2 parity pieces, one each on the 6 accounts with the most free room; any 4 rebuild it, so any 2 accounts can be lost. A read fetches only the data pieces it needs, and rebuilds from parity only when one fails. With fewer accounts, Telegram takes the last parity piece, then an account takes a second piece, never more than two. With fewer than 3 accounts with room, each Chunk is copied whole to each of them and to Telegram. Files under 1 MB get 3 copies, Telegram holding one at most. A Version's objects all go to the same accounts, chosen before its first upload and kept across a restart. Files Stored before accounts stay on Telegram.
 
-The sidecar's addresses default to `keepsafe-rclone:5572` (rc) and `keepsafe-rclone:8080` (S3). An `"rclone": {"rc": "…", "s3": "…"}` section moves them. Its rc password is the `RCLONE_RC_PASS` environment variable (see [Home lab](#home-lab)).
+The sidecar's addresses default to `obsignet-rclone:5572` (rc) and `obsignet-rclone:8080` (S3). An `"rclone": {"rc": "…", "s3": "…"}` section moves them. Its rc password is the `RCLONE_RC_PASS` environment variable (see [Home lab](#home-lab)).
 
 ## Restore from the Mirror
 
 If the Storage Account is banned or lost, the Mirror (ADR-0011) still holds the Journal and every Mirrored Folder. With the Gateway stopped:
 
-1. Create a new Storage Account and log it in: `keepsafe login /path/to/config.json`. The Stores it gets have the same names, derived from Recovery Phrase A.
-2. Run `keepsafe restore /path/to/config.json`. It asks for the Recovery Phrases, rebuilds the Index from the Mirror's Journal, uploads the Mirror's Chunks to the new account, and starts its Journal with a Snapshot recording where they are now. It refuses if the new account already holds a Journal. If it stops part-way, run it again: Chunks already uploaded are reused.
+1. Create a new Storage Account and log it in: `obsignet login /path/to/config.json`. The Stores it gets have the same names, derived from Recovery Phrase A.
+2. Run `obsignet restore /path/to/config.json`. It asks for the Recovery Phrases, rebuilds the Index from the Mirror's Journal, uploads the Mirror's Chunks to the new account, and starts its Journal with a Snapshot recording where they are now. It refuses if the new account already holds a Journal. If it stops part-way, run it again: Chunks already uploaded are reused.
 3. Start the Gateway and Unlock. Files outside Mirrored Folders show as damaged, since their Chunks were only in the lost account. The Mirror then follows the new Journal.
 
 Until you restore, a Gateway Unlocked on the new account sees an empty drive, and leaves the Mirror untouched rather than emptying it to match.
 
 ## Unlock and Lock
 
-A drive with Recovery Phrase B (ADR-0016) has two Unlock Keys and two transport key pairs. `keepsafe fingerprint` shows one fingerprint for each pair of keys. After the first restart once phrase B is added, each browser shows the new fingerprints once to confirm, as after `keepsafe unlock-key rotate`.
+A drive with Recovery Phrase B (ADR-0016) has two Unlock Keys and two transport key pairs. `obsignet fingerprint` shows one fingerprint for each pair of keys. After the first restart once phrase B is added, each browser shows the new fingerprints once to confirm, as after `obsignet unlock-key rotate`.
 
 After every start the Gateway is Locked. There are two ways to Unlock:
 
@@ -189,21 +189,21 @@ After every start the Gateway is Locked. There are two ways to Unlock:
 - **On the Gateway host**, never through Cloudflare:
 
   ```sh
-  docker exec -it keepsafe /keepsafe unlock /data/config.json
+  docker exec -it obsignet /obsignet unlock /data/config.json
   ```
 
   It asks for phrase A, then B (hidden), and sends them over the local control socket.
 
 `204` (or `Unlocked`) means Unlocked. `401` is a wrong phrase, and its body ends in `A` or `B` to say which; `400` a malformed one (a mistyped word is caught by the checksum) or one that wasn't wrapped to the current Unlock Key. After a failed attempt that Device must wait 1s, then 2s, 4s and so on up to 15 minutes (`429` with `Retry-After`).
 
-To Lock again, `POST /lock` from a Device, or run `docker exec keepsafe /keepsafe lock /data/config.json` on the host (it talks to a local socket, `data_dir/control.sock`, which only the Gateway's user can open). Locking zeroes the keys in memory; there is no idle timer, so the drive stays Unlocked until you Lock it or the Gateway restarts.
+To Lock again, `POST /lock` from a Device, or run `docker exec obsignet /obsignet lock /data/config.json` on the host (it talks to a local socket, `data_dir/control.sock`, which only the Gateway's user can open). Locking zeroes the keys in memory; there is no idle timer, so the drive stays Unlocked until you Lock it or the Gateway restarts.
 
 ## Adding Recovery Phrase B
 
 A drive made before ADR-0016 has one Recovery Phrase. To give each layer of encryption its own root, Unlock it, then add phrase B in **More → Recovery Phrase B**, or on the host, where the phrase never passes through Cloudflare:
 
 ```sh
-docker exec -it keepsafe /keepsafe migrate /data/config.json
+docker exec -it obsignet /obsignet migrate /data/config.json
 ```
 
 Phrase B is shown once. Write it down, labelled B, next to phrase A. After you type three of its words back, Unlocking takes both phrases. Passkey Unlock needs one tap to hold both, or it is turned off. While Unlocked, the Gateway then seals everything again in the new format, one Version at a time. More shows how much is left under **Re-seal**, and a Lock or restart just resumes it at the next Unlock. Old Chunks are left for the usual Cleanup, which deletes them at the first Unlock a day or more later. Once nothing is left, two Snapshots trim the old Journal Records.
@@ -213,7 +213,7 @@ Phrase B is shown once. Write it down, labelled B, next to phrase A. After you t
 A secure Compartment is sealed under a third phrase, C, in a third layer of encryption (ADR-0014). Tick **Secure** when making a Compartment in the web app. The first time, it shows Recovery Phrase C once, as two halves C1 and C2, then asks for three of its words back. On the host, where the phrase never passes through Cloudflare:
 
 ```sh
-docker exec -it keepsafe /keepsafe key-c /data/config.json
+docker exec -it obsignet /obsignet key-c /data/config.json
 ```
 
 Write C1 and C2 down, labelled, and keep them apart from phrases A and B. Losing phrase C loses every secure Compartment.
@@ -221,8 +221,8 @@ Write C1 and C2 down, labelled, and keep them apart from phrases A and B. Losing
 Unlock still takes only A and B. Secure Compartments stay closed until phrase C is typed, in the web app (tap the closed row in **Shared**) or on the host:
 
 ```sh
-docker exec -it keepsafe /keepsafe open-secure /data/config.json
-docker exec keepsafe /keepsafe close-secure /data/config.json
+docker exec -it obsignet /obsignet open-secure /data/config.json
+docker exec obsignet /obsignet close-secure /data/config.json
 ```
 
 They close again with **Close secure** above the list, with `close-secure`, or at Lock. A wrong phrase C waits as a wrong Unlock does.
@@ -244,20 +244,20 @@ A Locked drive is safe against all of these. An Unlocked drive is as safe as the
 
 ## Home lab
 
-The Gateway runs on the home-lab VM as its own Compose project, [`deploy/compose.yml`](../deploy/compose.yml), next to the home-lab stack but not part of it, so home-lab's deploys never restart it. It joins home-lab's `homelab-net` network, where `cloudflared` reaches it at `http://keepsafe:8080` and it reaches Telegram through home-lab's `warp-socks5` at `gluetun:1080` (SOCKS5 inside gluetun's namespace, so on WARP behind its killswitch).
+The Gateway runs on the home-lab VM as its own Compose project, [`deploy/compose.yml`](../deploy/compose.yml), next to the home-lab stack but not part of it, so home-lab's deploys never restart it. It joins home-lab's `homelab-net` network, where `cloudflared` reaches it at `http://obsignet:8080` and it reaches Telegram through home-lab's `warp-socks5` at `gluetun:1080` (SOCKS5 inside gluetun's namespace, so on WARP behind its killswitch).
 
-In `config.json`, set `"listen": "0.0.0.0:8080"` and `"storage": {"telegram": {"proxy": "gluetun:1080"}}`. In the tunnel, point the Gateway's public hostname at `http://keepsafe:8080`.
+In `config.json`, set `"listen": "0.0.0.0:8080"` and `"storage": {"telegram": {"proxy": "gluetun:1080"}}`. In the tunnel, point the Gateway's public hostname at `http://obsignet:8080`.
 
-Beside the Gateway runs its rclone sidecar (`keepsafe-rclone`, ADR-0017), which will reach Storage Accounts such as Google Drive. It holds nothing until an Unlock, and its traffic leaves through `gluetun:1080` too. It and the Gateway share a private network, `keepsafe-rclone`, with no way out. Its rc API takes a password, `RCLONE_RC_PASS`, which Compose gives both containers.
+Beside the Gateway runs its rclone sidecar (`obsignet-rclone`, ADR-0017), which will reach Storage Accounts such as Google Drive. It holds nothing until an Unlock, and its traffic leaves through `gluetun:1080` too. It and the Gateway share a private network, `obsignet-rclone`, with no way out. Its rc API takes a password, `RCLONE_RC_PASS`, which Compose gives both containers.
 
 Once, on the VM, with `compose.yml`, `update.sh`, `config.json` and an `.env` holding `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` and `RCLONE_RC_PASS` (make one with `openssl rand -hex 24`) in one directory:
 
 ```sh
 ./update.sh   # verifies the newest image, pins it in image.env and starts the Gateway
-docker compose --env-file .env --env-file image.env stop keepsafe
-docker run --rm -v keepsafe-data:/data -v "$PWD/config.json:/c:ro" busybox install -o 65532 -g 65532 -m 600 /c /data/config.json   # owned by the Gateway's user
-docker compose --env-file .env --env-file image.env run --rm keepsafe init /data/config.json
-docker compose --env-file .env --env-file image.env run --rm keepsafe login /data/config.json
+docker compose --env-file .env --env-file image.env stop obsignet
+docker run --rm -v obsignet-data:/data -v "$PWD/config.json:/c:ro" busybox install -o 65532 -g 65532 -m 600 /c /data/config.json   # owned by the Gateway's user
+docker compose --env-file .env --env-file image.env run --rm obsignet init /data/config.json
+docker compose --env-file .env --env-file image.env run --rm obsignet login /data/config.json
 docker compose --env-file .env --env-file image.env up -d
 ```
 
@@ -267,19 +267,23 @@ An existing install that copies in a `compose.yml` with the sidecar must first a
 
 Turn on 2FA for the Storage Account before `login`, or soon after: sharing a Compartment (ADR-0010) hands channels to the Guest, which Telegram allows only once 2FA has been on for a while.
 
+### Moving from a keepsafe deploy
+
+Deploys made before #185 run as `keepsafe`, with the volume `keepsafe-data`. Once, put this repo's `deploy/compose.yml`, `update.sh` and `cutover.sh` in a new directory on the VM and run `./cutover.sh /path/to/old/keepsafe/dir`. It stops the old Gateway and sidecar, copies `keepsafe-data` into `obsignet-data` and checks the copy, takes the old `.env`, and starts the new Gateway through `update.sh`. If that fails it prints how to start the old one again. Then point your crontab at the new `update.sh`, point the tunnel at `http://obsignet:8080`, and Unlock. Remove `keepsafe-data` once you are happy. Fingerprints and passkeys are unchanged.
+
 ### Updates
 
 `update.sh` deploys each new image, but only after checking where it came from. Run it from your own crontab (`crontab -e`, no root needed) every 5 minutes:
 
 ```
-*/5 * * * * /path/to/keepsafe/update.sh
+*/5 * * * * /path/to/obsignet/update.sh
 ```
 
-Each run resolves `ghcr.io/mnp-gh/keepsafe:main` to a digest. If it isn't the one already pinned, cosign (Sigstore's image, pinned by digest, run through Docker) verifies the build provenance CI attached to it: it must be signed for this repo's `release.yml` workflow on `main`, which publishes the image once `checks.yml` passes there. CI moves `:main` only after attaching that provenance, so a failed verification always means a real one. Only then is the digest written to `image.env` and the Gateway recreated from it, which Dozzle shows as a restart. So the drive Locks soon after each merge to main; Unlock it again from the web app. An image that fails verification is never run: the Gateway keeps its current image, and the next run tries again.
+Each run resolves `ghcr.io/mnp-gh/obsignet:main` to a digest. If it isn't the one already pinned, cosign (Sigstore's image, pinned by digest, run through Docker) verifies the build provenance CI attached to it: it must be signed for this repo's `release.yml` workflow on `main`, which publishes the image once `checks.yml` passes there. CI moves `:main` only after attaching that provenance, so a failed verification always means a real one. Only then is the digest written to `image.env` and the Gateway recreated from it, which Dozzle shows as a restart. So the drive Locks soon after each merge to main; Unlock it again from the web app. An image that fails verification is never run: the Gateway keeps its current image, and the next run tries again.
 
-After the restart, `update.sh` waits up to 60 s for Docker's healthcheck (`keepsafe health`, a request to the Gateway's own port) to pass. If it doesn't, the digest goes into `failed.env` and the earlier image is started again, which is one more Lock. Later runs skip that digest until a newer one is published. A run that finds another still going (`update.lock`) does nothing. `journalctl -t keepsafe-update` shows each deploy, rollback and failure, with cosign's reason. The container's own logs are capped at 3 files of 10 MB.
+After the restart, `update.sh` waits up to 60 s for Docker's healthcheck (`obsignet health`, a request to the Gateway's own port) to pass. If it doesn't, the digest goes into `failed.env` and the earlier image is started again, which is one more Lock. Later runs skip that digest until a newer one is published. A run that finds another still going (`update.lock`) does nothing. `journalctl -t obsignet-update` shows each deploy, rollback and failure, with cosign's reason. The container's own logs are capped at 3 files of 10 MB.
 
-To hold a version, comment out the cron line, put `KEEPSAFE_IMAGE=ghcr.io/mnp-gh/keepsafe:<sha>` in `image.env` and run `docker compose --env-file .env --env-file image.env up -d`.
+To hold a version, comment out the cron line, put `OBSIGNET_IMAGE=ghcr.io/mnp-gh/obsignet:<sha>` in `image.env` and run `docker compose --env-file .env --env-file image.env up -d`.
 
 ### Container hardening
 
@@ -296,14 +300,14 @@ CI uses fakes for Cloudflare and Telegram, so run this once against the real ser
 - [ ] A `POST` without the CSRF token returns `403`.
 - [ ] Any other path returns `423` while Locked.
 - [ ] `login` succeeds with the Storage Account, and `data_dir` then holds a `telegram-session` file with no readable text in it.
-- [ ] `keepsafe unlock` with a wrong phrase gives `401` and then `429`; with the right phrase `Unlocked`, and `/status` shows `"storage":"connected as <username>"`.
-- [ ] While Locked, `GET /unlock-key` through Access returns the Unlock Key, whose fingerprint matches `keepsafe fingerprint`; `POST /unlock` with a plain phrase returns `400`. After `keepsafe unlock-key rotate`, `GET /unlock-key` returns the new key with no restart.
+- [ ] `obsignet unlock` with a wrong phrase gives `401` and then `429`; with the right phrase `Unlocked`, and `/status` shows `"storage":"connected as <username>"`.
+- [ ] While Locked, `GET /unlock-key` through Access returns the Unlock Key, whose fingerprint matches `obsignet fingerprint`; `POST /unlock` with a plain phrase returns `400`. After `obsignet unlock-key rotate`, `GET /unlock-key` returns the new key with no restart.
 - [ ] Traffic reaches Telegram only through the proxy (check the proxy's connection log).
-- [ ] While Unlocked, `GET /transport-key` returns the public key and `keepsafe fingerprint` prints the same transport fingerprint `init` printed; while Locked `/transport-key` returns `423` and `keepsafe fingerprint` says the Gateway is Locked.
+- [ ] While Unlocked, `GET /transport-key` returns the public key and `obsignet fingerprint` prints the same transport fingerprint `init` printed; while Locked `/transport-key` returns `423` and `obsignet fingerprint` says the Gateway is Locked.
 - [ ] On a fresh Storage Account, the first Unlock creates two channels with random-looking titles, and `/status` reaches `"index":"ready"`. A second Unlock finds the same two channels instead of creating more. Journal messages are named `r-…` and `s-…`, and nothing is pinned.
 - [ ] A 128 MB Chunk uploads and reads back (whole and a range in its middle), and a burst of uploads that hits FLOOD_WAIT slows down instead of failing (Gateway log).
 - [ ] After recording some Changes, stop the Gateway, delete `data_dir` except the config, key check and Telegram session, start and Unlock: the Index rebuilds to the same state.
-- [ ] Through Access, `POST /session` with a wrapped Session Secret returns `201` and an ID; a download with that ID returns a sealed body that the browser opens, with `X-Keepsafe-Range` intact through Cloudflare; `DELETE /session` makes the next download `401`.
+- [ ] Through Access, `POST /session` with a wrapped Session Secret returns `201` and an ID; a download with that ID returns a sealed body that the browser opens, with `X-Obsignet-Range` intact through Cloudflare; `DELETE /session` makes the next download `401`.
 - [ ] Through Access, an upload of a file over 16 MiB (`POST /uploads`, then `PATCH` Parts) survives a page reload part-way, resumes from `HEAD /uploads/{id}`, and the file is Stored: its Chunks appear in the Content Store and `data_dir/staging` is left with only `manifest`.
 - [ ] Lock returns `/status` to `"locked"` and `"storage":"disconnected"`, and a session opened before it gets `401` after the next Unlock.
 - [ ] Restart the container: the Gateway is Locked and the tunnel reconnects by itself.

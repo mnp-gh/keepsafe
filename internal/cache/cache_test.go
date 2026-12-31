@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/storagetest"
+	"obsignet/internal/storage"
+	"obsignet/internal/storage/storagetest"
 )
 
 var ctx = context.Background()

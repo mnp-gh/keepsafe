@@ -108,7 +108,7 @@ func TestAccounts(t *testing.T) {
 	if _, ok := cfg.Account("gone"); ok {
 		t.Error("found an account that isn't listed")
 	}
-	if cfg.Rclone.RC != "http://keepsafe-rclone:5572" || cfg.Rclone.S3 != "keepsafe-rclone:8080" {
+	if cfg.Rclone.RC != "http://obsignet-rclone:5572" || cfg.Rclone.S3 != "obsignet-rclone:8080" {
 		t.Errorf("rclone defaults %+v", cfg.Rclone)
 	}
 

@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"keepsafe/internal/storage"
+	"obsignet/internal/storage"
 )
 
 // Store keeps objects in memory. Tests can reach in to tamper with them, and

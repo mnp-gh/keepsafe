@@ -6,7 +6,7 @@ import { GatewayError, normalizePhrase, status, unlockPasskey, type Session } fr
 import { NoUserIDError, OldRecordError, setUp, userIDOf, type PasskeyRecord } from "./passkey";
 import { Confirm, Sheet, explain, useNotice } from "./ui";
 
-const DECLINED = "keepsafe.passkey.declined";
+const DECLINED = "obsignet.passkey.declined";
 
 /** Whether to offer Passkey Unlock after a typed Unlock: not once this browser said "Not now". */
 export function offerWanted(): boolean {

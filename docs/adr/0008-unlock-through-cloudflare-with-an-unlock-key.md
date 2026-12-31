@@ -1,6 +1,6 @@
 # The Owner Unlocks through Cloudflare, wrapping the Recovery Phrase to an on-disk Unlock Key
 
-A Locked Gateway has no Master Key, so it has no transport key pair ([ADR-0006](./0006-cloudflare-tunnel-with-browser-wrapped-upload-keys.md)) and a browser cannot wrap anything to it. Sending the Recovery Phrase through Cloudflare as it is would hand Cloudflare the Master Key. Instead, `keepsafe init` makes a second, random HPKE key pair, the **Unlock Key**, that is not derived from the Master Key and whose private half is kept on the Gateway's disk unsealed. The browser pins its fingerprint on first use, as it does the transport key's, and wraps the Recovery Phrase to it with HPKE (the ADR-0006 suite, the Owner's Access identity in `info`). The Unlock Key does nothing else.
+A Locked Gateway has no Master Key, so it has no transport key pair ([ADR-0006](./0006-cloudflare-tunnel-with-browser-wrapped-upload-keys.md)) and a browser cannot wrap anything to it. Sending the Recovery Phrase through Cloudflare as it is would hand Cloudflare the Master Key. Instead, `obsignet init` makes a second, random HPKE key pair, the **Unlock Key**, that is not derived from the Master Key and whose private half is kept on the Gateway's disk unsealed. The browser pins its fingerprint on first use, as it does the transport key's, and wraps the Recovery Phrase to it with HPKE (the ADR-0006 suite, the Owner's Access identity in `info`). The Unlock Key does nothing else.
 
 We chose this so the Owner can Unlock from any browser after a restart, not only from home.
 
@@ -19,14 +19,14 @@ We chose this so the Owner can Unlock from any browser after a restart, not only
 
 ## Consequences
 
-- `keepsafe init` prints two fingerprints, and the browser pins both. A changed fingerprint is a hard error, not a warning.
+- `obsignet init` prints two fingerprints, and the browser pins both. A changed fingerprint is a hard error, not a warning.
 - A Locked Gateway serves the Unlock Key's public half at `GET /unlock-key`.
 - `POST /unlock` accepts only a wrapped phrase, bound to the email in the verified Access token.
-- `keepsafe unlock` on the Gateway host still Unlocks with a plain phrase, over the local control socket, which never passes through Cloudflare.
-- Replacing the Unlock Key (for example after a suspected disk leak) needs every browser to re-pin it; doing so is an Owner action, `keepsafe unlock-key rotate` on the Gateway host, never automatic.
+- `obsignet unlock` on the Gateway host still Unlocks with a plain phrase, over the local control socket, which never passes through Cloudflare.
+- Replacing the Unlock Key (for example after a suspected disk leak) needs every browser to re-pin it; doing so is an Owner action, `obsignet unlock-key rotate` on the Gateway host, never automatic.
 
 ## Update (#247, 2026-12-19)
 
-- **Two Unlock Keys on a two-root drive (ADR-0016):** today's `unlock-key` is A, and `unlock-key-b` is made at `keepsafe init` or the first Unlock after phrase B is added. Both are unsealed, since a Locked Gateway must use them. `GET /unlock-key` serves A's public key, then B's, and one fingerprint over both is pinned.
+- **Two Unlock Keys on a two-root drive (ADR-0016):** today's `unlock-key` is A, and `unlock-key-b` is made at `obsignet init` or the first Unlock after phrase B is added. Both are unsealed, since a Locked Gateway must use them. `GET /unlock-key` serves A's public key, then B's, and one fingerprint over both is pinned.
 - **The browser runs an export-only HPKE exchange with each Unlock Key.** It seals both Recovery Phrases with seal format 2: the AES-256-GCM layer under A's export (`keepsafe/v3/recovery-phrases/aes`, SHAKE256 KDF since #309), the XChaCha20-Poly1305 layer under B's. Once Unlock Key B exists, a single-key handoff is refused.
-- `keepsafe unlock-key rotate` replaces both together.
+- `obsignet unlock-key rotate` replaces both together.

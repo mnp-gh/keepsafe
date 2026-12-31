@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"keepsafe/internal/storage"
+	"obsignet/internal/storage"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/drive"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/staging"
-	"keepsafe/internal/storage/storagetest"
+	"obsignet/internal/content"
+	"obsignet/internal/drive"
+	"obsignet/internal/journal"
+	"obsignet/internal/keys"
+	"obsignet/internal/staging"
+	"obsignet/internal/storage/storagetest"
 )
 
 type testFiles struct {

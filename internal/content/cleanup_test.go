@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/keys"
-	"keepsafe/internal/storage/storagetest"
+	"obsignet/internal/keys"
+	"obsignet/internal/storage/storagetest"
 )
 
 func TestCleanupDeletesOldOrphansOnly(t *testing.T) {

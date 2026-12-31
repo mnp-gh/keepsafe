@@ -5,7 +5,7 @@ import (
 	"crypto/hpke"
 	"testing"
 
-	"keepsafe/internal/seal"
+	"obsignet/internal/seal"
 )
 
 func TestSecureHandoff(t *testing.T) {

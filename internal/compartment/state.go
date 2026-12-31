@@ -6,8 +6,8 @@ import (
 	"strings"
 	"sync"
 
-	"keepsafe/internal/index"
-	"keepsafe/internal/journal"
+	"obsignet/internal/index"
+	"obsignet/internal/journal"
 )
 
 // Guest is someone a Compartment is shared with. Its JSON form is part of

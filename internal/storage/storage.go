@@ -23,7 +23,7 @@ type Backend interface {
 }
 
 // Interactive is a Backend that needs a one-time login at a terminal, such
-// as Telegram's phone, code and password. `keepsafe login` runs it.
+// as Telegram's phone, code and password. `obsignet login` runs it.
 type Interactive interface {
 	Login(ctx context.Context, in io.Reader, out io.Writer, readSecret func() (string, error)) error
 }

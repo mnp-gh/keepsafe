@@ -176,7 +176,7 @@ export function Header({ locked, lead, actions, children }: { locked?: boolean; 
   return (
     <header className="band">
       <div className="band-bar">
-        {lead ?? <span className="wordmark">Keepsafe</span>}
+        {lead ?? <span className="wordmark">Obsignet</span>}
         {actions}
         {locked !== undefined && (
           <span className="lock-state">

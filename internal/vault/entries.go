@@ -5,14 +5,14 @@ import (
 	"errors"
 	"time"
 
-	"keepsafe/internal/cache"
-	"keepsafe/internal/content"
-	"keepsafe/internal/drive"
-	"keepsafe/internal/files"
-	"keepsafe/internal/index"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/name"
-	"keepsafe/internal/staging"
+	"obsignet/internal/cache"
+	"obsignet/internal/content"
+	"obsignet/internal/drive"
+	"obsignet/internal/files"
+	"obsignet/internal/index"
+	"obsignet/internal/journal"
+	"obsignet/internal/name"
+	"obsignet/internal/staging"
 )
 
 const (

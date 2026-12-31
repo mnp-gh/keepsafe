@@ -3,7 +3,7 @@ package journal
 import (
 	"time"
 
-	"keepsafe/internal/content"
+	"obsignet/internal/content"
 )
 
 // EntryID names an Entry for its whole life, through renames and moves.

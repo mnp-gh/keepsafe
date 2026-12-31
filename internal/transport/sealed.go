@@ -4,7 +4,7 @@ import (
 	"encoding/binary"
 	"io"
 
-	"keepsafe/internal/seal"
+	"obsignet/internal/seal"
 )
 
 // UploadPartSize is how much plaintext the browser puts in each Upload Part,

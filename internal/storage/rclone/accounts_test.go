@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"keepsafe/internal/keys"
+	"obsignet/internal/keys"
 )
 
 func answers(values ...string) func() (string, error) {

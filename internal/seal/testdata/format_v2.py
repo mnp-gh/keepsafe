@@ -1,4 +1,4 @@
-# Independent implementation of the Keepsafe sealed-object format v2, suites
+# Independent implementation of the Obsignet sealed-object format v2, suites
 # 1 and 2, written from the description in ../doc.go and #250 using
 # pyca/cryptography, libsodium, hashlib and pycryptodome instead of Go's
 # crypto packages. It must print the same digests that TestFormatIsFrozen

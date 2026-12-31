@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"sync"
 
-	"keepsafe/internal/storage"
+	"obsignet/internal/storage"
 )
 
 // Backend is a Storage Backend whose Stores live in memory. It outlives any

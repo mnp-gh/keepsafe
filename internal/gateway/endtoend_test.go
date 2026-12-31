@@ -15,13 +15,13 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/keys"
-	"keepsafe/internal/seal"
-	"keepsafe/internal/staging"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/storagetest"
-	"keepsafe/internal/transport"
-	"keepsafe/internal/vault"
+	"obsignet/internal/keys"
+	"obsignet/internal/seal"
+	"obsignet/internal/staging"
+	"obsignet/internal/storage"
+	"obsignet/internal/storage/storagetest"
+	"obsignet/internal/transport"
+	"obsignet/internal/vault"
 )
 
 // browser is the web app's side of one session, speaking HTTP to a Handler

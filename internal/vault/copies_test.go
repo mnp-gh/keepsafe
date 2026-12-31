@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/journal"
+	"obsignet/internal/content"
+	"obsignet/internal/journal"
 )
 
 func TestCopyIntoACompartment(t *testing.T) {

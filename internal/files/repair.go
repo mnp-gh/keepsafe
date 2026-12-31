@@ -7,10 +7,10 @@ import (
 	"log"
 	"slices"
 
-	"keepsafe/internal/content"
-	"keepsafe/internal/index"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/placement"
+	"obsignet/internal/content"
+	"obsignet/internal/index"
+	"obsignet/internal/journal"
+	"obsignet/internal/placement"
 )
 
 // Repair is one run of the repair pass (#362), reconciled from the Index

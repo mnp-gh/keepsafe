@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"keepsafe/internal/protect"
-	"keepsafe/internal/seal"
-	"keepsafe/internal/transport"
-	"keepsafe/internal/vault"
+	"obsignet/internal/protect"
+	"obsignet/internal/seal"
+	"obsignet/internal/transport"
+	"obsignet/internal/vault"
 )
 
 func uploadRequest(method, path, body string, header map[string]string) *http.Request {

@@ -1,6 +1,6 @@
 // The Gateway's HTTP API as the browser uses it (ADR-0006, ADR-0008): plain
 // calls while Locked, and once Unlocked a session whose every body is sealed.
-import { KeepsafeCrypto, type Source } from "./crypto/keepsafe";
+import { ObsignetCrypto, type Source } from "./crypto/obsignet";
 import type { PasskeyRecord } from "./passkey";
 
 /** A Gateway answer that isn't a success. */
@@ -130,7 +130,7 @@ export const status = async (): Promise<Status> => JSON.parse(await text("/statu
 
 /** What the browser needs before its first sealed call, from plain endpoints. */
 export interface Basics {
-  crypto: KeepsafeCrypto;
+  crypto: ObsignetCrypto;
   identity: string; // the caller's Access email, bound when wrapping
   /** "none" is anyone but the Owner while Locked, or someone with no Compartments (ADR-0010). */
   role: "owner" | "guest" | "none";
@@ -139,7 +139,7 @@ export interface Basics {
 
 export async function basics(): Promise<Basics> {
   const [crypto, who, csrf] = await Promise.all([
-    bytes("/keepsafe.wasm").then((wasm) => KeepsafeCrypto.load(wasm)),
+    bytes("/obsignet.wasm").then((wasm) => ObsignetCrypto.load(wasm)),
     text("/identity").then((body): { email: string; role: Basics["role"] } => JSON.parse(body)),
     text("/csrf-token"),
   ]);
@@ -348,11 +348,11 @@ export class Session {
   }
 
   private headers(extra: Record<string, string> = {}): Record<string, string> {
-    const secure: Record<string, string> = this.secure ? { "X-Keepsafe-Secure": "1" } : {};
-    return { "X-CSRF-Token": this.basics.csrf, "X-Keepsafe-Session": this.shared.id, ...secure, ...extra };
+    const secure: Record<string, string> = this.secure ? { "X-Obsignet-Secure": "1" } : {};
+    return { "X-CSRF-Token": this.basics.csrf, "X-Obsignet-Session": this.shared.id, ...secure, ...extra };
   }
 
-  get crypto(): KeepsafeCrypto {
+  get crypto(): ObsignetCrypto {
     return this.basics.crypto;
   }
 
@@ -421,7 +421,7 @@ export class Session {
       const plaintext = new TextEncoder().encode(body === undefined ? "" : JSON.stringify(body));
       return fetch(path, {
         method,
-        headers: this.headers({ "X-Keepsafe-Request": requestID }),
+        headers: this.headers({ "X-Obsignet-Request": requestID }),
         body: method === "GET" ? undefined : await crypto.sealRequest(this.secret, requestID, method, path, plaintext),
       });
     });
@@ -524,7 +524,7 @@ export class Session {
     const path = `${this.prefix}/entries/${entry}/versions/${version}`;
     const range = end === undefined ? `bytes=${start}-` : `bytes=${start}-${end - 1}`;
     const response = await this.send(() => fetch(path, { headers: this.headers({ Range: range }) }));
-    const size = Number(response.headers.get("X-Keepsafe-Range")?.split("/")[1] ?? 0);
+    const size = Number(response.headers.get("X-Obsignet-Range")?.split("/")[1] ?? 0);
     const sealed = new Uint8Array(await response.arrayBuffer());
     return { data: await this.basics.crypto.openDownload(this.secret, path, version, start, sealed), size };
   }

@@ -16,12 +16,12 @@ import (
 	"testing/fstest"
 	"time"
 
-	"keepsafe/internal/accounts"
-	"keepsafe/internal/auth"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/staging"
-	"keepsafe/internal/transport"
-	"keepsafe/internal/vault"
+	"obsignet/internal/accounts"
+	"obsignet/internal/auth"
+	"obsignet/internal/keys"
+	"obsignet/internal/staging"
+	"obsignet/internal/transport"
+	"obsignet/internal/vault"
 )
 
 const owner = "owner@example.com"
@@ -30,7 +30,7 @@ const owner = "owner@example.com"
 var app = fstest.MapFS{
 	"index.html":       {Data: []byte("<!doctype html>")},
 	"assets/app-1a.js": {Data: []byte("app")},
-	"keepsafe.wasm":    {Data: []byte("wasm")},
+	"obsignet.wasm":    {Data: []byte("wasm")},
 }
 
 // fakeVault answers with whatever a test sets, and records what it was asked.
@@ -210,7 +210,7 @@ func TestAppFilesServedLockedOrNot(t *testing.T) {
 	v := &fakeVault{status: vault.Status{Locked: true}}
 	for path, cache := range map[string]string{
 		"/":                 "no-cache",
-		"/keepsafe.wasm":    "no-cache",
+		"/obsignet.wasm":    "no-cache",
 		"/assets/app-1a.js": "public, max-age=31536000, immutable",
 	} {
 		rec := serve(WithHeaders(Handler(v, app)), httptest.NewRequest("GET", path, nil))
@@ -221,7 +221,7 @@ func TestAppFilesServedLockedOrNot(t *testing.T) {
 			t.Errorf("%s headers %v", path, rec.Header())
 		}
 	}
-	if rec := do(v, "POST", "/keepsafe.wasm", ""); rec.Code != http.StatusLocked {
+	if rec := do(v, "POST", "/obsignet.wasm", ""); rec.Code != http.StatusLocked {
 		t.Errorf("POST to an app file = %d, want 423", rec.Code)
 	}
 }
@@ -237,7 +237,7 @@ func TestIdentityAnswersEmailAndRole(t *testing.T) {
 }
 
 func TestRoutesByRole(t *testing.T) {
-	everyone := []string{"GET /status", "GET /identity", "GET /keepsafe.wasm"}
+	everyone := []string{"GET /status", "GET /identity", "GET /obsignet.wasm"}
 	guests := []string{"GET /transport-key", "POST /session", "DELETE /session", "POST /compartments/list",
 		"POST /compartments/c/entries/root/children", "POST /compartments/c/uploads", "HEAD /compartments/c/uploads/u",
 		"GET /compartments/c/entries/e/versions/v", "DELETE /compartments/c/entries/e", "DELETE /compartments/c"}
@@ -576,11 +576,11 @@ func TestOnlyTheOwnerSeesStorageDetails(t *testing.T) {
 		}
 	}
 
-	failing := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fail(w, r, errors.New("bucket keepsafe-x: denied")) })
-	if rec := serveAs(owner, failing, httptest.NewRequest("GET", "/", nil)); !strings.Contains(rec.Body.String(), "keepsafe-x") {
+	failing := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fail(w, r, errors.New("bucket obsignet-x: denied")) })
+	if rec := serveAs(owner, failing, httptest.NewRequest("GET", "/", nil)); !strings.Contains(rec.Body.String(), "obsignet-x") {
 		t.Errorf("the Owner's 502 = %q", rec.Body)
 	}
-	if rec := serveAs(guest, failing, httptest.NewRequest("GET", "/", nil)); rec.Code != http.StatusBadGateway || strings.Contains(rec.Body.String(), "keepsafe-x") {
+	if rec := serveAs(guest, failing, httptest.NewRequest("GET", "/", nil)); rec.Code != http.StatusBadGateway || strings.Contains(rec.Body.String(), "obsignet-x") {
 		t.Errorf("a Guest's 502 = %d %q", rec.Code, rec.Body)
 	}
 }

@@ -20,7 +20,7 @@ import (
 	"sync"
 	"time"
 
-	"keepsafe/internal/auth"
+	"obsignet/internal/auth"
 )
 
 // TokenHeader carries the signed Access token Cloudflare adds to each request.

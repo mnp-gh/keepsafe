@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/journal"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/transport"
+	"obsignet/internal/journal"
+	"obsignet/internal/storage"
+	"obsignet/internal/transport"
 )
 
 func TestCompartmentsAreCreatedSharedAndHanded(t *testing.T) {

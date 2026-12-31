@@ -11,11 +11,11 @@ import (
 	"sync"
 	"testing"
 
-	"keepsafe/internal/drive"
-	"keepsafe/internal/journal"
-	"keepsafe/internal/keys"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/storagetest"
+	"obsignet/internal/drive"
+	"obsignet/internal/journal"
+	"obsignet/internal/keys"
+	"obsignet/internal/storage"
+	"obsignet/internal/storage/storagetest"
 )
 
 // accountsForTest are two Journal Accounts, "ja" and "jb", and "p1".

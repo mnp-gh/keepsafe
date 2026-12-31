@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/transport"
+	"obsignet/internal/transport"
 )
 
 func TestTwoRootDriveMovesToTwoKeyHandoffs(t *testing.T) {

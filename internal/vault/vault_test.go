@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"keepsafe/internal/keys"
-	"keepsafe/internal/staging"
-	"keepsafe/internal/storage"
-	"keepsafe/internal/storage/storagetest"
-	"keepsafe/internal/transport"
+	"obsignet/internal/keys"
+	"obsignet/internal/staging"
+	"obsignet/internal/storage"
+	"obsignet/internal/storage/storagetest"
+	"obsignet/internal/transport"
 )
 
 // owner is the identity every test browser wraps for.
@@ -199,7 +199,7 @@ func TestUnlockKeyRotatesAtOnce(t *testing.T) {
 		t.Fatal("not the Unlock Key")
 	}
 	old := v.unlockKey.PublicKey().Bytes()
-	v.unlockKey, _ = keys.NewUnlockKey() // what `keepsafe unlock-key rotate` does on disk
+	v.unlockKey, _ = keys.NewUnlockKey() // what `obsignet unlock-key rotate` does on disk
 	if got, _ := v.UnlockPublicKey(); bytes.Equal(got, old) {
 		t.Error("still the replaced key")
 	}
