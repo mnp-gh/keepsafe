@@ -21,6 +21,8 @@ if docker volume inspect obsignet-data >/dev/null 2>&1; then
 	exit 1
 fi
 [ -f .env ] || cp "$old/.env" .env
+# A deploy from before the rclone sidecar has no rc password yet.
+grep -q '^RCLONE_RC_PASS=' .env || echo "RCLONE_RC_PASS=$(openssl rand -hex 24)" >>.env
 
 echo "Stopping the old Gateway (keepsafe-data is kept)…"
 (cd "$old" && docker compose --env-file .env --env-file image.env down)
