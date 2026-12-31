@@ -75,9 +75,9 @@ func (chunk Chunk) PieceSize() int64 {
 	return (chunk.Size + int64(chunk.Scheme.Data) - 1) / int64(chunk.Scheme.Data)
 }
 
-// ErrNeedsParity means a piece of an erasure-coded Chunk is unreadable, and
-// rebuilding it from parity isn't supported yet (#359).
-var ErrNeedsParity = errors.New("content: a data piece is unreadable; rebuilding from parity isn't supported yet")
+// ErrTooFewPieces means fewer than Data pieces of an erasure-coded Chunk
+// can be read, so it can't be rebuilt.
+var ErrTooFewPieces = errors.New("content: too few pieces of the Chunk remain")
 
 // Stores are where a drive's Chunks are: Store is the drive's own Content
 // Store, which every Chunk recorded before accounts is in and new Chunks
@@ -143,12 +143,12 @@ func (stores Stores) getPieces(ctx context.Context, chunk Chunk, offset, length 
 		want := min(length-int64(len(out)), pieceSize-within)
 		place := chunk.Places[piece]
 		store, err := stores.account(place.Account)
-		if err != nil {
-			return nil, errors.Join(ErrNeedsParity, err)
+		var data []byte
+		if err == nil {
+			data, err = store.Get(ctx, place.Ref, within, want)
 		}
-		data, err := store.Get(ctx, place.Ref, within, want)
 		if err != nil {
-			return nil, errors.Join(ErrNeedsParity, err)
+			return stores.rebuild(ctx, chunk, offset, length, err)
 		}
 		out = append(out, data...)
 	}

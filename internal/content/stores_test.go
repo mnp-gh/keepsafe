@@ -113,14 +113,69 @@ func TestGetChunkFromDataPieces(t *testing.T) {
 		t.Error("read past the Chunk's end")
 	}
 
-	// A lost data piece needs parity, which #359 adds.
+}
+
+// codedChunk stores sealed as 4+2 pieces with real parity, one account each.
+func codedChunk(t *testing.T, sealed []byte) (Chunk, Stores) {
+	t.Helper()
+	chunk := Chunk{Size: int64(len(sealed)), Scheme: &Scheme{Data: 4, Parity: 2}}
+	var parity [2]bytes.Buffer
+	if err := EncodeParity(bytes.NewReader(sealed), chunk, []io.Writer{&parity[0], &parity[1]}); err != nil {
+		t.Fatal(err)
+	}
+	stores := Stores{Accounts: map[string]storage.Store{}}
+	for i := range 6 {
+		var piece []byte
+		if i < 4 {
+			piece, _ = io.ReadAll(DataPiece(bytes.NewReader(sealed), chunk, i))
+		} else {
+			piece = parity[i-4].Bytes()
+		}
+		if int64(len(piece)) != chunk.PieceSize() {
+			t.Fatalf("piece %d is %d bytes, want %d", i, len(piece), chunk.PieceSize())
+		}
+		account := string(rune('a' + i))
+		store := &storagetest.Store{}
+		stores.Accounts[account] = store
+		sum := sha256.Sum256(piece)
+		chunk.Places = append(chunk.Places, Place{Account: account, Ref: put(t, store, piece), SHA256: hex.EncodeToString(sum[:])})
+	}
+	return chunk, stores
+}
+
+// A data piece lost, or bad, is rebuilt from parity; more lost than
+// Parity, and the Chunk can't be read.
+func TestGetChunkRebuildsFromParity(t *testing.T) {
+	sealed := make([]byte, 1001)
+	rand.Read(sealed)
+	ranges := [][2]int64{{300, 10}, {0, 1001}, {240, 300}, {1000, 1}}
+	check := func(what string, stores Stores, chunk Chunk) {
+		t.Helper()
+		for _, r := range ranges {
+			if got, err := stores.GetChunk(t.Context(), chunk, r[0], r[1]); err != nil || !bytes.Equal(got, sealed[r[0]:r[0]+r[1]]) {
+				t.Errorf("%s, range %v: %d bytes, %v", what, r, len(got), err)
+			}
+		}
+	}
+
+	chunk, stores := codedChunk(t, sealed)
+	check("all there", stores, chunk)
 	delete(stores.Accounts, "b")
-	if _, err := stores.GetChunk(t.Context(), chunk, 300, 10); !errors.Is(err, ErrNeedsParity) {
-		t.Errorf("lost data piece: %v, want ErrNeedsParity", err)
+	check("one data piece lost", stores, chunk)
+	delete(stores.Accounts, "d")
+	check("two data pieces lost", stores, chunk)
+	delete(stores.Accounts, "e")
+	if _, err := stores.GetChunk(t.Context(), chunk, 300, 10); !errors.Is(err, ErrTooFewPieces) {
+		t.Errorf("three lost: %v, want ErrTooFewPieces", err)
 	}
-	if _, err := stores.GetChunk(t.Context(), chunk, 0, 10); err != nil {
-		t.Errorf("a range clear of the lost piece: %v", err)
-	}
+
+	// A piece that reads but has rotted is passed over like a lost one.
+	chunk, stores = codedChunk(t, sealed)
+	rotten := stores.Accounts["c"].(*storagetest.Store)
+	data := rotten.Data(chunk.Places[2].Ref)
+	data[5] ^= 1
+	delete(stores.Accounts, "a") // forces a rebuild, which must skip c
+	check("one lost, one rotten", stores, chunk)
 }
 
 func TestDeleteAtEachAccount(t *testing.T) {
