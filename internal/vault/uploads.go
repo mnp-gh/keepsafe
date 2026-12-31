@@ -187,7 +187,8 @@ type createdBody struct {
 // new Version based on one that is no longer the newest is saved as a
 // Conflict Copy beside the file instead. Staging's cap is checked here,
 // before any bytes are sent.
-func (vault *Vault) CreateUpload(request Request) (Created, error) {
+func (vault *Vault) CreateUpload(request Request) (_ Created, err error) {
+	defer lockedIfClosed(&err)
 	session, err := vault.open(request)
 	if err != nil {
 		return Created{}, err
@@ -301,7 +302,8 @@ func (vault *Vault) CancelUpload(request Request, uploadID string) error {
 // checked before any of it is read. A Part that breaks off or fails to open
 // partway keeps the segments that opened before it. It returns the upload's
 // new offset; the upload is committed once it has all its bytes.
-func (vault *Vault) UploadPart(request Request, uploadID string, offset int64, sealed io.Reader, sealedSize int64) (int64, error) {
+func (vault *Vault) UploadPart(request Request, uploadID string, offset int64, sealed io.Reader, sealedSize int64) (_ int64, err error) {
+	defer lockedIfClosed(&err)
 	opened, err := vault.open(request)
 	if err != nil {
 		return 0, err
@@ -316,4 +318,12 @@ func (vault *Vault) UploadPart(request Request, uploadID string, offset int64, s
 		return offset, fmt.Errorf("%w: %w", ErrBadRequest, err)
 	}
 	return offset, err
+}
+
+// lockedIfClosed reports Staging closed by a Lock while a call was under way
+// as ErrLocked, so the browser sees 423 rather than a storage error (#219).
+func lockedIfClosed(err *error) {
+	if errors.Is(*err, staging.ErrClosed) {
+		*err = ErrLocked
+	}
 }

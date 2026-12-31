@@ -710,6 +710,9 @@ func (vault *Vault) setDrive(ctx context.Context, state string, opened *drive.Dr
 func (vault *Vault) keyFor(session opened) (keys.MasterKeys, error) {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
+	if vault.key == nil {
+		return keys.MasterKeys{}, ErrLocked // Locked since the request began (#219)
+	}
 	key := vault.masterKey()
 	if !session.secure {
 		return key, nil
