@@ -275,24 +275,26 @@ func freeName(f *files.Files, parent journal.EntryID, childName string, folder b
 
 // UploadOffset is how far an upload has got, for the browser to resume from.
 // request has no body.
-func (vault *Vault) UploadOffset(request Request, uploadID string) (int64, error) {
+func (vault *Vault) UploadOffset(request Request, uploadID string) (_ int64, err error) {
 	opened, err := vault.open(request)
 	if err != nil {
 		return 0, err
 	}
 	clear(opened.secret)
+	defer vault.lockedIfGone(opened.uploads, &err)
 	return opened.uploads.Offset(uploadID, request.Email)
 }
 
 // CancelUpload deletes an unfinished upload at once, by any session of the
 // identity that started it, freeing its Staging space (#325). request has no
 // body.
-func (vault *Vault) CancelUpload(request Request, uploadID string) error {
+func (vault *Vault) CancelUpload(request Request, uploadID string) (err error) {
 	opened, err := vault.open(request)
 	if err != nil {
 		return err
 	}
 	clear(opened.secret)
+	defer vault.lockedIfGone(opened.uploads, &err)
 	return opened.uploads.Delete(uploadID, request.Email)
 }
 
@@ -313,11 +315,32 @@ func (vault *Vault) UploadPart(request Request, uploadID string, offset int64, s
 	if err != nil {
 		return 0, ErrBadRequest
 	}
+	defer vault.lockedIfGone(opened.uploads, &err)
 	offset, err = opened.uploads.Write(uploadID, request.Email, offset, part, part.Size())
 	if errors.Is(err, upload.ErrBadPart) {
 		return offset, fmt.Errorf("%w: %w", ErrBadRequest, err)
 	}
 	return offset, err
+}
+
+// lockedIfGone reports an upload missing from uploads, a table a Lock has
+// since closed, as ErrLocked: the Lock deleted it while the call was under
+// way. Lock holds mu throughout, so taking mu waits for it to finish.
+func (vault *Vault) lockedIfGone(uploads *upload.Table, err *error) {
+	if !errors.Is(*err, upload.ErrNotFound) {
+		return
+	}
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	if vault.uploads == uploads {
+		return
+	}
+	for _, each := range vault.compartments {
+		if each.uploads == uploads {
+			return
+		}
+	}
+	*err = ErrLocked
 }
 
 // lockedIfClosed reports Staging closed by a Lock while a call was under way

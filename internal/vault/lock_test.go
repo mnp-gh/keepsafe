@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"keepsafe/internal/transport"
+	"keepsafe/internal/upload"
 )
 
 // Locking while downloads and uploads are in flight lets each one finish or
@@ -100,4 +101,22 @@ func uploadOnce(b browser, name, text string) error {
 	}
 	_, err = b.v.UploadPart(Request{Session: b.id, Email: owner, Owner: true, ID: "r-part", Method: "PATCH", Path: "/uploads/" + created.Upload}, created.Upload, 0, bytes.NewReader(part), int64(len(part)))
 	return err
+}
+
+// An upload that a Lock deleted while a call was under way is ErrLocked;
+// one missing while the drive is still Unlocked stays not found.
+func TestAnUploadGoneAtLockIsLocked(t *testing.T) {
+	v, _ := unlockWithDrive(t)
+	v.mu.Lock()
+	table := v.uploads
+	v.mu.Unlock()
+	err := upload.ErrNotFound
+	if v.lockedIfGone(table, &err); !errors.Is(err, upload.ErrNotFound) {
+		t.Errorf("while Unlocked: %v", err)
+	}
+	v.Lock()
+	err = upload.ErrNotFound
+	if v.lockedIfGone(table, &err); !errors.Is(err, ErrLocked) {
+		t.Errorf("after Lock: %v, want ErrLocked", err)
+	}
 }
