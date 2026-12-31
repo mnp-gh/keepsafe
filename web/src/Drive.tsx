@@ -1006,23 +1006,28 @@ const BUILDING_STEPS: [Building["step"], string][] = [
   ["compartments", "Opening Compartments"],
 ];
 
-/** The Index rebuilding, in the listing's place (#315): its steps, and a bar that counts the Journal's records. */
+/** Shown first, and only while it happens: the one Unlock that moves the Journal (#360). */
+const MOVING_STEP: [Building["step"], string] = ["moving", "Moving the Journal"];
+
+/** The Index rebuilding, in the listing's place (#315): its steps, and a bar that counts the Journal's records, or the objects a move has copied. */
 function BuildingIndex({ building }: { building: Building }) {
-  const at = BUILDING_STEPS.findIndex(([step]) => step === building.step);
-  const counted = building.step === "journal" && building.total > 0;
+  const moving = building.step === "moving";
+  const steps = moving ? [MOVING_STEP, ...BUILDING_STEPS] : BUILDING_STEPS;
+  const at = steps.findIndex(([step]) => step === building.step);
+  const counted = (building.step === "journal" || moving) && building.total > 0;
   return (
     <section className="building" role="status" aria-label="Building the index">
       <p className="building-title">Building the index</p>
       <p className="quiet">After each Unlock the Gateway rebuilds it from the Storage Backend. Your files appear here when it's done.</p>
-      {counted ? <progress max={building.total} value={building.done} aria-label="Journal records replayed" /> : <div className="sweep" aria-hidden="true" />}
+      {counted ? <progress max={building.total} value={building.done} aria-label={moving ? "Journal objects copied" : "Journal records replayed"} /> : <div className="sweep" aria-hidden="true" />}
       <ol className="building-steps">
-        {BUILDING_STEPS.map(([step, label], i) => (
+        {steps.map(([step, label], i) => (
           <li key={step} className={i < at ? "done" : i === at ? "current" : undefined} aria-current={i === at ? "step" : undefined}>
             <span className="step-mark">{i < at && <Icon name="check" size={16} />}</span>
             {label}
             {i === at && counted && (
               <span className="number">
-                {building.done.toLocaleString()} of {building.total.toLocaleString()} records
+                {building.done.toLocaleString()} of {building.total.toLocaleString()} {moving ? "copied" : "records"}
               </span>
             )}
           </li>

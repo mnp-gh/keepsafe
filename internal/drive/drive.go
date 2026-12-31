@@ -5,11 +5,16 @@ package drive
 
 import (
 	"context"
-	"keepsafe/internal/progress"
-	"keepsafe/internal/seal"
+	"fmt"
+	"log"
+	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
+
+	"keepsafe/internal/progress"
+	"keepsafe/internal/seal"
 
 	"keepsafe/internal/content"
 	"keepsafe/internal/index"
@@ -42,22 +47,65 @@ type Drive struct {
 // Chunks they have already uploaded, though no Journal Record refers to them
 // yet.
 func Open(ctx context.Context, backend storage.Backend, key keys.MasterKeys, staged []content.Version) (*Drive, error) {
-	return OpenWithAccounts(ctx, backend, nil, key, staged)
+	journalStore, err := backend.Store(ctx, key.JournalStoreName())
+	if err != nil {
+		return nil, err
+	}
+	return OpenWithAccounts(ctx, backend, nil, journalStore, key, staged)
 }
 
 // OpenWithAccounts is Open for a drive whose Chunks may also be on Storage
 // Accounts (#359): accounts are their Content Stores, by account ID.
-func OpenWithAccounts(ctx context.Context, backend storage.Backend, accounts map[string]storage.Store, key keys.MasterKeys, staged []content.Version) (*Drive, error) {
+// journalStore is the Journal's home, as JournalHome gives it.
+func OpenWithAccounts(ctx context.Context, backend storage.Backend, accounts map[string]storage.Store, journalStore storage.Store, key keys.MasterKeys, staged []content.Version) (*Drive, error) {
 	contentStore, err := backend.Store(ctx, key.ContentStoreName())
-	if err != nil {
-		return nil, err
-	}
-	journalStore, err := backend.Store(ctx, key.JournalStoreName())
 	if err != nil {
 		return nil, err
 	}
 	built := index.New()
 	return OpenStores(ctx, content.Stores{Store: contentStore, Accounts: accounts}, journalStore, key.JournalKeys(), built, built, staged)
+}
+
+// JournalHome is where the drive's Journal is kept (#360): the Storage
+// Backend's Journal Store until it has moved to the two Journal Accounts.
+// journalAccounts are their Stores for it, by account ID, when both have
+// started. While the Journal is still on the Storage Backend and both answer,
+// it moves it there, which takes longer than a rebuild. A move that fails
+// leaves it where it was, to try again at the next Unlock.
+func JournalHome(ctx context.Context, backend storage.Backend, key keys.MasterKeys, journalAccounts map[string]storage.Store) (storage.Store, error) {
+	original, err := backend.Store(ctx, key.JournalStoreName())
+	if err != nil {
+		return nil, err
+	}
+	to, err := journal.MovedTo(ctx, original, key.JournalKeys())
+	if err != nil {
+		return nil, err
+	}
+	if to != nil {
+		if len(to) != 2 || journalAccounts[to[0]] == nil || journalAccounts[to[1]] == nil {
+			return nil, fmt.Errorf("the Journal is on the Journal Accounts %s, which haven't both started", strings.Join(to, " and "))
+		}
+		home := storage.Both(journalAccounts[to[0]], journalAccounts[to[1]])
+		if err := home.Even(ctx); err != nil {
+			log.Printf("Journal: %v", err)
+		}
+		return home, nil
+	}
+	if len(journalAccounts) != 2 {
+		return original, nil
+	}
+	ids := slices.Sorted(maps.Keys(journalAccounts))
+	home := storage.Both(journalAccounts[ids[0]], journalAccounts[ids[1]])
+	if err := home.Reachable(ctx); err != nil {
+		log.Printf("Journal: not moved to the Journal Accounts yet: %v", err)
+		return original, nil
+	}
+	if err := journal.MoveTo(ctx, original, home, key.JournalKeys(), ids, func() journal.State { return index.New() }); err != nil {
+		log.Printf("Journal: not moved to the Journal Accounts yet: %v", err)
+		return original, nil
+	}
+	log.Printf("Journal: moved to the Journal Accounts %s", strings.Join(ids, " and "))
+	return home, nil
 }
 
 // OpenStores opens a drive from its two Stores, as a Compartment does

@@ -8,6 +8,8 @@
 //     window. Record n is sealed with n and the previous record's hash in its
 //     Context, so it only opens in its place in the chain; the name only
 //     finds it.
+//   - At most one last record, sealed differently, saying the Journal has
+//     moved to the Journal Accounts (#360). Nothing follows it.
 //   - Snapshots of the whole State, "s-<n>" for the record n they cover. A
 //     rebuild starts from the newest, and everything older than the Snapshot
 //     before it is trimmed, so the drive eventually forgets purged files.
@@ -184,6 +186,9 @@ func (journal *Journal) replay(sealed []byte) error {
 	}
 	if sha256.Sum256(sealed) == journal.lastHash {
 		return nil // the same record put twice by a retried Put
+	}
+	if _, err := seal.OpenBytes(journal.key, movedContext(journal.sequence+1), sealed); err == nil {
+		return ErrMoved
 	}
 	return ErrBroken
 }
