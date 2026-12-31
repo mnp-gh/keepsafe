@@ -8,6 +8,8 @@ services:
     image: ${KEEPSAFE_IMAGE:?run ./update.sh first}
     container_name: keepsafe
     restart: unless-stopped
+    # So update.sh's `up -d keepsafe` starts the sidecar too.
+    depends_on: [rclone]
     # The Gateway drains requests for 25 s on SIGTERM, then Locks (#197).
     stop_grace_period: 30s
     # update.sh waits for healthy after a deploy, and rolls back if it isn't.
@@ -26,6 +28,8 @@ services:
     environment:
       - TELEGRAM_API_ID=${TELEGRAM_API_ID}
       - TELEGRAM_API_HASH=${TELEGRAM_API_HASH}
+      # The rclone sidecar's rc password (ADR-0017).
+      - RCLONE_RC_PASS=${RCLONE_RC_PASS:?set RCLONE_RC_PASS in .env; see docs/setup.md}
       # Below mem_limit, so the Go runtime collects before the kernel kills it.
       - GOMEMLIMIT=450MiB
     volumes:
@@ -42,6 +46,46 @@ services:
       memlock: 65536
     networks:
       - homelab-net
+      - keepsafe-rclone
+
+  # The Storage Accounts' rclone (ADR-0017, #357). It holds no config: at
+  # each Unlock the Gateway gives it the accounts over the rc API and it
+  # serves them over S3 at keepsafe-rclone:8080 under a key for that
+  # Unlocked period; at Lock it drops them. Pinned by digest, since
+  # `serve s3` is Experimental: run the rclone package's real-sidecar test
+  # before moving it.
+  rclone:
+    image: rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
+    container_name: keepsafe-rclone
+    restart: unless-stopped
+    command: ["rcd", "--rc-addr=:5572", "--config="]
+    environment:
+      - RCLONE_RC_USER=keepsafe
+      - RCLONE_RC_PASS=${RCLONE_RC_PASS:?set RCLONE_RC_PASS in .env; see docs/setup.md}
+      - RCLONE_CACHE_DIR=/tmp/rclone
+      # Out through home-lab's WARP, as Telegram is.
+      - HTTPS_PROXY=socks5://gluetun:1080
+      - HTTP_PROXY=socks5://gluetun:1080
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    user: "65534:65534"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    cpus: 0.5
+    pids_limit: 128
+    networks:
+      # homelab-net only to reach gluetun; the rc API and S3 also need the
+      # rc password or the Unlock's key.
+      - homelab-net
+      - keepsafe-rclone
 
 volumes:
   keepsafe-data:
@@ -52,3 +96,7 @@ volumes:
 networks:
   homelab-net:
     external: true
+  # The Gateway and its rclone, with no way out.
+  keepsafe-rclone:
+    name: keepsafe-rclone
+    internal: true

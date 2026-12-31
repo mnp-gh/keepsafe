@@ -213,7 +213,9 @@ The Gateway runs on the home-lab VM as its own Compose project, [`deploy/compose
 
 In `config.json`, set `"listen": "0.0.0.0:8080"` and `"storage": {"telegram": {"proxy": "gluetun:1080"}}`. In the tunnel, point the Gateway's public hostname at `http://keepsafe:8080`.
 
-Once, on the VM, with `compose.yml`, `update.sh`, `config.json` and an `.env` holding `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` in one directory:
+Beside the Gateway runs its rclone sidecar (`keepsafe-rclone`, ADR-0017), which will reach Storage Accounts such as Google Drive. It holds nothing until an Unlock, and its traffic leaves through `gluetun:1080` too. It and the Gateway share a private network, `keepsafe-rclone`, with no way out. Its rc API takes a password, `RCLONE_RC_PASS`, which Compose gives both containers.
+
+Once, on the VM, with `compose.yml`, `update.sh`, `config.json` and an `.env` holding `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` and `RCLONE_RC_PASS` (make one with `openssl rand -hex 24`) in one directory:
 
 ```sh
 ./update.sh   # verifies the newest image, pins it in image.env and starts the Gateway
@@ -225,6 +227,8 @@ docker compose --env-file .env --env-file image.env up -d
 ```
 
 Until `config.json` is in the volume, the Gateway started by `update.sh` exits and restarts; `stop` ends that.
+
+An existing install that copies in a `compose.yml` with the sidecar must first add `RCLONE_RC_PASS` to `.env`, or Compose refuses the file: `echo "RCLONE_RC_PASS=$(openssl rand -hex 24)" >> .env`.
 
 Turn on 2FA for the Storage Account before `login`, or soon after: sharing a Compartment (ADR-0010) hands channels to the Guest, which Telegram allows only once 2FA has been on for a while.
 

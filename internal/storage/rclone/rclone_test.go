@@ -1,0 +1,209 @@
+package rclone
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"keepsafe/internal/storage"
+)
+
+// fakeRC answers rc commands, recording each with its input.
+type fakeRC struct {
+	calls   []string
+	inputs  []map[string]any
+	remotes []string
+	fail    string // a command, or "config/create:<name>", that answers 500
+}
+
+func (rc *fakeRC) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if user, password, _ := r.BasicAuth(); user != "keepsafe" || password != "pw" {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	command := strings.TrimPrefix(r.URL.Path, "/")
+	var in map[string]any
+	json.NewDecoder(r.Body).Decode(&in)
+	rc.calls = append(rc.calls, command)
+	rc.inputs = append(rc.inputs, in)
+	name, _ := in["name"].(string)
+	if rc.fail == command || rc.fail == command+":"+name {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(map[string]string{"error": "it broke"})
+		return
+	}
+	switch command {
+	case "config/create":
+		rc.remotes = append(rc.remotes, name)
+	case "config/delete":
+		rc.remotes = slices.DeleteFunc(rc.remotes, func(r string) bool { return r == name })
+	case "config/listremotes":
+		json.NewEncoder(w).Encode(map[string][]string{"remotes": rc.remotes})
+		return
+	case "config/get":
+		json.NewEncoder(w).Encode(map[string]string{"type": "drive", "token": `{"access_token":"new"}`})
+		return
+	case "serve/start":
+		json.NewEncoder(w).Encode(map[string]string{"id": "s3-1", "addr": "[::]:8080"})
+		return
+	}
+	w.Write([]byte("{}"))
+}
+
+func sidecar(t *testing.T, rc *fakeRC) Sidecar {
+	server := httptest.NewServer(rc)
+	t.Cleanup(server.Close)
+	return Sidecar{RC: server.URL, S3: "rclone:8080", User: "keepsafe", Password: "pw"}
+}
+
+var accounts = []Account{
+	{ID: "gdrive", Type: "drive", Options: map[string]string{"token": "t"}},
+	{ID: "b2-free", Type: "b2", Options: map[string]string{"account": "a", "key": "k"}},
+}
+
+func TestStartThenStop(t *testing.T) {
+	rc := &fakeRC{remotes: []string{"left-over"}}
+	pool, err := sidecar(t, rc).Start(t.Context(), accounts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"serve/stopall", "config/listremotes", "config/delete", "config/create", "config/create", "config/create", "serve/start"}
+	if !slices.Equal(rc.calls, want) {
+		t.Fatalf("calls %v, want %v", rc.calls, want)
+	}
+	if got := rc.inputs[3]; got["name"] != "acct-gdrive" || got["type"] != "drive" || got["parameters"].(map[string]any)["token"] != "t" {
+		t.Errorf("account remote: %v", got)
+	}
+	if got := rc.inputs[5]["parameters"].(map[string]any)["upstreams"]; got != "gdrive=acct-gdrive: b2-free=acct-b2-free:" {
+		t.Errorf("combine upstreams %q", got)
+	}
+	serve := rc.inputs[6]
+	keys := serve["auth_key"].([]any)
+	keyID, secret, _ := strings.Cut(keys[0].(string), ",")
+	if serve["fs"] != "pool:" || serve["addr"] != ":8080" || len(keyID) != 20 || len(secret) != 40 {
+		t.Errorf("serve/start %v", serve)
+	}
+
+	options, err := pool.Options(t.Context(), "gdrive")
+	if err != nil || options["token"] != `{"access_token":"new"}` || options["type"] != "" {
+		t.Errorf("Options = %v, %v", options, err)
+	}
+	if rc.inputs[7]["name"] != "acct-gdrive" {
+		t.Errorf("config/get %v", rc.inputs[7])
+	}
+
+	if err := pool.Stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(rc.remotes) != 0 || !slices.Contains(rc.calls, "serve/stop") {
+		t.Errorf("after Stop: remotes %v, calls %v", rc.remotes, rc.calls)
+	}
+
+	// A fresh key at each Unlock.
+	again, _ := sidecar(t, &fakeRC{}).Start(t.Context(), accounts)
+	if again.client.EndpointURL() == nil || keyID == "" {
+		t.Fatal("no client")
+	}
+}
+
+func TestStartRefusesBadAccounts(t *testing.T) {
+	rc := &fakeRC{}
+	for _, bad := range [][]Account{nil, {{ID: "Drive", Type: "drive"}}, {{ID: "a", Type: "drive"}}, {{ID: "pool_1", Type: "drive"}}} {
+		if _, err := sidecar(t, rc).Start(t.Context(), bad); err == nil {
+			t.Errorf("Start(%v) succeeded", bad)
+		}
+	}
+	if len(rc.calls) != 0 {
+		t.Errorf("called the sidecar: %v", rc.calls)
+	}
+}
+
+// A Start that fails half way leaves nothing behind in the sidecar.
+func TestAFailedStartCleansUp(t *testing.T) {
+	for _, fail := range []string{"config/create:acct-b2-free", "serve/start"} {
+		rc := &fakeRC{fail: fail}
+		_, err := sidecar(t, rc).Start(t.Context(), accounts)
+		if err == nil || !strings.Contains(err.Error(), "it broke") {
+			t.Errorf("%s: err = %v", fail, err)
+		}
+		if len(rc.remotes) != 0 {
+			t.Errorf("%s: left remotes %v", fail, rc.remotes)
+		}
+	}
+}
+
+func TestAWrongPasswordFails(t *testing.T) {
+	side := sidecar(t, &fakeRC{})
+	side.Password = "wrong"
+	if _, err := side.Start(t.Context(), accounts); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// TestWithTheRealSidecar runs against a real `rclone rcd`, given as
+// KEEPSAFE_RCLONE_RC (its rc URL, user keepsafe, password pw) and
+// KEEPSAFE_RCLONE_S3 (host:port its S3 server will listen on), for
+// checking each rclone upgrade, since `serve s3` is Experimental:
+//
+//	docker run --rm -p 5572:5572 -p 8080:8080 -e RCLONE_RC_USER=keepsafe \
+//	  -e RCLONE_RC_PASS=pw <image> rcd --rc-addr=:5572 --config=""
+func TestWithTheRealSidecar(t *testing.T) {
+	rcURL, s3Addr := os.Getenv("KEEPSAFE_RCLONE_RC"), os.Getenv("KEEPSAFE_RCLONE_S3")
+	if rcURL == "" || s3Addr == "" {
+		t.Skip("KEEPSAFE_RCLONE_RC and KEEPSAFE_RCLONE_S3 not set")
+	}
+	ctx := context.Background()
+	side := Sidecar{RC: rcURL, S3: s3Addr, User: "keepsafe", Password: "pw"}
+	pool, err := side.Start(ctx, []Account{{ID: "one", Type: "memory"}, {ID: "two", Type: "memory"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Stop(ctx)
+
+	one, two := pool.Store("one", "drive-content"), pool.Store("two", "drive-content")
+	data := []byte("a sealed piece of a Chunk")
+	if _, err := one.Put(ctx, "piece-0", bytes.NewReader(data), int64(len(data))); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := one.Get(ctx, "piece-0", 2, 6); err != nil || string(got) != "sealed" {
+		t.Errorf("ranged Get = %q, %v", got, err)
+	}
+	// rclone's memory remotes share one store, so two's bucket shows one's
+	// objects here; real accounts are apart.
+	if _, err := two.Get(ctx, "never-there", 0, 1); !errors.Is(err, storage.ErrNotFound) {
+		t.Errorf("missing object's Get = %v, want ErrNotFound", err)
+	}
+	if listed, err := one.List(ctx); err != nil || len(listed) != 1 || listed[0].Size != int64(len(data)) {
+		t.Errorf("List = %v, %v", listed, err)
+	}
+	if err := one.Delete(ctx, "piece-0", "never-there"); err != nil {
+		t.Errorf("Delete = %v", err)
+	}
+	if _, err := pool.Options(ctx, "one"); err != nil {
+		t.Errorf("Options = %v", err)
+	}
+
+	// A second Start, as after a Gateway that stopped without Locking,
+	// replaces the first: its key no longer works.
+	second, err := side.Start(ctx, []Account{{ID: "one", Type: "memory"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Stop(ctx)
+	if _, err := one.List(ctx); err == nil {
+		t.Error("the first Start's key still works")
+	}
+	if err := second.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := second.Store("one", "x").List(ctx); err == nil {
+		t.Error("S3 still served after Stop")
+	}
+}
