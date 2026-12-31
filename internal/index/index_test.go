@@ -518,3 +518,19 @@ func TestRemovedAccountsSurviveASnapshot(t *testing.T) {
 		t.Errorf("removed %v", got)
 	}
 }
+
+func TestLimitsSurviveASnapshot(t *testing.T) {
+	built := New()
+	limit := func(account string, bytes int64) error {
+		return built.Apply(journal.Record{Time: time.Now(), Changes: []journal.Change{{Kind: journal.Limit, Account: account, Bytes: bytes}}})
+	}
+	if limit("a", 5<<30) != nil || limit("b", 1<<30) != nil || limit("b", 0) != nil || limit("c", -1) == nil {
+		t.Fatal("limiting a, b, b to none, then c below 0")
+	}
+	snapshot, _ := built.Snapshot()
+	restored := New()
+	restored.Restore(snapshot)
+	if got := restored.Limits(); len(got) != 1 || got["a"] != 5<<30 {
+		t.Errorf("limits %v", got)
+	}
+}

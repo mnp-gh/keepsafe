@@ -271,6 +271,9 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 				if account.Removed {
 					each["removed"] = true
 				}
+				if account.Limit > 0 {
+					each["limit"] = account.Limit // room is already cut to it (#443)
+				}
 				if status.Held != nil {
 					each["used"] = status.Held[account.ID] // what Obsignet keeps there (#439)
 				}

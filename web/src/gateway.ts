@@ -130,6 +130,8 @@ export interface Account {
   used?: number;
   /** Removed for good from More (#363), though config.json still lists it. */
   removed?: boolean;
+  /** The most Obsignet uses of it, in bytes, set from More (#443); room is already cut to it. */
+  limit?: number;
 }
 
 /** A step of rebuilding the Index; done of total counts only during "journal". */

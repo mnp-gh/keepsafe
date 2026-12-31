@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -61,10 +62,11 @@ var ErrDoesNotFit = errors.New("index: does not fit")
 type Index struct {
 	mu      sync.RWMutex
 	entries map[journal.EntryID]*Entry
-	asking  string          // the last Ask Change's, or "" for journal.AskAlways
-	scheme  *content.Scheme // the last Protect Change's, or nil for the default
-	removed []string        // Storage Accounts removed for good (#363), sorted
-	root    journal.Totals  // the drive's, the Trash left out
+	asking  string           // the last Ask Change's, or "" for journal.AskAlways
+	scheme  *content.Scheme  // the last Protect Change's, or nil for the default
+	removed []string         // Storage Accounts removed for good (#363), sorted
+	limits  map[string]int64 // the most Obsignet uses of each Storage Account with a limit, in bytes (#443)
+	root    journal.Totals   // the drive's, the Trash left out
 }
 
 // withSettings is the Snapshot format. Before Totals (ADR-0012) a Snapshot
@@ -76,6 +78,7 @@ type withSettings struct {
 	Root    *journal.Totals            `json:"root,omitempty"`
 	Scheme  *content.Scheme            `json:"scheme,omitempty"`
 	Removed []string                   `json:"removed,omitempty"`
+	Limits  map[string]int64           `json:"limits,omitempty"`
 }
 
 func New() *Index { return &Index{entries: map[journal.EntryID]*Entry{}} }
@@ -100,7 +103,7 @@ func (index *Index) Restore(snapshot []byte) error {
 	}
 	index.mu.Lock()
 	defer index.mu.Unlock()
-	index.entries, index.asking, index.scheme, index.removed = restored.Entries, restored.Asking, restored.Scheme, restored.Removed
+	index.entries, index.asking, index.scheme, index.removed, index.limits = restored.Entries, restored.Asking, restored.Scheme, restored.Removed, restored.Limits
 	if restored.Root != nil {
 		index.root = *restored.Root
 	} else {
@@ -127,7 +130,7 @@ func (index *Index) Snapshot() ([]byte, error) {
 	index.mu.RLock()
 	defer index.mu.RUnlock()
 	root := index.root
-	return json.Marshal(withSettings{Entries: index.entries, Asking: index.asking, Root: &root, Scheme: index.scheme, Removed: index.removed}) // map keys are sorted, so equal Indexes give equal bytes
+	return json.Marshal(withSettings{Entries: index.entries, Asking: index.asking, Root: &root, Scheme: index.scheme, Removed: index.removed, Limits: index.limits}) // map keys are sorted, so equal Indexes give equal bytes
 }
 
 // Totals returns a folder's Totals, or the drive's for "".
@@ -191,6 +194,14 @@ func (index *Index) Scheme() *content.Scheme {
 	index.mu.RLock()
 	defer index.mu.RUnlock()
 	return index.scheme
+}
+
+// Limits are the most Obsignet uses of each Storage Account with a limit,
+// in bytes (#443).
+func (index *Index) Limits() map[string]int64 {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	return maps.Clone(index.limits)
 }
 
 // Removed are the Storage Accounts removed for good (#363), sorted.
@@ -271,6 +282,24 @@ func (index *Index) applyEntries(change journal.Change, at time.Time, changed ma
 		}
 		scheme := *change.Scheme
 		index.scheme = &scheme
+		return nil
+	}
+	if change.Kind == journal.Limit {
+		if change.Account == "" || change.Bytes < 0 {
+			return errors.New("no account, or a limit below 0")
+		}
+		limits := maps.Clone(index.limits)
+		if limits == nil {
+			limits = map[string]int64{}
+		}
+		limits[change.Account] = change.Bytes
+		if change.Bytes == 0 {
+			delete(limits, change.Account)
+		}
+		if len(limits) == 0 {
+			limits = nil
+		}
+		index.limits = limits
 		return nil
 	}
 	if change.Kind == journal.RemoveAccount {

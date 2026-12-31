@@ -417,3 +417,43 @@ func TestMovingSaysWhatIsLeft(t *testing.T) {
 		t.Errorf("moving %+v", left)
 	}
 }
+
+// A limit set from More is kept in the drive's Journal and cuts the
+// account's room to what it leaves; 0 takes it off (#443).
+func TestLimitingAnAccount(t *testing.T) {
+	v := newVault(t)
+	withTwoAccounts(t, v)()
+	b := v.browser(t)
+	limit := func(account string, bytes int64) error {
+		return b.call(t, "PUT", "/accounts/"+account+"/limit", map[string]int64{"bytes": bytes}, func(r Request) ([]byte, error) { return v.SetLimit(t.Context(), r, account) }, nil)
+	}
+	if err := limit("nowhere", 1<<30); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an unknown account: %v", err)
+	}
+	if err := limit("ja", -1); !errors.Is(err, ErrBadRequest) {
+		t.Errorf("below 0: %v", err)
+	}
+	if err := limit("ja", 1<<30); err != nil {
+		t.Fatal(err)
+	}
+	v.mu.Lock()
+	states, limits := v.accounts.States(), v.files.Limits()
+	v.accounts.SetUsed(map[string]int64{"ja": 1 << 30})
+	rooms := v.accounts.Rooms()
+	v.mu.Unlock()
+	if states[0].Limit != 1<<30 || states[0].Room != 1<<30 || limits["ja"] != 1<<30 {
+		t.Errorf("states %+v, limits %v", states, limits)
+	}
+	if len(rooms) != 1 || rooms[0].ID != "jb" {
+		t.Errorf("ja at its limit still takes pieces: %+v", rooms)
+	}
+	if err := limit("ja", 0); err != nil {
+		t.Fatal(err)
+	}
+	v.mu.Lock()
+	rooms, limits = v.accounts.Rooms(), v.files.Limits()
+	v.mu.Unlock()
+	if len(rooms) != 2 || len(limits) != 0 {
+		t.Errorf("no limit: rooms %+v, limits %v", rooms, limits)
+	}
+}

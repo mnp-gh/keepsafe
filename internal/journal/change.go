@@ -31,6 +31,7 @@ const (
 	Keep          Kind = "keep"           // a folder's own choice for new files in it and below: Keep says which (#362)
 	Replace       Kind = "replace"        // a Chunk kept anew by the repair pass: every Version with it takes Chunk's Scheme and Places (#362)
 	RemoveAccount Kind = "remove-account" // the Storage Account Account is gone for good, though config.json may still list it (#363)
+	Limit         Kind = "limit"          // Obsignet uses at most Bytes of the Storage Account Account, 0 for no limit (#443)
 
 	// Only in a Compartment's Journal (ADR-0010):
 	Guest  Kind = "guest"  // lets Email into the Compartment
@@ -71,7 +72,8 @@ type Change struct {
 	Scheme    *content.Scheme  `json:"scheme,omitempty"`     // Protect
 	Keep      string           `json:"keep,omitempty"`       // Keep: KeepOneCopy, KeepCoded, or empty to follow its folder
 	Chunk     *content.Chunk   `json:"chunk,omitempty"`      // Replace
-	Account   string           `json:"account,omitempty"`    // RemoveAccount
+	Account   string           `json:"account,omitempty"`    // RemoveAccount, Limit
+	Bytes     int64            `json:"bytes,omitempty"`      // Limit
 	Email     string           `json:"email,omitempty"`      // Guest, Handed
 	Store     string           `json:"store,omitempty"`      // Handed: the Store's ID
 	To        string           `json:"to,omitempty"`         // Handed
