@@ -94,7 +94,27 @@ func (timedStore) wrap(store Store, err error) (Store, error) {
 	if store == nil {
 		return nil, err
 	}
+	if hashing, ok := store.(Hashing); ok { // so the Mirror still sees it (#228)
+		return timedHashing{timedStore{store}, hashing}, err
+	}
 	return timedStore{store}, err
+}
+
+type timedHashing struct {
+	timedStore
+	hashing Hashing
+}
+
+func (store timedHashing) PutHashed(ctx context.Context, name string, data io.Reader, size int64, sha256 string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, ObjectTimeout(size))
+	defer cancel()
+	return store.hashing.PutHashed(ctx, name, data, size, sha256)
+}
+
+func (store timedHashing) Hash(ctx context.Context, ref string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	return store.hashing.Hash(ctx, ref)
 }
 
 func (store timedStore) Put(ctx context.Context, name string, data io.Reader, size int64) (string, error) {

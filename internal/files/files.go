@@ -415,18 +415,19 @@ func (files *Files) upload(ctx context.Context, version staging.Version, number 
 	if err != nil {
 		return files.unlessDiscarded(version.ID, err)
 	}
-	ref, err := files.drive.Content.Put(ctx, chunk.ID, data, chunk.Size)
+	stored := chunk
+	err = content.PutChunk(ctx, files.drive.Content, &stored, data)
 	done()
 	if err != nil {
 		return err
 	}
 	if number < 0 {
-		err = files.staging.UploadedThumbnail(version.ID, ref)
+		err = files.staging.UploadedThumbnail(version.ID, stored)
 	} else {
-		err = files.staging.Uploaded(version.ID, number, ref)
+		err = files.staging.Uploaded(version.ID, number, stored)
 	}
 	if err != nil {
-		_ = files.drive.Content.Delete(ctx, ref) // if this fails too, Cleanup deletes it later
+		_ = files.drive.Content.Delete(ctx, stored.Ref) // if this fails too, Cleanup deletes it later
 		return files.unlessDiscarded(version.ID, err)
 	}
 	return nil
@@ -868,6 +869,6 @@ func (files *Files) SetAsking(ctx context.Context, asking string) error {
 
 // unstored is chunk as a copy starts with it: nowhere yet.
 func unstored(chunk content.Chunk) content.Chunk {
-	chunk.Ref, chunk.Scheme, chunk.Places = "", nil, nil
+	chunk.Ref, chunk.Scheme, chunk.Places, chunk.SHA256 = "", nil, nil, ""
 	return chunk
 }

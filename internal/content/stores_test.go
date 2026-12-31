@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"slices"
 	"testing"
 	"time"
 
+	"keepsafe/internal/keys"
 	"keepsafe/internal/storage"
 	"keepsafe/internal/storage/storagetest"
 )
@@ -23,7 +27,7 @@ func TestAWholeChunkEncodesAsBefore(t *testing.T) {
 	}
 	var placed Chunk
 	json.Unmarshal([]byte(`{"id":"c","ref":"","size":10,"scheme":{"data":4,"parity":2},"places":[{"account":"gd","ref":"x"}]}`), &placed)
-	if !placed.Placed() || placed.Scheme.Data != 4 || placed.Places[0] != (Place{"gd", "x"}) {
+	if !placed.Placed() || placed.Scheme.Data != 4 || placed.Places[0] != (Place{Account: "gd", Ref: "x"}) {
 		t.Errorf("decoded %+v", placed)
 	}
 }
@@ -36,7 +40,7 @@ func TestStoredAndLocations(t *testing.T) {
 	}{
 		{Chunk{}, false, nil},
 		{Chunk{Ref: "7"}, true, []Place{{Ref: "7"}}},
-		{Chunk{Scheme: &Scheme{Copies: 2}, Places: []Place{{"a", "1"}, {"b", "2"}}}, true, []Place{{"a", "1"}, {"b", "2"}}},
+		{Chunk{Scheme: &Scheme{Copies: 2}, Places: []Place{{Account: "a", Ref: "1"}, {Account: "b", Ref: "2"}}}, true, []Place{{Account: "a", Ref: "1"}, {Account: "b", Ref: "2"}}},
 	} {
 		if tc.chunk.Stored() != tc.stored || !slices.Equal(tc.chunk.Locations(), tc.places) {
 			t.Errorf("%+v: Stored %v, Locations %v", tc.chunk, tc.chunk.Stored(), tc.chunk.Locations())
@@ -64,7 +68,7 @@ func TestGetChunkFromCopies(t *testing.T) {
 	}
 
 	// The first copy is gone; the second answers.
-	copies := Chunk{Size: int64(len(data)), Scheme: &Scheme{Copies: 2}, Places: []Place{{"a", "999"}, {"b", put(t, b, data)}}}
+	copies := Chunk{Size: int64(len(data)), Scheme: &Scheme{Copies: 2}, Places: []Place{{Account: "a", Ref: "999"}, {Account: "b", Ref: put(t, b, data)}}}
 	if got, err := stores.GetChunk(t.Context(), copies, 0, copies.Size); err != nil || !bytes.Equal(got, data) {
 		t.Errorf("copies: %q, %v", got, err)
 	}
@@ -97,7 +101,7 @@ func TestGetChunkFromDataPieces(t *testing.T) {
 		if i < 4 {
 			copy(piece, sealed[min(int64(i)*pieceSize, chunk.Size):min(int64(i+1)*pieceSize, chunk.Size)])
 		}
-		chunk.Places = append(chunk.Places, Place{account, put(t, store, piece)})
+		chunk.Places = append(chunk.Places, Place{Account: account, Ref: put(t, store, piece)})
 	}
 	for _, r := range [][2]int64{{0, 1}, {250, 2}, {100, 700}, {1000, 1}, {0, 1001}} {
 		got, err := stores.GetChunk(t.Context(), chunk, r[0], r[1])
@@ -123,13 +127,13 @@ func TestDeleteAtEachAccount(t *testing.T) {
 	home, a := &storagetest.Store{}, &storagetest.Store{}
 	stores := Stores{Store: home, Accounts: map[string]storage.Store{"a": a}}
 	h, a1, a2 := put(t, home, []byte("h")), put(t, a, []byte("1")), put(t, a, []byte("2"))
-	if err := stores.DeleteAt(t.Context(), Place{Ref: h}, Place{"a", a1}); err != nil {
+	if err := stores.DeleteAt(t.Context(), Place{Ref: h}, Place{Account: "a", Ref: a1}); err != nil {
 		t.Fatal(err)
 	}
 	if home.Data(h) != nil || a.Data(a1) != nil || a.Data(a2) == nil {
 		t.Error("deleted the wrong objects")
 	}
-	if err := stores.DeleteAt(t.Context(), Place{"gone", "1"}); err == nil {
+	if err := stores.DeleteAt(t.Context(), Place{Account: "gone", Ref: "1"}); err == nil {
 		t.Error("deleted from an account that isn't there")
 	}
 }
@@ -142,8 +146,8 @@ func TestCleanupAcrossAccounts(t *testing.T) {
 	home, a, b := &storagetest.Store{Now: func() time.Time { return old }}, &storagetest.Store{Now: func() time.Time { return old }}, &storagetest.Store{Now: func() time.Time { return old }}
 	stores := Stores{Store: home, Accounts: map[string]storage.Store{"a": a, "b": b}}
 	orphanA := put(t, a, []byte("orphan"))
-	copies := Chunk{Scheme: &Scheme{Copies: 2}, Places: []Place{{"a", put(t, a, []byte("c"))}, {"b", "lost"}}}
-	pieces := Chunk{Scheme: &Scheme{Data: 1, Parity: 1}, Places: []Place{{"a", "lost"}, {"b", "lost too"}}}
+	copies := Chunk{Scheme: &Scheme{Copies: 2}, Places: []Place{{Account: "a", Ref: put(t, a, []byte("c"))}, {Account: "b", Ref: "lost"}}}
+	pieces := Chunk{Scheme: &Scheme{Data: 1, Parity: 1}, Places: []Place{{Account: "a", Ref: "lost"}, {Account: "b", Ref: "lost too"}}}
 	whole := Chunk{Ref: put(t, home, []byte("w"))}
 
 	healthy := Version{ID: "healthy", Chunks: []Chunk{copies, whole}}
@@ -157,5 +161,63 @@ func TestCleanupAcrossAccounts(t *testing.T) {
 	}
 	if a.Data(orphanA) != nil || a.Data(copies.Places[0].Ref) == nil || home.Data(whole.Ref) == nil {
 		t.Error("Cleanup deleted the wrong objects")
+	}
+}
+
+// Every object stored records its SHA-256 (#228), and a whole copy that
+// doesn't match is passed over for the next.
+func TestStoredObjectsRecordTheirHash(t *testing.T) {
+	store := &storagetest.Store{}
+	roots := keys.NewMasterKeys()
+	version, err := Store(t.Context(), store, roots, bytes.NewReader([]byte("some plaintext")), 14)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := version.Chunks[0]
+	sum := sha256.Sum256(store.Data(chunk.Ref))
+	if chunk.SHA256 != hex.EncodeToString(sum[:]) {
+		t.Errorf("SHA256 %q, want the stored bytes' %x", chunk.SHA256, sum)
+	}
+	encoded, _ := json.Marshal(Chunk{ID: "c", Ref: "7", Size: 1, SHA256: "ab"})
+	if string(encoded) != `{"id":"c","ref":"7","size":1,"sha256":"ab"}` {
+		t.Errorf("encoded %s", encoded)
+	}
+
+	// A store that reads less than the whole object can't vouch for it.
+	short := Chunk{ID: "s", Size: 10}
+	if err := PutChunk(t.Context(), shortReader{store}, &short, bytes.NewReader(make([]byte, 10))); err != nil || short.SHA256 != "" {
+		t.Errorf("short read: SHA256 %q, %v", short.SHA256, err)
+	}
+}
+
+type shortReader struct{ *storagetest.Store }
+
+func (store shortReader) Put(ctx context.Context, name string, data io.Reader, size int64) (string, error) {
+	return store.Store.Put(ctx, name, io.LimitReader(data, size/2), size/2)
+}
+
+func TestABadCopyIsPassedOver(t *testing.T) {
+	a, b := &storagetest.Store{}, &storagetest.Store{}
+	stores := Stores{Accounts: map[string]storage.Store{"a": a, "b": b}}
+	data := []byte("the sealed chunk")
+	sum := sha256.Sum256(data)
+	good := hex.EncodeToString(sum[:])
+	copies := Chunk{Size: int64(len(data)), Scheme: &Scheme{Copies: 2}, Places: []Place{
+		{Account: "a", Ref: put(t, a, []byte("the sealed chunX")), SHA256: good}, // rotted, same size
+		{Account: "b", Ref: put(t, b, data), SHA256: good},
+	}}
+	if got, err := stores.GetChunk(t.Context(), copies, 0, copies.Size); err != nil || !bytes.Equal(got, data) {
+		t.Errorf("GetChunk = %q, %v", got, err)
+	}
+	copies.Places = copies.Places[:1]
+	if _, err := stores.GetChunk(t.Context(), copies, 0, copies.Size); !errors.Is(err, ErrHashMismatch) {
+		t.Errorf("only the bad copy: %v", err)
+	}
+	if got, err := stores.GetChunk(t.Context(), copies, 0, 4); err != nil || string(got) != "the " {
+		t.Errorf("a range can't be checked, so it's read: %q, %v", got, err)
+	}
+	// Locations give where, without hashes, to key against a listing.
+	if got := copies.Locations(); got[0].SHA256 != "" || got[0].Account != "a" {
+		t.Errorf("Locations %+v", got)
 	}
 }

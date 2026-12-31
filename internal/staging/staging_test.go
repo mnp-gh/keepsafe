@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"keepsafe/internal/content"
 	"keepsafe/internal/keys"
 	"keepsafe/internal/seal"
 )
@@ -40,14 +41,14 @@ func TestStagedVersionsSurviveARestart(t *testing.T) {
 	dir, key := t.TempDir(), keys.NewMasterKeys()
 	staging := open(t, dir, key)
 	staged := stage(t, staging, key, Version{Entry: "f", New: true, Parent: "p", Name: "a.txt"}, []byte("hello"))
-	if err := staging.Uploaded(staged.ID, 0, "ref"); err != nil {
+	if err := staging.Uploaded(staged.ID, 0, content.Chunk{Ref: "ref", SHA256: "ab"}); err != nil {
 		t.Fatal(err)
 	}
 	staging.Close()
 
 	reopened := open(t, dir, key)
 	versions := reopened.Versions()
-	if len(versions) != 1 || versions[0].Name != "a.txt" || versions[0].Chunks[0].Ref != "ref" || versions[0].ID != staged.ID || versions[0].Staged.IsZero() {
+	if len(versions) != 1 || versions[0].Name != "a.txt" || versions[0].Chunks[0].Ref != "ref" || versions[0].Chunks[0].SHA256 != "ab" || versions[0].ID != staged.ID || versions[0].Staged.IsZero() {
 		t.Fatalf("after restart: %+v", versions)
 	}
 	select {

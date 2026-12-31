@@ -76,6 +76,15 @@ type Object struct {
 	Created time.Time
 }
 
+// Hashing is a Store that keeps each object's SHA-256, in hex, beside it:
+// given at Put and read back without downloading the object (#228).
+type Hashing interface {
+	PutHashed(ctx context.Context, name string, data io.Reader, size int64, sha256 string) (ref string, err error)
+	// Hash is the SHA-256 the object was put with, or "" for one put
+	// without. A missing object gives ErrNotFound.
+	Hash(ctx context.Context, ref string) (string, error)
+}
+
 // Store is one of the drive's two named sets of objects, the Content Store
 // and the Journal Store (ADR-0007). Each object holds one sealed object.
 type Store interface {

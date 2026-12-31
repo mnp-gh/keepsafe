@@ -78,6 +78,20 @@ func TestLoginThenStore(t *testing.T) {
 	if list, err := content.List(ctx); err != nil || len(list) != 1 || list[0].Name != "chunk-1" || list[0].Ref != ref || list[0].Size != 10 {
 		t.Errorf("List keeps to its Store: %+v, %v", list, err)
 	}
+	hashing := content.(storage.Hashing)
+	if sum, err := hashing.Hash(ctx, ref); err != nil || sum != "" {
+		t.Errorf("Hash of an object put without one: %q, %v", sum, err)
+	}
+	if _, err := hashing.PutHashed(ctx, "chunk-2", strings.NewReader("abc"), 3, "c0ffee"); err != nil {
+		t.Fatal(err)
+	}
+	if sum, err := hashing.Hash(ctx, "chunk-2"); err != nil || sum != "c0ffee" {
+		t.Errorf("Hash = %q, %v", sum, err)
+	}
+	if _, err := hashing.Hash(ctx, "missing"); !errors.Is(err, storage.ErrNotFound) {
+		t.Errorf("Hash missing: %v", err)
+	}
+	content.Delete(ctx, "chunk-2")
 	if err := content.Delete(ctx, ref, "already-gone"); err != nil {
 		t.Fatal(err)
 	}
@@ -96,6 +110,7 @@ type fakeBucket struct {
 	name    string
 	mu      sync.Mutex
 	objects map[string][]byte
+	hashes  map[string]string // x-amz-meta-sha256
 }
 
 func (bucket *fakeBucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -133,7 +148,23 @@ func (bucket *fakeBucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			body = unchunk(body)
 		}
 		bucket.objects[key] = body
+		if bucket.hashes == nil {
+			bucket.hashes = map[string]string{}
+		}
+		bucket.hashes[key] = r.Header.Get("X-Amz-Meta-Sha256")
 		w.Header().Set("ETag", `"x"`)
+	case r.Method == http.MethodHead:
+		data, ok := bucket.objects[key]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if sum := bucket.hashes[key]; sum != "" {
+			w.Header().Set("X-Amz-Meta-Sha256", sum)
+		}
+		w.Header().Set("Content-Length", fmt.Sprint(len(data)))
+		w.Header().Set("ETag", `"x"`)
+		w.Header().Set("Last-Modified", "Tue, 15 Dec 2026 00:00:00 GMT")
 	case r.Method == http.MethodGet:
 		data, ok := bucket.objects[key]
 		if !ok {

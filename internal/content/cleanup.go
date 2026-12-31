@@ -23,7 +23,7 @@ func Cleanup(ctx context.Context, store Stores, versions []Version, now time.Tim
 	stored := map[Place]bool{}
 	for _, each := range listed {
 		for _, object := range each.Objects {
-			stored[Place{each.Account, object.Ref}] = true
+			stored[Place{Account: each.Account, Ref: object.Ref}] = true
 		}
 	}
 
@@ -49,7 +49,7 @@ func Cleanup(ctx context.Context, store Stores, versions []Version, now time.Tim
 	var orphans []Place
 	for _, each := range listed {
 		for _, object := range each.Objects {
-			if place := (Place{each.Account, object.Ref}); !referenced[place] && now.Sub(object.Created) > OrphanAge {
+			if place := (Place{Account: each.Account, Ref: object.Ref}); !referenced[place] && now.Sub(object.Created) > OrphanAge {
 				orphans = append(orphans, place)
 			}
 		}
