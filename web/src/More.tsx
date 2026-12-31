@@ -163,6 +163,15 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, addG
               </dd>
             </div>
           )}
+          {accounts.some((account) => account.used !== undefined) && (
+            <div className="facts-row">
+              <dt>Stored</dt>
+              <dd>
+                <span className="figure">{size(live.reduce((total, account) => total + (account.used ?? 0), 0))}</span>
+                <span className="quiet"> · on {live.length === 1 ? "1 account" : `${live.length} accounts`}</span>
+              </dd>
+            </div>
+          )}
           <dt>Protected room</dt>
           <dd>
             {protectedRoom > 0 ? (
@@ -185,7 +194,10 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, addG
                     {account.left !== undefined && <span className="quiet"> · {account.left === 0 ? "empty" : `${size(account.left)} left`}</span>}
                   </>
                 ) : account.state === "ok" ? (
-                  <span className="figure">{size(account.room)} free</span>
+                  <>
+                    {account.used !== undefined && <span className="figure">{size(account.used)} used · </span>}
+                    <span className="figure">{size(account.room)} free</span>
+                  </>
                 ) : account.state === "starting" ? <span className="quiet">Starting…</span> : <span className="error">{withCode(account.state.replace(/^error: /, ""))}</span>}
                 {account.journal && <span className="quiet"> · Journal</span>}
               </dd>
@@ -308,6 +320,7 @@ function withCode(text: string) {
 /** A size in GB, 2^30 bytes each, or MB below one GB. */
 function size(bytes: number): string {
   if (bytes >= 2 ** 30) return `${(bytes / 2 ** 30).toLocaleString(undefined, { maximumFractionDigits: 1 })} GB`;
+  if (bytes > 0 && bytes < 2 ** 20) return "under 1 MB";
   return `${Math.floor(bytes / 2 ** 20).toLocaleString()} MB`;
 }
 
