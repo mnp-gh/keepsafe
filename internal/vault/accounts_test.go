@@ -233,6 +233,47 @@ func TestSettingTheScheme(t *testing.T) {
 	}
 }
 
+// The Owner limits a Compartment to some accounts (#424); the drive can't
+// be, and an unknown account is refused.
+func TestChoosingACompartmentsAccounts(t *testing.T) {
+	v := newVault(t)
+	withTwoAccounts(t, v)()
+	o := v.browser(t)
+	id := shareWith(t, v, "Album", "guest@example.com")
+	c := v.browser(t)
+	c.in = id
+	settings := func(b browser) settingsBody {
+		t.Helper()
+		var got settingsBody
+		if err := b.call(t, "POST", "/settings", nil, func(r Request) ([]byte, error) { return v.Settings(r) }, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	set := func(b browser, accounts []string) error {
+		return b.call(t, "PUT", "/settings", map[string]any{"accounts": accounts}, func(r Request) ([]byte, error) { return v.SetSettings(t.Context(), r) }, nil)
+	}
+	if got := settings(c); got.Accounts == nil || len(*got.Accounts) != 0 || settings(o).Accounts != nil {
+		t.Fatalf("every account at first: Compartment %v, drive %v", got.Accounts, settings(o).Accounts)
+	}
+	if err := set(o, []string{"ja"}); !errors.Is(err, ErrRefused) {
+		t.Errorf("the drive limited = %v", err)
+	}
+	if err := set(c, []string{"nowhere"}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an unknown account = %v", err)
+	}
+	if err := set(c, []string{"jb"}); err != nil {
+		t.Fatal(err)
+	}
+	got := settings(c)
+	if got.Accounts == nil || !slices.Equal(*got.Accounts, []string{"jb"}) {
+		t.Errorf("after: %+v", got)
+	}
+	if err := set(c, []string{}); err != nil || len(*settings(c).Accounts) != 0 {
+		t.Errorf("every account again: %v", err)
+	}
+}
+
 // The Owner keeps one copy of new files in a folder (#362), shown in the
 // listing; a Guest may not.
 func TestFoldersKeepOneCopy(t *testing.T) {

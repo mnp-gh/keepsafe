@@ -2,7 +2,7 @@
 // the sheets that share, hand over and Shred one.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
-import { GatewayError, asking, compartments, keeper, protection, sameScheme, schemeName, setAsking, setScheme, spaceUse, status, survives, type Compartment, type Session } from "./gateway";
+import { GatewayError, asking, compartments, keeper, protection, sameScheme, schemeName, setAccounts, setAsking, setScheme, spaceUse, status, survives, type Compartment, type Session } from "./gateway";
 import { MakePhraseC, OpenSecure } from "./Secure";
 import { Icon, Sheet, explain, formatSize, useNotice, type IconName } from "./ui";
 
@@ -220,6 +220,68 @@ export function ProtectionSheet({ session, spaceKey, title, onClose }: { session
   );
 }
 
+/** Which accounts a Compartment keeps its files on, as a two-line sheet item, where it can choose (#424). */
+function AccountsItem({ session, spaceKey, onOpen }: { session: Session; spaceKey: string; onOpen: () => void }) {
+  const { data } = useProtection(session, spaceKey);
+  if (!data?.accounts) return null;
+  return (
+    <button className="sheet-item two-line" onClick={onOpen}>
+      Accounts
+      <span className="sheet-reason">{data.accounts.length === 0 ? "Every Storage Account" : data.accounts.join(", ")}</span>
+    </button>
+  );
+}
+
+/** Choosing the only accounts a Compartment keeps its files on (#424): every one checked means every one, added later too. */
+function AccountsSheet({ session, spaceKey, title, onClose }: { session: Session; spaceKey: string; title: string; onClose: () => void }) {
+  const { data } = useProtection(session, spaceKey);
+  const gateway = useQuery({ queryKey: ["status"], queryFn: status });
+  const client = useQueryClient();
+  const notice = useNotice();
+  const all = (gateway.data?.accounts ?? []).filter((account) => account.id !== "" && !account.removed).map((account) => account.id);
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const chosen = picked ?? (data?.accounts?.length ? data.accounts : all);
+  const [busy, setBusy] = useState(false);
+  const flip = (id: string) => setPicked(chosen.includes(id) ? chosen.filter((each) => each !== id) : [...chosen, id]);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await setAccounts(session, all.every((id) => chosen.includes(id)) ? [] : chosen);
+      await client.invalidateQueries({ queryKey: ["protection", spaceKey] });
+      client.invalidateQueries({ queryKey: ["status"] });
+      notice({ text: "Accounts saved. Files elsewhere move in the background." });
+      onClose();
+    } catch (err) {
+      notice({ text: explain(err) });
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet title={title} onClose={onClose}>
+      <p className="sheet-body quiet">New files go only to the accounts checked; files already elsewhere move onto them in the background. Telegram keeps one piece of each, as for every file.</p>
+      <div className="sheet-list" role="group" aria-label="Accounts">
+        {all.map((id) => {
+          const on = chosen.includes(id);
+          return (
+            <button key={id} className="sheet-item" role="checkbox" aria-checked={on} disabled={busy} onClick={() => flip(id)}>
+              <span className="sheet-text">{id}</span>
+              {on && <Icon name="check" size={20} />}
+            </button>
+          );
+        })}
+      </div>
+      <div className="sheet-actions">
+        <button className="button" onClick={onClose}>
+          Cancel
+        </button>
+        <button className="button primary" disabled={busy || chosen.length === 0} aria-busy={busy} onClick={save}>
+          {busy ? "Saving…" : chosen.length === 0 ? "Check at least one" : "Save"}
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
 /** A sheet item the viewer may not use: shown, dimmed, with the reason. */
 export function Barred({ label, reason, danger, icon }: { label: string; reason: string; danger?: boolean; icon?: IconName }) {
   return (
@@ -234,7 +296,7 @@ export function Barred({ label, reason, danger, icon }: { label: string; reason:
 }
 
 function CompartmentActions({ session, compartment }: { session: Session; compartment: Compartment }) {
-  const [sheet, setSheet] = useState<"menu" | "guests" | "keeper" | "shred" | "details" | "rename" | "protection" | null>(null);
+  const [sheet, setSheet] = useState<"menu" | "guests" | "keeper" | "shred" | "details" | "rename" | "protection" | "accounts" | null>(null);
   const close = () => setSheet(null);
   const owner = session.role === "owner";
   const kept = keeper(compartment);
@@ -257,6 +319,7 @@ function CompartmentActions({ session, compartment }: { session: Session; compar
             )}
             {owner && <AskingToggle session={session.in(compartment.id)} spaceKey={compartment.id} />}
             {owner && <ProtectionItem session={session.in(compartment.id)} spaceKey={compartment.id} onOpen={() => setSheet("protection")} />}
+            {owner && <AccountsItem session={session.in(compartment.id)} spaceKey={compartment.id} onOpen={() => setSheet("accounts")} />}
             {owner && compartment.stores && (
               <button className="sheet-item" onClick={() => setSheet("details")}>
                 More details
@@ -284,6 +347,7 @@ function CompartmentActions({ session, compartment }: { session: Session; compar
       {sheet === "guests" && <GuestsSheet session={session} compartment={compartment} onClose={close} />}
       {sheet === "keeper" && <KeeperSheet session={session} compartment={compartment} onClose={close} />}
       {sheet === "protection" && <ProtectionSheet session={session.in(compartment.id)} spaceKey={compartment.id} title={`Protection for ${compartment.name}`} onClose={close} />}
+      {sheet === "accounts" && <AccountsSheet session={session.in(compartment.id)} spaceKey={compartment.id} title={`Accounts for ${compartment.name}`} onClose={close} />}
       {sheet === "shred" && <ShredSheet session={session} compartment={compartment} onClose={close} />}
       {sheet === "details" && <DetailsSheet compartment={compartment} onClose={close} />}
       {sheet === "rename" && <RenameSheet session={session} compartment={compartment} onClose={close} />}
