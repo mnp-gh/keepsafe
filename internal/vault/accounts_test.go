@@ -16,6 +16,7 @@ import (
 	"obsignet/internal/accounts"
 	"obsignet/internal/config"
 	"obsignet/internal/content"
+	"obsignet/internal/files"
 	"obsignet/internal/keys"
 	"obsignet/internal/placement"
 	"obsignet/internal/storage"
@@ -394,5 +395,25 @@ func TestTelegramIsListed(t *testing.T) {
 	states := v.Status().Accounts
 	if len(states) != 3 || states[0].ID != placement.Overflow || states[0].Room != placement.Unlimited || states[0].State != "ok" {
 		t.Errorf("accounts %+v", states)
+	}
+}
+
+// More's Moving block says what is still to move onto the accounts, and
+// goes once everything is there (#445).
+func TestMovingSaysWhatIsLeft(t *testing.T) {
+	v := newVault(t)
+	withTwoAccounts(t, v)()
+	v.mu.Lock()
+	on := slices.Clone(v.journalOn)
+	gone := v.moving()
+	v.journalOn = nil
+	v.repaired = map[string]files.Report{"": {Versions: 3, Old: 1}, "c": {Versions: 2}}
+	left := v.moving()
+	v.mu.Unlock()
+	if len(on) != 2 || gone != nil {
+		t.Errorf("all moved: Journal on %v, moving %+v", on, gone)
+	}
+	if left == nil || left.JournalOn != nil || left.FilesMoved != 4 || left.Files != 5 {
+		t.Errorf("moving %+v", left)
 	}
 }

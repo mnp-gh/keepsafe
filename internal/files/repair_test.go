@@ -95,8 +95,8 @@ func TestRepairSpreadsDoubledPieces(t *testing.T) {
 }
 
 // A Chunk put on Telegram for want of room is coded onto the accounts once
-// they have room, and its Telegram object deleted; one from before accounts
-// stays.
+// they have room, and its Telegram object deleted; so is one from before
+// accounts (#445).
 func TestRepairRecodesOverflow(t *testing.T) {
 	f := newFiles(t)
 	old := f.newFile(t, "", "old.bin", randomText(2<<20))
@@ -120,11 +120,11 @@ func TestRepairRecodesOverflow(t *testing.T) {
 	if f.read(t, id) != text {
 		t.Error("reads back different")
 	}
-	if chunk := f.chunk(t, old); chunk.Placed() {
-		t.Errorf("the whole Chunk from before accounts moved: %+v", chunk)
+	if chunk := f.chunk(t, old); !chunk.Placed() || chunk.Scheme.Data != 4 {
+		t.Errorf("the whole Chunk from before accounts stayed: %+v", chunk)
 	}
 	if n := objectCount(t, f.drive.Content.Store); n != 2 {
-		t.Errorf("Telegram holds %d objects, want the old Chunk and the new parity piece", n)
+		t.Errorf("Telegram holds %d objects, want the two parity pieces", n)
 	}
 }
 
@@ -171,5 +171,64 @@ func TestRepairDrainsAnAccount(t *testing.T) {
 	}
 	if objectCount(t, stores[on]) != 0 || f.read(t, id) != text {
 		t.Error("the draining account wasn't emptied, or the file reads back different")
+	}
+}
+
+// Files from before accounts move a batch a pass, and the report counts
+// what is left (#445).
+func TestRepairMovesOldFilesInBatches(t *testing.T) {
+	f := newFiles(t)
+	var ids []journal.EntryID
+	for _, name := range []string{"a.bin", "b.bin", "c.bin"} {
+		ids = append(ids, f.newFile(t, "", name, randomText(2<<20)))
+	}
+	f.storeAll(t) // no accounts yet: whole, as before
+	withAccounts(f)
+	defer func(was int64) { moveBatch = was }(moveBatch)
+	moveBatch = 1 // one Chunk a pass
+
+	for left := 2; left >= 0; left-- {
+		report, err := f.Repair(t.Context())
+		if err != nil || report.Moved != 1 || report.Old != left || report.Versions != 3 {
+			t.Fatalf("pass leaving %d: %+v, %v", left, report, err)
+		}
+	}
+	for _, id := range ids {
+		if !f.chunk(t, id).Placed() {
+			t.Errorf("%s didn't move", id)
+		}
+	}
+	if n := objectCount(t, f.drive.Content.Store); n != 3 {
+		t.Errorf("Telegram holds %d objects, want a parity piece of each", n)
+	}
+}
+
+type corrupting struct{ *storagetest.Store }
+
+func (c corrupting) Get(ctx context.Context, ref string, offset, length int64) ([]byte, error) {
+	data, err := c.Store.Get(ctx, ref, offset, length)
+	if len(data) > 0 {
+		data[0] ^= 1
+	}
+	return data, err
+}
+
+// An old Chunk's Telegram copy stays when a new piece doesn't read back
+// sound (#445).
+func TestRepairKeepsAnOldChunkWhoseNewPiecesFail(t *testing.T) {
+	f := newFiles(t)
+	id := f.newFile(t, "", "old.bin", randomText(2<<20))
+	f.storeAll(t)
+	_, stores := withAccounts(f)
+	stores["a"] = corrupting{stores["a"].(*storagetest.Store)}
+	before := f.chunk(t, id)
+	if report, err := f.Repair(t.Context()); err != nil || report.Moved != 0 || report.Old != 1 {
+		t.Fatalf("Repair: %+v, %v", report, err)
+	}
+	if after := f.chunk(t, id); after.Placed() || after.Ref != before.Ref {
+		t.Errorf("moved anyway: %+v", after)
+	}
+	if objectCount(t, stores["b"]) != 0 {
+		t.Error("the pieces put weren't deleted")
 	}
 }

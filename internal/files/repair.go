@@ -45,22 +45,39 @@ func (files *Files) Repair(ctx context.Context) (Report, error) {
 		}
 	}
 
+	report := Report{Held: map[string]int64{}}
 	chunks, targets := files.chunksAndSchemes()
+	var moving int64 // bytes of old Chunks moved this pass
 	for _, chunk := range chunks {
 		if ctx.Err() != nil {
 			return Report{}, ctx.Err()
 		}
-		if err := files.repairChunk(ctx, chunk, targets[chunk.ID], seen); err != nil {
+		if old(chunk) {
+			if moving >= moveBatch {
+				continue // the next pass, soon after
+			}
+			moving += chunk.Size
+		}
+		moved, err := files.repairChunk(ctx, chunk, targets[chunk.ID], seen)
+		if err != nil {
 			log.Printf("Repair: Chunk %s: %v", chunk.ID, err)
+		}
+		if moved && old(chunk) {
+			report.Moved++
 		}
 	}
 
-	report := Report{Held: map[string]int64{}}
 	for _, entry := range files.drive.Index.Entries() {
 		target := files.schemeIn(entry.Parent)
 		for _, version := range entry.Versions {
 			if slices.ContainsFunc(version.Chunks, func(chunk content.Chunk) bool { return seen.lessProtected(chunk, target) }) {
 				report.LessProtected++
+			}
+			if slices.ContainsFunc(version.Chunks, content.Chunk.Stored) {
+				report.Versions++
+				if slices.ContainsFunc(version.Chunks, old) {
+					report.Old++
+				}
 			}
 		}
 	}
@@ -80,11 +97,25 @@ func (files *Files) Repair(ctx context.Context) (Report, error) {
 	return report, nil
 }
 
+// moveBatch is about how many bytes of old Chunks one repair pass moves
+// onto the accounts (#445); the next pass follows soon after. A variable
+// for tests.
+var moveBatch int64 = 1 << 30
+
+// old says whether chunk is kept whole on Telegram as before Storage
+// Accounts, to be coded onto them (#445).
+func old(chunk content.Chunk) bool { return !chunk.Placed() && chunk.Ref != "" }
+
 // Report is what a repair pass leaves.
 type Report struct {
 	// LessProtected is how many Versions are still less protected than
 	// their scheme.
 	LessProtected int
+	// Versions is how many Versions are Stored; Old how many of them still
+	// have a Chunk from before Storage Accounts (#445).
+	Versions, Old int
+	// Moved is how many old Chunks this pass moved onto the accounts.
+	Moved int
 	// Held is how many bytes of pieces and copies each account holds.
 	Held map[string]int64
 }
@@ -165,15 +196,17 @@ func (files *Files) chunksAndSchemes() ([]content.Chunk, map[string]content.Sche
 }
 
 // repairChunk moves what of chunk needs it, reads it whole, puts what
-// moves, and records the Replace.
-func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, target content.Scheme, seen seen) error {
+// moves, and records the Replace. An old Chunk's new pieces are read back
+// first, so its Telegram copy goes only once they're sound (#445). It says
+// whether chunk moved.
+func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, target content.Scheme, seen seen) (bool, error) {
 	scheme, targets, from, ok := files.layout(chunk, target, seen)
 	if !ok {
-		return nil
+		return false, nil
 	}
 	sealed, bad, err := files.drive.Content.ReadWhole(ctx, chunk)
 	if err != nil {
-		return err
+		return false, err
 	}
 	for i := range from {
 		if from[i] >= 0 && errors.Is(bad[from[i]], content.ErrHashMismatch) {
@@ -182,7 +215,7 @@ func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, target
 	}
 	replaced, err := content.RePlace(ctx, files.drive.Content, chunk, sealed, scheme, targets, from)
 	if err != nil {
-		return err
+		return false, err
 	}
 	referenced := map[content.Place]bool{}
 	for _, place := range chunk.Locations() {
@@ -204,23 +237,39 @@ func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, target
 			}
 		}
 	}
-	if err := files.drive.Record(ctx, journal.Change{Kind: journal.Replace, Chunk: &replaced}); err != nil {
-		_ = files.drive.Content.DeleteAt(context.WithoutCancel(ctx), put...) // what's left, Cleanup deletes once a day old
-		return err
+	if old(chunk) {
+		err = files.drive.Content.Check(ctx, replaced)
 	}
-	return nil
+	if err == nil {
+		err = files.drive.Record(ctx, journal.Change{Kind: journal.Replace, Chunk: &replaced}) // the drive deletes what it no longer uses
+	}
+	if err != nil {
+		_ = files.drive.Content.DeleteAt(context.WithoutCancel(ctx), put...) // what's left, Cleanup deletes once a day old
+		return false, err
+	}
+	return true, nil
 }
 
 // layout is how chunk should be kept now, as RePlace takes it, and whether
 // that differs from how it is.
 func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen) (scheme content.Scheme, targets []string, from []int, ok bool) {
-	if !chunk.Placed() {
+	if !chunk.Placed() && !old(chunk) {
 		return
 	}
 	rooms := slices.Clone(files.Placement.Rooms())
 	slices.SortStableFunc(rooms, func(a, b placement.Account) int { return cmp.Compare(b.Room, a.Room) })
 	isFallback := fallback(chunk, target)
 
+	if old(chunk) {
+		if plan, err := placement.Choose([]int64{chunk.Size}, rooms, true, target); err == nil && achieves(plan, target, chunk.Size) {
+			from = make([]int, len(plan.Accounts))
+			for i := range from {
+				from[i] = -1
+			}
+			return *plan.Scheme, plan.Accounts, from, true
+		}
+		return
+	}
 	if isFallback && target.Data > 0 && (chunk.Size >= placement.SmallFile || chunk.Scheme.Copies == 1) {
 		if plan, err := placement.Choose([]int64{chunk.Size}, rooms, true, target); err == nil && achieves(plan, target, chunk.Size) {
 			from = make([]int, len(plan.Accounts))

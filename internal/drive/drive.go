@@ -71,41 +71,42 @@ func OpenWithAccounts(ctx context.Context, backend storage.Backend, accounts con
 // journalAccounts are their Stores for it, by account ID, when both have
 // started. While the Journal is still on the Storage Backend and both answer,
 // it moves it there, which takes longer than a rebuild. A move that fails
-// leaves it where it was, to try again at the next Unlock.
-func JournalHome(ctx context.Context, backend storage.Backend, key keys.MasterKeys, journalAccounts map[string]storage.Store) (storage.Store, error) {
+// leaves it where it was, to try again at the next Unlock. on is the
+// Journal Accounts it is on, or nil while it is on the Storage Backend.
+func JournalHome(ctx context.Context, backend storage.Backend, key keys.MasterKeys, journalAccounts map[string]storage.Store) (home storage.Store, on []string, err error) {
 	original, err := backend.Store(ctx, key.JournalStoreName())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	to, err := journal.MovedTo(ctx, original, key.JournalKeys())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if to != nil {
 		if len(to) != 2 || journalAccounts[to[0]] == nil || journalAccounts[to[1]] == nil {
-			return nil, fmt.Errorf("the Journal is on the Journal Accounts %s, which haven't both started", strings.Join(to, " and "))
+			return nil, nil, fmt.Errorf("the Journal is on the Journal Accounts %s, which haven't both started", strings.Join(to, " and "))
 		}
-		home := storage.Both(journalAccounts[to[0]], journalAccounts[to[1]])
-		if err := home.Even(ctx); err != nil {
+		both := storage.Both(journalAccounts[to[0]], journalAccounts[to[1]])
+		if err := both.Even(ctx); err != nil {
 			log.Printf("Journal: %v", err)
 		}
-		return home, nil
+		return both, to, nil
 	}
 	if len(journalAccounts) != 2 {
-		return original, nil
+		return original, nil, nil
 	}
 	ids := slices.Sorted(maps.Keys(journalAccounts))
-	home := storage.Both(journalAccounts[ids[0]], journalAccounts[ids[1]])
-	if err := home.Reachable(ctx); err != nil {
+	both := storage.Both(journalAccounts[ids[0]], journalAccounts[ids[1]])
+	if err := both.Reachable(ctx); err != nil {
 		log.Printf("Journal: not moved to the Journal Accounts yet: %v", err)
-		return original, nil
+		return original, nil, nil
 	}
-	if err := journal.MoveTo(ctx, original, home, key.JournalKeys(), journal.Moving{Accounts: ids, NewState: func() journal.State { return index.New() }}); err != nil {
+	if err := journal.MoveTo(ctx, original, both, key.JournalKeys(), journal.Moving{Accounts: ids, NewState: func() journal.State { return index.New() }}); err != nil {
 		log.Printf("Journal: not moved to the Journal Accounts yet: %v", err)
-		return original, nil
+		return original, nil, nil
 	}
 	log.Printf("Journal: moved to the Journal Accounts %s", strings.Join(ids, " and "))
-	return home, nil
+	return both, ids, nil
 }
 
 // OpenStores opens a drive from its two Stores, as a Compartment does

@@ -127,3 +127,8 @@ We chose this so that adding room needs only a new free account, not new code. I
 ## Telegram as an account (#438)
 
 Telegram, until then only the overflow, is an account with unlimited room: it takes the last parity piece of each coded Chunk and one copy of each small file, and is listed first in More. Reads fetch data pieces, so they stay off it. A scheme needs its pieces besides Telegram's over Parity accounts with room, rounded up, and is offered once those plus Telegram give each piece its own place. Protected room counts Telegram's room as unlimited. A piece on Telegram is as spread as one anywhere, so the repair pass no longer moves it; a Chunk kept only on Telegram for want of room is still recoded once there is room. Draining and removing Telegram come later: the drive's Journal until it has moved, files from before accounts, and Compartments handed to a Keeper live there.
+
+## Old files move, and More says what is left (#445)
+
+The repair pass codes Chunks kept whole on Telegram from before Storage Accounts onto the accounts by the scheme of where they are, about 1 GB a pass, the next pass a minute after one that moved some. It reads every new piece back before the Replace, so the Telegram copy goes only once they are sound. A "Moving to the accounts" block in More shows where the drive's Journal is, how many Compartments are on the accounts, and how many Versions have moved, and goes once everything is in place.
+

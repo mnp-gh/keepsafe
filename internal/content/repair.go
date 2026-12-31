@@ -121,6 +121,29 @@ func RePlace(ctx context.Context, stores Stores, chunk Chunk, sealed []byte, sch
 	return chunk, nil
 }
 
+// Check reads back every piece or copy of chunk and says whether each is
+// there and as its hash says (#445).
+func (stores Stores) Check(ctx context.Context, chunk Chunk) error {
+	size := chunk.Size
+	if chunk.Scheme != nil && chunk.Scheme.Data > 0 {
+		size = chunk.PieceSize()
+	}
+	for _, place := range chunk.Places {
+		store, err := stores.account(place.Account)
+		var data []byte
+		if err == nil {
+			data, err = store.Get(ctx, place.Ref, 0, size)
+		}
+		if err == nil && !place.Matches(data) {
+			err = ErrHashMismatch
+		}
+		if err != nil {
+			return fmt.Errorf("content: checking %s/%s: %w", place.Account, place.Ref, err)
+		}
+	}
+	return nil
+}
+
 // objectsOf is each object of a Chunk kept as scheme says: its pieces, the
 // same bytes PutPlaced puts, or as many whole copies.
 func objectsOf(chunk Chunk, sealed []byte, scheme Scheme) ([][]byte, error) {
