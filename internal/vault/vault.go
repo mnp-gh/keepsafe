@@ -350,8 +350,9 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 		backend = vault.cache.Backend(backend, key.ContentStoreName())
 	}
 	var accountStores map[string]storage.Store
+	var open *accounts.Open
 	if vault.accountsRunner != nil {
-		open := vault.accountsRunner.Start(ctx, key)
+		open = vault.accountsRunner.Start(ctx, key)
 		vault.mu.Lock()
 		if ctx.Err() == nil {
 			vault.accounts = open
@@ -431,6 +432,9 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	}
 	withStaging, uploads := files.New(opened, staged), upload.New()
 	withStaging.Source = vault.source
+	if open != nil {
+		withStaging.Placement = open
+	}
 	vault.setDrive(ctx, state, opened, withStaging, uploads)
 	go vault.tidyDaily(ctx, opened)
 	if key.Two() {

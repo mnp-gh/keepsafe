@@ -209,6 +209,12 @@ func (open *Open) Rooms() []placement.Account {
 	return rooms
 }
 
+// Use counts bytes about to be put on an account against its room, so
+// uploads between two reads of free room don't overfill it.
+func (open *Open) Use(account string, bytes int64) {
+	open.set(account, func(state *State) { state.Room = max(state.Room-bytes, 0) })
+}
+
 // States are every listed account's, in the config's order.
 func (open *Open) States() []State {
 	open.mu.Lock()

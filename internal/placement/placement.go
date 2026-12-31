@@ -39,8 +39,24 @@ type Account struct {
 // the drive's own Content Store, as before Storage Accounts; otherwise each
 // Chunk's piece or copy i goes to Accounts[i].
 type Plan struct {
-	Scheme   *content.Scheme
-	Accounts []string
+	Scheme   *content.Scheme `json:"scheme,omitempty"`
+	Accounts []string        `json:"accounts"`
+}
+
+// Uses is how many bytes the plan puts on each account for objects of
+// these sealed sizes.
+func (plan Plan) Uses(sizes []int64) map[string]int64 {
+	uses := map[string]int64{}
+	for _, size := range sizes {
+		each := size
+		if plan.Scheme != nil && plan.Scheme.Data > 0 {
+			each = (size + int64(plan.Scheme.Data) - 1) / int64(plan.Scheme.Data)
+		}
+		for _, account := range plan.Accounts {
+			uses[account] += each
+		}
+	}
+	return uses
 }
 
 // ErrNoRoom means neither the accounts nor the overflow can take the Version.
