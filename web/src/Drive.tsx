@@ -1,7 +1,7 @@
 // The Unlocked app: the Drive, Trash and More tabs, and every action on
 // an Entry.
 import { useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { makeZip } from "client-zip";
 import { Camera } from "./Camera";
 import { UPLOAD_PART_SIZE, overheadOf, plaintextSize, protectedSize, type Source } from "./crypto/obsignet";
@@ -1219,21 +1219,11 @@ function EntryActions(props: {
 
   const owner = session.role === "owner";
   const protection = useProtection(session, session.space, entry.folder && owner);
-  async function oneCopy() {
-    close();
-    await session
-      .call("PUT", `/entries/${entry.id}/one-copy`, { one_copy: !entry.one_copy })
-      .then(() => notice({ text: entry.one_copy ? `New files in ${entry.name} are coded` : `New files in ${entry.name} keep one copy` }), (err) => notice({ text: explain(err) }));
-    client.invalidateQueries();
-  }
-
-  async function mirror() {
-    close();
-    await session
-      .call(entry.mirror ? "DELETE" : "PUT", `/entries/${entry.id}/mirror`)
-      .then(() => notice({ text: entry.mirror ? `${entry.name} is no longer mirrored` : `${entry.name} is marked for the Mirror` }), (err) => notice({ text: explain(err) }));
-    client.invalidateQueries();
-  }
+  // Settings flip at once, the sheet staying open; a refusal flips them back (#433).
+  const mirror = useFlip(!!entry.mirror, (on) => session.call(on ? "PUT" : "DELETE", `/entries/${entry.id}/mirror`));
+  const oneCopy = useFlip(!!entry.one_copy, (on) => session.call("PUT", `/entries/${entry.id}/one-copy`, { one_copy: on }));
+  const showMirror = entry.folder && !inCompartment;
+  const showOneCopy = entry.folder && owner && !!protection.data && protection.data.offered.length > 0;
 
   return (
     <>
@@ -1268,15 +1258,16 @@ function EntryActions(props: {
               ) : (
                 theirs("lock", "Add File Password", () => (close(), ops.password(entry, "add")))
               ))}
-            {entry.folder && !inCompartment && action("mirror", entry.mirror ? "Stop mirroring" : "Mirror this folder", mirror)}
-            {entry.folder && owner && protection.data && protection.data.offered.length > 0 && (
-              <button className="sheet-item" role="switch" aria-checked={!!entry.one_copy} onClick={oneCopy}>
-                <Icon name="file" size={20} />
-                <span className="sheet-text">
-                  Keep one copy of new files
-                  <span className="sheet-reason">{entry.one_copy ? "On: losing their account loses them." : `Off: ${schemeName(protection.data.scheme)}, like the rest.`}</span>
-                </span>
-              </button>
+            {(showMirror || showOneCopy) && <div className="sheet-group">Settings</div>}
+            {showMirror && (
+              <SwitchItem icon="mirror" label="Mirror" on={mirror.on} onFlip={mirror.flip}>
+                {mirror.on ? "Copied to the Mirror, so losing a Storage Account doesn't lose it." : "Not copied to the Mirror."}
+              </SwitchItem>
+            )}
+            {showOneCopy && (
+              <SwitchItem icon="file" label="Single copy of new files" on={oneCopy.on} onFlip={oneCopy.flip}>
+                {oneCopy.on ? "Stored once, to save space. Losing that account loses them." : `Coded ${schemeName(protection.data!.scheme)}, like the rest of the drive.`}
+              </SwitchItem>
             )}
             {theirs("trash", "Move to Trash", () => (close(), onDelete()), true)}
           </div>
@@ -1652,5 +1643,38 @@ function TrashSection({ session, name, trash }: { session: Session; name: string
       )}
       {confirm && <Confirm {...confirm} danger onConfirm={() => act(confirm.run)} onClose={() => setConfirm(null)} />}
     </>
+  );
+}
+
+/** A setting's state, flipped at once on a tap and back again if the Gateway refuses (#433). */
+function useFlip(saved: boolean, send: (on: boolean) => Promise<unknown>) {
+  const client = useQueryClient();
+  const notice = useNotice();
+  const [wanted, setWanted] = useState<boolean | null>(null); // until the saved state catches up
+  useEffect(() => {
+    if (wanted === saved) setWanted(null);
+  }, [saved, wanted]);
+  const on = wanted ?? saved;
+  const flip = () => {
+    setWanted(!on);
+    send(!on).then(
+      () => client.invalidateQueries(),
+      (err) => (setWanted(null), notice({ text: explain(err) })),
+    );
+  };
+  return { on, flip };
+}
+
+/** A setting in a sheet: what it is, what it does now, and an On/Off switch. */
+function SwitchItem({ icon, label, on, onFlip, children }: { icon: IconName; label: string; on: boolean; onFlip: () => void; children: ReactNode }) {
+  return (
+    <button className="sheet-item setting" role="switch" aria-checked={on} onClick={onFlip}>
+      <Icon name={icon} size={20} />
+      <span className="sheet-text">
+        {label}
+        <span className="sheet-reason">{children}</span>
+      </span>
+      <span className="switch" aria-hidden="true" />
+    </button>
   );
 }
