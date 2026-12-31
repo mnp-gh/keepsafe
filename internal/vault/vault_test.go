@@ -134,7 +134,7 @@ func TestUnlockThenLock(t *testing.T) {
 	}
 
 	v.Lock()
-	if v.Vault.key != nil || v.sessions != nil || !v.Status().Locked {
+	if v.key != nil || v.sessions != nil || !v.Status().Locked {
 		t.Error("Master Key or sessions kept after Lock")
 	}
 	if _, err := v.TransportPublicKey(); !errors.Is(err, ErrLocked) {

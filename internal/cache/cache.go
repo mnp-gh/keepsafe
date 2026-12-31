@@ -360,6 +360,7 @@ func (cache *Cache) touch(ref string) {
 	defer cache.mu.Unlock()
 	if cached := cache.chunks[ref]; cached != nil {
 		cached.lastRead = time.Now()
-		os.Chtimes(cache.path(ref, ".data"), cached.lastRead, cached.lastRead)
+		// Best effort: the time on disk only orders eviction after a restart.
+		_ = os.Chtimes(cache.path(ref, ".data"), cached.lastRead, cached.lastRead)
 	}
 }

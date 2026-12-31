@@ -387,7 +387,7 @@ func (writer *Writer) Version() Version {
 func (writer *Writer) Close() error {
 	defer writer.dataKey.Clear()
 	if writer.written != writer.version.Size {
-		writer.closeChunk()
+		_ = writer.closeChunk() // the short write is the error to report
 		return io.ErrUnexpectedEOF
 	}
 	if err := writer.closeChunk(); err != nil {

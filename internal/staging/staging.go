@@ -410,7 +410,7 @@ func (upload *Upload) Commit() error {
 		})
 	}
 	if err != nil {
-		upload.staging.deleteContent(upload.version)
+		_ = upload.staging.deleteContent(upload.version) // if this fails, the next Open removes it
 		return err
 	}
 	select {
@@ -437,7 +437,7 @@ func (staging *Staging) AddCopy(version Version) error {
 // Abort discards the upload.
 func (upload *Upload) Abort() {
 	upload.writer.Close()
-	upload.staging.deleteContent(upload.version)
+	_ = upload.staging.deleteContent(upload.version) // if this fails, the next Open removes it
 }
 
 // create opens the file a Chunk is sealed into.
