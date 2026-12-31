@@ -7,6 +7,8 @@ package accounts
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 	"maps"
 	"slices"
@@ -35,6 +37,7 @@ type Pool interface {
 	Store(account, name string) storage.Store
 	Room(ctx context.Context, account string, size int64, journal bool) (int64, error)
 	Options(ctx context.Context, account string) (map[string]string, error)
+	Names(ctx context.Context, account string) ([]string, error)
 	Stop(ctx context.Context) error
 }
 
@@ -148,6 +151,34 @@ func (open *Open) JournalStores(name string) map[string]storage.Store {
 		}
 	}
 	return stores
+}
+
+// JournalNames are the names of the Stores on the started Journal Accounts,
+// from those that answer (#361).
+func (open *Open) JournalNames(ctx context.Context) ([]string, error) {
+	seen := map[string]bool{}
+	var failed []error
+	answered := false
+	for _, account := range open.started {
+		if !account.Journal {
+			continue
+		}
+		listCtx, cancel := context.WithTimeout(ctx, 2*time.Minute) // as other calls (#210)
+		names, err := open.pool.Names(listCtx, account.ID)
+		cancel()
+		if err != nil {
+			failed = append(failed, fmt.Errorf("%s: %w", account.ID, err))
+			continue
+		}
+		answered = true
+		for _, name := range names {
+			seen[name] = true
+		}
+	}
+	if !answered && len(failed) > 0 {
+		return nil, errors.Join(failed...)
+	}
+	return slices.Sorted(maps.Keys(seen)), nil
 }
 
 // Refresh reads each started account's free room, and seals again any

@@ -192,6 +192,8 @@ export interface Compartment {
   secure?: boolean;
   /** A secure Compartment while phrase C isn't typed, or in a list not sealed in suite 2 (#310): no name. */
   closed?: boolean;
+  /** On the Storage Accounts (#361): it can't be handed to a Keeper, and its Journal Store is on both Journal Accounts. */
+  on_accounts?: boolean;
 }
 /** One of a Compartment's Stores as the Storage Backend names it. */
 export interface StoreInfo {

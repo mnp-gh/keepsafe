@@ -2,7 +2,9 @@ package vault
 
 import (
 	"context"
+	"errors"
 	"io"
+	"strings"
 	"sync"
 	"testing"
 
@@ -18,25 +20,45 @@ type sidecarForTest struct {
 	mu      sync.Mutex
 	starts  int
 	stopped int
+	stores  map[string]*storagetest.Named // by account+"/"+name, kept across Unlocks
 }
 
 func (s *sidecarForTest) Start(context.Context, []rclone.Account) (accounts.Pool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.starts++
-	return poolForTest{s, &storagetest.Store{}}, nil
+	return poolForTest{s}, nil
 }
 
-type poolForTest struct {
-	sidecar *sidecarForTest
-	store   *storagetest.Store
-}
+type poolForTest struct{ sidecar *sidecarForTest }
 
-func (p poolForTest) Store(string, string) storage.Store { return p.store }
+func (p poolForTest) Store(account, name string) storage.Store {
+	p.sidecar.mu.Lock()
+	defer p.sidecar.mu.Unlock()
+	if p.sidecar.stores == nil {
+		p.sidecar.stores = map[string]*storagetest.Named{}
+	}
+	key := account + "/" + name
+	if p.sidecar.stores[key] == nil {
+		p.sidecar.stores[key] = &storagetest.Named{}
+	}
+	return p.sidecar.stores[key]
+}
 func (p poolForTest) Room(context.Context, string, int64, bool) (int64, error) {
 	return 5 << 30, nil
 }
 func (p poolForTest) Options(context.Context, string) (map[string]string, error) { return nil, nil }
+func (p poolForTest) Names(_ context.Context, account string) ([]string, error) {
+	p.sidecar.mu.Lock()
+	defer p.sidecar.mu.Unlock()
+	var names []string
+	for key, store := range p.sidecar.stores {
+		if on, name, _ := strings.Cut(key, "/"); on == account && len(store.Names()) > 0 {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
 func (p poolForTest) Stop(context.Context) error {
 	p.sidecar.mu.Lock()
 	defer p.sidecar.mu.Unlock()
@@ -80,5 +102,54 @@ func TestAccountsFollowUnlockAndLock(t *testing.T) {
 	})
 	if states := v.Status().Accounts; states != nil {
 		t.Errorf("Locked, yet Status shows %+v", states)
+	}
+}
+
+func TestCompartmentsOnTheAccounts(t *testing.T) {
+	v := newVault(t)
+	backend := reopenedBackend{&storagetest.Backend{}, make(chan struct{}, 2)}
+	v.newBackend = func(keys.MasterKeys) storage.Backend { return backend }
+	secrets := rclone.Secrets{DataDir: t.TempDir()}
+	listed := []config.Account{
+		{ID: "ja", Type: "drive", Secrets: []string{"token"}, Journal: true},
+		{ID: "jb", Type: "b2", Secrets: []string{"key"}, Journal: true},
+	}
+	for _, account := range listed {
+		if err := secrets.Login(account.ID, account.Secrets, v.master.BackendKeys(rclone.BackendName(account.ID)), io.Discard, func() (string, error) { return "t", nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v.accountsRunner = &accounts.Runner{Listed: listed, Secrets: secrets, Sidecar: &sidecarForTest{}}
+	unlock := func() {
+		t.Helper()
+		if err := v.unlock(v.master.RecoveryPhrases(), "a"); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "ready", func() bool { return v.Status().Index == "ready" })
+	}
+	unlock()
+	b := v.browser(t)
+	var created struct{ ID string }
+	err := b.call(t, "POST", "/compartments", map[string]any{"name": "Wedding"}, func(r Request) ([]byte, error) {
+		return v.CreateCompartment(t.Context(), r)
+	}, &created)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hand := map[string]any{"email": "guest@example.com", "telegram": "@guest", "password": "2fa"}
+	err = b.call(t, "POST", "/compartments/"+created.ID+"/keeper", hand, func(r Request) ([]byte, error) { return v.HandCompartment(t.Context(), r, created.ID) }, nil)
+	if !errors.Is(err, ErrOnAccounts) {
+		t.Fatalf("Hand = %v, want ErrOnAccounts", err)
+	}
+
+	v.Lock()
+	unlock()
+	b = v.browser(t)
+	var list struct{ Compartments []compartmentItem }
+	if err := b.call(t, "POST", "/compartments/list", nil, func(r Request) ([]byte, error) { return v.ListCompartments(r) }, &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Compartments) != 1 || list.Compartments[0].Name != "Wedding" || !list.Compartments[0].OnAccounts {
+		t.Fatalf("list after another Unlock = %+v", list.Compartments)
 	}
 }

@@ -113,3 +113,20 @@ func (store *store) List(ctx context.Context) ([]storage.Object, error) {
 	}
 	return list, failed
 }
+
+// Names are the Stores in bucket: the prefixes of its objects, up to the
+// first slash.
+func Names(ctx context.Context, client *minio.Client, bucket string) ([]string, error) {
+	var names []string
+	var failed error
+	for object := range client.ListObjects(ctx, bucket, minio.ListObjectsOptions{}) {
+		if object.Err != nil {
+			failed = cmp.Or(failed, object.Err)
+			continue
+		}
+		if name, isPrefix := strings.CutSuffix(object.Key, "/"); isPrefix {
+			names = append(names, name)
+		}
+	}
+	return names, failed
+}

@@ -49,6 +49,8 @@ func (pool *fakePool) Store(account, name string) storage.Store {
 	return pool.stores[account]
 }
 
+func (pool *fakePool) Names(context.Context, string) ([]string, error) { return nil, nil }
+
 func (pool *fakePool) Room(_ context.Context, account string, size int64, journal bool) (int64, error) {
 	pool.mu.Lock()
 	defer pool.mu.Unlock()

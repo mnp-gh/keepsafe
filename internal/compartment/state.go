@@ -108,6 +108,13 @@ func (s *state) find(email string) (Guest, bool) {
 	return Guest{}, false
 }
 
+// handedAny says whether any of its Stores was handed to a Guest.
+func (s *state) handedAny() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.guests, func(guest Guest) bool { return len(guest.Handed) > 0 })
+}
+
 func (s *state) list() []Guest {
 	s.mu.Lock()
 	defer s.mu.Unlock()

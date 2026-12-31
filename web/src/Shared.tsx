@@ -201,6 +201,7 @@ function CompartmentActions({ session, compartment }: { session: Session; compar
               </button>
             )}
             {!kept &&
+              !compartment.on_accounts &&
               (owner ? (
                 <button className="sheet-item" onClick={() => setSheet("keeper")}>
                   Make Keeper
@@ -244,7 +245,7 @@ function DetailsSheet({ compartment, onClose }: { compartment: Compartment; onCl
             <dt>{store.role === "content" ? "Content Store" : "Journal Store"}</dt>
             <dd>
               <code>{store.title}</code>
-              <span className="row-meta">ID {store.id}</span>
+              <span className="row-meta">{store.id ? `ID ${store.id}` : "On both Journal Accounts"}</span>
             </dd>
           </Fragment>
         ))}

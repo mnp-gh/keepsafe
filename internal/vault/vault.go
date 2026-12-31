@@ -463,6 +463,11 @@ func (vault *Vault) local(key keys.MasterKeys) compartment.Local {
 	if vault.cache != nil {
 		local.Cache = vault.cache.Store
 	}
+	vault.mu.Lock()
+	if vault.accounts != nil {
+		local.Accounts = vault.accounts
+	}
+	vault.mu.Unlock()
 	return local
 }
 
@@ -474,6 +479,11 @@ func (vault *Vault) openSpace(ctx context.Context, opened *compartment.Compartme
 	context.AfterFunc(ctx, opened.Staging.Close) // a Shred stops it before Lock
 	each := &space{Compartment: opened, files: files.New(opened.Drive, opened.Staging), uploads: upload.New(), stop: stop}
 	each.files.Source = vault.source
+	vault.mu.Lock()
+	if opened.OnAccounts() && vault.accounts != nil {
+		each.files.Placement = vault.accounts // shares the drive's view of the room left
+	}
+	vault.mu.Unlock()
 	go vault.tidyDaily(ctx, opened.Drive)
 	go each.files.Run(ctx)
 	go each.uploads.Run(ctx)

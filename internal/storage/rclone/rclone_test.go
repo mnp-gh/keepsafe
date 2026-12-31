@@ -191,6 +191,9 @@ func TestWithTheRealSidecar(t *testing.T) {
 	if listed, err := one.List(ctx); err != nil || len(listed) != 1 || listed[0].Size != int64(len(data)) {
 		t.Errorf("List = %v, %v", listed, err)
 	}
+	if names, err := pool.Names(ctx, "one"); err != nil || !slices.Contains(names, "drive-content") {
+		t.Errorf("Names = %v, %v", names, err)
+	}
 	if err := one.Delete(ctx, "piece-0", "never-there"); err != nil {
 		t.Errorf("Delete = %v", err)
 	}
