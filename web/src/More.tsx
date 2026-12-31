@@ -2,9 +2,9 @@
 // pinned fingerprints, Log out and, for the Owner, Lock.
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { status, type Account, type Session } from "./gateway";
+import { schemeName, status, survives, type Account, type Scheme, type Session } from "./gateway";
 import { KeptPasswords, type Kept } from "./Password";
-import { useAsking } from "./Shared";
+import { ProtectionSheet, useAsking, useProtection } from "./Shared";
 import { pinned } from "./pins";
 import { Confirm, Fingerprint, explain, useNotice } from "./ui";
 import { PasskeySection } from "./PasskeyUnlock";
@@ -49,7 +49,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
         )}
       </dl>
 
-      {owner && gateway.data?.accounts && gateway.data.accounts.length > 0 && <AccountsSection accounts={gateway.data.accounts} protectedRoom={gateway.data.protected_room ?? 0} />}
+      {owner && gateway.data?.accounts && gateway.data.accounts.length > 0 && <AccountsSection session={session} accounts={gateway.data.accounts} protectedRoom={gateway.data.protected_room ?? 0} />}
 
       {owner && gateway.data?.phrases === 1 && <PhraseBSection session={session} />}
 
@@ -126,20 +126,27 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
   );
 }
 
-/** The Storage Accounts (#359): the room left protected, then each account's room or why it is left out. */
-function AccountsSection({ accounts, protectedRoom }: { accounts: Account[]; protectedRoom: number }) {
+/** The Storage Accounts (#359): the drive's protection (#362) and the room left under it, then each account's room or why it is left out. */
+function AccountsSection({ session, accounts, protectedRoom }: { session: Session; accounts: Account[]; protectedRoom: number }) {
+  const { data } = useProtection(session.in(), "drive");
+  const [choosing, setChoosing] = useState(false);
+  const scheme: Scheme = data?.scheme ?? { data: 4, parity: 2 };
   return (
     <>
       <h2 className="section">Storage Accounts</h2>
       <dl className="facts">
+        <dt>Protection</dt>
+        <dd>
+          {schemeName(scheme)} <span className="quiet">· {survives(scheme).toLowerCase()}</span>
+        </dd>
         <dt>Protected room</dt>
         <dd>
           {protectedRoom > 0 ? (
-            <>
-              <span className="figure">{size(protectedRoom)}</span> <span className="quiet">· any 2 accounts can be lost</span>
-            </>
+            <span className="figure">{size(protectedRoom)}</span>
           ) : (
-            <span className="quiet">None yet: coding needs 6 accounts with room</span>
+            <span className="quiet">
+              None yet: {schemeName(scheme)} needs {scheme.data! + scheme.parity!} accounts with room
+            </span>
           )}
         </dd>
         {accounts.map((account) => (
@@ -152,6 +159,14 @@ function AccountsSection({ accounts, protectedRoom }: { accounts: Account[]; pro
           </div>
         ))}
       </dl>
+      {data && data.offered.length > 1 && (
+        <div className="stack">
+          <button className="button wide" onClick={() => setChoosing(true)}>
+            Change protection
+          </button>
+        </div>
+      )}
+      {choosing && <ProtectionSheet session={session.in()} spaceKey="drive" title="Protection for the drive" onClose={() => setChoosing(false)} />}
     </>
   );
 }

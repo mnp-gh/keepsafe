@@ -598,6 +598,33 @@ export const keeper = (compartment: Compartment) => compartment.guests.find((gue
 /** How uploads in a space ask for a File Password (internal/vault/settings.go). */
 export type Asking = "always" | "optional";
 
+/** How new files are kept on the Storage Accounts (#362): coded Data+Parity, or One copy. */
+export interface Scheme {
+  data?: number;
+  parity?: number;
+  copies?: number;
+}
+
+/** A space's protection: as set, and what it may be set to; none offered without Storage Accounts. */
+export async function protection(session: Session): Promise<{ scheme: Scheme; offered: Scheme[] }> {
+  const got = (await session.call<{ scheme: Scheme; offered?: Scheme[] }>("POST", "/settings"))!;
+  return { scheme: got.scheme, offered: got.offered ?? [] };
+}
+
+export const setScheme = (session: Session, to: Scheme) => session.call("PUT", "/settings", { scheme: to });
+
+export const sameScheme = (a: Scheme, b: Scheme) => (a.data ?? 0) === (b.data ?? 0) && (a.parity ?? 0) === (b.parity ?? 0) && (a.copies ?? 0) === (b.copies ?? 0);
+
+/** "4+2", or "One copy". */
+export const schemeName = (scheme: Scheme) => (scheme.copies ? "One copy" : `${scheme.data}+${scheme.parity}`);
+
+/** What a scheme survives, as a sentence fragment. */
+export const survives = (scheme: Scheme) => (scheme.copies ? "Losing its account loses the file" : `Any ${scheme.parity} accounts can be lost`);
+
+/** The space it takes, against the file's own size. */
+export const spaceUse = (scheme: Scheme) =>
+  scheme.copies ? "1× the space" : `${((scheme.data! + scheme.parity!) / scheme.data!).toLocaleString(undefined, { maximumFractionDigits: 2 })}× the space`;
+
 export async function asking(session: Session): Promise<Asking> {
   return (await session.call<{ asking: Asking }>("POST", "/settings"))!.asking;
 }

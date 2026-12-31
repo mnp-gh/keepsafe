@@ -2,7 +2,7 @@
 // the sheets that share, hand over and Shred one.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
-import { GatewayError, asking, compartments, keeper, setAsking, status, type Compartment, type Session } from "./gateway";
+import { GatewayError, asking, compartments, keeper, protection, sameScheme, schemeName, setAsking, setScheme, spaceUse, status, survives, type Compartment, type Session } from "./gateway";
 import { MakePhraseC, OpenSecure } from "./Secure";
 import { Icon, Sheet, explain, formatSize, useNotice, type IconName } from "./ui";
 
@@ -159,6 +159,67 @@ export function AskingToggle({ session, spaceKey }: { session: Session; spaceKey
   );
 }
 
+/** A space's protection (#362), for the Owner. */
+export function useProtection(session: Session, spaceKey: string, enabled = true) {
+  return useQuery({ queryKey: ["protection", spaceKey], queryFn: () => protection(session), enabled });
+}
+
+/** The protection as a two-line sheet item, where there is a choice to make. */
+function ProtectionItem({ session, spaceKey, onOpen }: { session: Session; spaceKey: string; onOpen: () => void }) {
+  const { data } = useProtection(session, spaceKey);
+  if (!data || data.offered.length === 0) return null;
+  return (
+    <button className="sheet-item two-line" onClick={onOpen}>
+      Protection
+      <span className="sheet-reason">
+        {schemeName(data.scheme)}: {survives(data.scheme).toLowerCase()}.
+      </span>
+    </button>
+  );
+}
+
+/** Choosing how new files in a space are kept (#362). Files already stored keep theirs. */
+export function ProtectionSheet({ session, spaceKey, title, onClose }: { session: Session; spaceKey: string; title: string; onClose: () => void }) {
+  const { data } = useProtection(session, spaceKey);
+  const client = useQueryClient();
+  const notice = useNotice();
+  const [busy, setBusy] = useState(false);
+  const choose = async (scheme: NonNullable<typeof data>["scheme"]) => {
+    if (!data || sameScheme(scheme, data.scheme)) return onClose();
+    setBusy(true);
+    try {
+      await setScheme(session, scheme);
+      await client.invalidateQueries({ queryKey: ["protection", spaceKey] });
+      client.invalidateQueries({ queryKey: ["status"] });
+      onClose();
+    } catch (err) {
+      notice({ text: explain(err) });
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet title={title} onClose={onClose}>
+      <p className="sheet-body quiet">For new files. Files already stored keep the protection they have.</p>
+      <div className="sheet-list" role="radiogroup" aria-label="Protection">
+        {data?.offered.map((scheme) => {
+          const current = sameScheme(scheme, data.scheme);
+          return (
+            <button key={schemeName(scheme)} className="sheet-item" role="radio" aria-checked={current} disabled={busy} onClick={() => choose(scheme)}>
+              <span className="sheet-text">
+                {schemeName(scheme)}
+                <span className="sheet-reason">
+                  {survives(scheme)} · {spaceUse(scheme)}
+                </span>
+              </span>
+              {current && <Icon name="check" size={20} />}
+            </button>
+          );
+        })}
+      </div>
+    </Sheet>
+  );
+}
+
 /** A sheet item the viewer may not use: shown, dimmed, with the reason. */
 export function Barred({ label, reason, danger, icon }: { label: string; reason: string; danger?: boolean; icon?: IconName }) {
   return (
@@ -173,7 +234,7 @@ export function Barred({ label, reason, danger, icon }: { label: string; reason:
 }
 
 function CompartmentActions({ session, compartment }: { session: Session; compartment: Compartment }) {
-  const [sheet, setSheet] = useState<"menu" | "guests" | "keeper" | "shred" | "details" | "rename" | null>(null);
+  const [sheet, setSheet] = useState<"menu" | "guests" | "keeper" | "shred" | "details" | "rename" | "protection" | null>(null);
   const close = () => setSheet(null);
   const owner = session.role === "owner";
   const kept = keeper(compartment);
@@ -195,6 +256,7 @@ function CompartmentActions({ session, compartment }: { session: Session; compar
               </button>
             )}
             {owner && <AskingToggle session={session.in(compartment.id)} spaceKey={compartment.id} />}
+            {owner && <ProtectionItem session={session.in(compartment.id)} spaceKey={compartment.id} onOpen={() => setSheet("protection")} />}
             {owner && compartment.stores && (
               <button className="sheet-item" onClick={() => setSheet("details")}>
                 More details
@@ -221,6 +283,7 @@ function CompartmentActions({ session, compartment }: { session: Session; compar
       )}
       {sheet === "guests" && <GuestsSheet session={session} compartment={compartment} onClose={close} />}
       {sheet === "keeper" && <KeeperSheet session={session} compartment={compartment} onClose={close} />}
+      {sheet === "protection" && <ProtectionSheet session={session.in(compartment.id)} spaceKey={compartment.id} title={`Protection for ${compartment.name}`} onClose={close} />}
       {sheet === "shred" && <ShredSheet session={session} compartment={compartment} onClose={close} />}
       {sheet === "details" && <DetailsSheet compartment={compartment} onClose={close} />}
       {sheet === "rename" && <RenameSheet session={session} compartment={compartment} onClose={close} />}

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"keepsafe/internal/config"
+	"keepsafe/internal/content"
 	"keepsafe/internal/keys"
 	"keepsafe/internal/placement"
 	"keepsafe/internal/seal"
@@ -260,12 +261,12 @@ func (open *Open) Use(account string, bytes int64) {
 
 // ProtectedRoom is how much more can be Stored coded over the accounts
 // that are ok now (placement.ProtectedRoom).
-func (open *Open) ProtectedRoom() int64 {
+func (open *Open) ProtectedRoom(scheme content.Scheme) int64 {
 	var rooms []int64
 	for _, room := range open.Rooms() {
 		rooms = append(rooms, room.Room)
 	}
-	return placement.ProtectedRoom(rooms)
+	return placement.ProtectedRoom(rooms, scheme)
 }
 
 // States are every listed account's, in the config's order.

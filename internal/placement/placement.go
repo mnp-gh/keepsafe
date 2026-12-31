@@ -1,7 +1,8 @@
 // Package placement chooses where a new Version's Chunks go among the
-// Storage Accounts (ADR-0017, #359): coded 4+2 over the accounts with the
-// most free room, or full copies for small files and when too few accounts
-// have room. The drive's own Content Store (Telegram) is overflow only.
+// Storage Accounts (ADR-0017, #359): coded by the drive's or Compartment's
+// scheme, 4+2 unless set otherwise (#362), over the accounts with the most
+// free room, or full copies for small files and when too few accounts have
+// room. The drive's own Content Store (Telegram) is overflow only.
 package placement
 
 import (
@@ -13,16 +14,41 @@ import (
 )
 
 const (
-	// Data and Parity are the default scheme: any 4 of 6 pieces rebuild a
-	// Chunk, so any 2 accounts can be lost.
-	Data, Parity = 4, 2
-	// SmallFile is the size below which a Version gets full copies.
+	// SmallFile is the size below which a coded Version gets full copies.
 	SmallFile = 1 << 20
 	// SmallCopies is how many copies a small file gets.
 	SmallCopies = 3
-	// maxPerAccount keeps any one lost account within Parity.
-	maxPerAccount = Parity
 )
+
+var (
+	// Default is the scheme until one is set: any 4 of 6 pieces rebuild a
+	// Chunk, so any 2 accounts can be lost.
+	Default = content.Scheme{Data: 4, Parity: 2}
+	// OneCopy keeps each Chunk whole on one account: a Compartment's
+	// choice, giving up protection for room (#362).
+	OneCopy = content.Scheme{Copies: 1}
+	// coded are the coded schemes the Owner can choose (#362).
+	coded = []content.Scheme{Default, {Data: 6, Parity: 2}, {Data: 6, Parity: 3}, {Data: 8, Parity: 3}}
+)
+
+// Offered are the coded schemes the Owner can choose with this many accounts
+// with room: Default always, since it falls back to doubling pieces or
+// copies, and the others once each piece can go on its own account.
+func Offered(accounts int) []content.Scheme {
+	var offered []content.Scheme
+	for _, scheme := range coded {
+		if scheme == Default || accounts >= scheme.Data+scheme.Parity {
+			offered = append(offered, scheme)
+		}
+	}
+	return offered
+}
+
+// Valid says whether scheme is one a drive (or, with compartment, a
+// Compartment) may be set to.
+func Valid(scheme content.Scheme, compartment bool) bool {
+	return slices.Contains(coded, scheme) || compartment && scheme == OneCopy
+}
 
 // Overflow is the account ID of the drive's own Content Store, Telegram:
 // "", as in content.Place.
@@ -62,21 +88,27 @@ func (plan Plan) Uses(sizes []int64) map[string]int64 {
 // ErrNoRoom means neither the accounts nor the overflow can take the Version.
 var ErrNoRoom = errors.New("placement: no Storage Account has room")
 
-// Choose plans a Version whose Chunks are sealed sizes bytes. overflow says
-// whether the drive's own Content Store can take a piece or copy.
-func Choose(sizes []int64, accounts []Account, overflow bool) (Plan, error) {
+// Choose plans a Version whose Chunks are sealed sizes bytes, kept by
+// scheme. overflow says whether the drive's own Content Store can take a
+// piece or copy.
+func Choose(sizes []int64, accounts []Account, overflow bool, scheme content.Scheme) (Plan, error) {
 	var total, perPiece int64
 	for _, size := range sizes {
 		total += size
-		perPiece += (size + Data - 1) / Data
+		if scheme.Data > 0 {
+			perPiece += (size + int64(scheme.Data) - 1) / int64(scheme.Data)
+		}
 	}
 	accounts = slices.Clone(accounts)
 	slices.SortStableFunc(accounts, func(a, b Account) int { return cmp.Compare(b.Room, a.Room) })
 
+	if scheme.Copies > 0 {
+		return oneCopy(fitting(accounts, total, 1), overflow)
+	}
 	if total < SmallFile {
 		return copies(fitting(accounts, total, 1), SmallCopies, overflow)
 	}
-	if plan, ok := coded(accounts, perPiece, overflow); ok {
+	if plan, ok := codedPlan(accounts, perPiece, overflow, scheme); ok {
 		return plan, nil
 	}
 	// Below 3 accounts with room: a copy on each, and one on the overflow.
@@ -92,6 +124,18 @@ func fitting(accounts []Account, size int64, times int64) []string {
 		}
 	}
 	return ids
+}
+
+// oneCopy puts the one copy on the account with the most room, or whole on
+// the overflow if none has room.
+func oneCopy(ids []string, overflow bool) (Plan, error) {
+	switch {
+	case len(ids) > 0:
+		return Plan{Scheme: &content.Scheme{Copies: 1}, Accounts: ids[:1]}, nil
+	case overflow:
+		return Plan{Accounts: []string{Overflow}}, nil
+	}
+	return Plan{}, ErrNoRoom
 }
 
 // copies puts a copy on each of up to most accounts, and one on the overflow
@@ -111,26 +155,28 @@ func copies(ids []string, most int, overflow bool) (Plan, error) {
 	return Plan{Scheme: &content.Scheme{Copies: len(ids)}, Accounts: ids}, nil
 }
 
-// coded spreads Data+Parity pieces, one per account while there are enough,
-// then the overflow for the last parity piece, then up to two per account.
-// It needs at least 3 accounts with room.
-func coded(accounts []Account, perPiece int64, overflow bool) (Plan, bool) {
+// codedPlan spreads Data+Parity pieces, one per account while there are
+// enough, then the overflow for the last parity piece, then up to Parity per
+// account, so that losing any one account loses no more than Parity pieces.
+// It needs Data+Parity over Parity accounts with room, rounded up: 3 for 4+2.
+func codedPlan(accounts []Account, perPiece int64, overflow bool, scheme content.Scheme) (Plan, bool) {
 	ones := fitting(accounts, perPiece, 1)
-	if len(ones) < 3 {
+	slots := scheme.Data + scheme.Parity
+	if len(ones) < (slots+scheme.Parity-1)/scheme.Parity {
 		return Plan{}, false
 	}
-	slots := Data + Parity
 	pieces := make([]string, 0, slots)
 	pieces = append(pieces, ones[:min(len(ones), slots)]...)
 	useOverflow := len(pieces) < slots && overflow
 	if useOverflow {
 		slots-- // the overflow takes the last, a parity piece
 	}
-	for _, id := range fitting(accounts, perPiece, maxPerAccount) {
-		if len(pieces) >= slots {
-			break
+	for round := int64(2); round <= int64(scheme.Parity); round++ { // a second piece on each that has room, then a third…
+		for _, id := range fitting(accounts, perPiece, round) {
+			if len(pieces) < slots {
+				pieces = append(pieces, id)
+			}
 		}
-		pieces = append(pieces, id)
 	}
 	if len(pieces) < slots {
 		return Plan{}, false
@@ -138,20 +184,28 @@ func coded(accounts []Account, perPiece int64, overflow bool) (Plan, bool) {
 	if useOverflow {
 		pieces = append(pieces, Overflow)
 	}
-	return Plan{Scheme: &content.Scheme{Data: Data, Parity: Parity}, Accounts: pieces}, true
+	return Plan{Scheme: &content.Scheme{Data: scheme.Data, Parity: scheme.Parity}, Accounts: pieces}, true
 }
 
-// ProtectedRoom is how much more can be Stored coded Data+Parity on
-// accounts with this much room each: the most D for which the accounts,
-// each counted at most D/Data, hold (Data+Parity)/Data × D (#359). The
-// overflow isn't counted.
-func ProtectedRoom(rooms []int64) int64 {
+// ProtectedRoom is how much more can be Stored coded by scheme on accounts
+// with this much room each: the most D for which the accounts, each counted
+// at most D/Data, hold (Data+Parity)/Data × D (#359). The overflow isn't
+// counted. For One copy it is all the room there is.
+func ProtectedRoom(rooms []int64, scheme content.Scheme) int64 {
+	if scheme.Data == 0 {
+		var total int64
+		for _, room := range rooms {
+			total += room
+		}
+		return total
+	}
+	data, parity := int64(scheme.Data), int64(scheme.Parity)
 	holds := func(d int64) bool {
 		var held int64
 		for _, room := range rooms {
-			held += min(room, d/Data)
+			held += min(room, d/data)
 		}
-		return held >= d/Data*(Data+Parity)
+		return held >= d/data*(data+parity)
 	}
 	var total int64
 	for _, room := range rooms {
@@ -166,5 +220,5 @@ func ProtectedRoom(rooms []int64) int64 {
 			high = mid - 1
 		}
 	}
-	return low / Data * Data
+	return low / data * data
 }

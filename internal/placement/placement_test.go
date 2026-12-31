@@ -4,6 +4,8 @@ import (
 	"errors"
 	"slices"
 	"testing"
+
+	"keepsafe/internal/content"
 )
 
 const GB = 1 << 30
@@ -40,7 +42,7 @@ func TestChoose(t *testing.T) {
 		{"a small file, two accounts: Telegram holds one", []int64{1000}, rooms(1*GB, 3*GB), true, "3 copies", []string{"b", "a", ""}},
 		{"a small file, no Telegram", []int64{1000}, rooms(1*GB, 3*GB), false, "2 copies", []string{"b", "a"}},
 	} {
-		plan, err := Choose(tc.sizes, tc.accounts, tc.overflow)
+		plan, err := Choose(tc.sizes, tc.accounts, tc.overflow, Default)
 		if err != nil {
 			t.Errorf("%s: %v", tc.name, err)
 			continue
@@ -60,39 +62,54 @@ func TestChoose(t *testing.T) {
 
 	// Room for one piece each but not two, and no Telegram: not coded;
 	// copies need room for the whole Version, so only a has it.
-	plan, err := Choose(big, rooms(5*GB, 100<<20, 100<<20, 100<<20), false)
+	plan, err := Choose(big, rooms(5*GB, 100<<20, 100<<20, 100<<20), false, Default)
 	if err != nil || plan.Scheme == nil || plan.Scheme.Copies != 1 || !slices.Equal(plan.Accounts, []string{"a"}) {
 		t.Errorf("no room to double: %+v, %v", plan, err)
 	}
-	if _, err := Choose(big, rooms(1<<20), false); !errors.Is(err, ErrNoRoom) {
+	if _, err := Choose(big, rooms(1<<20), false, Default); !errors.Is(err, ErrNoRoom) {
 		t.Errorf("nowhere at all: %v", err)
 	}
 }
 
-// However pieces land, losing any one account leaves at least Data.
+// However pieces land, under every scheme offered, losing any one account
+// leaves at least Data.
 func TestAnyOneLostAccountLeavesEnough(t *testing.T) {
-	for n := 3; n <= 7; n++ {
-		for _, overflow := range []bool{false, true} {
-			plan, err := Choose([]int64{128 << 20}, rooms(slices.Repeat([]int64{5 * GB}, n)...), overflow)
-			if err != nil || plan.Scheme == nil || plan.Scheme.Data == 0 {
-				t.Fatalf("%d accounts: %+v, %v", n, plan, err)
-			}
-			count := map[string]int{}
-			for i, id := range plan.Accounts {
-				count[id]++
-				if id == Overflow && i < Data {
-					t.Errorf("%d accounts: Telegram holds data piece %d", n, i)
+	for _, scheme := range coded {
+		Data, Parity := scheme.Data, scheme.Parity
+		least := (Data + Parity + Parity - 1) / Parity
+		for n := least; n <= Data+Parity+1; n++ {
+			for _, overflow := range []bool{false, true} {
+				plan, err := Choose([]int64{128 << 20}, rooms(slices.Repeat([]int64{5 * GB}, n)...), overflow, scheme)
+				if err != nil || plan.Scheme == nil || *plan.Scheme != scheme {
+					t.Fatalf("%v, %d accounts: %+v, %v", scheme, n, plan, err)
 				}
-			}
-			for id, held := range count {
-				if Data+Parity-held < Data {
-					t.Errorf("%d accounts: losing %q loses %d pieces", n, id, held)
-				}
-			}
-			if count[Overflow] > 1 {
-				t.Errorf("%d accounts: Telegram holds %d pieces", n, count[Overflow])
+				checkLoss(t, plan, Data, Parity, n)
 			}
 		}
+		// One account fewer than coding needs: copies instead.
+		plan, err := Choose([]int64{128 << 20}, rooms(slices.Repeat([]int64{5 * GB}, least-1)...), true, scheme)
+		if err != nil || plan.Scheme == nil || plan.Scheme.Copies == 0 {
+			t.Errorf("%v with %d accounts: %+v, %v", scheme, least-1, plan, err)
+		}
+	}
+}
+
+func checkLoss(t *testing.T, plan Plan, Data, Parity, n int) {
+	t.Helper()
+	count := map[string]int{}
+	for i, id := range plan.Accounts {
+		count[id]++
+		if id == Overflow && i < Data {
+			t.Errorf("%d+%d, %d accounts: Telegram holds data piece %d", Data, Parity, n, i)
+		}
+	}
+	for id, held := range count {
+		if held > Parity {
+			t.Errorf("%d+%d, %d accounts: losing %q loses %d pieces", Data, Parity, n, id, held)
+		}
+	}
+	if count[Overflow] > 1 {
+		t.Errorf("%d+%d, %d accounts: Telegram holds %d pieces", Data, Parity, n, count[Overflow])
 	}
 }
 
@@ -108,8 +125,51 @@ func TestProtectedRoom(t *testing.T) {
 		{[]int64{20, 20, 20, 20, 20, 20, 20}, 92}, // 7 × 20 = 140 ≥ 1.5 × 92 (23 each)
 		{[]int64{0, 10, 10, 10, 10, 10, 10}, 40},
 	} {
-		if got := ProtectedRoom(tc.rooms); got != tc.want {
+		if got := ProtectedRoom(tc.rooms, Default); got != tc.want {
 			t.Errorf("ProtectedRoom(%v) = %d, want %d", tc.rooms, got, tc.want)
 		}
+	}
+}
+
+func TestProtectedRoomOfOtherSchemes(t *testing.T) {
+	eight := slices.Repeat([]int64{10}, 8)
+	if got := ProtectedRoom(eight, content.Scheme{Data: 6, Parity: 2}); got != 60 { // 8 × 10 = 8/6 × 60
+		t.Errorf("6+2 over eight = %d, want 60", got)
+	}
+	if got := ProtectedRoom(eight[:7], content.Scheme{Data: 6, Parity: 2}); got != 0 {
+		t.Errorf("6+2 over seven = %d, want 0", got)
+	}
+	if got := ProtectedRoom([]int64{10, 20}, OneCopy); got != 30 {
+		t.Errorf("One copy = %d, want 30", got)
+	}
+}
+
+func TestOneCopy(t *testing.T) {
+	for _, sizes := range [][]int64{{128 << 20}, {1000}} {
+		plan, err := Choose(sizes, rooms(1*GB, 3*GB, 2*GB), true, OneCopy)
+		if err != nil || plan.Scheme == nil || plan.Scheme.Copies != 1 || !slices.Equal(plan.Accounts, []string{"b"}) {
+			t.Errorf("%v: %+v, %v", sizes, plan, err)
+		}
+	}
+	if plan, err := Choose([]int64{1000}, nil, true, OneCopy); err != nil || plan.Scheme != nil || !slices.Equal(plan.Accounts, []string{Overflow}) {
+		t.Errorf("no accounts: %+v, %v", plan, err)
+	}
+	if _, err := Choose([]int64{1000}, nil, false, OneCopy); !errors.Is(err, ErrNoRoom) {
+		t.Errorf("nowhere: %v", err)
+	}
+}
+
+func TestOfferedAndValid(t *testing.T) {
+	if got := Offered(3); !slices.Equal(got, []content.Scheme{Default}) {
+		t.Errorf("Offered(3) = %v", got)
+	}
+	if got := Offered(11); len(got) != 4 {
+		t.Errorf("Offered(11) = %v", got)
+	}
+	if got := Offered(8); !slices.Contains(got, content.Scheme{Data: 6, Parity: 2}) || slices.Contains(got, content.Scheme{Data: 8, Parity: 3}) {
+		t.Errorf("Offered(8) = %v", got)
+	}
+	if Valid(OneCopy, false) || !Valid(OneCopy, true) || Valid(content.Scheme{Data: 5, Parity: 1}, true) || !Valid(Default, false) {
+		t.Error("Valid")
 	}
 }

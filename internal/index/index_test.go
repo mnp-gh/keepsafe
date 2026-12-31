@@ -425,3 +425,22 @@ func TestRelocateMakesChunksWhole(t *testing.T) {
 		t.Errorf("thumbnail after Relocate: %+v", version.Thumbnail)
 	}
 }
+
+func TestSchemeSurvivesASnapshot(t *testing.T) {
+	built := New()
+	if built.Scheme() != nil {
+		t.Fatal("a new Index has a scheme")
+	}
+	if err := built.Apply(journal.Record{Time: time.Now(), Changes: []journal.Change{{Kind: journal.Protect}}}); err == nil {
+		t.Error("a Protect Change without a scheme was applied")
+	}
+	built.Apply(journal.Record{Time: time.Now(), Changes: []journal.Change{{Kind: journal.Protect, Scheme: &content.Scheme{Data: 6, Parity: 3}}}})
+	snapshot, _ := built.Snapshot()
+	restored := New()
+	if err := restored.Restore(snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if got := restored.Scheme(); got == nil || *got != (content.Scheme{Data: 6, Parity: 3}) {
+		t.Errorf("restored scheme %v", got)
+	}
+}

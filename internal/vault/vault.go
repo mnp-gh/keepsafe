@@ -26,6 +26,7 @@ import (
 	"keepsafe/internal/journal"
 	"keepsafe/internal/keys"
 	"keepsafe/internal/mirror"
+	"keepsafe/internal/placement"
 	"keepsafe/internal/progress"
 	"keepsafe/internal/session"
 	"keepsafe/internal/staging"
@@ -218,7 +219,11 @@ func (vault *Vault) Status() Status {
 		status.Building = vault.building
 	}
 	if vault.accounts != nil {
-		status.Accounts, status.ProtectedRoom = vault.accounts.States(), vault.accounts.ProtectedRoom()
+		scheme := placement.Default
+		if vault.files != nil {
+			scheme = vault.files.Scheme()
+		}
+		status.Accounts, status.ProtectedRoom = vault.accounts.States(), vault.accounts.ProtectedRoom(scheme)
 	}
 	add := func(space *files.Files) {
 		status.Stuck += space.Stuck()
