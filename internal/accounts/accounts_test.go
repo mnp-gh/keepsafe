@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -34,6 +35,7 @@ func (sidecar *fakeSidecar) Start(_ context.Context, accounts []rclone.Account) 
 type fakePool struct {
 	mu      sync.Mutex
 	touched map[string]int // puts to ActivityStore, by account
+	added   []rclone.Account
 	stores  map[string]*storagetest.Store
 	room    map[string]int64
 	roomErr error
@@ -71,6 +73,13 @@ func (store touching) Put(ctx context.Context, name string, data io.Reader, size
 }
 
 func (pool *fakePool) Names(context.Context, string) ([]string, error) { return nil, nil }
+
+func (pool *fakePool) Add(_ context.Context, account rclone.Account) error {
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	pool.added = append(pool.added, account)
+	return nil
+}
 
 func (pool *fakePool) Room(_ context.Context, account string, size int64, journal bool) (int64, error) {
 	pool.mu.Lock()
@@ -140,7 +149,7 @@ func TestStartRefreshAndLock(t *testing.T) {
 	if len(states) != 3 || states[0].State != "starting" || !strings.Contains(states[2].State, "login account never-logged-in") {
 		t.Errorf("states %+v", states)
 	}
-	if stores := open.Stores("content"); len(stores) != 2 || stores["gdrive"] == nil || stores["never-logged-in"] != nil {
+	if stores := open.Stores("content").All(); len(stores) != 2 || stores["gdrive"] == nil || stores["never-logged-in"] != nil {
 		t.Errorf("Stores %v", stores)
 	}
 
@@ -186,7 +195,7 @@ func TestASidecarThatWontStart(t *testing.T) {
 	runner, sidecar := runner(t, key)
 	sidecar.fail = errors.New("connection refused")
 	open := runner.Start(t.Context(), key)
-	if stores := open.Stores("content"); len(stores) != 0 {
+	if stores := open.Stores("content").All(); len(stores) != 0 {
 		t.Errorf("Stores %v", stores)
 	}
 	if states := open.States(); !strings.Contains(states[0].State, "connection refused") || !strings.Contains(states[1].State, "connection refused") {
@@ -224,5 +233,60 @@ func TestDrainingAndTouch(t *testing.T) {
 		if objects, _ := store.List(t.Context()); len(objects) != 0 {
 			t.Errorf("%s keeps %d objects after the write", id, len(objects))
 		}
+	}
+}
+
+// Accounts added in the browser start at once, the first two as Journal
+// Accounts, and are there again at the next Unlock (#431).
+func TestAddedAccountsStartAndStay(t *testing.T) {
+	key := keys.NewMasterKeys()
+	sidecar := &fakeSidecar{}
+	runner := &Runner{Secrets: rclone.Secrets{DataDir: t.TempDir()}, Sidecar: sidecar}
+	open := runner.Start(t.Context(), key)
+	if open.Any() || len(open.Stores("content").All()) != 0 {
+		t.Fatal("accounts before any was added")
+	}
+	add := func(id string) error {
+		return open.Add(t.Context(), key, config.Account{ID: id, Type: "drive", Options: map[string]string{"scope": "drive.file"}, Secrets: []string{"token"}}, map[string]string{"token": "t-" + id})
+	}
+	if err := add("gdrive-1"); err != nil {
+		t.Fatal(err)
+	}
+	if sidecar.pool == nil || len(sidecar.started) != 1 || sidecar.started[0].Options["token"] != "t-gdrive-1" {
+		t.Fatalf("the first account didn't start the sidecar: %+v", sidecar.started)
+	}
+	if err := add("gdrive-2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := add("gdrive-3"); err != nil {
+		t.Fatal(err)
+	}
+	if len(sidecar.pool.added) != 2 || open.Stores("content").Store("gdrive-3") == nil {
+		t.Errorf("later accounts weren't added to the running pool: %+v", sidecar.pool.added)
+	}
+	if err := add("gdrive-2"); !errors.Is(err, ErrTaken) {
+		t.Errorf("an ID taken: %v", err)
+	}
+	if err := add("X"); !errors.Is(err, ErrBadID) {
+		t.Errorf("a bad ID: %v", err)
+	}
+	journals := func(states []State) (ids []string) {
+		for _, state := range states {
+			if state.Journal {
+				ids = append(ids, state.ID)
+			}
+		}
+		return ids
+	}
+	if got := journals(open.States()); !slices.Equal(got, []string{"gdrive-1", "gdrive-2"}) {
+		t.Errorf("Journal Accounts %v", got)
+	}
+
+	again := runner.Start(t.Context(), key)
+	if states := again.States(); len(states) != 3 || states[2].ID != "gdrive-3" || !slices.Equal(journals(states), []string{"gdrive-1", "gdrive-2"}) {
+		t.Errorf("at the next Unlock: %+v", states)
+	}
+	if len(sidecar.started) != 3 || sidecar.started[2].Options["token"] != "t-gdrive-3" {
+		t.Errorf("the next Unlock started %+v", sidecar.started)
 	}
 }

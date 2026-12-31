@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,9 @@ import (
 // the keys a Locked browser fetches.
 type Locking interface {
 	Status() vault.Status
+	// FinishGoogle ends adding a Google Drive account, from Google's
+	// redirect (#431).
+	FinishGoogle(ctx context.Context, state, code string) (string, error)
 	UnlockWrapped(wrapped []byte, identity, caller string) error
 	Unlock(phrase []byte, caller string) error
 	UnlockPublicKey() ([]byte, error)
@@ -99,6 +103,7 @@ func Handler(v Vault, app fs.FS) http.Handler {
 	owner("POST /secure/open", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.OpenSecure(q) }))
 	guests("POST /secure/keys", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.SecureKeys(q) }))
 	owner("POST /secure/close", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.CloseSecure(q) }))
+	owner("GET /oauth/google", locking.google)
 	guests("GET /transport-key", locking.transportKey)
 	guests("POST /session", sessions.open)
 	guests("DELETE /session", sessions.end)
@@ -276,6 +281,9 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 			}
 			state["accounts"], state["protected_room"] = listed, status.ProtectedRoom
 		}
+		if status.AddGoogle {
+			state["add_google"] = true
+		}
 		if status.LessProtected != nil {
 			state["less_protected"] = *status.LessProtected
 		}
@@ -450,4 +458,20 @@ func (h lockingHandlers) notFound(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.NotFound(w, r)
+}
+
+// google is where Google sends the browser back after signing in to add a
+// Google Drive account (#431). It adds it, then sends the browser on to the
+// app, which says how it went.
+func (h lockingHandlers) google(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	var outcome string
+	if refused := query.Get("error"); refused != "" {
+		outcome = "account-error=" + url.QueryEscape("Google: "+refused)
+	} else if id, err := h.vault.FinishGoogle(r.Context(), query.Get("state"), query.Get("code")); err != nil {
+		outcome = "account-error=" + url.QueryEscape(err.Error())
+	} else {
+		outcome = "account-added=" + url.QueryEscape(id)
+	}
+	http.Redirect(w, r, "/#"+outcome, http.StatusSeeOther)
 }

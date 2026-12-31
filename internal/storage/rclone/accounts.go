@@ -72,6 +72,12 @@ func (secrets Secrets) write(id string, key seal.Keys, values map[string]string)
 	return atomicfile.Write(secrets.path(id), sealed)
 }
 
+// Save seals values as the account's secrets, replacing any it had: for
+// an account added in the browser (#431).
+func (secrets Secrets) Save(id string, key seal.Keys, values map[string]string) error {
+	return secrets.write(id, key, values)
+}
+
 // Read opens the account's secrets, sealing them again first if they are
 // in an older format (#266).
 func (secrets Secrets) Read(id string, key seal.Keys) (map[string]string, error) {

@@ -72,7 +72,8 @@ type Vault struct {
 	resealRetry     time.Duration
 	newMirror       func(keys.MasterKeys) storage.Backend // nil for no Mirror
 	accountsRunner  *accounts.Runner                      // nil with no Storage Accounts
-	cache           *cache.Cache                          // nil for none
+	google          *GoogleClient
+	cache           *cache.Cache // nil for none
 	now             func() time.Time
 	// repairSettle is how long the repair pass waits after the drive
 	// opens, or an account's state changes, before it runs (#362): long
@@ -100,8 +101,11 @@ type Vault struct {
 	accounts   *accounts.Open // the Storage Accounts, while the drive is open
 	// repaired is, by space ("" for the drive), what the repair pass last
 	// left (#362).
-	repaired  map[string]files.Report
-	resealing string // the re-seal into format 2 (#266): "" until it starts, what is left, or "done"
+	repaired map[string]files.Report
+	// googlePending are the Google sign-ins begun and not yet back (#431),
+	// by their OAuth state.
+	googlePending map[string]pendingGoogle
+	resealing     string // the re-seal into format 2 (#266): "" until it starts, what is left, or "done"
 
 	period       context.Context      // this Unlocked period, nil while Locked
 	sharing      storage.Sharing      // nil while Locked, or if the Storage Backend can't share
@@ -154,6 +158,9 @@ type Config struct {
 	// Accounts starts the Storage Accounts at each Unlock, or is nil with
 	// none listed (#359).
 	Accounts *accounts.Runner
+	// Google is the Owner's Google OAuth client, for adding Google Drive
+	// accounts from the browser (#431); nil without one.
+	Google *GoogleClient
 }
 
 // New returns a Locked Vault.
@@ -174,6 +181,7 @@ func New(config Config) *Vault {
 		newMirror:       config.NewMirror,
 		cache:           config.Cache,
 		accountsRunner:  config.Accounts,
+		google:          config.Google,
 		now:             time.Now,
 		repairSettle:    time.Minute,
 		failures:        map[string]*failure{},
@@ -209,6 +217,9 @@ type Status struct {
 	// ProtectedRoom how much more can be Stored coded over them.
 	Accounts      []accounts.State
 	ProtectedRoom int64
+	// AddGoogle says whether Google Drive accounts can be added from the
+	// browser (#431): a Google OAuth client is set, and the sidecar runs.
+	AddGoogle bool
 	// LessProtected is how many Versions, drive and Compartments, the
 	// repair pass last left less protected than their scheme (#362); nil
 	// until it has run.
@@ -240,6 +251,7 @@ func (vault *Vault) Status() Status {
 		}
 		status.Accounts, status.ProtectedRoom = vault.accounts.States(), vault.accounts.ProtectedRoom(scheme)
 	}
+	status.AddGoogle = vault.google != nil && vault.accounts != nil
 	if len(vault.repaired) > 0 {
 		total := 0
 		status.Held = map[string]int64{}
@@ -382,7 +394,8 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	if vault.cache != nil {
 		backend = vault.cache.Backend(backend, key.ContentStoreName())
 	}
-	var accountStores, journalAccounts map[string]storage.Store
+	var accountStores content.AccountStores
+	var journalAccounts map[string]storage.Store
 	var open *accounts.Open
 	if vault.accountsRunner != nil {
 		open = vault.accountsRunner.Start(ctx, key)

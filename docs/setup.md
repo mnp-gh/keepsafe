@@ -163,7 +163,17 @@ Then, for each account, run `obsignet login account <id> /path/to/config.json`. 
 
 For Google Drive, `token` is the JSON that `rclone authorize "drive" <client_id> <client_secret>` prints, run on any computer with a browser. One OAuth client serves any number of Google accounts, each with its own token. Give it the `drive.file` scope and publish it: a client left in Testing gets refresh tokens that expire after 7 days. When rclone refreshes a token, the Gateway seals the new one.
 
-At each Unlock the Gateway opens each account's secrets and gives the sidecar the accounts it can. It reads their free room then and every 5 minutes, and seals any token rclone has refreshed. At Lock it seals the latest tokens and drops them all. The Owner's `GET /status` lists them under `"accounts"`, each with its `room` and `state`: `"ok"`, or the error that leaves it out, such as a missing login. A failing account never stops the drive from opening, and Cleanup counts nothing on an account it couldn't list as lost, so Versions aren't marked damaged and nothing there is deleted. `serve` refuses to start with accounts listed but no `RCLONE_RC_PASS`.
+### Add Google Drive in the browser
+
+A Google Drive account can be added from More instead, while Unlocked, with no config change or restart (#431):
+
+1. In Google Cloud, make an OAuth client of type **Web application**, give it the `drive.file` scope, and publish it. Add the Gateway's `https://<gateway>/oauth/google` as an authorised redirect URI, as the browser reaches it.
+2. Put its ID and secret in `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then recreate the Gateway. Without them, More doesn't offer Google Drive.
+3. In More, choose **Add Google Drive**, type an ID for the account (one is suggested), and sign in to Google.
+
+Google sends the browser back to the Gateway, which trades the sign-in for a token, seals it in `data_dir/account-<id>`, and starts the account at once. The accounts added this way are listed in `data_dir/accounts-added`, sealed too, and start again at each Unlock beside those in `config.json`. While fewer than two accounts are Journal Accounts, a new one becomes one; the Journal moves onto the pair at the next Unlock. An account ID can't be used twice. The sidecar runs whenever `RCLONE_RC_PASS` is set, even with no account listed.
+
+At each Unlock the Gateway opens each account's secrets and gives the sidecar the accounts it can. It reads their free room then and every 5 minutes, and seals any token rclone has refreshed. At Lock it seals the latest tokens and drops them all. The Owner's `GET /status` lists them under `"accounts"`, each with its `room` and `state`: `"ok"`, or the error that leaves it out, such as a missing login. A failing account never stops the drive from opening, and Cleanup counts nothing on an account it couldn't list as lost, so Versions aren't marked damaged and nothing there is deleted. `serve` refuses to start with accounts listed in `config.json` but no `RCLONE_RC_PASS`.
 
 New files go onto the accounts as they are Stored. Each sealed Chunk is cut into 4 data pieces and 2 parity pieces, one each on the 6 accounts with the most free room; any 4 rebuild it, so any 2 accounts can be lost. A read fetches only the data pieces it needs, and rebuilds from parity only when one fails. With fewer accounts, Telegram takes the last parity piece, then an account takes a second piece, never more than two. With fewer than 3 accounts with room, each Chunk is copied whole to each of them and to Telegram. Files under 1 MB get 3 copies, Telegram holding one at most. A Version's objects all go to the same accounts, chosen before its first upload and kept across a restart. Files Stored before accounts stay on Telegram.
 

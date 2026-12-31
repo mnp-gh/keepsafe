@@ -66,7 +66,7 @@ func (f *testFiles) reopenWith(t *testing.T, accounts map[string]storage.Store) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	opened, err := drive.OpenWithAccounts(t.Context(), f.backend, accounts, journalStore, f.key, nil)
+	opened, err := drive.OpenWithAccounts(t.Context(), f.backend, content.Fixed(accounts), journalStore, f.key, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

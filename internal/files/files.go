@@ -81,7 +81,13 @@ type Placement interface {
 	// Draining says whether account is to be emptied, so the repair pass
 	// moves what it holds elsewhere (#363).
 	Draining(account string) bool
+	// Any says whether any account is listed and not removed: with none,
+	// files are kept as before accounts (#431).
+	Any() bool
 }
+
+// Placing says whether new files go to the Storage Accounts.
+func (files *Files) Placing() bool { return files.Placement != nil && files.Placement.Any() }
 
 // Stuck is how many Staged Versions Storing has set aside after failing
 // stuckAfter times in a row.
@@ -429,7 +435,7 @@ func (files *Files) store(ctx context.Context, version staging.Version) error {
 // plan chooses where the Version's objects go, once, before the first is
 // uploaded, and keeps the choice in Staging.
 func (files *Files) plan(version staging.Version) (staging.Version, error) {
-	if files.Placement == nil || version.Plan != nil || slices.ContainsFunc(version.Chunks, content.Chunk.Stored) {
+	if !files.Placing() || version.Plan != nil || slices.ContainsFunc(version.Chunks, content.Chunk.Stored) {
 		return version, nil // no accounts, chosen already, or begun before accounts
 	}
 	rooms := files.Placement.Rooms()

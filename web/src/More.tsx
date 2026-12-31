@@ -49,7 +49,9 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
         )}
       </dl>
 
-      {owner && gateway.data?.accounts && gateway.data.accounts.length > 0 && <AccountsSection session={session} accounts={gateway.data.accounts} protectedRoom={gateway.data.protected_room ?? 0} lessProtected={gateway.data.less_protected} />}
+      {owner && ((gateway.data?.accounts?.length ?? 0) > 0 || gateway.data?.add_google) && (
+        <AccountsSection session={session} accounts={gateway.data!.accounts ?? []} protectedRoom={gateway.data!.protected_room ?? 0} lessProtected={gateway.data!.less_protected} addGoogle={!!gateway.data!.add_google} />
+      )}
 
       {owner && gateway.data?.phrases === 1 && <PhraseBSection session={session} />}
 
@@ -127,9 +129,10 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
 }
 
 /** The Storage Accounts (#359): the drive's protection (#362) and the room left under it, then each account's room or why it is left out. */
-function AccountsSection({ session, accounts, protectedRoom, lessProtected }: { session: Session; accounts: Account[]; protectedRoom: number; lessProtected?: number }) {
+function AccountsSection({ session, accounts, protectedRoom, lessProtected, addGoogle }: { session: Session; accounts: Account[]; protectedRoom: number; lessProtected?: number; addGoogle: boolean }) {
   const { data } = useProtection(session.in(), "drive");
   const [choosing, setChoosing] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<"list" | Account | null>(null);
   const client = useQueryClient();
   const notice = useNotice();
@@ -144,49 +147,57 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected }: { 
   return (
     <>
       <h2 className="section">Storage Accounts</h2>
-      <dl className="facts">
-        <dt>Protection</dt>
-        <dd>
-          {schemeName(scheme)} <span className="quiet">· {survives(scheme).toLowerCase()}</span>
-        </dd>
-        {lessProtected !== undefined && (
-          <div className="facts-row">
-            <dt>Repair</dt>
-            <dd>
-              {lessProtected === 0 ? "All kept as chosen" : `${lessProtected.toLocaleString()} ${lessProtected === 1 ? "Version" : "Versions"} less protected`}
-            </dd>
-          </div>
-        )}
-        <dt>Protected room</dt>
-        <dd>
-          {protectedRoom > 0 ? (
-            <span className="figure">{size(protectedRoom)}</span>
-          ) : (
-            <span className="quiet">
-              None yet: {schemeName(scheme)} needs {scheme.data! + scheme.parity!} accounts with room
-            </span>
+      {accounts.length === 0 && <p className="quiet">None yet. Files are kept on Telegram until you add some.</p>}
+      {accounts.length > 0 && (
+        <dl className="facts">
+          <dt>Protection</dt>
+          <dd>
+            {schemeName(scheme)} <span className="quiet">· {survives(scheme).toLowerCase()}</span>
+          </dd>
+          {lessProtected !== undefined && (
+            <div className="facts-row">
+              <dt>Repair</dt>
+              <dd>
+                {lessProtected === 0 ? "All kept as chosen" : `${lessProtected.toLocaleString()} ${lessProtected === 1 ? "Version" : "Versions"} less protected`}
+              </dd>
+            </div>
           )}
-        </dd>
-        {accounts.map((account) => (
-          <div key={account.id} className="facts-row">
-            <dt>{account.id}</dt>
-            <dd>
-              {account.removed ? (
-                <span className="quiet">Removed</span>
-              ) : account.draining && account.state === "ok" ? (
-                <>
-                  Draining
-                  {account.left !== undefined && <span className="quiet"> · {account.left === 0 ? "empty" : `${size(account.left)} left`}</span>}
-                </>
-              ) : account.state === "ok" ? (
-                <span className="figure">{size(account.room)} free</span>
-              ) : account.state === "starting" ? <span className="quiet">Starting…</span> : <span className="error">{withCode(account.state.replace(/^error: /, ""))}</span>}
-              {account.journal && <span className="quiet"> · Journal</span>}
-            </dd>
-          </div>
-        ))}
-      </dl>
+          <dt>Protected room</dt>
+          <dd>
+            {protectedRoom > 0 ? (
+              <span className="figure">{size(protectedRoom)}</span>
+            ) : (
+              <span className="quiet">
+                None yet: {schemeName(scheme)} needs {scheme.data! + scheme.parity!} accounts with room
+              </span>
+            )}
+          </dd>
+          {accounts.map((account) => (
+            <div key={account.id} className="facts-row">
+              <dt>{account.id}</dt>
+              <dd>
+                {account.removed ? (
+                  <span className="quiet">Removed</span>
+                ) : account.draining && account.state === "ok" ? (
+                  <>
+                    Draining
+                    {account.left !== undefined && <span className="quiet"> · {account.left === 0 ? "empty" : `${size(account.left)} left`}</span>}
+                  </>
+                ) : account.state === "ok" ? (
+                  <span className="figure">{size(account.room)} free</span>
+                ) : account.state === "starting" ? <span className="quiet">Starting…</span> : <span className="error">{withCode(account.state.replace(/^error: /, ""))}</span>}
+                {account.journal && <span className="quiet"> · Journal</span>}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
       <div className="stack">
+        {addGoogle && (
+          <button className="button wide" onClick={() => setAdding(true)}>
+            Add Google Drive
+          </button>
+        )}
         {data && data.offered.length > 1 && (
           <button className="button wide" onClick={() => setChoosing(true)}>
             Change protection
@@ -228,8 +239,62 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected }: { 
           onClose={() => setRemoving(null)}
         />
       )}
+      {adding && <AddGoogleSheet session={session} taken={accounts.map((account) => account.id)} onClose={() => setAdding(false)} />}
       {choosing && <ProtectionSheet session={session.in()} spaceKey="drive" title="Protection for the drive" onClose={() => setChoosing(false)} />}
     </>
+  );
+}
+
+/** Names a new Google Drive account, then sends the browser to Google to sign in (#431); Google sends it back to the Gateway, which adds it. */
+function AddGoogleSheet({ session, taken, onClose }: { session: Session; taken: string[]; onClose: () => void }) {
+  const [id, setId] = useState(() => {
+    let n = 1;
+    while (taken.includes(`gdrive-${n}`)) n++;
+    return `gdrive-${n}`;
+  });
+  const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
+  const valid = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(id);
+  const start = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!valid) return setError("Use 3 to 63 lowercase letters, digits and hyphens, starting and ending with a letter or digit.");
+    setSending(true);
+    setError("");
+    session
+      .in()
+      .call<{ url: string }>("POST", "/accounts/google", { id, redirect: `${location.origin}/oauth/google` })
+      .then(
+        (answer) => location.assign(answer!.url),
+        (err) => {
+          setSending(false);
+          const status = (err as { status?: number }).status;
+          setError(status === 409 ? `${id} is taken: an account ID is never used twice. Choose another.` : explain(err));
+        },
+      );
+  };
+  return (
+    <Sheet title="Add Google Drive" onClose={onClose}>
+      <form className="name-form" onSubmit={start}>
+        <label htmlFor="account-id">Account ID</label>
+        <input id="account-id" value={id} onChange={(event) => (setId(event.target.value.trim()), setError(""))} autoFocus autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby="account-id-note account-id-error" />
+        <p id="account-id-note" className="quiet">
+          Names this account here and its folder in Google Drive. It can't be changed later. Next, Google asks you to sign in and allow Obsignet to keep files there.
+        </p>
+        {error && (
+          <p id="account-id-error" className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="sheet-actions">
+          <button type="button" className="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="button primary" disabled={sending || !id}>
+            {sending ? "Opening Google…" : "Sign in to Google"}
+          </button>
+        </div>
+      </form>
+    </Sheet>
   );
 }
 

@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -52,6 +55,7 @@ func (p poolForTest) Room(context.Context, string, int64, bool) (int64, error) {
 	return 5 << 30, nil
 }
 func (p poolForTest) Options(context.Context, string) (map[string]string, error) { return nil, nil }
+func (p poolForTest) Add(context.Context, rclone.Account) error                  { return nil }
 func (p poolForTest) Names(_ context.Context, account string) ([]string, error) {
 	p.sidecar.mu.Lock()
 	defer p.sidecar.mu.Unlock()
@@ -92,7 +96,7 @@ func TestAccountsFollowUnlockAndLock(t *testing.T) {
 		return len(states) == 1 && states[0].State == "ok" && states[0].Room == 5<<30
 	})
 	v.mu.Lock()
-	_, inContent := v.drive.Content.Accounts["gdrive"]
+	inContent := v.drive.Content.Accounts.Store("gdrive") != nil
 	v.mu.Unlock()
 	if !inContent {
 		t.Error("the account isn't among the drive's Content Stores")
@@ -298,5 +302,86 @@ func TestRemovingAnAccount(t *testing.T) {
 	v.mu.Unlock()
 	if len(rooms) != 2 || !slices.Equal(removed, []string{"plain"}) {
 		t.Errorf("rooms %+v, removed %v", rooms, removed)
+	}
+}
+
+// The Owner adds a Google Drive account from the browser: Google signs in,
+// its redirect trades the code for a token, and the account is used at
+// once, by the drive's Content Stores too (#431).
+func TestAddingGoogleDrive(t *testing.T) {
+	var gotForm url.Values
+	google := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.ParseForm()
+		gotForm = r.PostForm
+		if r.PostForm.Get("code") != "good" {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error":"invalid_grant"}`))
+			return
+		}
+		w.Write([]byte(`{"access_token":"at","refresh_token":"rt","expires_in":3600,"token_type":"Bearer"}`))
+	}))
+	defer google.Close()
+	v := newVault(t)
+	backend := &storagetest.Backend{}
+	v.newBackend = func(keys.MasterKeys) storage.Backend { return backend }
+	v.accountsRunner = &accounts.Runner{Secrets: rclone.Secrets{DataDir: t.TempDir()}, Sidecar: &sidecarForTest{}}
+	v.google = &GoogleClient{ID: "cid", Secret: "csecret", AuthURL: "https://google.test/auth", TokenURL: google.URL}
+	if err := v.unlock(v.master.RecoveryPhrases(), "a"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "ready", func() bool { return v.Status().Index == "ready" })
+	if !v.Status().AddGoogle || len(v.Status().Accounts) != 0 {
+		t.Fatalf("status %+v", v.Status())
+	}
+	b := v.browser(t)
+	start := func(id, redirect string) (googleAnswer, error) {
+		var answer googleAnswer
+		err := b.call(t, "POST", "/accounts/google", map[string]string{"id": id, "redirect": redirect}, func(r Request) ([]byte, error) { return v.StartGoogle(r) }, &answer)
+		return answer, err
+	}
+	if _, err := start("Bad ID", "https://gw.example/oauth/google"); !errors.Is(err, ErrAccountID) {
+		t.Errorf("a bad ID: %v", err)
+	}
+	if _, err := start("gdrive-1", "https://evil.example/elsewhere"); !errors.Is(err, ErrBadRequest) {
+		t.Errorf("a redirect elsewhere: %v", err)
+	}
+	answer, err := start("gdrive-1", "https://gw.example/oauth/google")
+	if err != nil {
+		t.Fatal(err)
+	}
+	signIn, _ := url.Parse(answer.URL)
+	state := signIn.Query().Get("state")
+	if signIn.Host != "google.test" || signIn.Query().Get("client_id") != "cid" || signIn.Query().Get("access_type") != "offline" || state == "" {
+		t.Fatalf("sign-in URL %s", answer.URL)
+	}
+	if _, err := v.FinishGoogle(t.Context(), state, "bad"); err == nil {
+		t.Error("a code Google refused added the account")
+	}
+	answer, _ = start("gdrive-1", "https://gw.example/oauth/google")
+	signIn, _ = url.Parse(answer.URL)
+	state = signIn.Query().Get("state")
+	id, err := v.FinishGoogle(t.Context(), state, "good")
+	if err != nil || id != "gdrive-1" {
+		t.Fatalf("FinishGoogle = %q, %v", id, err)
+	}
+	if gotForm.Get("redirect_uri") != "https://gw.example/oauth/google" || gotForm.Get("client_secret") != "csecret" {
+		t.Errorf("the token request: %v", gotForm)
+	}
+	if _, err := v.FinishGoogle(t.Context(), state, "good"); err == nil {
+		t.Error("a state was used twice")
+	}
+	eventually(t, "the account ok", func() bool {
+		states := v.Status().Accounts
+		return len(states) == 1 && states[0].State == "ok" && states[0].Journal
+	})
+	v.mu.Lock()
+	inContent := v.drive.Content.Accounts.Store("gdrive-1") != nil
+	placing := v.files.Placing()
+	v.mu.Unlock()
+	if !inContent || !placing {
+		t.Errorf("not used at once: in the Content Stores %v, placing %v", inContent, placing)
+	}
+	if _, err := start("gdrive-1", "https://gw.example/oauth/google"); !errors.Is(err, ErrAccountTaken) {
+		t.Errorf("the same ID again: %v", err)
 	}
 }

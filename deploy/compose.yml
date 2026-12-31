@@ -30,6 +30,10 @@ services:
       - TELEGRAM_API_HASH=${TELEGRAM_API_HASH}
       # The rclone sidecar's rc password (ADR-0017).
       - RCLONE_RC_PASS=${RCLONE_RC_PASS:?set RCLONE_RC_PASS in .env; see docs/setup.md}
+      # The Owner's Google OAuth client, to add Google Drive in the browser
+      # (#431); without it, More doesn't offer it.
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
       # Below mem_limit, so the Go runtime collects before the kernel kills it.
       - GOMEMLIMIT=450MiB
     volumes:

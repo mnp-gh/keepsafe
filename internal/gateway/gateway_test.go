@@ -56,8 +56,9 @@ type fakeVault struct {
 	request   vault.Request // the last sealed-body request
 	offset    int64
 
-	passkey    []byte // the stored record, nil for none
-	passkeyErr error  // what changing it answers
+	google     map[string]string // what FinishGoogle answers, by state; anything else fails
+	passkey    []byte            // the stored record, nil for none
+	passkeyErr error             // what changing it answers
 
 	keyBErr error          // what adding Master Key B answers
 	words   map[int]string // the words of phrase B confirmed
@@ -603,5 +604,31 @@ func TestEveryResponseCarriesTheSecurityHeaders(t *testing.T) {
 		if !strings.Contains(header.Get("Permissions-Policy"), "camera=(self)") {
 			t.Errorf("%s: Permissions-Policy = %q", path, header.Get("Permissions-Policy"))
 		}
+	}
+}
+
+func (v *fakeVault) FinishGoogle(_ context.Context, state, code string) (string, error) {
+	if id, ok := v.google[state]; ok && code == "c" {
+		return id, nil
+	}
+	return "", errors.New("the sign-in expired")
+}
+
+// Google's redirect adds the account and sends the Owner on to the app,
+// which says how it went; a Guest can't reach it (#431).
+func TestGooglesRedirect(t *testing.T) {
+	v := &fakeVault{google: map[string]string{"s1": "gdrive-1"}}
+	for query, want := range map[string]string{
+		"state=s1&code=c":              "/#account-added=gdrive-1",
+		"state=old&code=c":             "/#account-error=the+sign-in+expired",
+		"error=access_denied&state=s1": "/#account-error=Google%3A+access_denied",
+	} {
+		rec := serveAs(owner, Handler(v, app), httptest.NewRequest("GET", "/oauth/google?"+query, nil))
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != want {
+			t.Errorf("%s: %d to %q", query, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	if rec := serveAs(guest, Handler(v, app), httptest.NewRequest("GET", "/oauth/google?state=s1&code=c", nil)); rec.Code == http.StatusSeeOther {
+		t.Error("a Guest finished a Google sign-in")
 	}
 }

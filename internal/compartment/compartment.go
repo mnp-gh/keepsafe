@@ -81,9 +81,9 @@ type Closed struct {
 	header                     header
 	contentInfo, journalInfo   storage.StoreInfo
 	contentStore, journalStore storage.Store
-	pieces                     map[string]storage.Store // its Stores on the accounts, if it is there
-	oldJournal                 string                   // the Telegram Journal Store it moved from
-	resume                     string                   // the Pieces of a move cut short, to take up
+	pieces                     content.AccountStores // its Stores on the accounts, if it is there
+	oldJournal                 string                // the Telegram Journal Store it moved from
+	resume                     string                // the Pieces of a move cut short, to take up
 }
 
 var headerContext = seal.Context("compartment-header")
@@ -200,7 +200,7 @@ func Create(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, l
 	h := header{ID: rand.Text(), Content: contentInfo.ID, Secure: secure}
 	var journalInfo storage.StoreInfo
 	var journalStore storage.Store
-	var pieces map[string]storage.Store
+	var pieces content.AccountStores
 	if both := onJournalAccounts(local.Accounts, title+AccountsJournalSuffix); both != nil && both.Reachable(ctx) == nil {
 		h.Pieces, journalInfo, journalStore = title, storage.StoreInfo{Title: title + AccountsJournalSuffix}, both
 		pieces = local.Accounts.Stores(title)
@@ -535,8 +535,10 @@ func (compartment *Compartment) Shred(ctx context.Context, sharing storage.Shari
 		}
 	}
 	var failed []error
-	for _, store := range compartment.closed.pieces {
-		failed = append(failed, deleteAll(ctx, store))
+	if compartment.closed.pieces != nil {
+		for _, store := range compartment.closed.pieces.All() {
+			failed = append(failed, deleteAll(ctx, store))
+		}
 	}
 	if err := errors.Join(failed...); err != nil {
 		return err

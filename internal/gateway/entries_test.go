@@ -70,6 +70,7 @@ func (f *fakeEntries) RestoreVersion(_ context.Context, _ vault.Request, entry, 
 func (f *fakeEntries) Mirror(_ context.Context, _ vault.Request, entry string, marked bool) ([]byte, error) {
 	return f.did("Mirror", entry+" "+fmt.Sprint(marked))
 }
+func (f *fakeEntries) StartGoogle(vault.Request) ([]byte, error) { return f.did("StartGoogle") }
 func (f *fakeEntries) RemoveAccount(_ context.Context, _ vault.Request, account string) ([]byte, error) {
 	return f.did("RemoveAccount", account)
 }
@@ -119,6 +120,7 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"DELETE /entries/e/mirror":            "Mirror e false",
 		"PUT /entries/e/one-copy":             "SetOneCopy e",
 		"POST /accounts/old/remove":           "RemoveAccount old",
+		"POST /accounts/google":               "StartGoogle",
 		"POST /compartments":                  "CreateCompartment",
 		"POST /compartments/list":             "ListCompartments",
 		"POST /compartments/c/guests":         "AddGuest c",

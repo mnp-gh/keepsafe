@@ -22,6 +22,7 @@ type fakePlacement struct {
 }
 
 func (p *fakePlacement) Draining(account string) bool { return p.draining[account] }
+func (p *fakePlacement) Any() bool                    { return true }
 
 func (p *fakePlacement) Listed(account string) bool { return !p.delisted[account] }
 
@@ -38,7 +39,7 @@ func withAccounts(f *testFiles) (*fakePlacement, map[string]storage.Store) {
 		stores[id] = &storagetest.Store{}
 		p.rooms = append(p.rooms, placement.Account{ID: id, Room: 5 << 30})
 	}
-	f.drive.Content.Accounts = stores
+	f.drive.Content.Accounts = content.Fixed(stores)
 	f.Placement = p
 	return p, stores
 }
@@ -82,7 +83,7 @@ func TestStoringPlacesVersionsOnTheAccounts(t *testing.T) {
 
 	// A drive reopened over the same accounts finds every piece: nothing
 	// damaged, nothing deleted as an orphan.
-	accounts := f.drive.Content.Accounts
+	accounts := f.drive.Content.Accounts.All()
 	f.reopenWith(t, accounts)
 	if len(f.drive.Damaged) != 0 || f.read(t, bigID) != big {
 		t.Errorf("after reopening: %d damaged", len(f.drive.Damaged))

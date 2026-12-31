@@ -209,6 +209,26 @@ func TestWithTheRealSidecar(t *testing.T) {
 	}
 	one.Delete(ctx, "piece-1")
 
+	// An account added while serving (#431) is served at once, and the
+	// Stores made before go on working under the same key.
+	if err := pool.Add(ctx, Account{ID: "three", Type: "memory"}); err != nil {
+		t.Fatal(err)
+	}
+	three := pool.Store("three", "drive-content")
+	if _, err := three.Put(ctx, "piece-3", bytes.NewReader(data), int64(len(data))); err != nil {
+		t.Fatalf("Put on the added account: %v", err)
+	}
+	if got, err := three.Get(ctx, "piece-3", 0, int64(len(data))); err != nil || !bytes.Equal(got, data) {
+		t.Errorf("Get on the added account = %q, %v", got, err)
+	}
+	if _, err := one.List(ctx); err != nil {
+		t.Errorf("an earlier Store after Add: %v", err)
+	}
+	three.Delete(ctx, "piece-3")
+	if err := pool.Add(ctx, Account{ID: "three", Type: "memory"}); err == nil {
+		t.Error("added the same account twice")
+	}
+
 	// A second Start, as after a Gateway that stopped without Locking,
 	// replaces the first: its key no longer works.
 	second, err := side.Start(ctx, []Account{{ID: "one", Type: "memory"}})

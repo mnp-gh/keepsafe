@@ -57,7 +57,7 @@ func Open(ctx context.Context, backend storage.Backend, key keys.MasterKeys, sta
 // OpenWithAccounts is Open for a drive whose Chunks may also be on Storage
 // Accounts (#359): accounts are their Content Stores, by account ID.
 // journalStore is the Journal's home, as JournalHome gives it.
-func OpenWithAccounts(ctx context.Context, backend storage.Backend, accounts map[string]storage.Store, journalStore storage.Store, key keys.MasterKeys, staged []content.Version) (*Drive, error) {
+func OpenWithAccounts(ctx context.Context, backend storage.Backend, accounts content.AccountStores, journalStore storage.Store, key keys.MasterKeys, staged []content.Version) (*Drive, error) {
 	contentStore, err := backend.Store(ctx, key.ContentStoreName())
 	if err != nil {
 		return nil, err

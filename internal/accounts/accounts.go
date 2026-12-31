@@ -48,6 +48,7 @@ type Pool interface {
 	Room(ctx context.Context, account string, size int64, journal bool) (int64, error)
 	Options(ctx context.Context, account string) (map[string]string, error)
 	Names(ctx context.Context, account string) ([]string, error)
+	Add(ctx context.Context, account rclone.Account) error
 	Stop(ctx context.Context) error
 }
 
@@ -87,12 +88,14 @@ type State struct {
 
 // Open is the accounts of one Unlocked period.
 type Open struct {
-	runner  *Runner
-	keys    map[string]seal.Keys // each started account's backend keys, to seal refreshed tokens
-	pool    Pool                 // nil when none could start
-	started []config.Account
+	runner *Runner
+	adding sync.Mutex // one Add at a time
 
 	mu      sync.Mutex
+	listed  []config.Account     // config.json's, then those added in the browser (#431)
+	keys    map[string]seal.Keys // each started account's backend keys, to seal refreshed tokens
+	pool    Pool                 // nil until one has started
+	started []config.Account
 	states  map[string]State
 	changed chan struct{} // closed, and replaced, when an account's state changes
 	removed []string      // accounts removed for good (#363)
@@ -119,10 +122,21 @@ func (open *Open) isRemoved(id string) bool {
 // Start opens each account's secrets and gives the sidecar those it can.
 // It never fails: what goes wrong shows in States.
 func (runner *Runner) Start(ctx context.Context, key keys.MasterKeys) *Open {
-	open := &Open{runner: runner, keys: map[string]seal.Keys{}, states: map[string]State{}}
+	open := &Open{runner: runner, keys: map[string]seal.Keys{}, states: map[string]State{}, listed: slices.Clone(runner.Listed)}
+	added, err := runner.readAdded(key)
+	if err != nil {
+		log.Printf("Storage Accounts: the accounts added in the browser: %v", err)
+	}
+	for _, account := range added {
+		if slices.ContainsFunc(open.listed, func(listed config.Account) bool { return listed.ID == account.ID }) {
+			log.Printf("Storage Account %s: listed in config.json and added in the browser; using config.json's", account.ID)
+			continue
+		}
+		open.listed = append(open.listed, account)
+	}
 	var accounts []rclone.Account
 	var started []config.Account
-	for _, listed := range runner.Listed {
+	for _, listed := range open.listed {
 		state := State{ID: listed.ID, Journal: listed.Journal, Draining: listed.Draining, State: "starting"}
 		backendKeys := key.BackendKeys(rclone.BackendName(listed.ID))
 		secrets, err := runner.Secrets.Read(listed.ID, backendKeys)
@@ -181,12 +195,36 @@ func (open *Open) Changed() <-chan struct{} {
 	return open.changed
 }
 
+// running is the pool and the accounts started in it, as they are now.
+func (open *Open) running() (Pool, []config.Account) {
+	open.mu.Lock()
+	defer open.mu.Unlock()
+	return open.pool, slices.Clone(open.started)
+}
+
 // Stores are the started accounts' Stores called name, such as the drive's
-// Content Store, each call under a deadline.
-func (open *Open) Stores(name string) map[string]storage.Store {
+// Content Store, each call under a deadline: as they are when asked, so an
+// account added later joins them (#431).
+func (open *Open) Stores(name string) content.AccountStores { return liveStores{open, name} }
+
+type liveStores struct {
+	open *Open
+	name string
+}
+
+func (live liveStores) Store(id string) storage.Store {
+	pool, started := live.open.running()
+	if pool == nil || !slices.ContainsFunc(started, func(account config.Account) bool { return account.ID == id }) {
+		return nil
+	}
+	return storage.StoreWithTimeouts(pool.Store(id, live.name))
+}
+
+func (live liveStores) All() map[string]storage.Store {
+	pool, started := live.open.running()
 	stores := map[string]storage.Store{}
-	for _, account := range open.started {
-		stores[account.ID] = storage.StoreWithTimeouts(open.pool.Store(account.ID, name))
+	for _, account := range started {
+		stores[account.ID] = storage.StoreWithTimeouts(pool.Store(account.ID, live.name))
 	}
 	return stores
 }
@@ -194,10 +232,11 @@ func (open *Open) Stores(name string) map[string]storage.Store {
 // JournalStores are the Stores called name on the started Journal
 // Accounts, by account ID (#360).
 func (open *Open) JournalStores(name string) map[string]storage.Store {
+	pool, started := open.running()
 	stores := map[string]storage.Store{}
-	for _, account := range open.started {
+	for _, account := range started {
 		if account.Journal {
-			stores[account.ID] = storage.StoreWithTimeouts(open.pool.Store(account.ID, name))
+			stores[account.ID] = storage.StoreWithTimeouts(pool.Store(account.ID, name))
 		}
 	}
 	return stores
@@ -206,15 +245,16 @@ func (open *Open) JournalStores(name string) map[string]storage.Store {
 // JournalNames are the names of the Stores on the started Journal Accounts,
 // from those that answer (#361).
 func (open *Open) JournalNames(ctx context.Context) ([]string, error) {
+	pool, started := open.running()
 	seen := map[string]bool{}
 	var failed []error
 	answered := false
-	for _, account := range open.started {
+	for _, account := range started {
 		if !account.Journal {
 			continue
 		}
 		listCtx, cancel := context.WithTimeout(ctx, 2*time.Minute) // as other calls (#210)
-		names, err := open.pool.Names(listCtx, account.ID)
+		names, err := pool.Names(listCtx, account.ID)
 		cancel()
 		if err != nil {
 			failed = append(failed, fmt.Errorf("%s: %w", account.ID, err))
@@ -234,12 +274,13 @@ func (open *Open) JournalNames(ctx context.Context) ([]string, error) {
 // Refresh reads each started account's free room, and seals again any
 // secret rclone now holds differently, such as a refreshed OAuth token.
 func (open *Open) Refresh(ctx context.Context) {
-	for _, account := range open.started {
-		room, err := open.pool.Room(ctx, account.ID, account.SizeGB<<30, account.Journal)
+	pool, started := open.running()
+	for _, account := range started {
+		room, err := pool.Room(ctx, account.ID, account.SizeGB<<30, account.Journal)
 		if err == nil {
 			var options map[string]string
-			if options, err = open.pool.Options(ctx, account.ID); err == nil {
-				err = open.runner.Secrets.Keep(account.ID, open.keys[account.ID], options)
+			if options, err = pool.Options(ctx, account.ID); err == nil {
+				err = open.runner.Secrets.Keep(account.ID, open.backendKeys(account.ID), options)
 			}
 		}
 		open.set(account.ID, func(state *State) {
@@ -257,16 +298,12 @@ func (open *Open) Refresh(ctx context.Context) {
 // Run refreshes at once and then every RefreshEvery until ctx ends, then
 // seals the latest tokens and drops the accounts from the sidecar.
 func (open *Open) Run(ctx context.Context) {
-	if open.pool == nil {
-		<-ctx.Done()
-		return
-	}
 	ticker := time.NewTicker(RefreshEvery)
 	defer ticker.Stop()
 	var touched time.Time
 	for {
 		open.Refresh(ctx)
-		if time.Since(touched) >= TouchEvery {
+		if pool, _ := open.running(); pool != nil && time.Since(touched) >= TouchEvery {
 			open.Touch(ctx)
 			touched = time.Now()
 		}
@@ -282,25 +319,32 @@ func (open *Open) Run(ctx context.Context) {
 func (open *Open) close() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	for _, account := range open.started {
-		if options, err := open.pool.Options(ctx, account.ID); err == nil {
-			if err := open.runner.Secrets.Keep(account.ID, open.keys[account.ID], options); err != nil {
+	open.adding.Lock() // no Add starts the sidecar again behind it
+	defer open.adding.Unlock()
+	pool, started := open.running()
+	if pool == nil {
+		return
+	}
+	for _, account := range started {
+		if options, err := pool.Options(ctx, account.ID); err == nil {
+			if err := open.runner.Secrets.Keep(account.ID, open.backendKeys(account.ID), options); err != nil {
 				log.Printf("Storage Account %s: sealing its token at Lock: %v", account.ID, err)
 			}
 		}
 	}
-	if err := open.pool.Stop(ctx); err != nil {
+	if err := pool.Stop(ctx); err != nil {
 		log.Printf("Storage Accounts: stopping at Lock: %v", err)
 	}
 }
 
 // Touch writes a small object to each account that is ok, and deletes it.
 func (open *Open) Touch(ctx context.Context) {
-	for _, account := range open.started {
+	pool, started := open.running()
+	for _, account := range started {
 		if state := open.state(account.ID); state.State != "ok" || state.Removed {
 			continue
 		}
-		store := storage.StoreWithTimeouts(open.pool.Store(account.ID, ActivityStore))
+		store := storage.StoreWithTimeouts(pool.Store(account.ID, ActivityStore))
 		ref, err := store.Put(ctx, "touch", strings.NewReader("obsignet"), int64(len("obsignet")))
 		if err == nil {
 			err = store.Delete(ctx, ref)
@@ -317,9 +361,26 @@ func (open *Open) state(id string) State {
 	return open.states[id]
 }
 
+func (open *Open) backendKeys(id string) seal.Keys {
+	open.mu.Lock()
+	defer open.mu.Unlock()
+	return open.keys[id]
+}
+
+func (open *Open) find(id string) (config.Account, bool) {
+	open.mu.Lock()
+	defer open.mu.Unlock()
+	at := slices.IndexFunc(open.listed, func(listed config.Account) bool { return listed.ID == id })
+	if at < 0 {
+		return config.Account{}, false
+	}
+	return open.listed[at], true
+}
+
 // Draining says whether account is marked draining in the config.
 func (open *Open) Draining(account string) bool {
-	return slices.ContainsFunc(open.runner.Listed, func(listed config.Account) bool { return listed.ID == account && listed.Draining })
+	listed, ok := open.find(account)
+	return ok && listed.Draining
 }
 
 // Rooms are the accounts that can take pieces now: ok, with room, and not
@@ -342,9 +403,18 @@ func (open *Open) Listed(account string) bool {
 	return open.InConfig(account) && !open.isRemoved(account)
 }
 
-// InConfig says whether config.json lists account.
+// Any says whether any account is listed and not removed.
+func (open *Open) Any() bool {
+	open.mu.Lock()
+	defer open.mu.Unlock()
+	return slices.ContainsFunc(open.listed, func(listed config.Account) bool { return !slices.Contains(open.removed, listed.ID) })
+}
+
+// InConfig says whether account is listed: in config.json, or added in
+// the browser (#431).
 func (open *Open) InConfig(account string) bool {
-	return slices.ContainsFunc(open.runner.Listed, func(listed config.Account) bool { return listed.ID == account })
+	_, ok := open.find(account)
+	return ok
 }
 
 // Use counts bytes about to be put on an account against its room, so
@@ -363,12 +433,13 @@ func (open *Open) ProtectedRoom(scheme content.Scheme) int64 {
 	return placement.ProtectedRoom(rooms, scheme)
 }
 
-// States are every listed account's, in the config's order.
+// States are every listed account's, config.json's in its order, then
+// those added in the browser.
 func (open *Open) States() []State {
 	open.mu.Lock()
 	defer open.mu.Unlock()
 	var states []State
-	for _, listed := range open.runner.Listed {
+	for _, listed := range open.listed {
 		states = append(states, open.states[listed.ID])
 	}
 	return slices.Clip(states)

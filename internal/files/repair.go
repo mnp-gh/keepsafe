@@ -24,7 +24,7 @@ import (
 // than their scheme. A draining account's pieces and copies are moved to
 // other accounts too (#363).
 func (files *Files) Repair(ctx context.Context) (Report, error) {
-	if files.Placement == nil {
+	if !files.Placing() {
 		return Report{}, nil
 	}
 	listed, err := files.drive.Content.ListAll(ctx)
