@@ -140,3 +140,31 @@ func coded(accounts []Account, perPiece int64, overflow bool) (Plan, bool) {
 	}
 	return Plan{Scheme: &content.Scheme{Data: Data, Parity: Parity}, Accounts: pieces}, true
 }
+
+// ProtectedRoom is how much more can be Stored coded Data+Parity on
+// accounts with this much room each: the most D for which the accounts,
+// each counted at most D/Data, hold (Data+Parity)/Data × D (#359). The
+// overflow isn't counted.
+func ProtectedRoom(rooms []int64) int64 {
+	holds := func(d int64) bool {
+		var held int64
+		for _, room := range rooms {
+			held += min(room, d/Data)
+		}
+		return held >= d/Data*(Data+Parity)
+	}
+	var total int64
+	for _, room := range rooms {
+		total += room
+	}
+	low, high := int64(0), total // holds(low) is true; find the largest
+	for low < high {
+		mid := low + (high-low+1)/2
+		if holds(mid) {
+			low = mid
+		} else {
+			high = mid - 1
+		}
+	}
+	return low / Data * Data
+}

@@ -215,6 +215,16 @@ func (open *Open) Use(account string, bytes int64) {
 	open.set(account, func(state *State) { state.Room = max(state.Room-bytes, 0) })
 }
 
+// ProtectedRoom is how much more can be Stored coded over the accounts
+// that are ok now (placement.ProtectedRoom).
+func (open *Open) ProtectedRoom() int64 {
+	var rooms []int64
+	for _, room := range open.Rooms() {
+		rooms = append(rooms, room.Room)
+	}
+	return placement.ProtectedRoom(rooms)
+}
+
 // States are every listed account's, in the config's order.
 func (open *Open) States() []State {
 	open.mu.Lock()

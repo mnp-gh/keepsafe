@@ -536,6 +536,17 @@ textarea[aria-invalid="true"] {
   padding-left: 0;
   min-width: 0;
 }
+/* A dt/dd pair grouped for a key, still on the facts grid. */
+.facts-row {
+  display: contents;
+}
+.facts dt {
+  overflow-wrap: anywhere;
+}
+/* Sizes and counts: tabular, in the text colour, never one of their own. */
+.figure {
+  font-variant-numeric: tabular-nums;
+}
 /* File Passwords set this session: a name and its Copy, hairline between. */
 .kept {
   margin: 0;
