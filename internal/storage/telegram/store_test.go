@@ -74,7 +74,7 @@ func (fake *fakeTelegram) Invoke(_ context.Context, input bin.Encoder, output bi
 	case *tg.ChannelsGetMessagesRequest:
 		fake.getMessages++
 		id := request.ID[0].(*tg.InputMessageID).ID
-		var found []tg.MessageClass = []tg.MessageClass{&tg.MessageEmpty{ID: id}}
+		found := []tg.MessageClass{&tg.MessageEmpty{ID: id}}
 		if message := fake.messages[id]; message != nil {
 			found = []tg.MessageClass{message}
 		}
