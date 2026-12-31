@@ -14,6 +14,9 @@ import (
 var (
 	// ErrOwned means a Compartment already has another Guest as its Keeper.
 	ErrOwned = compartment.ErrOwned
+	// ErrOnAccounts means a Compartment on the Storage Accounts can't be
+	// handed to a Keeper (#361).
+	ErrOnAccounts = compartment.ErrOnAccounts
 	// ErrHandRefused means the Storage Backend refused to hand a
 	// Compartment over, for example over a wrong password.
 	ErrHandRefused = storage.ErrRefused
@@ -44,6 +47,9 @@ type compartmentItem struct {
 	// Closed is a secure Compartment while phrase C is not given: listed to
 	// the Owner only, with no name, Guests or sizes.
 	Closed bool `json:"closed,omitempty"`
+	// OnAccounts is a Compartment on the Storage Accounts (#361), which
+	// can't be handed to a Keeper.
+	OnAccounts bool `json:"on_accounts,omitempty"`
 }
 
 // storeItem is one of a Compartment's Stores as the Storage Backend names it.
@@ -193,7 +199,7 @@ func (vault *Vault) ListCompartments(request Request) ([]byte, error) {
 				continue
 			}
 			totals := listed.Drive.Index.Totals("")
-			item := compartmentItem{ID: listed.ID, Name: listed.Name(), Guests: []guestItem{}, Size: totals.Size, VersionsSize: totals.VersionsSize, Secure: listed.Secure()}
+			item := compartmentItem{ID: listed.ID, Name: listed.Name(), Guests: []guestItem{}, Size: totals.Size, VersionsSize: totals.VersionsSize, Secure: listed.Secure(), OnAccounts: listed.OnAccounts()}
 			if request.Owner {
 				content, journal := listed.Stores()
 				item.Stores = []storeItem{{"content", content.ID, name.Strip(content.Title)}, {"journal", journal.ID, name.Strip(journal.Title)}}

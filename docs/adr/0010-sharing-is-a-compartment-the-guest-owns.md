@@ -1,3 +1,5 @@
+*Since #361 ([ADR-0017](./0017-file-contents-are-erasure-coded-over-storage-accounts.md)), with Storage Accounts listed, Compartments live on the accounts and can't be handed to a Keeper; only ones already handed stay on Telegram. #182 removes the Keeper.*
+
 *Its rule on channel titles is superseded by [ADR-0015](./0015-compartment-names-are-sealed.md) for Compartments made after it: names are sealed and titles are random.*
 
 # Sharing is a Compartment whose Telegram channels a Guest can own

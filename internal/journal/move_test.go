@@ -1,6 +1,7 @@
 package journal
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -25,7 +26,7 @@ func TestMoveTo(t *testing.T) {
 
 	a, b := &storagetest.Named{}, &storagetest.Named{}
 	accounts := []string{"one", "two"}
-	if err := MoveTo(ctx, journal.objects, storage.Both(a, b), journal.key, accounts, newEntries); err != nil {
+	if err := MoveTo(ctx, journal.objects, storage.Both(a, b), journal.key, Moving{Accounts: accounts, NewState: newEntries}); err != nil {
 		t.Fatal(err)
 	}
 	if to, err := MovedTo(ctx, journal.objects, journal.key); err != nil || !slices.Equal(to, accounts) {
@@ -68,7 +69,9 @@ func TestMoveToChecksTheCopy(t *testing.T) {
 	if err := other.Append(ctx, Change{Kind: Create, Entry: "x"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := MoveTo(ctx, journal.objects, stale, journal.key, []string{"one", "two"}, newEntries); err == nil {
+	switched := false
+	moving := Moving{Accounts: []string{"one", "two"}, NewState: newEntries, Switch: func(context.Context) error { switched = true; return nil }}
+	if err := MoveTo(ctx, journal.objects, stale, journal.key, moving); err == nil || switched {
 		t.Fatal("moved onto a different Journal")
 	}
 	if to, _ := MovedTo(ctx, journal.objects, journal.key); to != nil {
@@ -76,5 +79,22 @@ func TestMoveToChecksTheCopy(t *testing.T) {
 	}
 	if _, err := journal.reopen(t); err != nil {
 		t.Fatalf("the Journal no longer opens: %v", err)
+	}
+}
+
+// Allow can keep a Journal where it is, before anything is copied.
+func TestMoveToAsksAllow(t *testing.T) {
+	journal := newJournal(t)
+	journal.create(t, "a")
+	to := &storagetest.Named{}
+	refused := errors.New("handed")
+	moving := Moving{Accounts: []string{"one", "two"}, NewState: newEntries, Allow: func(state State) error {
+		if !slices.Equal(state.(*entries).IDs, []EntryID{"a"}) {
+			t.Errorf("Allow saw %v", state)
+		}
+		return refused
+	}}
+	if err := MoveTo(ctx, journal.objects, to, journal.key, moving); !errors.Is(err, refused) || len(to.Names()) > 0 {
+		t.Fatalf("%v, copied %v", err, to.Names())
 	}
 }

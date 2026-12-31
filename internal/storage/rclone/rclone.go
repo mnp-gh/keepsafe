@@ -169,6 +169,11 @@ func (pool *Pool) Store(account, name string) storage.Store {
 	return s3.NewStore(pool.client, account, name)
 }
 
+// Names are the names of the Stores on an account.
+func (pool *Pool) Names(ctx context.Context, account string) ([]string, error) {
+	return s3.Names(ctx, pool.client, account)
+}
+
 // Options reads an account's options back from the sidecar, which keeps an
 // OAuth token it refreshes in memory only: the Gateway seals it again so a
 // restart doesn't start from a stale one.

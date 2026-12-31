@@ -100,7 +100,7 @@ func JournalHome(ctx context.Context, backend storage.Backend, key keys.MasterKe
 		log.Printf("Journal: not moved to the Journal Accounts yet: %v", err)
 		return original, nil
 	}
-	if err := journal.MoveTo(ctx, original, home, key.JournalKeys(), ids, func() journal.State { return index.New() }); err != nil {
+	if err := journal.MoveTo(ctx, original, home, key.JournalKeys(), journal.Moving{Accounts: ids, NewState: func() journal.State { return index.New() }}); err != nil {
 		log.Printf("Journal: not moved to the Journal Accounts yet: %v", err)
 		return original, nil
 	}

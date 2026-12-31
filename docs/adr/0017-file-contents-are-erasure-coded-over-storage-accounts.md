@@ -59,13 +59,16 @@ We chose this so that adding room needs only a new free account, not new code. I
   - **When (#360):** automatically, at the first Unlock where both Journal Accounts answer. A move that fails leaves the Journal where it was, to try again at the next Unlock; what was copied stays.
   - **The switch:** the move ends by appending one last record to the Telegram Journal, naming the two accounts. Every later Unlock reads it, even on an empty disk, and goes there. It is sealed under its own Context, so an older Gateway can't open it and refuses the Journal as altered rather than write where no one reads.
   - **Evening out:** each Unlock copies to each Journal Account any object only the other holds, such as a record a cut-short save left on one.
-  - **Compartments' Journal Stores** follow in #361.
+  - **Compartments' Journal Stores** move the same way (#361), below.
 - **The Mirror is unchanged.** It still copies the drive's Journal Store and the Chunks of Mirrored Folders to R2. A Chunk is copied there whole, rebuilt from its data pieces.
 
 ### Compartments and Owners
 
 - **Compartments use the accounts too,** reached while the drive is Unlocked, as today. Each has its own scheme setting, which can opt out of coding (One copy).
   - A Compartment's Journal Store is on the Journal Accounts, and its pieces on its Owner's accounts.
+  - **As built (#361):** its sealed header gains `pieces`, a random name: its pieces are stored under it on every account, and its Journal Store, with "h" and "n", under `<pieces>.journal` on both Journal Accounts. A rebuild lists the Journal Accounts' Stores and opens the header of each `.journal` one. Its Content Store stays a Telegram channel, for overflow and the files stored before it moved; only new files are coded over the accounts.
+  - **Existing Compartments move at Unlock,** as the drive's Journal does: Journal Store, header and name are copied and checked, then the Telegram header is replaced by one saying `moved`, and the Telegram Journal gets the last record naming the accounts. A rebuild skips Telegram headers saying `moved`; an account copy whose Telegram header doesn't say so is a move cut short, taken up again under the same name. Secure ones move once phrase C opens them.
+  - **Handing:** one on the accounts can't be handed to a Keeper; a Compartment any of whose Stores was handed stays on Telegram.
   - A Shred deletes the Journal Store from both Journal Accounts first, then the Compartment's pieces everywhere.
   - The Keeper and channel hand-overs of [ADR-0010](./0010-sharing-is-a-compartment-the-guest-owns.md) are being removed by the multi-user design (#176, #182). Under #182's roles, Members get direct access only where the service can stop them deleting, so none on Google Drive.
 - **Each Owner's accounts are their own.** Until the multi-user platform (#176–#184), the Operator's accounts are in `config.json`. With it (#177, #180), each Owner's list moves into that Owner's sealed state, added in the browser. The one sidecar serves every Unlocked Owner's remotes, named by Owner, each Owner behind an S3 key of their own.

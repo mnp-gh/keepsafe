@@ -60,16 +60,34 @@ func MovedTo(ctx context.Context, store storage.Store, key seal.Keys) ([]string,
 // errMismatch means the copy didn't rebuild the same State.
 var errMismatch = errors.New("journal: the copied Journal rebuilds a different State")
 
+// Moving is how MoveTo moves a Journal.
+type Moving struct {
+	Accounts []string     // the copy's home, named in the record that ends the original
+	NewState func() State // an empty State to rebuild, twice
+	// Allow, if set, may refuse the move given the State rebuilt from the
+	// original, before anything is copied.
+	Allow func(State) error
+	// Switch, if set, runs once the copy checks out, just before the
+	// original is ended: a failure leaves the original as it was.
+	Switch func(ctx context.Context) error
+}
+
 // MoveTo copies a Journal to another Store, and once a State rebuilt from the
 // copy matches one rebuilt from the original, ends the original with a
-// record naming accounts, the copy's home (#360). Cut short, it can run
-// again: what was copied stays and isn't copied twice.
-func MoveTo(ctx context.Context, from, to storage.Store, key seal.Keys, accounts []string, newState func() State) error {
+// record naming the accounts that are the copy's home (#360). Cut short, it
+// can run again: what was copied stays and isn't copied twice.
+func MoveTo(ctx context.Context, from, to storage.Store, key seal.Keys, moving Moving) error {
 	quiet := progress.With(ctx, func(string, int, int) {})
+	newState := moving.NewState
 	before := newState()
 	original, err := Open(quiet, readOnly{from}, key, before)
 	if err != nil {
 		return err
+	}
+	if moving.Allow != nil {
+		if err := moving.Allow(before); err != nil {
+			return err
+		}
 	}
 	report := func(done, total int) { progress.Step(ctx, "moving", done, total) }
 	if err := storage.CopyMissing(ctx, from, to, report); err != nil {
@@ -92,7 +110,12 @@ func MoveTo(ctx context.Context, from, to storage.Store, key seal.Keys, accounts
 		return errMismatch
 	}
 
-	plaintext, err := json.Marshal(moved{accounts})
+	if moving.Switch != nil {
+		if err := moving.Switch(ctx); err != nil {
+			return err
+		}
+	}
+	plaintext, err := json.Marshal(moved{moving.Accounts})
 	if err != nil {
 		return err
 	}
