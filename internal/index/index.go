@@ -60,8 +60,9 @@ var ErrDoesNotFit = errors.New("index: does not fit")
 type Index struct {
 	mu      sync.RWMutex
 	entries map[journal.EntryID]*Entry
-	asking  string         // the last Ask Change's, or "" for journal.AskAlways
-	root    journal.Totals // the drive's, the Trash left out
+	asking  string          // the last Ask Change's, or "" for journal.AskAlways
+	scheme  *content.Scheme // the last Protect Change's, or nil for the default
+	root    journal.Totals  // the drive's, the Trash left out
 }
 
 // withSettings is the Snapshot format. Before Totals (ADR-0012) a Snapshot
@@ -71,6 +72,7 @@ type withSettings struct {
 	Entries map[journal.EntryID]*Entry `json:"entries"`
 	Asking  string                     `json:"asking"`
 	Root    *journal.Totals            `json:"root,omitempty"`
+	Scheme  *content.Scheme            `json:"scheme,omitempty"`
 }
 
 func New() *Index { return &Index{entries: map[journal.EntryID]*Entry{}} }
@@ -95,7 +97,7 @@ func (index *Index) Restore(snapshot []byte) error {
 	}
 	index.mu.Lock()
 	defer index.mu.Unlock()
-	index.entries, index.asking = restored.Entries, restored.Asking
+	index.entries, index.asking, index.scheme = restored.Entries, restored.Asking, restored.Scheme
 	if restored.Root != nil {
 		index.root = *restored.Root
 	} else {
@@ -122,7 +124,7 @@ func (index *Index) Snapshot() ([]byte, error) {
 	index.mu.RLock()
 	defer index.mu.RUnlock()
 	root := index.root
-	return json.Marshal(withSettings{index.entries, index.asking, &root}) // map keys are sorted, so equal Indexes give equal bytes
+	return json.Marshal(withSettings{Entries: index.entries, Asking: index.asking, Root: &root, Scheme: index.scheme}) // map keys are sorted, so equal Indexes give equal bytes
 }
 
 // Totals returns a folder's Totals, or the drive's for "".
@@ -178,6 +180,14 @@ func (index *Index) Asking() string {
 		return journal.AskAlways
 	}
 	return index.asking
+}
+
+// Scheme is how new files are kept on the Storage Accounts, as last set
+// (#362), or nil if it never was.
+func (index *Index) Scheme() *content.Scheme {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	return index.scheme
 }
 
 // Fits reports whether changes would all apply, in order, without applying
@@ -243,6 +253,14 @@ func (index *Index) applyEntries(change journal.Change, at time.Time, changed ma
 			return errors.New("unknown way of asking")
 		}
 		index.asking = change.Asking
+		return nil
+	}
+	if change.Kind == journal.Protect {
+		if change.Scheme == nil {
+			return errors.New("no scheme")
+		}
+		scheme := *change.Scheme
+		index.scheme = &scheme
 		return nil
 	}
 	if change.Kind == journal.Reseal {

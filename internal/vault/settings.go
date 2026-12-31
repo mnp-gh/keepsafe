@@ -3,19 +3,28 @@ package vault
 import (
 	"context"
 
+	"keepsafe/internal/content"
 	"keepsafe/internal/journal"
+	"keepsafe/internal/placement"
 )
 
-// settingsBody is a space's settings, as read and as set.
+// settingsBody is a space's settings, as read and as set. Setting leaves
+// out what is unchanged.
 type settingsBody struct {
-	Asking string `json:"asking"` // journal.AskAlways or journal.AskOptional
+	Asking string `json:"asking,omitempty"` // journal.AskAlways or journal.AskOptional
+	// Scheme is how new files are kept on the Storage Accounts (#362).
+	Scheme *content.Scheme `json:"scheme,omitempty"`
+	// Offered are the schemes it may be set to: only with Storage Accounts,
+	// and read, not set.
+	Offered []content.Scheme `json:"offered,omitempty"`
 }
 
 // Settings answers the settings of the drive, or of the Compartment the
 // request names.
 func (vault *Vault) Settings(request Request) ([]byte, error) {
 	return vault.respond(request, nil, func(session opened) (any, error) {
-		return settingsBody{session.files.Asking()}, nil
+		scheme := session.files.Scheme()
+		return settingsBody{Asking: session.files.Asking(), Scheme: &scheme, Offered: vault.offered(session)}, nil
 	})
 }
 
@@ -26,9 +35,45 @@ func (vault *Vault) SetSettings(ctx context.Context, request Request) ([]byte, e
 		switch {
 		case session.by != "":
 			return nil, ErrForbidden
-		case body.Asking != journal.AskAlways && body.Asking != journal.AskOptional:
+		case body.Asking == "" && body.Scheme == nil:
+			return nil, ErrBadRequest
+		case body.Asking != "" && body.Asking != journal.AskAlways && body.Asking != journal.AskOptional:
+			return nil, ErrBadRequest
+		case body.Scheme != nil && !offers(vault.offered(session), *body.Scheme) && *body.Scheme != session.files.Scheme():
 			return nil, ErrBadRequest
 		}
-		return nil, session.files.SetAsking(ctx, body.Asking)
+		if body.Asking != "" {
+			if err := session.files.SetAsking(ctx, body.Asking); err != nil {
+				return nil, err
+			}
+		}
+		if body.Scheme != nil && *body.Scheme != session.files.Scheme() {
+			return nil, session.files.SetScheme(ctx, *body.Scheme)
+		}
+		return nil, nil
 	})
+}
+
+// offered are the schemes a space may be set to (#362): the coded ones the
+// accounts with room can hold, and for a Compartment One copy too. None
+// where new files don't go to Storage Accounts, such as a Compartment left
+// on Telegram.
+func (vault *Vault) offered(session opened) []content.Scheme {
+	if session.files.Placement == nil {
+		return nil
+	}
+	offered := placement.Offered(len(session.files.Placement.Rooms()))
+	if session.compartment {
+		offered = append(offered, placement.OneCopy)
+	}
+	return offered
+}
+
+func offers(offered []content.Scheme, scheme content.Scheme) bool {
+	for _, each := range offered {
+		if each == scheme {
+			return true
+		}
+	}
+	return false
 }

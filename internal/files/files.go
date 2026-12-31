@@ -431,13 +431,14 @@ func (files *Files) plan(version staging.Version) (staging.Version, error) {
 	for _, chunk := range version.Chunks {
 		sizes = append(sizes, chunk.Size)
 	}
-	chunks, err := placement.Choose(sizes, rooms, true)
+	scheme := files.Scheme()
+	chunks, err := placement.Choose(sizes, rooms, true, scheme)
 	if err != nil {
 		return version, err
 	}
 	var thumbnail *placement.Plan
 	if version.Thumbnail != nil {
-		plan, err := placement.Choose([]int64{version.Thumbnail.Size}, rooms, true)
+		plan, err := placement.Choose([]int64{version.Thumbnail.Size}, rooms, true, scheme)
 		if err != nil {
 			return version, err
 		}
@@ -944,6 +945,20 @@ func (files *Files) Asking() string { return files.drive.Index.Asking() }
 // SetAsking records how uploads here ask for a File Password.
 func (files *Files) SetAsking(ctx context.Context, asking string) error {
 	return files.drive.Record(ctx, journal.Change{Kind: journal.Ask, Asking: asking})
+}
+
+// Scheme is how new files here are kept on the Storage Accounts (#362).
+func (files *Files) Scheme() content.Scheme {
+	if scheme := files.drive.Index.Scheme(); scheme != nil {
+		return *scheme
+	}
+	return placement.Default
+}
+
+// SetScheme records how new files here are kept; files already stored stay
+// as they are.
+func (files *Files) SetScheme(ctx context.Context, scheme content.Scheme) error {
+	return files.drive.Record(ctx, journal.Change{Kind: journal.Protect, Scheme: &scheme})
 }
 
 // readerAt is data as an io.ReaderAt, which a staged file and a copy's

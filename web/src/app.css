@@ -917,6 +917,17 @@ textarea[aria-invalid="true"] {
   line-height: 16px;
   color: var(--muted);
 }
+/* A choice among several: what it is and its cost, the one chosen checked. */
+.sheet-item[role="radio"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 8px;
+}
+.sheet-item[role="radio"] > .icon {
+  color: var(--ink);
+}
 .sheet-item.two-line {
   display: grid;
   align-content: center;

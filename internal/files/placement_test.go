@@ -7,6 +7,8 @@ import (
 	"io"
 	"testing"
 
+	"keepsafe/internal/content"
+	"keepsafe/internal/journal"
 	"keepsafe/internal/placement"
 	"keepsafe/internal/storage"
 	"keepsafe/internal/storage/storagetest"
@@ -108,5 +110,36 @@ func TestAFailedPlacementIsChosenAgain(t *testing.T) {
 	entry, _ := f.drive.Index.Entry(id)
 	if chunk := entry.Versions[0].Chunks[0]; chunk.Scheme == nil || chunk.Scheme.Copies != 3 || chunk.Places[2].Account != "" {
 		t.Errorf("chosen again: %+v", chunk)
+	}
+}
+
+// New files follow the scheme set (#362); files already stored stay.
+func TestStoringFollowsTheScheme(t *testing.T) {
+	f := newFiles(t)
+	withAccounts(f)
+	before := f.newFile(t, "", "before.bin", randomText(3<<20))
+	f.storeAll(t)
+	if err := f.SetScheme(t.Context(), content.Scheme{Data: 3, Parity: 3}); err != nil {
+		t.Fatal(err) // Files records any scheme; the vault checks it's offered
+	}
+	if got := f.Scheme(); got != (content.Scheme{Data: 3, Parity: 3}) {
+		t.Fatalf("Scheme = %v", got)
+	}
+	coded := f.newFile(t, "", "coded.bin", randomText(3<<20))
+	f.storeAll(t)
+	if err := f.SetScheme(t.Context(), placement.OneCopy); err != nil {
+		t.Fatal(err)
+	}
+	small := f.newFile(t, "", "note.txt", "a small note")
+	f.storeAll(t)
+
+	for id, want := range map[journal.EntryID]content.Scheme{before: placement.Default, coded: {Data: 3, Parity: 3}, small: placement.OneCopy} {
+		entry, _ := f.drive.Index.Entry(id)
+		if chunk := entry.Versions[0].Chunks[0]; chunk.Scheme == nil || *chunk.Scheme != want {
+			t.Errorf("%s: %+v, want %v", entry.Name, chunk.Scheme, want)
+		}
+	}
+	if f.read(t, coded) == "" {
+		t.Error("the 3+3 file doesn't read back")
 	}
 }

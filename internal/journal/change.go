@@ -27,6 +27,7 @@ const (
 	Ask        Kind = "ask"       // whether uploads ask for a File Password: Asking says how
 	Reseal     Kind = "reseal"    // Version's Chunks sealed again in a newer format: every Version sharing them takes its wrapped key, Chunks and thumbnail (#266)
 	Thumbnail  Kind = "thumbnail" // Version gets the thumbnail it was Stored without: every Version sharing its Chunks takes it (#339)
+	Protect    Kind = "scheme"    // how new files are kept on the Storage Accounts: Scheme says how (#362)
 
 	// Only in a Compartment's Journal (ADR-0010):
 	Guest  Kind = "guest"  // lets Email into the Compartment
@@ -56,6 +57,7 @@ type Change struct {
 	VersionID string           `json:"version_id,omitempty"` // Expire
 	By        string           `json:"by,omitempty"`         // Create, NewVersion: the Guest who added it; empty for the Owner
 	Asking    string           `json:"asking,omitempty"`     // Ask: AskAlways or AskOptional
+	Scheme    *content.Scheme  `json:"scheme,omitempty"`     // Protect
 	Email     string           `json:"email,omitempty"`      // Guest, Handed
 	Store     string           `json:"store,omitempty"`      // Handed: the Store's ID
 	To        string           `json:"to,omitempty"`         // Handed

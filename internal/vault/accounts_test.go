@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"keepsafe/internal/accounts"
 	"keepsafe/internal/config"
+	"keepsafe/internal/content"
 	"keepsafe/internal/keys"
+	"keepsafe/internal/placement"
 	"keepsafe/internal/storage"
 	"keepsafe/internal/storage/rclone"
 	"keepsafe/internal/storage/storagetest"
@@ -105,8 +108,9 @@ func TestAccountsFollowUnlockAndLock(t *testing.T) {
 	}
 }
 
-func TestCompartmentsOnTheAccounts(t *testing.T) {
-	v := newVault(t)
+// withTwoAccounts gives v two Journal Accounts, "ja" and "jb", on a backend
+// that can be connected to again, and returns how to Unlock it.
+func withTwoAccounts(t *testing.T, v *testVault) (unlock func()) {
 	backend := reopenedBackend{&storagetest.Backend{}, make(chan struct{}, 2)}
 	v.newBackend = func(keys.MasterKeys) storage.Backend { return backend }
 	secrets := rclone.Secrets{DataDir: t.TempDir()}
@@ -120,13 +124,23 @@ func TestCompartmentsOnTheAccounts(t *testing.T) {
 		}
 	}
 	v.accountsRunner = &accounts.Runner{Listed: listed, Secrets: secrets, Sidecar: &sidecarForTest{}}
-	unlock := func() {
+	return func() {
 		t.Helper()
 		if err := v.unlock(v.master.RecoveryPhrases(), "a"); err != nil {
 			t.Fatal(err)
 		}
 		eventually(t, "ready", func() bool { return v.Status().Index == "ready" })
+		eventually(t, "rooms read", func() bool {
+			v.mu.Lock()
+			defer v.mu.Unlock()
+			return v.accounts != nil && len(v.accounts.Rooms()) == 2
+		})
 	}
+}
+
+func TestCompartmentsOnTheAccounts(t *testing.T) {
+	v := newVault(t)
+	unlock := withTwoAccounts(t, v)
 	unlock()
 	b := v.browser(t)
 	var created struct{ ID string }
@@ -151,5 +165,53 @@ func TestCompartmentsOnTheAccounts(t *testing.T) {
 	}
 	if len(list.Compartments) != 1 || list.Compartments[0].Name != "Wedding" || !list.Compartments[0].OnAccounts {
 		t.Fatalf("list after another Unlock = %+v", list.Compartments)
+	}
+}
+
+// The Owner sets how new files are kept (#362) to a scheme the accounts
+// can hold, and only a Compartment to One copy.
+func TestSettingTheScheme(t *testing.T) {
+	v := newVault(t)
+	withTwoAccounts(t, v)()
+	o := v.browser(t)
+	settings := func(b browser) settingsBody {
+		t.Helper()
+		var got settingsBody
+		if err := b.call(t, "POST", "/settings", nil, func(r Request) ([]byte, error) { return v.Settings(r) }, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	set := func(b browser, scheme content.Scheme) error {
+		return b.call(t, "PUT", "/settings", map[string]any{"scheme": scheme}, func(r Request) ([]byte, error) { return v.SetSettings(t.Context(), r) }, nil)
+	}
+	got := settings(o)
+	if got.Scheme == nil || *got.Scheme != placement.Default || !slices.Equal(got.Offered, []content.Scheme{placement.Default}) || got.Asking != "always" {
+		t.Fatalf("drive settings = %+v", got)
+	}
+	if err := set(o, content.Scheme{Data: 6, Parity: 2}); !errors.Is(err, ErrBadRequest) {
+		t.Errorf("6+2 over two accounts = %v", err)
+	}
+	if err := set(o, placement.OneCopy); !errors.Is(err, ErrBadRequest) {
+		t.Errorf("the drive set to One copy = %v", err)
+	}
+	if err := set(o, placement.Default); err != nil {
+		t.Errorf("setting it as it is = %v", err)
+	}
+
+	id := shareWith(t, v, "Album", "guest@example.com")
+	c, g := v.browser(t), v.browserAs(t, "guest@example.com")
+	c.in, g.in = id, id
+	if got := settings(c); !slices.Contains(got.Offered, placement.OneCopy) {
+		t.Fatalf("Compartment offered %v", got.Offered)
+	}
+	if err := set(g, placement.OneCopy); !errors.Is(err, ErrForbidden) {
+		t.Errorf("a Guest's change = %v", err)
+	}
+	if err := set(c, placement.OneCopy); err != nil {
+		t.Fatal(err)
+	}
+	if got := settings(c); *got.Scheme != placement.OneCopy || *settings(o).Scheme != placement.Default {
+		t.Errorf("after: Compartment %v, drive %v", got.Scheme, settings(o).Scheme)
 	}
 }
