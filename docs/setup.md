@@ -240,6 +240,44 @@ Each run resolves `ghcr.io/mnp-gh/keepsafe:main` to a digest. If it isn't the on
 
 To hold a version, comment out the cron line, put `KEEPSAFE_IMAGE=ghcr.io/mnp-gh/keepsafe:<sha>` in `image.env` and run `docker compose --env-file .env --env-file image.env up -d`.
 
+### Backups
+
+[`deploy/backup.sh`](../deploy/backup.sh) copies the `keepsafe-data` volume to an R2 bucket of its own each night and keeps the newest 7. Staged Versions not yet Stored exist only in that volume (#212).
+
+What it leaves out: `cache/`, which refills from storage, and the Unlock Keys and passkey record (`unlock-key`, `unlock-key-b`, `unlock-passkey`). So a backup holds nothing that, with a recording of an Unlock, could give away the Recovery Phrases. Everything else in it is sealed under the Master Keys or isn't secret, so it is a plain `.tar` with no extra encryption. Staged Chunks are already ciphertext, so compressing would gain nothing.
+
+Once:
+
+1. In Cloudflare, create an R2 bucket just for backups, and an R2 API token with Object Read & Write on that bucket alone. Keep it apart from the Mirror's bucket and key, so this key can't touch the Mirror.
+2. On the VM, put the key in `~/.config/keepsafe-backup.env` with mode 600:
+
+   ```sh
+   KEY_ID=...
+   SECRET=...
+   ACCOUNT_ID=...   # your Cloudflare account ID
+   BUCKET=...
+   ```
+
+3. Add it to your crontab next to `update.sh`:
+
+   ```
+   30 3 * * * /path/to/keepsafe/backup.sh
+   ```
+
+`journalctl -t keepsafe-backup` shows each backup and each failure. Each one is about the size of Staging plus a few MB, so 7 of them can cost up to 7 × the Staging cap in R2.
+
+To restore onto a new VM, or after losing the volume:
+
+```sh
+docker compose --env-file .env --env-file image.env stop keepsafe   # if it's running
+docker volume rm keepsafe-data                                      # only if it's lost or damaged
+./backup.sh restore keepsafe-<time>.tar                            # into the new, empty volume
+docker compose --env-file .env --env-file image.env run --rm keepsafe unlock-key rotate /data/config.json
+docker compose --env-file .env --env-file image.env up -d
+```
+
+`unlock-key rotate` makes new Unlock Keys, since the backup has none. Each browser then shows the new fingerprint once to confirm (clear the site's data first). Unlock by typing the Recovery Phrases, then set up the passkey again in More: the old passkey record isn't in the backup, and it was bound to the old Unlock Key anyway.
+
 ### Container hardening
 
 The Gateway's container has a read-only root filesystem (it writes only to `/data`), no Linux capabilities, `no-new-privileges`, half a CPU, at most 256 processes and threads, and a 512 MB memory limit, with `GOMEMLIMIT=450MiB` so Go collects garbage before the kernel would kill it. Pinning the Master Key needs no capability, only the `memlock` limit.
