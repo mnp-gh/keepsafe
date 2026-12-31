@@ -89,6 +89,36 @@ type Placement interface {
 // Placing says whether new files go to the Storage Accounts.
 func (files *Files) Placing() bool { return files.Placement != nil && files.Placement.Any() }
 
+// Chosen are the only Storage Accounts this space keeps its files on, or
+// nil for every one (#424).
+func (files *Files) Chosen() []string { return files.drive.Index.Chosen() }
+
+// SetChosen records the only Storage Accounts this space keeps its files
+// on, none for every one; the repair pass moves what is elsewhere (#424).
+func (files *Files) SetChosen(ctx context.Context, accounts []string) error {
+	return files.drive.Record(ctx, journal.Change{Kind: journal.UseAccounts, Accounts: accounts})
+}
+
+// Rooms are the accounts this space can put objects on now: those with
+// room, among those it chose.
+func (files *Files) Rooms() []placement.Account {
+	rooms := files.Placement.Rooms()
+	if chosen := files.Chosen(); chosen != nil {
+		rooms = slices.DeleteFunc(slices.Clone(rooms), func(room placement.Account) bool { return !slices.Contains(chosen, room.ID) })
+	}
+	return rooms
+}
+
+// draining says whether this space is to move what it has on account
+// elsewhere: the account is draining, or not one it chose (#424).
+func (files *Files) draining(account string) bool {
+	if files.Placement.Draining(account) {
+		return true
+	}
+	chosen := files.Chosen()
+	return chosen != nil && account != placement.Overflow && !slices.Contains(chosen, account)
+}
+
 // Stuck is how many Staged Versions Storing has set aside after failing
 // stuckAfter times in a row.
 func (files *Files) Stuck() int { return int(files.stuck.Load()) }
@@ -438,7 +468,7 @@ func (files *Files) plan(version staging.Version) (staging.Version, error) {
 	if !files.Placing() || version.Plan != nil || slices.ContainsFunc(version.Chunks, content.Chunk.Stored) {
 		return version, nil // no accounts, chosen already, or begun before accounts
 	}
-	rooms := files.Placement.Rooms()
+	rooms := files.Rooms()
 	var sizes []int64
 	for _, chunk := range version.Chunks {
 		sizes = append(sizes, chunk.Size)

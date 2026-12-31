@@ -3,6 +3,7 @@ package files
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"obsignet/internal/content"
@@ -246,5 +247,39 @@ func TestRepairCountsOldFilesOnTelegram(t *testing.T) {
 	report, err := f.Repair(t.Context())
 	if err != nil || report.Held[placement.Overflow] != size || report.Bytes != size {
 		t.Fatalf("Repair: %+v, %v; want %d on Telegram", report, err, size)
+	}
+}
+
+// A space limited to some accounts puts new files only there, and the
+// repair pass moves what it had elsewhere onto them (#424).
+func TestRepairKeepsASpaceOnItsChosenAccounts(t *testing.T) {
+	f := newFiles(t)
+	p, stores := withAccounts(f)
+	stores["g"] = &storagetest.Store{}
+	p.rooms = append(p.rooms, placement.Account{ID: "g", Room: 5 << 30})
+	id := f.newFile(t, "", "big.bin", randomText(3<<20))
+	f.storeAll(t)
+	chosen := []string{"a", "b", "c", "d", "e"}
+	if err := f.SetChosen(t.Context(), chosen); err != nil {
+		t.Fatal(err)
+	}
+	if rooms := f.Rooms(); len(rooms) != 5 {
+		t.Errorf("rooms %+v", rooms)
+	}
+	if report, err := f.Repair(t.Context()); err != nil || report.LessProtected != 0 {
+		t.Fatalf("Repair: %+v, %v", report, err)
+	}
+	for _, place := range f.chunk(t, id).Places {
+		if place.Account != placement.Overflow && !slices.Contains(chosen, place.Account) {
+			t.Errorf("a piece is still on %s", place.Account)
+		}
+	}
+	for _, account := range []string{"f", "g"} {
+		if n := objectCount(t, stores[account]); n != 0 {
+			t.Errorf("%s still holds %d objects", account, n)
+		}
+	}
+	if err := f.SetChosen(t.Context(), nil); err != nil || f.Chosen() != nil {
+		t.Errorf("every account again: %v, %v", f.Chosen(), err)
 	}
 }

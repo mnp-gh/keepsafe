@@ -33,7 +33,7 @@ func (files *Files) Repair(ctx context.Context) (Report, error) {
 	}
 	seen := seen{stored: map[content.Place]bool{}, answered: map[string]bool{}, delisted: func(account string) bool {
 		return account != placement.Overflow && !files.Placement.Listed(account)
-	}, draining: files.Placement.Draining}
+	}, draining: files.draining}
 	for _, each := range listed {
 		if each.Err != nil {
 			log.Printf("Repair: %v; its pieces count as there until it can be listed", each.Err)
@@ -170,7 +170,7 @@ func (seen seen) lessProtected(chunk content.Chunk, target content.Scheme) bool 
 	}
 	held := map[string]int{}
 	for _, place := range chunk.Places {
-		if seen.lost(place) {
+		if seen.lost(place) || seen.draining(place.Account) { // a draining account, or one the space didn't choose (#424)
 			return true
 		}
 		held[place.Account]++
@@ -266,7 +266,7 @@ func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen
 	if !chunk.Placed() && !old(chunk) {
 		return
 	}
-	rooms := slices.Clone(files.Placement.Rooms())
+	rooms := files.Rooms()
 	slices.SortStableFunc(rooms, func(a, b placement.Account) int { return cmp.Compare(b.Room, a.Room) })
 	isFallback := fallback(chunk, target)
 

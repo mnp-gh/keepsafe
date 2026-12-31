@@ -3,6 +3,7 @@ package vault
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"obsignet/internal/content"
 	"obsignet/internal/journal"
@@ -18,6 +19,9 @@ type settingsBody struct {
 	// Offered are the schemes it may be set to: only with Storage Accounts,
 	// and read, not set.
 	Offered []content.Scheme `json:"offered,omitempty"`
+	// Accounts are the only Storage Accounts a Compartment keeps its files
+	// on (#424): absent or empty for every one. Read where it may be set.
+	Accounts *[]string `json:"accounts,omitempty"`
 }
 
 // Settings answers the settings of the drive, or of the Compartment the
@@ -25,7 +29,15 @@ type settingsBody struct {
 func (vault *Vault) Settings(request Request) ([]byte, error) {
 	return vault.respond(request, nil, func(session opened) (any, error) {
 		scheme := session.files.Scheme()
-		return settingsBody{Asking: session.files.Asking(), Scheme: &scheme, Offered: vault.offered(session)}, nil
+		body := settingsBody{Asking: session.files.Asking(), Scheme: &scheme, Offered: vault.offered(session)}
+		if session.compartment && session.files.Placing() {
+			chosen := session.files.Chosen()
+			if chosen == nil {
+				chosen = []string{}
+			}
+			body.Accounts = &chosen
+		}
+		return body, nil
 	})
 }
 
@@ -36,8 +48,12 @@ func (vault *Vault) SetSettings(ctx context.Context, request Request) ([]byte, e
 		switch {
 		case session.by != "":
 			return nil, ErrForbidden
-		case body.Asking == "" && body.Scheme == nil:
+		case body.Asking == "" && body.Scheme == nil && body.Accounts == nil:
 			return nil, ErrBadRequest
+		case body.Accounts != nil && (!session.compartment || !session.files.Placing()):
+			return nil, ErrRefused
+		case body.Accounts != nil && slices.ContainsFunc(*body.Accounts, func(id string) bool { return !session.files.Placement.Listed(id) }):
+			return nil, ErrNotFound
 		case body.Asking != "" && body.Asking != journal.AskAlways && body.Asking != journal.AskOptional:
 			return nil, ErrBadRequest
 		case body.Scheme != nil && !offers(vault.offered(session), *body.Scheme) && *body.Scheme != session.files.Scheme():
@@ -45,6 +61,11 @@ func (vault *Vault) SetSettings(ctx context.Context, request Request) ([]byte, e
 		}
 		if body.Asking != "" {
 			if err := session.files.SetAsking(ctx, body.Asking); err != nil {
+				return nil, err
+			}
+		}
+		if body.Accounts != nil && !slices.Equal(slices.Sorted(slices.Values(*body.Accounts)), session.files.Chosen()) {
+			if err := session.files.SetChosen(ctx, *body.Accounts); err != nil {
 				return nil, err
 			}
 		}
@@ -63,7 +84,7 @@ func (vault *Vault) offered(session opened) []content.Scheme {
 	if !session.files.Placing() {
 		return nil
 	}
-	offered := placement.Offered(len(session.files.Placement.Rooms()))
+	offered := placement.Offered(len(session.files.Rooms()))
 	if session.compartment {
 		offered = append(offered, placement.OneCopy)
 	}

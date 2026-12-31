@@ -67,6 +67,7 @@ type Index struct {
 	removed []string          // Storage Accounts removed for good (#363), sorted
 	limits  map[string]int64  // the most Obsignet uses of each Storage Account with a limit, in bytes (#443)
 	emails  map[string]string // the Google account each Google Drive account is, by ID (#452)
+	chosen  []string          // the only Storage Accounts a Compartment keeps its files on, sorted; nil for every one (#424)
 	root    journal.Totals    // the drive's, the Trash left out
 }
 
@@ -81,6 +82,7 @@ type withSettings struct {
 	Removed []string                   `json:"removed,omitempty"`
 	Limits  map[string]int64           `json:"limits,omitempty"`
 	Emails  map[string]string          `json:"emails,omitempty"`
+	Chosen  []string                   `json:"chosen,omitempty"`
 }
 
 func New() *Index { return &Index{entries: map[journal.EntryID]*Entry{}} }
@@ -105,7 +107,7 @@ func (index *Index) Restore(snapshot []byte) error {
 	}
 	index.mu.Lock()
 	defer index.mu.Unlock()
-	index.entries, index.asking, index.scheme, index.removed, index.limits, index.emails = restored.Entries, restored.Asking, restored.Scheme, restored.Removed, restored.Limits, restored.Emails
+	index.entries, index.asking, index.scheme, index.removed, index.limits, index.emails, index.chosen = restored.Entries, restored.Asking, restored.Scheme, restored.Removed, restored.Limits, restored.Emails, restored.Chosen
 	if restored.Root != nil {
 		index.root = *restored.Root
 	} else {
@@ -132,7 +134,7 @@ func (index *Index) Snapshot() ([]byte, error) {
 	index.mu.RLock()
 	defer index.mu.RUnlock()
 	root := index.root
-	return json.Marshal(withSettings{Entries: index.entries, Asking: index.asking, Root: &root, Scheme: index.scheme, Removed: index.removed, Limits: index.limits, Emails: index.emails}) // map keys are sorted, so equal Indexes give equal bytes
+	return json.Marshal(withSettings{Entries: index.entries, Asking: index.asking, Root: &root, Scheme: index.scheme, Removed: index.removed, Limits: index.limits, Emails: index.emails, Chosen: index.chosen}) // map keys are sorted, so equal Indexes give equal bytes
 }
 
 // Totals returns a folder's Totals, or the drive's for "".
@@ -203,6 +205,14 @@ func (index *Index) Emails() map[string]string {
 	index.mu.RLock()
 	defer index.mu.RUnlock()
 	return maps.Clone(index.emails)
+}
+
+// Chosen are the only Storage Accounts a Compartment keeps its files on,
+// sorted, or nil for every one (#424).
+func (index *Index) Chosen() []string {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	return slices.Clone(index.chosen)
 }
 
 // Limits are the most Obsignet uses of each Storage Account with a limit,
@@ -303,6 +313,16 @@ func (index *Index) applyEntries(change journal.Change, at time.Time, changed ma
 		}
 		emails[change.Account] = change.Email
 		index.emails = emails
+		return nil
+	}
+	if change.Kind == journal.UseAccounts {
+		if slices.Contains(change.Accounts, "") {
+			return errors.New("an empty account ID")
+		}
+		index.chosen = nil
+		if len(change.Accounts) > 0 {
+			index.chosen = slices.Compact(slices.Sorted(slices.Values(change.Accounts)))
+		}
 		return nil
 	}
 	if change.Kind == journal.Limit {

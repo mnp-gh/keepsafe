@@ -28,6 +28,7 @@ const (
 	Reseal        Kind = "reseal"         // Version's Chunks sealed again in a newer format: every Version sharing them takes its wrapped key, Chunks and thumbnail (#266)
 	Thumbnail     Kind = "thumbnail"      // Version gets the thumbnail it was Stored without: every Version sharing its Chunks takes it (#339)
 	Protect       Kind = "scheme"         // how new files are kept on the Storage Accounts: Scheme says how (#362)
+	UseAccounts   Kind = "accounts"       // a Compartment keeps its files only on the Storage Accounts Accounts lists, or on every one when empty (#424)
 	Keep          Kind = "keep"           // a folder's own choice for new files in it and below: Keep says which (#362)
 	Replace       Kind = "replace"        // a Chunk kept anew by the repair pass: every Version with it takes Chunk's Scheme and Places (#362)
 	RemoveAccount Kind = "remove-account" // the Storage Account Account is gone for good, though config.json may still list it (#363)
@@ -75,6 +76,7 @@ type Change struct {
 	Chunk     *content.Chunk   `json:"chunk,omitempty"`      // Replace
 	Account   string           `json:"account,omitempty"`    // RemoveAccount, Limit
 	Bytes     int64            `json:"bytes,omitempty"`      // Limit
+	Accounts  []string         `json:"accounts,omitempty"`   // UseAccounts
 	Email     string           `json:"email,omitempty"`      // Guest, Handed
 	Store     string           `json:"store,omitempty"`      // Handed: the Store's ID
 	To        string           `json:"to,omitempty"`         // Handed

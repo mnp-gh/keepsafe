@@ -1016,15 +1016,17 @@ button.account-row {
   background: var(--on-ink);
   transform: translateX(18px);
 }
-/* A choice among several: what it is and its cost, the one chosen checked. */
-.sheet-item[role="radio"] {
+/* A choice among several, or each of several checked (#424): the chosen ones checked. */
+.sheet-item[role="radio"],
+.sheet-item[role="checkbox"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   padding-block: 8px;
 }
-.sheet-item[role="radio"] > .icon {
+.sheet-item[role="radio"] > .icon,
+.sheet-item[role="checkbox"] > .icon {
   color: var(--ink);
 }
 .sheet-item.two-line {
