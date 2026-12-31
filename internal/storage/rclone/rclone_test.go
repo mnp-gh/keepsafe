@@ -82,17 +82,18 @@ func TestStartThenStop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"serve/stopall", "config/listremotes", "config/delete", "config/create", "config/create", "config/create", "serve/start"}
+	// gdrive is drive-like, so its root is listed for Stores to move into the folder (#436).
+	want := []string{"serve/stopall", "config/listremotes", "config/delete", "config/create", "operations/list", "config/create", "config/create", "serve/start"}
 	if !slices.Equal(rc.calls, want) {
 		t.Fatalf("calls %v, want %v", rc.calls, want)
 	}
 	if got := rc.inputs[3]; got["name"] != "acct-gdrive" || got["type"] != "drive" || got["parameters"].(map[string]any)["token"] != "t" {
 		t.Errorf("account remote: %v", got)
 	}
-	if got := rc.inputs[5]["parameters"].(map[string]any)["upstreams"]; got != "gdrive=acct-gdrive: b2-free=acct-b2-free:" {
+	if got := rc.inputs[6]["parameters"].(map[string]any)["upstreams"]; got != "gdrive=acct-gdrive:Obsignet b2-free=acct-b2-free:" {
 		t.Errorf("combine upstreams %q", got)
 	}
-	serve := rc.inputs[6]
+	serve := rc.inputs[7]
 	keys := serve["auth_key"].([]any)
 	keyID, secret, _ := strings.Cut(keys[0].(string), ",")
 	if serve["fs"] != "pool:" || serve["addr"] != ":8080" || len(keyID) != 20 || len(secret) != 40 {
@@ -103,8 +104,8 @@ func TestStartThenStop(t *testing.T) {
 	if err != nil || options["token"] != `{"access_token":"new"}` || options["type"] != "" {
 		t.Errorf("Options = %v, %v", options, err)
 	}
-	if rc.inputs[7]["name"] != "acct-gdrive" {
-		t.Errorf("config/get %v", rc.inputs[7])
+	if rc.inputs[8]["name"] != "acct-gdrive" {
+		t.Errorf("config/get %v", rc.inputs[8])
 	}
 
 	if err := pool.Stop(t.Context()); err != nil {
@@ -244,5 +245,76 @@ func TestWithTheRealSidecar(t *testing.T) {
 	}
 	if _, err := second.Store("one", "x").List(ctx); err == nil {
 		t.Error("S3 still served after Stop")
+	}
+}
+
+// Stores kept at a drive-like account's root move into the Obsignet folder
+// at the next Start, still readable, and folders that aren't Stores stay
+// where they are (#436).
+func TestStoresMoveIntoTheFolderWithTheRealSidecar(t *testing.T) {
+	rcURL, s3Addr := os.Getenv("OBSIGNET_RCLONE_RC"), os.Getenv("OBSIGNET_RCLONE_S3")
+	if rcURL == "" || s3Addr == "" {
+		t.Skip("OBSIGNET_RCLONE_RC and OBSIGNET_RCLONE_S3 not set")
+	}
+	ctx := context.Background()
+	side := Sidecar{RC: rcURL, S3: s3Addr, User: "obsignet", Password: "pw"}
+	account := []Account{{ID: "moving", Type: "memory"}}
+	data := []byte("a sealed piece")
+
+	before, err := side.Start(ctx, account) // memory isn't drive-like: Stores at the root, as before #436
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"0123456789abcdef", "0123456789abcdef.journal", "Photos"} {
+		if _, err := before.Store("moving", name).Put(ctx, "piece", bytes.NewReader(data), int64(len(data))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before.Stop(ctx)
+
+	folderTypes["memory"] = true
+	defer delete(folderTypes, "memory")
+	after, err := side.Start(ctx, account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer after.Stop(ctx)
+	if len(after.Left()) != 0 {
+		t.Fatalf("left out: %v", after.Left())
+	}
+	for _, name := range []string{"0123456789abcdef", "0123456789abcdef.journal"} {
+		if got, err := after.Store("moving", name).Get(ctx, "piece", 0, int64(len(data))); err != nil || !bytes.Equal(got, data) {
+			t.Errorf("%s after the move: %q, %v", name, got, err)
+		}
+	}
+	var root struct {
+		List []struct{ Name string } `json:"list"`
+	}
+	if err := side.call(ctx, "operations/list", map[string]any{"fs": accountPrefix + "moving:", "remote": "", "opt": map[string]bool{"dirsOnly": true}}, &root); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range root.List {
+		names = append(names, entry.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{Folder, "Photos"}) {
+		t.Errorf("the account's root holds %v, want only %s and Photos", names, Folder)
+	}
+}
+
+// A drive-like account whose Stores can't be moved into the folder is left
+// out, with why, and the rest start (#436).
+func TestAnAccountThatCantMoveIsLeftOut(t *testing.T) {
+	rc := &fakeRC{fail: "operations/list"}
+	pool, err := sidecar(t, rc).Start(t.Context(), accounts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.Left()["gdrive"]; err == nil || !strings.Contains(err.Error(), Folder) {
+		t.Errorf("Left = %v", pool.Left())
+	}
+	if !slices.Equal(pool.accounts, []string{"b2-free"}) || slices.Contains(rc.remotes, "acct-gdrive") {
+		t.Errorf("accounts %v, remotes %v", pool.accounts, rc.remotes)
 	}
 }

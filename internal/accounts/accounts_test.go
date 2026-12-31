@@ -19,6 +19,7 @@ import (
 
 type fakeSidecar struct {
 	fail    error
+	left    map[string]error // what the pool says it left out
 	started []rclone.Account
 	pool    *fakePool
 }
@@ -28,7 +29,7 @@ func (sidecar *fakeSidecar) Start(_ context.Context, accounts []rclone.Account) 
 		return nil, sidecar.fail
 	}
 	sidecar.started = accounts
-	sidecar.pool = &fakePool{stores: map[string]*storagetest.Store{}, room: map[string]int64{}, options: map[string]map[string]string{}}
+	sidecar.pool = &fakePool{stores: map[string]*storagetest.Store{}, room: map[string]int64{}, options: map[string]map[string]string{}, left: sidecar.left}
 	return sidecar.pool, nil
 }
 
@@ -36,6 +37,7 @@ type fakePool struct {
 	mu      sync.Mutex
 	touched map[string]int // puts to ActivityStore, by account
 	added   []rclone.Account
+	left    map[string]error
 	stores  map[string]*storagetest.Store
 	room    map[string]int64
 	roomErr error
@@ -73,6 +75,7 @@ func (store touching) Put(ctx context.Context, name string, data io.Reader, size
 }
 
 func (pool *fakePool) Names(context.Context, string) ([]string, error) { return nil, nil }
+func (pool *fakePool) Left() map[string]error                          { return pool.left }
 
 func (pool *fakePool) Add(_ context.Context, account rclone.Account) error {
 	pool.mu.Lock()
@@ -288,5 +291,28 @@ func TestAddedAccountsStartAndStay(t *testing.T) {
 	}
 	if len(sidecar.started) != 3 || sidecar.started[2].Options["token"] != "t-gdrive-3" {
 		t.Errorf("the next Unlock started %+v", sidecar.started)
+	}
+}
+
+// An account whose Stores couldn't all move into the Obsignet folder sits
+// this Unlock out as failing, so nothing on it counts as lost (#436).
+func TestAnAccountLeftOutFails(t *testing.T) {
+	key := keys.NewMasterKeys()
+	secrets := rclone.Secrets{DataDir: t.TempDir()}
+	listed := []config.Account{{ID: "gdrive-1", Type: "drive", Secrets: []string{"token"}, Journal: true}, {ID: "gdrive-2", Type: "drive", Secrets: []string{"token"}, Journal: true}}
+	for _, account := range listed {
+		if err := secrets.Login(account.ID, account.Secrets, key.BackendKeys(rclone.BackendName(account.ID)), io.Discard, func() (string, error) { return "t", nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sidecar := &fakeSidecar{left: map[string]error{"gdrive-2": errors.New("1 Stores still outside Obsignet")}}
+	open := (&Runner{Listed: listed, Secrets: secrets, Sidecar: sidecar}).Start(t.Context(), key)
+	open.Refresh(t.Context())
+	states := open.States()
+	if states[0].State != "ok" || !strings.Contains(states[1].State, "still outside Obsignet") {
+		t.Errorf("states %+v", states)
+	}
+	if stores := open.Stores("content").All(); len(stores) != 1 || stores["gdrive-1"] == nil {
+		t.Errorf("Stores %v", stores)
 	}
 }
