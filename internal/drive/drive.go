@@ -42,6 +42,12 @@ type Drive struct {
 // Chunks they have already uploaded, though no Journal Record refers to them
 // yet.
 func Open(ctx context.Context, backend storage.Backend, key keys.MasterKeys, staged []content.Version) (*Drive, error) {
+	return OpenWithAccounts(ctx, backend, nil, key, staged)
+}
+
+// OpenWithAccounts is Open for a drive whose Chunks may also be on Storage
+// Accounts (#359): accounts are their Content Stores, by account ID.
+func OpenWithAccounts(ctx context.Context, backend storage.Backend, accounts map[string]storage.Store, key keys.MasterKeys, staged []content.Version) (*Drive, error) {
 	contentStore, err := backend.Store(ctx, key.ContentStoreName())
 	if err != nil {
 		return nil, err
@@ -51,14 +57,14 @@ func Open(ctx context.Context, backend storage.Backend, key keys.MasterKeys, sta
 		return nil, err
 	}
 	built := index.New()
-	return OpenStores(ctx, contentStore, journalStore, key.JournalKeys(), built, built, staged)
+	return OpenStores(ctx, content.Stores{Store: contentStore, Accounts: accounts}, journalStore, key.JournalKeys(), built, built, staged)
 }
 
 // OpenStores opens a drive from its two Stores, as a Compartment does
 // (ADR-0010). state is what replaying the Journal rebuilds: built itself,
 // or a State that keeps built in step along with more of its own.
-func OpenStores(ctx context.Context, contentStore, journalStore storage.Store, journalKey seal.Keys, built *index.Index, state journal.State, staged []content.Version) (*Drive, error) {
-	drive := &Drive{Index: built, Content: content.Stores{Store: contentStore}}
+func OpenStores(ctx context.Context, contentStores content.Stores, journalStore storage.Store, journalKey seal.Keys, built *index.Index, state journal.State, staged []content.Version) (*Drive, error) {
+	drive := &Drive{Index: built, Content: contentStores}
 	var err error
 	if drive.Journal, err = journal.Open(ctx, journalStore, journalKey, state); err != nil {
 		return nil, err

@@ -32,6 +32,7 @@ import (
 
 	"golang.org/x/term"
 
+	"keepsafe/internal/accounts"
 	"keepsafe/internal/atomicfile"
 	"keepsafe/internal/auth"
 	"keepsafe/internal/auth/cloudflare"
@@ -333,6 +334,14 @@ func serve(cfg config.Config) error {
 	if err != nil {
 		return err
 	}
+	var storageAccounts *accounts.Runner // nil with none listed
+	if len(cfg.Accounts) > 0 {
+		password := os.Getenv("RCLONE_RC_PASS")
+		if password == "" {
+			return errors.New("config lists accounts, but RCLONE_RC_PASS isn't set: see docs/setup.md")
+		}
+		storageAccounts = accounts.New(cfg, password)
+	}
 	keeper := vault.New(vault.Config{
 		KeyChecks:   keyChecks,
 		UnlockKeys:  func() ([]hpke.PrivateKey, error) { return readUnlockKeys(cfg) },
@@ -355,6 +364,7 @@ func serve(cfg config.Config) error {
 		UnlockPasskeyPath: cfg.UnlockPasskeyPath(),
 		NewMirror:         newMirrorBackend,
 		Cache:             readCache,
+		Accounts:          storageAccounts,
 		WriteKeyChecks: func(checks keys.KeyChecks) error {
 			if err := atomicfile.Write(cfg.KeyCheckAPath(), checks.A); err != nil {
 				return err

@@ -176,21 +176,24 @@ func (stores Stores) DeleteAt(ctx context.Context, places ...Place) error {
 type Listed struct {
 	Account string
 	Objects []storage.Object
+	Err     error // why the account couldn't be listed; Objects is then empty
 }
 
-// ListAll lists the drive's own Content Store and every account.
+// ListAll lists the drive's own Content Store and every account. An
+// account that can't be listed is returned with its Err, so one failing
+// account doesn't stop the rest; the drive's own Store failing does.
 func (stores Stores) ListAll(ctx context.Context) ([]Listed, error) {
 	objects, err := stores.List(ctx)
 	if err != nil {
 		return nil, err
 	}
-	all := []Listed{{"", objects}}
+	all := []Listed{{Objects: objects}}
 	for account, store := range stores.Accounts {
 		objects, err := store.List(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("content: listing Storage Account %q: %w", account, err)
+			err = fmt.Errorf("content: listing Storage Account %q: %w", account, err)
 		}
-		all = append(all, Listed{account, objects})
+		all = append(all, Listed{Account: account, Objects: objects, Err: err})
 	}
 	return all, nil
 }

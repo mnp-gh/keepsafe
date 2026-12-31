@@ -155,6 +155,8 @@ Then, for each account, run `keepsafe login account <id> /path/to/config.json`. 
 
 For Google Drive, `token` is the JSON that `rclone authorize "drive" <client_id> <client_secret>` prints, run on any computer with a browser. One OAuth client serves any number of Google accounts, each with its own token. Give it the `drive.file` scope and publish it: a client left in Testing gets refresh tokens that expire after 7 days. When rclone refreshes a token, the Gateway seals the new one.
 
+At each Unlock the Gateway opens each account's secrets and gives the sidecar the accounts it can. It reads their free room then and every 5 minutes, and seals any token rclone has refreshed. At Lock it seals the latest tokens and drops them all. The Owner's `GET /status` lists them under `"accounts"`, each with its `room` and `state`: `"ok"`, or the error that leaves it out, such as a missing login. A failing account never stops the drive from opening, and Cleanup counts nothing on an account it couldn't list as lost, so Versions aren't marked damaged and nothing there is deleted. `serve` refuses to start with accounts listed but no `RCLONE_RC_PASS`.
+
 The sidecar's addresses default to `keepsafe-rclone:5572` (rc) and `keepsafe-rclone:8080` (S3). An `"rclone": {"rc": "…", "s3": "…"}` section moves them. Its rc password is the `RCLONE_RC_PASS` environment variable (see [Home lab](#home-lab)).
 
 ## Restore from the Mirror

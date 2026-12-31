@@ -259,6 +259,13 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 		if building := status.Building; building.Step != "" {
 			state["building"] = map[string]any{"step": building.Step, "done": building.Done, "total": building.Total}
 		}
+		if len(status.Accounts) > 0 {
+			var listed []map[string]any
+			for _, account := range status.Accounts {
+				listed = append(listed, map[string]any{"id": account.ID, "journal": account.Journal, "room": account.Room, "state": account.State})
+			}
+			state["accounts"] = listed
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(state)

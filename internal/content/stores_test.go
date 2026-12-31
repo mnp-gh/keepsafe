@@ -276,3 +276,28 @@ func TestABadCopyIsPassedOver(t *testing.T) {
 		t.Errorf("Locations %+v", got)
 	}
 }
+
+type unlistable struct{ *storagetest.Store }
+
+func (unlistable) List(context.Context) ([]storage.Object, error) {
+	return nil, errors.New("account down")
+}
+
+// An account that can't be listed neither stops Cleanup nor damages the
+// Versions with pieces there; nothing of it is deleted.
+func TestCleanupPastAnAccountItCantList(t *testing.T) {
+	old := time.Now().Add(-2 * OrphanAge)
+	stamp := func() time.Time { return old }
+	home, a, down := &storagetest.Store{Now: stamp}, &storagetest.Store{Now: stamp}, &storagetest.Store{Now: stamp}
+	stores := Stores{Store: home, Accounts: map[string]storage.Store{"a": a, "down": unlistable{down}}}
+	there := put(t, down, []byte("piece"))
+	copies := Chunk{Scheme: &Scheme{Copies: 1}, Places: []Place{{Account: "down", Ref: there}}}
+	pieces := Chunk{Scheme: &Scheme{Data: 1, Parity: 1}, Places: []Place{{Account: "a", Ref: "lost"}, {Account: "down", Ref: "x"}}}
+	damaged, err := Cleanup(t.Context(), stores, []Version{{ID: "on-down", Chunks: []Chunk{copies}}, {ID: "half", Chunks: []Chunk{pieces}}}, time.Now())
+	if err != nil || len(damaged) != 0 {
+		t.Errorf("damaged %v, %v", damaged, err)
+	}
+	if down.Data(there) == nil {
+		t.Error("deleted from the account it couldn't list")
+	}
+}
