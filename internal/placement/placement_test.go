@@ -163,7 +163,10 @@ func TestOfferedAndValid(t *testing.T) {
 	if got := Offered(3); !slices.Equal(got, []content.Scheme{Default}) {
 		t.Errorf("Offered(3) = %v", got)
 	}
-	if got := Offered(11); len(got) != 4 {
+	if got := Offered(5); !slices.Equal(got, []content.Scheme{{Data: 4, Parity: 1}, {Data: 3, Parity: 2}, Default}) {
+		t.Errorf("Offered(5) = %v", got)
+	}
+	if got := Offered(11); len(got) != 6 {
 		t.Errorf("Offered(11) = %v", got)
 	}
 	if got := Offered(8); !slices.Contains(got, content.Scheme{Data: 6, Parity: 2}) || slices.Contains(got, content.Scheme{Data: 8, Parity: 3}) {
@@ -171,5 +174,24 @@ func TestOfferedAndValid(t *testing.T) {
 	}
 	if Valid(OneCopy, false) || !Valid(OneCopy, true) || Valid(content.Scheme{Data: 5, Parity: 1}, true) || !Valid(Default, false) {
 		t.Error("Valid")
+	}
+}
+
+// With 5 accounts, 4+1 and 3+2 put one piece on each and none on Telegram (#434).
+func TestNarrowSchemesUseFiveAccounts(t *testing.T) {
+	for _, scheme := range []content.Scheme{{Data: 4, Parity: 1}, {Data: 3, Parity: 2}} {
+		plan, err := Choose([]int64{8 << 20}, rooms(GB, GB, GB, GB, GB), true, scheme)
+		if err != nil || plan.Scheme == nil || *plan.Scheme != scheme || len(plan.Accounts) != 5 || slices.Contains(plan.Accounts, Overflow) {
+			t.Errorf("%v: %+v, %v", scheme, plan, err)
+			continue
+		}
+		if seen := map[string]bool{}; func() bool {
+			for _, id := range plan.Accounts {
+				seen[id] = true
+			}
+			return len(seen) != 5
+		}() {
+			t.Errorf("%v: pieces share an account: %v", scheme, plan.Accounts)
+		}
 	}
 }
