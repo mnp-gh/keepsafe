@@ -90,3 +90,39 @@ func TestPrepareDataDir(t *testing.T) {
 		t.Error("accepted a world-readable data dir")
 	}
 }
+
+func TestAccounts(t *testing.T) {
+	withAccounts := func(accounts string) string {
+		return strings.TrimSuffix(valid, "}") + `,"accounts":[` + accounts + `]}`
+	}
+	two := `{"id":"gdrive-main","type":"drive","options":{"scope":"drive.file"},"secrets":["token"],"journal":true},` +
+		`{"id":"b2-free","type":"b2","secrets":["account","key"],"journal":true,"size_gb":10}`
+	cfg, err := Load(writeConfig(t, withAccounts(two)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	account, ok := cfg.Account("b2-free")
+	if !ok || account.Type != "b2" || account.SizeGB != 10 || len(account.Secrets) != 2 || !account.Journal {
+		t.Errorf("Account(b2-free) = %+v, %v", account, ok)
+	}
+	if _, ok := cfg.Account("gone"); ok {
+		t.Error("found an account that isn't listed")
+	}
+	if cfg.Rclone.RC != "http://keepsafe-rclone:5572" || cfg.Rclone.S3 != "keepsafe-rclone:8080" {
+		t.Errorf("rclone defaults %+v", cfg.Rclone)
+	}
+
+	for name, accounts := range map[string]string{
+		"bad ID":         `{"id":"Drive","type":"drive","journal":true},{"id":"b2-free","type":"b2","journal":true}`,
+		"duplicate ID":   `{"id":"b2-free","type":"drive","journal":true},{"id":"b2-free","type":"b2","journal":true}`,
+		"no type":        `{"id":"gdrive","journal":true},{"id":"b2-free","type":"b2","journal":true}`,
+		"one journal":    `{"id":"gdrive","type":"drive","journal":true},{"id":"b2-free","type":"b2"}`,
+		"three journals": two + `,{"id":"third","type":"b2","journal":true}`,
+		"secret option":  `{"id":"gdrive","type":"drive","options":{"token":"x"},"secrets":["token"],"journal":true},{"id":"b2-free","type":"b2","journal":true}`,
+		"negative size":  `{"id":"gdrive","type":"drive","journal":true},{"id":"b2-free","type":"b2","journal":true,"size_gb":-1}`,
+	} {
+		if _, err := Load(writeConfig(t, withAccounts(accounts))); err == nil {
+			t.Errorf("%s: loaded", name)
+		}
+	}
+}

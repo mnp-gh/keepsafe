@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 )
 
 // Config is the Gateway's settings file.
@@ -34,6 +35,47 @@ type Config struct {
 	// CacheGB is the most the read cache keeps on disk, in GB. It defaults
 	// to 20.
 	CacheGB int64 `json:"cache_gb"`
+	// Accounts are the Storage Accounts, reached through the rclone sidecar
+	// (ADR-0017).
+	Accounts []Account `json:"accounts"`
+	// Rclone is where the sidecar listens. Its rc password is the
+	// RCLONE_RC_PASS environment variable.
+	Rclone Rclone `json:"rclone"`
+}
+
+// Account is one Storage Account. For example:
+//
+//	{"id": "gdrive-main", "type": "drive", "options": {"scope": "drive.file"},
+//	 "secrets": ["token"], "journal": true}
+type Account struct {
+	// ID names the account for good: it is the account's bucket in the
+	// sidecar and is recorded with every piece put there, so it is never
+	// changed or reused. 3 to 63 lowercase letters, digits and hyphens.
+	ID string `json:"id"`
+	// Type is the rclone backend, such as drive or b2.
+	Type string `json:"type"`
+	// Options are the backend's options that aren't secret.
+	Options map[string]string `json:"options"`
+	// Secrets name the backend's secret options, which `keepsafe login
+	// account <id>` asks for and seals on disk.
+	Secrets []string `json:"secrets"`
+	// Journal marks one of the two accounts that hold the Journal, as well
+	// as file pieces.
+	Journal bool `json:"journal"`
+	// SizeGB is a bucket's free-tier size, for a service that doesn't
+	// report free room; the Gateway counts what it has stored there.
+	SizeGB int64 `json:"size_gb"`
+}
+
+var accountID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
+
+// Rclone is the "rclone" section, needed only to move the sidecar.
+type Rclone struct {
+	// RC is the rc API's URL. It defaults to http://keepsafe-rclone:5572.
+	RC string `json:"rc"`
+	// S3 is the host:port its S3 server listens on. It defaults to
+	// keepsafe-rclone:8080.
+	S3 string `json:"s3"`
 }
 
 // Providers is a section holding exactly one provider's own section, named
@@ -90,6 +132,12 @@ func Load(path string) (Config, error) {
 	if cfg.CacheGB == 0 {
 		cfg.CacheGB = 20
 	}
+	if cfg.Rclone.RC == "" {
+		cfg.Rclone.RC = "http://keepsafe-rclone:5572"
+	}
+	if cfg.Rclone.S3 == "" {
+		cfg.Rclone.S3 = "keepsafe-rclone:8080"
+	}
 	return cfg, cfg.validate()
 }
 
@@ -110,7 +158,46 @@ func (cfg Config) validate() error {
 	case cfg.CacheGB < 0:
 		return errors.New("config: cache_gb must be positive")
 	}
+	return validateAccounts(cfg.Accounts)
+}
+
+func validateAccounts(accounts []Account) error {
+	seen, journals := map[string]bool{}, 0
+	for _, account := range accounts {
+		switch {
+		case !accountID.MatchString(account.ID):
+			return fmt.Errorf("config: account ID %q: use 3 to 63 lowercase letters, digits and hyphens", account.ID)
+		case seen[account.ID]:
+			return fmt.Errorf("config: account ID %q is listed twice", account.ID)
+		case account.Type == "":
+			return fmt.Errorf("config: account %s needs a type", account.ID)
+		case account.SizeGB < 0:
+			return fmt.Errorf("config: account %s: size_gb must be positive", account.ID)
+		}
+		for _, name := range account.Secrets {
+			if _, ok := account.Options[name]; ok {
+				return fmt.Errorf("config: account %s: %s is a secret, so it belongs in `keepsafe login account %s`, not options", account.ID, name, account.ID)
+			}
+		}
+		seen[account.ID] = true
+		if account.Journal {
+			journals++
+		}
+	}
+	if len(accounts) > 0 && journals != 2 {
+		return fmt.Errorf("config: mark exactly two accounts \"journal\", found %d", journals)
+	}
 	return nil
+}
+
+// Account is the listed account with this ID.
+func (cfg Config) Account(id string) (Account, bool) {
+	for _, account := range cfg.Accounts {
+		if account.ID == id {
+			return account, true
+		}
+	}
+	return Account{}, false
 }
 
 // KeyCheckPath is where a drive not yet on two roots keeps its key check.

@@ -21,6 +21,7 @@ type fakeRC struct {
 	inputs  []map[string]any
 	remotes []string
 	fail    string // a command, or "config/create:<name>", that answers 500
+	noFree  bool   // operations/about reports no free room
 }
 
 func (rc *fakeRC) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -49,6 +50,13 @@ func (rc *fakeRC) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "config/get":
 		json.NewEncoder(w).Encode(map[string]string{"type": "drive", "token": `{"access_token":"new"}`})
+		return
+	case "operations/about":
+		if rc.noFree {
+			w.Write([]byte(`{"total":1}`))
+		} else {
+			w.Write([]byte(`{"total":16106127360,"used":10737418240,"free":5368709120}`))
+		}
 		return
 	case "serve/start":
 		json.NewEncoder(w).Encode(map[string]string{"id": "s3-1", "addr": "[::]:8080"})
@@ -189,6 +197,14 @@ func TestWithTheRealSidecar(t *testing.T) {
 	if _, err := pool.Options(ctx, "one"); err != nil {
 		t.Errorf("Options = %v", err)
 	}
+	one.Put(ctx, "piece-1", bytes.NewReader(data), int64(len(data)))
+	if room, err := pool.Room(ctx, "one", 1000, false); err != nil || room != 1000-int64(len(data)) {
+		t.Errorf("Room of a sized bucket = %d, %v", room, err)
+	}
+	if _, err := pool.Room(ctx, "one", 0, false); err == nil {
+		t.Error("the memory backend reported free room")
+	}
+	one.Delete(ctx, "piece-1")
 
 	// A second Start, as after a Gateway that stopped without Locking,
 	// replaces the first: its key no longer works.

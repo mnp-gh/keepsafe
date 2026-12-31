@@ -69,6 +69,7 @@ Rotating the Master Keys (a Rekey) is not in v1. The header's Master Key epoch i
 | Telegram session | Keeps the Storage Account logged in | Data directory, sealed under the `telegram` backend key | Created by `keepsafe login`. Unreadable while Locked. | M2 |
 | Storage Account phone, login code, 2FA password | One-time login | Typed at the prompt, never stored | | M2 |
 | Cloudflare R2 access key | Reading and writing the Mirror | Data directory, sealed under the `r2` backend key; entered in `keepsafe login` (ADR-0011) | Scope it to the one bucket. Unreadable while Locked. | M5 |
+| Storage Account secrets | Each Storage Account's access key or OAuth token, given to the rclone sidecar at Unlock | Data directory, `account-<id>`, sealed under the `account/<id>` backend keys; entered in `keepsafe login account <id>` (ADR-0017) | The sidecar holds them in memory only while Unlocked; refreshed tokens are sealed again. Unreadable while Locked. | P3 |
 | WARP / SOCKS5 proxy address | Telegram traffic path | Config file | Not a secret | M2 / M7 |
 
 ## What to back up

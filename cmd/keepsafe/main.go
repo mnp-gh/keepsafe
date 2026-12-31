@@ -45,6 +45,7 @@ import (
 	"keepsafe/internal/staging"
 	"keepsafe/internal/storage"
 	"keepsafe/internal/storage/r2"
+	"keepsafe/internal/storage/rclone"
 	"keepsafe/internal/storage/telegram"
 	"keepsafe/internal/transport"
 	"keepsafe/internal/vault"
@@ -56,6 +57,7 @@ const usage = `usage:
   keepsafe serve <config.json>
   keepsafe login <config.json>
   keepsafe login mirror <config.json>
+  keepsafe login account <id> <config.json>
   keepsafe restore <config.json>
   keepsafe unlock <config.json>
   keepsafe lock  <config.json>
@@ -79,6 +81,10 @@ func main() {
 	if command == "login" && len(args) > 0 && args[0] == "mirror" {
 		command, args = "login mirror", args[1:]
 	}
+	var accountID string
+	if command == "login" && len(args) > 1 && args[0] == "account" {
+		command, accountID, args = "login account", args[1], args[2:]
+	}
 	if len(args) != 1 {
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
@@ -100,6 +106,8 @@ func main() {
 		err = login(cfg, newStorage)
 	case "login mirror":
 		err = login(cfg, newMirror)
+	case "login account":
+		err = loginAccount(cfg, accountID)
 	case "restore":
 		err = restore(cfg)
 	case "unlock":
@@ -474,6 +482,34 @@ func login(cfg config.Config, configure func(config.Config) (func(keys.MasterKey
 		defer clear(secret)
 		return string(secret), err
 	})
+}
+
+// loginAccount asks for a Storage Account's secrets, as its config entry
+// names them, and seals them under that account's backend keys (#358). It
+// doesn't try them: the sidecar serves one set of accounts at a time, the
+// running Gateway's, so the next Unlock is what shows a wrong one.
+func loginAccount(cfg config.Config, id string) error {
+	account, ok := cfg.Account(id)
+	if !ok {
+		return fmt.Errorf("config: no account %q under accounts", id)
+	}
+	if len(account.Secrets) == 0 {
+		return fmt.Errorf("config: account %s lists no secrets", id)
+	}
+	key, err := askRecoveryPhrase(cfg)
+	if err != nil {
+		return err
+	}
+	secrets := rclone.Secrets{DataDir: cfg.DataDir}
+	err = secrets.Login(id, account.Secrets, key.BackendKeys(rclone.BackendName(id)), os.Stdout, func() (string, error) {
+		secret, err := readSecret()
+		defer clear(secret)
+		return string(secret), err
+	})
+	if err == nil {
+		fmt.Printf("Sealed the secrets for %s.\n", id)
+	}
+	return err
 }
 
 func readSecret() ([]byte, error) {
