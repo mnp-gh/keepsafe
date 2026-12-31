@@ -62,6 +62,10 @@ type Account struct {
 	// Journal marks one of the two accounts that hold the Journal, as well
 	// as file pieces.
 	Journal bool `json:"journal"`
+	// Draining takes no new pieces, and has the repair pass move what it
+	// holds to other accounts while it still answers, so it can be removed
+	// with nothing less protected (#363).
+	Draining bool `json:"draining,omitempty"`
 	// SizeGB is a bucket's free-tier size, for a service that doesn't
 	// report free room; the Gateway counts what it has stored there.
 	SizeGB int64 `json:"size_gb"`

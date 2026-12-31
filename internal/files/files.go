@@ -78,6 +78,9 @@ type Placement interface {
 	// Listed says whether account is in the config, started or not: what
 	// was on one removed from it is lost (#362).
 	Listed(account string) bool
+	// Draining says whether account is to be emptied, so the repair pass
+	// moves what it holds elsewhere (#363).
+	Draining(account string) bool
 }
 
 // Stuck is how many Staged Versions Storing has set aside after failing
