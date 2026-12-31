@@ -29,8 +29,34 @@ type store struct {
 // Put implements storage.Store. Names are unique in a bucket, so putting a
 // name again replaces that object.
 func (store *store) Put(ctx context.Context, name string, data io.Reader, size int64) (string, error) {
-	_, err := store.client.PutObject(ctx, store.bucket, store.prefix+name, data, size, minio.PutObjectOptions{ContentType: "application/octet-stream"})
+	return store.PutHashed(ctx, name, data, size, "")
+}
+
+// PutHashed implements storage.Hashing: the SHA-256 goes in the object's
+// metadata.
+func (store *store) PutHashed(ctx context.Context, name string, data io.Reader, size int64, sha256 string) (string, error) {
+	options := minio.PutObjectOptions{ContentType: "application/octet-stream"}
+	if sha256 != "" {
+		options.UserMetadata = map[string]string{hashMetadata: sha256}
+	}
+	_, err := store.client.PutObject(ctx, store.bucket, store.prefix+name, data, size, options)
 	return name, err
+}
+
+const hashMetadata = "sha256" // sent as x-amz-meta-sha256
+
+// Hash implements storage.Hashing with one HEAD request.
+func (store *store) Hash(ctx context.Context, ref string) (string, error) {
+	info, err := store.client.StatObject(ctx, store.bucket, store.prefix+ref, minio.StatObjectOptions{})
+	if err != nil {
+		return "", notFound(err)
+	}
+	for key, value := range info.UserMetadata {
+		if strings.EqualFold(key, hashMetadata) {
+			return value, nil
+		}
+	}
+	return "", nil
 }
 
 func (store *store) Get(ctx context.Context, ref string, offset, length int64) ([]byte, error) {

@@ -207,31 +207,36 @@ func (staging *Staging) Thumbnail(versionID string) (*os.File, error) {
 }
 
 // UploadedThumbnail records where a thumbnail was uploaded.
-func (staging *Staging) UploadedThumbnail(versionID string, ref string) error {
+func (staging *Staging) UploadedThumbnail(versionID string, stored content.Chunk) error {
 	return staging.edit(func(versions []Version) ([]Version, error) {
 		at := slices.IndexFunc(versions, func(version Version) bool { return version.ID == versionID })
 		if at < 0 {
 			return nil, ErrNotFound
 		}
-		thumbnail := *versions[at].Thumbnail
-		thumbnail.Ref = ref
+		thumbnail := storedAs(*versions[at].Thumbnail, stored)
 		versions[at].Thumbnail = &thumbnail
 		return versions, nil
 	})
 }
 
-// Uploaded records where a Chunk was uploaded, so a restart does not upload
-// it again.
-func (staging *Staging) Uploaded(versionID string, number int, ref string) error {
+// Uploaded records where a Chunk was uploaded, and its SHA-256, so a
+// restart does not upload it again.
+func (staging *Staging) Uploaded(versionID string, number int, stored content.Chunk) error {
 	return staging.edit(func(versions []Version) ([]Version, error) {
 		at := slices.IndexFunc(versions, func(version Version) bool { return version.ID == versionID })
 		if at < 0 {
 			return nil, ErrNotFound
 		}
 		versions[at].Chunks = slices.Clone(versions[at].Chunks)
-		versions[at].Chunks[number].Ref = ref
+		versions[at].Chunks[number] = storedAs(versions[at].Chunks[number], stored)
 		return versions, nil
 	})
+}
+
+// storedAs is chunk with where stored says it went.
+func storedAs(chunk, stored content.Chunk) content.Chunk {
+	chunk.Ref, chunk.Scheme, chunk.Places, chunk.SHA256 = stored.Ref, stored.Scheme, stored.Places, stored.SHA256
+	return chunk
 }
 
 // Rename renames a file that is only Staged.

@@ -193,7 +193,7 @@ func TestARestartMidStoreUploadsOnlyWhatIsMissingAndRecordsOnce(t *testing.T) {
 	file, _ := f.staging.Chunk(version.ID, 0)
 	ref, _ := contentStore.Put(t.Context(), version.Chunks[0].ID, file, version.Chunks[0].Size)
 	file.Close()
-	f.staging.Uploaded(version.ID, 0, ref)
+	f.staging.Uploaded(version.ID, 0, content.Chunk{Ref: ref})
 	stored := f.staging.Versions()[0]
 	f.drive.Record(t.Context(),
 		journal.Change{Kind: journal.Create, Entry: id, Name: "a.txt"},
@@ -379,7 +379,7 @@ func TestADuplicateFoundAfterARestartDeletesWhatItUploaded(t *testing.T) {
 	file, _ := f.staging.Chunk(version.ID, 0)
 	partial, _ := contentStore.Put(t.Context(), version.Chunks[0].ID, file, version.Chunks[0].Size)
 	file.Close()
-	f.staging.Uploaded(version.ID, 0, partial)
+	f.staging.Uploaded(version.ID, 0, content.Chunk{Ref: partial})
 
 	// Meanwhile the same content was Stored under another file.
 	other, err := content.Store(t.Context(), f.drive.Content, f.key, strings.NewReader("same bytes"), 10)

@@ -157,3 +157,41 @@ func (stalling) Get(ctx context.Context, _ string, _, _ int64) ([]byte, error) {
 	<-ctx.Done()
 	return nil, ctx.Err()
 }
+
+type recordingHashing struct{ recordingStore }
+
+func (s recordingHashing) PutHashed(ctx context.Context, _ string, _ io.Reader, _ int64, _ string) (string, error) {
+	s.d.note(ctx, "PutHashed")
+	return "", nil
+}
+func (s recordingHashing) Hash(ctx context.Context, _ string) (string, error) {
+	s.d.note(ctx, "Hash")
+	return "", nil
+}
+
+type hashingBackend struct{ recordingBackend }
+
+func (b hashingBackend) Store(ctx context.Context, _ string) (Store, error) {
+	return recordingHashing{recordingStore(b.recordingBackend)}, nil
+}
+
+// A Store that keeps hashes still does through the wrapper, with deadlines;
+// one that doesn't doesn't gain it.
+func TestHashingPassesThrough(t *testing.T) {
+	ctx := context.Background()
+	d := deadlines{}
+	store, _ := WithTimeouts(hashingBackend{recordingBackend{d}}).Store(ctx, "s")
+	hashing, ok := store.(Hashing)
+	if !ok {
+		t.Fatal("Hashing lost")
+	}
+	hashing.PutHashed(ctx, "o", strings.NewReader(""), 32<<20, "ab")
+	hashing.Hash(ctx, "r")
+	if !near(d["PutHashed"], ObjectTimeout(32<<20)) || !near(d["Hash"], 2*time.Minute) {
+		t.Errorf("deadlines %v", d)
+	}
+	plain, _ := WithTimeouts(recordingBackend{d}).Store(ctx, "s")
+	if _, ok := plain.(Hashing); ok {
+		t.Error("a Store without Hashing gained it")
+	}
+}

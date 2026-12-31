@@ -14,6 +14,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"hash"
@@ -87,6 +88,36 @@ type Chunk struct {
 	// kept (#356); a Chunk with neither is a whole Chunk at Ref.
 	Scheme *Scheme `json:"scheme,omitempty"`
 	Places []Place `json:"places,omitempty"`
+	// SHA256 is the sealed object's SHA-256, in hex, recorded as it is
+	// stored (#228); a Chunk stored before has none.
+	SHA256 string `json:"sha256,omitempty"`
+}
+
+// PutChunk uploads chunk's sealed bytes and records where, and their
+// SHA-256.
+func PutChunk(ctx context.Context, store storage.Store, chunk *Chunk, sealed io.Reader) error {
+	hash := sha256.New()
+	counted := &countingReader{reader: io.TeeReader(sealed, hash)}
+	ref, err := store.Put(ctx, chunk.ID, counted, chunk.Size)
+	if err != nil {
+		return err
+	}
+	chunk.Ref = ref
+	if counted.n == chunk.Size { // a store that read less can't vouch for the rest
+		chunk.SHA256 = hex.EncodeToString(hash.Sum(nil))
+	}
+	return nil
+}
+
+type countingReader struct {
+	reader io.Reader
+	n      int64
+}
+
+func (counting *countingReader) Read(p []byte) (int, error) {
+	n, err := counting.reader.Read(p)
+	counting.n += int64(n)
+	return n, err
 }
 
 // Restored returns a new Version with the same content, sharing this one's
@@ -150,7 +181,7 @@ func Store(ctx context.Context, store storage.Store, masterKey keys.MasterKeys, 
 		go func() {
 			sealing.CloseWithError(sealChunk(sealing, dataKey, chunkContext(version.ID, number), io.LimitReader(plaintext, chunkSize), chunkSize))
 		}()
-		chunk.Ref, err = store.Put(ctx, chunk.ID, sealed, chunk.Size)
+		err = PutChunk(ctx, store, &chunk, sealed)
 		sealed.CloseWithError(err) // stops the sealing goroutine if Send gave up early
 		if err != nil {
 			return Version{}, fmt.Errorf("content: storing Chunk %d: %w", number, err)
@@ -190,7 +221,7 @@ func Reseal(ctx context.Context, store Stores, masterKey keys.MasterKeys, versio
 			plaintext := bufio.NewReaderSize(io.NewSectionReader(object, 0, object.Size()), buffer)
 			sealing.CloseWithError(sealChunk(sealing, newKey, chunkContext(id, number), plaintext, object.Size()))
 		}()
-		moved.Ref, err = store.Put(ctx, moved.ID, sealed, moved.Size)
+		err = PutChunk(ctx, store, &moved, sealed)
 		sealed.CloseWithError(err)
 		if err != nil {
 			return Version{}, fmt.Errorf("content: re-sealing Chunk %d: %w", number, err)
@@ -211,7 +242,7 @@ func Reseal(ctx context.Context, store Stores, masterKey keys.MasterKeys, versio
 			return Version{}, err
 		}
 		moved := Chunk{ID: rand.Text(), Size: int64(len(sealed))}
-		if moved.Ref, err = store.Put(ctx, moved.ID, bytes.NewReader(sealed), moved.Size); err != nil {
+		if err = PutChunk(ctx, store, &moved, bytes.NewReader(sealed)); err != nil {
 			return Version{}, err
 		}
 		resealed.Thumbnail = &moved
@@ -237,7 +268,7 @@ func AddThumbnail(ctx context.Context, store storage.Store, masterKey keys.Maste
 		return Version{}, err
 	}
 	added := Chunk{ID: rand.Text(), Size: int64(len(sealed))}
-	if added.Ref, err = store.Put(ctx, added.ID, bytes.NewReader(sealed), added.Size); err != nil {
+	if err = PutChunk(ctx, store, &added, bytes.NewReader(sealed)); err != nil {
 		return Version{}, err
 	}
 	version.Thumbnail = &added

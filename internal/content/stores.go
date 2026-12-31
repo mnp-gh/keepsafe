@@ -2,6 +2,8 @@ package content
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +26,23 @@ type Scheme struct {
 type Place struct {
 	Account string `json:"account"`
 	Ref     string `json:"ref"`
+	// SHA256 is the piece's or copy's SHA-256, in hex (#228): a whole one
+	// read back is checked against it, so a bad one is known and passed
+	// over.
+	SHA256 string `json:"sha256,omitempty"`
+}
+
+// ErrHashMismatch means an object read back whole isn't what was stored.
+var ErrHashMismatch = errors.New("doesn't match its SHA-256")
+
+// Matches says whether data, all of the place's object, is what was
+// stored there; one stored with no SHA-256 can't be checked, and matches.
+func (place Place) Matches(data []byte) bool {
+	if place.SHA256 == "" {
+		return true
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]) == place.SHA256
 }
 
 // Placed says whether the Chunk is kept by its Scheme and Places; one that
@@ -38,7 +57,11 @@ func (chunk Chunk) Stored() bool { return chunk.Ref != "" || len(chunk.Places) >
 // in the drive's own Content Store.
 func (chunk Chunk) Locations() []Place {
 	if chunk.Placed() {
-		return chunk.Places
+		var places []Place
+		for _, place := range chunk.Places {
+			places = append(places, Place{Account: place.Account, Ref: place.Ref}) // where, so it can key a map against a listing
+		}
+		return places
 	}
 	if chunk.Ref == "" {
 		return nil
@@ -94,7 +117,11 @@ func (stores Stores) getCopy(ctx context.Context, chunk Chunk, offset, length in
 		if err == nil {
 			var data []byte
 			if data, err = store.Get(ctx, place.Ref, offset, length); err == nil {
-				return data, nil
+				if offset == 0 && length == chunk.Size && !place.Matches(data) {
+					err = fmt.Errorf("content: copy at %s/%s: %w", place.Account, place.Ref, ErrHashMismatch)
+				} else {
+					return data, nil
+				}
 			}
 		}
 		failed = append(failed, err)
