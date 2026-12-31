@@ -28,6 +28,7 @@ type Entries interface {
 	SetOneCopy(ctx context.Context, request vault.Request, entry string) ([]byte, error)
 	Settings(request vault.Request) ([]byte, error)
 	SetSettings(ctx context.Context, request vault.Request) ([]byte, error)
+	RemoveAccount(ctx context.Context, request vault.Request, account string) ([]byte, error)
 }
 
 // Compartments is what the Compartment routes need (ADR-0010).
@@ -143,6 +144,9 @@ func entryRoutes(handle func(string, http.HandlerFunc), v Entries) {
 	})
 	route("PUT /entries/{entry}/one-copy", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.SetOneCopy(r.Context(), q, r.PathValue("entry"))
+	})
+	route("POST /accounts/{account}/remove", func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.RemoveAccount(r.Context(), q, r.PathValue("account"))
 	})
 	route("POST /settings", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.Settings(q)

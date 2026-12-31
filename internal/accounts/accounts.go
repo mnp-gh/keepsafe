@@ -80,6 +80,7 @@ type State struct {
 	ID       string
 	Journal  bool
 	Draining bool
+	Removed  bool   // removed for good from More (#363), though config.json lists it
 	Room     int64  // what the Gateway may still put there, as last read
 	State    string // "ok", "starting", or why it is left out
 }
@@ -94,6 +95,25 @@ type Open struct {
 	mu      sync.Mutex
 	states  map[string]State
 	changed chan struct{} // closed, and replaced, when an account's state changes
+	removed []string      // accounts removed for good (#363)
+}
+
+// SetRemoved notes the accounts removed for good, as the drive's Journal
+// records them: they count as no longer listed, take no pieces and aren't
+// touched.
+func (open *Open) SetRemoved(removed []string) {
+	open.mu.Lock()
+	open.removed = slices.Clone(removed)
+	open.mu.Unlock()
+	for _, id := range removed {
+		open.set(id, func(state *State) { state.Removed = true })
+	}
+}
+
+func (open *Open) isRemoved(id string) bool {
+	open.mu.Lock()
+	defer open.mu.Unlock()
+	return slices.Contains(open.removed, id)
 }
 
 // Start opens each account's secrets and gives the sidecar those it can.
@@ -277,7 +297,7 @@ func (open *Open) close() {
 // Touch writes a small object to each account that is ok, and deletes it.
 func (open *Open) Touch(ctx context.Context) {
 	for _, account := range open.started {
-		if open.state(account.ID).State != "ok" {
+		if state := open.state(account.ID); state.State != "ok" || state.Removed {
 			continue
 		}
 		store := storage.StoreWithTimeouts(open.pool.Store(account.ID, ActivityStore))
@@ -309,15 +329,21 @@ func (open *Open) Rooms() []placement.Account {
 	defer open.mu.Unlock()
 	var rooms []placement.Account
 	for _, account := range open.started {
-		if state := open.states[account.ID]; state.State == "ok" && state.Room > 0 && !account.Draining {
+		if state := open.states[account.ID]; state.State == "ok" && state.Room > 0 && !account.Draining && !state.Removed {
 			rooms = append(rooms, placement.Account{ID: account.ID, Room: state.Room})
 		}
 	}
 	return rooms
 }
 
-// Listed says whether account is in the config, started or not.
+// Listed says whether account is in the config, started or not, and not
+// removed for good.
 func (open *Open) Listed(account string) bool {
+	return open.InConfig(account) && !open.isRemoved(account)
+}
+
+// InConfig says whether config.json lists account.
+func (open *Open) InConfig(account string) bool {
 	return slices.ContainsFunc(open.runner.Listed, func(listed config.Account) bool { return listed.ID == account })
 }
 

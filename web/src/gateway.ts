@@ -114,6 +114,8 @@ export interface Account {
   draining?: boolean;
   /** A draining account's bytes still on it, once a repair pass has counted. */
   left?: number;
+  /** Removed for good from More (#363), though config.json still lists it. */
+  removed?: boolean;
 }
 
 /** A step of rebuilding the Index; done of total counts only during "journal". */

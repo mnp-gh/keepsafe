@@ -63,6 +63,7 @@ type Index struct {
 	entries map[journal.EntryID]*Entry
 	asking  string          // the last Ask Change's, or "" for journal.AskAlways
 	scheme  *content.Scheme // the last Protect Change's, or nil for the default
+	removed []string        // Storage Accounts removed for good (#363), sorted
 	root    journal.Totals  // the drive's, the Trash left out
 }
 
@@ -74,6 +75,7 @@ type withSettings struct {
 	Asking  string                     `json:"asking"`
 	Root    *journal.Totals            `json:"root,omitempty"`
 	Scheme  *content.Scheme            `json:"scheme,omitempty"`
+	Removed []string                   `json:"removed,omitempty"`
 }
 
 func New() *Index { return &Index{entries: map[journal.EntryID]*Entry{}} }
@@ -98,7 +100,7 @@ func (index *Index) Restore(snapshot []byte) error {
 	}
 	index.mu.Lock()
 	defer index.mu.Unlock()
-	index.entries, index.asking, index.scheme = restored.Entries, restored.Asking, restored.Scheme
+	index.entries, index.asking, index.scheme, index.removed = restored.Entries, restored.Asking, restored.Scheme, restored.Removed
 	if restored.Root != nil {
 		index.root = *restored.Root
 	} else {
@@ -125,7 +127,7 @@ func (index *Index) Snapshot() ([]byte, error) {
 	index.mu.RLock()
 	defer index.mu.RUnlock()
 	root := index.root
-	return json.Marshal(withSettings{Entries: index.entries, Asking: index.asking, Root: &root, Scheme: index.scheme}) // map keys are sorted, so equal Indexes give equal bytes
+	return json.Marshal(withSettings{Entries: index.entries, Asking: index.asking, Root: &root, Scheme: index.scheme, Removed: index.removed}) // map keys are sorted, so equal Indexes give equal bytes
 }
 
 // Totals returns a folder's Totals, or the drive's for "".
@@ -189,6 +191,13 @@ func (index *Index) Scheme() *content.Scheme {
 	index.mu.RLock()
 	defer index.mu.RUnlock()
 	return index.scheme
+}
+
+// Removed are the Storage Accounts removed for good (#363), sorted.
+func (index *Index) Removed() []string {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	return slices.Clone(index.removed)
 }
 
 // Fits reports whether changes would all apply, in order, without applying
@@ -262,6 +271,13 @@ func (index *Index) applyEntries(change journal.Change, at time.Time, changed ma
 		}
 		scheme := *change.Scheme
 		index.scheme = &scheme
+		return nil
+	}
+	if change.Kind == journal.RemoveAccount {
+		if change.Account == "" || slices.Contains(index.removed, change.Account) {
+			return errors.New("no account, or removed already")
+		}
+		index.removed = slices.Sorted(slices.Values(append(slices.Clone(index.removed), change.Account)))
 		return nil
 	}
 	if change.Kind == journal.Reseal {

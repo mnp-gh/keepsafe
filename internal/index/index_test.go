@@ -3,6 +3,7 @@ package index
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -499,5 +500,21 @@ func TestReplaceAChunk(t *testing.T) {
 		if entry, _ := built.Entry(id); entry.Versions[0].Chunks[0].Places[0].Account != "a" {
 			t.Errorf("%s: %+v", id, entry.Versions[0].Chunks[0])
 		}
+	}
+}
+
+func TestRemovedAccountsSurviveASnapshot(t *testing.T) {
+	built := New()
+	remove := func(account string) error {
+		return built.Apply(journal.Record{Time: time.Now(), Changes: []journal.Change{{Kind: journal.RemoveAccount, Account: account}}})
+	}
+	if remove("b") != nil || remove("a") != nil || remove("a") == nil {
+		t.Fatal("removing b, a, then a again")
+	}
+	snapshot, _ := built.Snapshot()
+	restored := New()
+	restored.Restore(snapshot)
+	if got := restored.Removed(); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("removed %v", got)
 	}
 }

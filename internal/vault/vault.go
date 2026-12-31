@@ -466,6 +466,7 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	withStaging.Source = vault.source
 	if open != nil {
 		withStaging.Placement = open
+		open.SetRemoved(opened.Index.Removed())
 		go vault.keepRepaired(ctx, "", withStaging, open.Changed)
 	}
 	vault.setDrive(ctx, state, opened, withStaging, uploads)

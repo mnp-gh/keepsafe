@@ -1012,6 +1012,14 @@ func (files *Files) SetOneCopy(ctx context.Context, id journal.EntryID, on bool)
 	})
 }
 
+// RemoveAccount records that a Storage Account is removed for good (#363).
+func (files *Files) RemoveAccount(ctx context.Context, account string) error {
+	return files.drive.Record(ctx, journal.Change{Kind: journal.RemoveAccount, Account: account})
+}
+
+// Removed are the Storage Accounts removed for good.
+func (files *Files) Removed() []string { return files.drive.Index.Removed() }
+
 // SetScheme records how new files here are kept; files already stored stay
 // as they are.
 func (files *Files) SetScheme(ctx context.Context, scheme content.Scheme) error {
