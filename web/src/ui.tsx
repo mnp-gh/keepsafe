@@ -12,6 +12,8 @@ const paths = {
   check: <path d="M5 12.5l4.5 4.5L19 7.5" strokeWidth="2" />,
   back: <path d="M15 5l-7 7 7 7" />,
   chevron: <path d="M9 5l7 7-7 7" />,
+  up: <path d="M5 15l7-7 7 7" />,
+  down: <path d="M5 9l7 7 7-7" />,
   accounts: <path d="M4 5h16v5H4zM4 14h16v5H4zM7.5 7.5h.01M7.5 16.5h.01" />,
   mirror: <path d="M9 12a4.5 4.5 0 1 1 0 .01M15 12a4.5 4.5 0 1 1 0 .01" />,
   flip: <path d="M4 9a8 8 0 0 1 14-3l2 2M20 15a8 8 0 0 1-14 3l-2-2M20 4v4h-4M4 20v-4h4" />,

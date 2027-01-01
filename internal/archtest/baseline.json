@@ -3,10 +3,10 @@
     "internal/compartment.Find": 34,
     "internal/files.Files.layout": 34,
     "internal/gateway.lockingHandlers.status": 24,
-    "internal/index.Index.applyEntries": 53,
+    "internal/index.Index.applyEntries": 52,
     "internal/mirror.Reconcile": 22,
     "internal/vault.Vault.CreateUpload": 25,
-    "internal/vault.Vault.SetSettings": 25
+    "internal/vault.Vault.SetSettings": 21
   },
   "fileLines": {
     "internal/accounts/accounts.go": 574,

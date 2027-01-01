@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { spread, survivesNow } from "./gateway";
+import { movedBy, spread, survivesNow } from "./gateway";
 
 describe("spread (#465)", () => {
   const scheme = (data: number, parity: number) => ({ data, parity });
@@ -14,5 +14,14 @@ describe("spread (#465)", () => {
   it("falls back to copies with too few accounts even doubled", () => {
     expect(spread(scheme(6, 2), 3)).toEqual({ lost: 0, short: 5, copies: true });
     expect(survivesNow(scheme(6, 2), 3)).toBe("Kept as copies until 5 more accounts have room");
+  });
+});
+
+describe("movedBy (#543)", () => {
+  it("swaps with the neighbour, and stays put at either end", () => {
+    expect(movedBy(["a", "b", "c"], 2, -1)).toEqual(["a", "c", "b"]);
+    expect(movedBy(["a", "b", "c"], 0, 1)).toEqual(["b", "a", "c"]);
+    expect(movedBy(["a", "b", "c"], 0, -1)).toEqual(["a", "b", "c"]);
+    expect(movedBy(["a", "b", "c"], 2, 1)).toEqual(["a", "b", "c"]);
   });
 });

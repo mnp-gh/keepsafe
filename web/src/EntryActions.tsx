@@ -3,7 +3,7 @@ import { NameForm } from "./AddSheet";
 import { renameEntry } from "./api";
 import type { Each } from "./batch";
 import { plaintextSize } from "./crypto/obsignet";
-import { accountLabel, namesOf, schemeName, storedOn, type Account, type Entry, type Holding, type Scheme, type Session } from "./gateway";
+import { accountLabel, namesOf, placeable, schemeName, storedOn, type Account, type Entry, type Holding, type Scheme, type Session } from "./gateway";
 import { storedOf } from "./protection";
 import { facts } from "./Row";
 import { useProtection, useRestoreVersion, useSetMirror, useSetOneCopy, useSetOneCopyWhere, useStatus, useStored, useVersions } from "./queries";
@@ -93,7 +93,7 @@ export function EntryActions(props: {
         </Sheet>
       )}
       {sheet === "versions" && <Versions session={session} entry={entry} ops={ops} onClose={close} />}
-      {sheet === "where" && <WhereSheet session={session} entry={entry} accounts={(accounts.data?.accounts ?? []).filter((account) => account.id !== "" && !account.removed && !account.draining)} onClose={close} />}
+      {sheet === "where" && <WhereSheet session={session} entry={entry} accounts={(accounts.data?.accounts ?? []).filter((account) => placeable(account) && !account.draining)} onClose={close} />}
     </>
   );
 }
@@ -232,9 +232,9 @@ function WhereSheet({ session, entry, accounts, onClose }: { session: Session; e
     setting.mutateAsync(where).then(onClose, (err) => notice({ text: explain(err) }));
   };
   const choices: { where: string; label: string; reason: string }[] = [
-    { where: "", label: "The most room", reason: "Each file goes to the account with the most room left." },
+    { where: "", label: "The most room", reason: "Each file goes to the highest account in the order with room." },
     { where: "spread", label: "Spread evenly", reason: "Each file goes to the account holding the least." },
-    ...accounts.map((account) => ({ where: `account:${account.id}`, label: accountLabel(account), reason: "While it has room; then the one with the most room." })),
+    ...accounts.map((account) => ({ where: `account:${account.id}`, label: accountLabel(account), reason: "While it has room; then the highest in the order with room." })),
   ];
   return (
     <Sheet title={`Where ${entry.name}'s files go`} onClose={onClose}>

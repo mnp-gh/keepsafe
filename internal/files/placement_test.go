@@ -236,6 +236,9 @@ func TestOneCopyFilesGoWhereTheFolderSays(t *testing.T) {
 	if got := on("account:d"); got != "d" {
 		t.Errorf("chosen account: on %s, want d", got)
 	}
+	if got := on(journal.WhereAccount); got != placement.Overflow {
+		t.Errorf("Telegram chosen: on %q", got)
+	}
 	for _, id := range []string{"a", "b", "c", "d", "e"} {
 		p.used[id] += 1 << 30
 	}

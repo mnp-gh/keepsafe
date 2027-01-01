@@ -53,15 +53,14 @@ func (vault *Vault) Settings(request Request) ([]byte, error) {
 func (vault *Vault) SetSettings(ctx context.Context, request Request) ([]byte, error) {
 	var body settingsBody
 	return vault.respond(request, &body, func(session opened) (any, error) {
+		refusal := refuseChosen(session, body.Accounts)
 		switch {
 		case session.by != "":
 			return nil, ErrForbidden
 		case body.Asking == "" && body.Scheme == nil && body.Accounts == nil:
 			return nil, ErrBadRequest
-		case body.Accounts != nil && (!session.compartment || !session.files.Placing()):
-			return nil, ErrRefused
-		case body.Accounts != nil && unlisted(session.files.Placement.Listed, *body.Accounts):
-			return nil, ErrNotFound
+		case refusal != nil:
+			return nil, refusal
 		case body.Asking != "" && body.Asking != journal.AskAlways && body.Asking != journal.AskOptional:
 			return nil, ErrBadRequest
 		case body.Scheme != nil && !offers(vault.offered(session), *body.Scheme) && *body.Scheme != session.files.Scheme():
@@ -87,6 +86,20 @@ func (vault *Vault) SetSettings(ctx context.Context, request Request) ([]byte, e
 		}
 		return nil, nil
 	})
+}
+
+func refuseChosen(session opened, accounts *[]string) error {
+	switch {
+	case accounts == nil:
+		return nil
+	case !session.compartment || !session.files.Placing():
+		return ErrRefused
+	case unlisted(session.files.Placement.Listed, *accounts):
+		return ErrNotFound
+	case slices.Equal(*accounts, []string{placement.Overflow}):
+		return ErrBadRequest
+	}
+	return nil
 }
 
 func unlisted(listed func(string) bool, accounts []string) bool {

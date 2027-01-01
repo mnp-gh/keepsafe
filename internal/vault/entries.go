@@ -481,8 +481,8 @@ func (vault *Vault) SetOneCopy(ctx context.Context, request Request, entry strin
 }
 
 // SetOneCopyWhere chooses where a folder's One copy files go (#482): ""
-// for the account with the most room, journal.WhereSpread, or
-// journal.WhereAccount and a listed account's ID. Only the Owner may.
+// for the highest account with room, journal.WhereSpread, or
+// journal.WhereAccount and a listed account's ID, "" for Telegram. Owner only.
 func (vault *Vault) SetOneCopyWhere(ctx context.Context, request Request, entry string) ([]byte, error) {
 	var body struct {
 		Where string `json:"where"`
@@ -494,7 +494,7 @@ func (vault *Vault) SetOneCopyWhere(ctx context.Context, request Request, entry 
 		if session.by != "" {
 			return nil, ErrForbidden
 		}
-		if account, ok := strings.CutPrefix(body.Where, journal.WhereAccount); ok && (open == nil || !open.Listed(account)) {
+		if account, ok := strings.CutPrefix(body.Where, journal.WhereAccount); ok && (open == nil || unlisted(open.Listed, []string{account})) {
 			return nil, ErrBadRequest
 		} else if !ok && body.Where != "" && body.Where != journal.WhereSpread {
 			return nil, ErrBadRequest

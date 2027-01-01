@@ -697,6 +697,18 @@ export function sameGoogle(accounts: Account[], account: Account): string[] {
   return accounts.filter((other) => other.id !== account.id && !other.removed && other.email?.toLowerCase() === email).map(accountLabel);
 }
 
+/** Whether an account can be picked to take new files: for a Compartment, a folder's One copy files, or the order (#543). */
+export const placeable = (account: Account) => !account.removed;
+
+/** ids with the one at index moved by one place, up for -1 and down for 1; unchanged at either end (#543). */
+export function movedBy(ids: string[], index: number, by: -1 | 1): string[] {
+  const to = index + by;
+  if (to < 0 || to >= ids.length) return ids;
+  const next = [...ids];
+  [next[index], next[to]] = [next[to], next[index]];
+  return next;
+}
+
 /** Labels account IDs by what they show as, given the status's accounts (#457). */
 export function namesOf(accounts: Account[] | undefined): (id: string) => string {
   const named = new Map((accounts ?? []).map((account) => [account.id, accountLabel(account)]));

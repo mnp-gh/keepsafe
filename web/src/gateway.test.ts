@@ -396,6 +396,7 @@ describe("api", () => {
     ["setLimit on an account", (s) => api.setLimit(s, "a1", 5), "PUT /accounts/a1/limit", { bytes: 5 }],
     ["renameAccount on Telegram", (s) => api.renameAccount(s, "", "TG"), "PUT /backend/name", { name: "TG" }],
     ["renameAccount on an account", (s) => api.renameAccount(s, "a1", "Box"), "PUT /accounts/a1/name", { name: "Box" }],
+    ["setAccountOrder", (s) => api.setAccountOrder(s, ["a1", ""]), "PUT /accounts/order", { accounts: ["a1", ""] }],
   ];
 
   for (const [name, run, route, body] of routes)

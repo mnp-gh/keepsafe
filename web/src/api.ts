@@ -174,5 +174,8 @@ export const setDraining = (session: Session, on: boolean) => session.send("PUT"
 /** The most Obsignet uses of an account, "" for Telegram, in bytes; 0 for no limit (#443). */
 export const setLimit = (session: Session, account: string, bytes: number) => session.send("PUT", account === "" ? "/backend/limit" : `/accounts/${account}/limit`, { bytes });
 
+/** The drive's account order, highest first, "" for Telegram (#543): new pieces go to the highest with room. */
+export const setAccountOrder = (session: Session, accounts: string[]) => session.send("PUT", "/accounts/order", { accounts });
+
 /** What an account shows as, "" for Telegram; an empty name shows its ID (#457). */
 export const renameAccount = (session: Session, account: string, name: string) => session.send("PUT", account === "" ? "/backend/name" : `/accounts/${account}/name`, { name });
