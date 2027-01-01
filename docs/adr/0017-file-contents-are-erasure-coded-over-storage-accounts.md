@@ -144,3 +144,7 @@ For each Google Drive account the Gateway asks Google which account it signs in 
 
 The Owner can limit a Compartment to some of the Storage Accounts from its ⋯ menu. Its own Journal records the choice as an `accounts` Change (none for every one), and its Index keeps it in the snapshot. New files go only to the chosen accounts, Telegram still taking its piece; the protection offered counts only them. The repair pass treats a piece on an account not chosen as it treats one on a draining account: it counts as less protected and moves onto a chosen one. Part 2 moves the Compartment's Journal onto the chosen accounts, with a pointer in the drive's Journal.
 
+## A limit on Telegram (#451)
+
+Telegram can have a limit as any account can, recorded the same way with account "". It counts everything Obsignet keeps there, files still to move off it included. At its limit Telegram takes nothing: no parity piece, no small-file copy, and no fallback copy, so new files go only to the other accounts, and wait in Staging if they are full too.
+

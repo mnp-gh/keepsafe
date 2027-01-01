@@ -534,3 +534,24 @@ func TestLimitingAnAccount(t *testing.T) {
 		t.Errorf("no limit: rooms %+v, limits %v", rooms, limits)
 	}
 }
+
+// Telegram can have a limit too (#451): its room in the status is what the
+// limit leaves, and at it Telegram takes nothing.
+func TestLimitingTelegram(t *testing.T) {
+	v := newVault(t)
+	withTwoAccounts(t, v)()
+	b := v.browser(t)
+	if err := b.call(t, "PUT", "/telegram/limit", map[string]int64{"bytes": 1 << 30}, func(r Request) ([]byte, error) { return v.SetLimit(t.Context(), r, "") }, nil); err != nil {
+		t.Fatal(err)
+	}
+	if telegram := v.Status().Accounts[0]; telegram.Limit != 1<<30 || telegram.Room != 1<<30 {
+		t.Errorf("Telegram %+v", telegram)
+	}
+	v.mu.Lock()
+	v.accounts.SetUsed(map[string]int64{"": 1 << 30})
+	takes := v.accounts.Telegram()
+	v.mu.Unlock()
+	if takes {
+		t.Error("Telegram at its limit still takes objects")
+	}
+}

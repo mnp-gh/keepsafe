@@ -205,7 +205,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, file
                 ) : account.state === "ok" ? (
                   <>
                     {account.used !== undefined && <span className="figure">{size(account.used)} used · </span>}
-                    <span className="figure">{account.id === "" ? "unlimited" : `${size(account.room)} free`}</span>
+                    <span className="figure">{account.id === "" && !account.limit ? "unlimited" : `${size(account.room)} free`}</span>
                     {account.limit !== undefined && <span className="quiet"> · at most {size(account.limit)}</span>}
                   </>
                 ) : account.state === "starting" ? <span className="quiet">Starting…</span> : <span className="error">{withCode(account.state.replace(/^error: /, ""))}</span>}
@@ -214,7 +214,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, file
             );
             return (
               <li key={account.id}>
-                {account.removed || account.id === "" ? (
+                {account.removed ? (
                   <div className="account-row">
                     <span>{name}</span>
                     <span>
@@ -394,15 +394,17 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
   const [gb, setGb] = useState(account.limit ? String(+(account.limit / 2 ** 30).toFixed(1)) : "");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
+  const telegram = account.id === "";
+  const name = telegram ? "Telegram" : account.id;
   const send = (bytes: number) => {
     setSending(true);
     setError("");
     session
       .in()
-      .call("PUT", `/accounts/${account.id}/limit`, { bytes })
+      .call("PUT", telegram ? "/telegram/limit" : `/accounts/${account.id}/limit`, { bytes })
       .then(
         () => {
-          notice({ text: bytes ? `${account.id}: Obsignet uses at most ${size(bytes)}` : `${account.id}: no limit` });
+          notice({ text: bytes ? `${name}: Obsignet uses at most ${size(bytes)}` : `${name}: no limit` });
           client.invalidateQueries({ queryKey: ["status"] });
           onClose();
         },
@@ -416,13 +418,15 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
     send(Math.round(n * 2 ** 30));
   };
   return (
-    <Sheet title={account.id} onClose={onClose}>
+    <Sheet title={name} onClose={onClose}>
       {account.email && <p className="sheet-body quiet">The Google account {account.email}</p>}
       <form className="name-form" onSubmit={save}>
         <label htmlFor="account-limit">Use at most (GB)</label>
         <input id="account-limit" inputMode="decimal" value={gb} onChange={(event) => (setGb(event.target.value), setError(""))} autoFocus autoComplete="off" placeholder="No limit" aria-describedby="account-limit-note account-limit-error" />
         <p id="account-limit-note" className="quiet">
-          {account.used !== undefined ? `Obsignet keeps ${size(account.used)} here now. ` : ""}At the limit, new files go to the other accounts; nothing already here moves.
+          {account.used !== undefined ? `Obsignet keeps ${size(account.used)} here now. ` : ""}{telegram
+            ? "At the limit, Telegram takes nothing new: new files go only to the other accounts, and wait to be stored if they're full too. Files still to move count."
+            : "At the limit, new files go to the other accounts; nothing already here moves."}
         </p>
         {error && (
           <p id="account-limit-error" className="error" role="alert">

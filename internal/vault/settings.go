@@ -118,7 +118,7 @@ func (vault *Vault) SetLimit(ctx context.Context, request Request, account strin
 			return nil, ErrRefused
 		case body.Bytes < 0:
 			return nil, ErrBadRequest
-		case open == nil || !open.Listed(account):
+		case open == nil || account != placement.Overflow && !open.Listed(account):
 			return nil, ErrNotFound
 		}
 		if err := session.files.SetLimit(ctx, account, body.Bytes); err != nil {

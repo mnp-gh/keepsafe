@@ -140,6 +140,30 @@ func (open *Open) SetUsed(used map[string]int64) {
 	open.used = maps.Clone(used)
 }
 
+// Telegram says whether Telegram may take new objects: it has no limit, or
+// what Obsignet keeps there, files still to move included, is under it
+// (#451).
+func (open *Open) Telegram() bool {
+	open.mu.Lock()
+	defer open.mu.Unlock()
+	limit, ok := open.limits[placement.Overflow]
+	return !ok || open.used[placement.Overflow] < limit
+}
+
+// TelegramRoom is what Telegram may still take: Unlimited without a limit.
+func (open *Open) TelegramRoom() int64 {
+	open.mu.Lock()
+	defer open.mu.Unlock()
+	return open.withinLimit(placement.Overflow, placement.Unlimited)
+}
+
+// TelegramLimit is Telegram's limit, 0 for none.
+func (open *Open) TelegramLimit() int64 {
+	open.mu.Lock()
+	defer open.mu.Unlock()
+	return open.limits[placement.Overflow]
+}
+
 // withinLimit is room, as an account's own, cut to what its limit leaves.
 // Call with mu held.
 func (open *Open) withinLimit(id string, room int64) int64 {
@@ -503,7 +527,7 @@ func (open *Open) Use(account string, bytes int64) {
 // ProtectedRoom is how much more can be Stored coded over the accounts
 // that are ok now (placement.ProtectedRoom).
 func (open *Open) ProtectedRoom(scheme content.Scheme) int64 {
-	rooms := []int64{placement.Unlimited} // Telegram, which takes a piece of each Chunk (#438)
+	rooms := []int64{open.TelegramRoom()} // Telegram, which takes a piece of each Chunk (#438), within its limit (#451)
 	for _, room := range open.Rooms() {
 		rooms = append(rooms, room.Room)
 	}

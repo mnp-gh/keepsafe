@@ -283,3 +283,24 @@ func TestRepairKeepsASpaceOnItsChosenAccounts(t *testing.T) {
 		t.Errorf("every account again: %v, %v", f.Chosen(), err)
 	}
 }
+
+// Telegram at its limit takes nothing: coded Chunks go wholly on the
+// accounts, and with no account left a Version waits in Staging (#451).
+func TestTelegramAtItsLimitTakesNothing(t *testing.T) {
+	f := newFiles(t)
+	p, _ := withAccounts(f)
+	p.full = true
+	id := f.newFile(t, "", "big.bin", randomText(3<<20))
+	f.storeAll(t)
+	for _, place := range f.chunk(t, id).Places {
+		if place.Account == placement.Overflow {
+			t.Fatalf("a piece went on Telegram at its limit: %+v", f.chunk(t, id))
+		}
+	}
+	p.rooms = nil
+	f.newFile(t, "", "waits.bin", randomText(3<<20))
+	versions := f.staging.Versions()
+	if err := f.store(t.Context(), versions[len(versions)-1]); !errors.Is(err, placement.ErrNoRoom) || len(f.staging.Versions()) != 1 {
+		t.Errorf("stored with nowhere to go: %v", err)
+	}
+}
