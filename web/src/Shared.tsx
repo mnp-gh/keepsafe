@@ -31,7 +31,7 @@ export function SharedList({ session, onOpen }: { session: Session; onOpen: (com
   async function closeSecure() {
     setClosing(true);
     try {
-      await session.in().call("POST", "/secure/close");
+      await session.in().send("POST", "/secure/close");
       session.forgetSecure();
       await Promise.all([client.invalidateQueries({ queryKey: ["status"] }), client.invalidateQueries({ queryKey: ["compartments"] })]);
       notice({ text: "Secure Compartments closed. Phrase C opens them again." });
@@ -403,7 +403,7 @@ function GuestsSheet({ session, compartment, onClose }: { session: Session; comp
     setBusy(true);
     setError("");
     try {
-      await session.in(undefined, !!compartment.secure).call("POST", `/compartments/${compartment.id}/guests`, { email: email.trim() });
+      await session.in(undefined, !!compartment.secure).send("POST", `/compartments/${compartment.id}/guests`, { email: email.trim() });
       setEmail("");
       await client.invalidateQueries({ queryKey: ["compartments"] });
     } catch (err) {
@@ -475,7 +475,7 @@ function RenameSheet({ session, compartment, onClose }: { session: Session; comp
     setBusy(true);
     setError("");
     try {
-      await session.in(undefined, !!compartment.secure).call("POST", `/compartments/${compartment.id}/rename`, { name: name.trim() });
+      await session.in(undefined, !!compartment.secure).send("POST", `/compartments/${compartment.id}/rename`, { name: name.trim() });
       onClose();
       await client.invalidateQueries({ queryKey: ["compartments"] });
     } catch (err) {
@@ -519,7 +519,7 @@ function ShredSheet({ session, compartment, onClose }: { session: Session; compa
     setBusy(true);
     setError("");
     try {
-      await session.in(undefined, !!compartment.secure).call("DELETE", `/compartments/${compartment.id}`, { name: typed });
+      await session.in(undefined, !!compartment.secure).send("DELETE", `/compartments/${compartment.id}`, { name: typed });
       notice({ text: `${compartment.name} is Shredded.` });
       onClose();
       await client.invalidateQueries({ queryKey: ["compartments"] });
@@ -579,7 +579,7 @@ export function NewCompartment({ session, onClose }: { session: Session; onClose
     setBusy(true);
     setError("");
     try {
-      const made = (await session.in(undefined, secure).call<{ id: string }>("POST", "/compartments", { name: name.trim(), secure }))!;
+      const made = await session.in(undefined, secure).call<{ id: string }>("POST", "/compartments", { name: name.trim(), secure });
       if (!always) await setAsking(session.in(made.id, secure), "optional");
       await client.invalidateQueries({ queryKey: ["compartments"] });
       notice({ text: `Made ${name.trim()}. Share it from its ⋯ menu.` });
@@ -597,7 +597,7 @@ export function NewCompartment({ session, onClose }: { session: Session; onClose
     setNeeds(undefined);
     setBusy(true);
     try {
-      const made = (await session.in(undefined, true).call<{ id: string }>("POST", "/compartments", { name: name.trim(), secure: true }))!;
+      const made = await session.in(undefined, true).call<{ id: string }>("POST", "/compartments", { name: name.trim(), secure: true });
       if (!always) await setAsking(session.in(made.id, true), "optional");
       await client.invalidateQueries({ queryKey: ["compartments"] });
       notice({ text: `Made ${name.trim()}, sealed under phrase C too. Share it from its ⋯ menu.` });

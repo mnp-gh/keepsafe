@@ -41,8 +41,8 @@ function manager(prf?: Uint8Array) {
 
 /** A session that records the one PUT it makes. */
 function session(identity = "owner@example.com") {
-  const call = vi.fn(async () => null);
-  return { session: { identity, crypto: obsignet, call } as unknown as Session, saved: () => (call.mock.calls.at(-1) as unknown as [string, string, PasskeyRecord & { phrase: string }])[2] };
+  const send = vi.fn(async () => undefined);
+  return { session: { identity, crypto: obsignet, send } as unknown as Session, saved: () => (send.mock.calls.at(-1) as unknown as [string, string, PasskeyRecord & { phrase: string }])[2] };
 }
 
 describe("Passkey Unlock", () => {
