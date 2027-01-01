@@ -136,19 +136,17 @@ function SharingWord({ compartment, viewer }: { compartment: Compartment; viewer
 
 /** How uploads in a space ask for a File Password, and a toggle for the Owner. */
 export function useAskingToggle(session: Session, spaceKey: string, enabled = true) {
-  const notice = useNotice();
   const query = useAsking(session, spaceKey, enabled);
   const set = useSetAsking(session, spaceKey);
-  const always = query.data !== "optional";
-  const toggle = () => set.mutateAsync(always ? "optional" : "always").catch((err) => notice({ text: explain(err) }));
-  return { always, ready: query.isSuccess, toggle };
+  const flip = useFlip(query.data !== "optional", (on) => set.mutateAsync(on ? "always" : "optional"));
+  return { always: flip.on, pending: flip.pending, ready: query.isSuccess, toggle: flip.flip };
 }
 
 /** The setting as a two-line sheet item or switch row. */
 export function AskingToggle({ session, spaceKey }: { session: Session; spaceKey: string }) {
-  const { always, ready, toggle } = useAskingToggle(session, spaceKey);
+  const { always, pending, ready, toggle } = useAskingToggle(session, spaceKey);
   return (
-    <button className="sheet-item two-line" role="switch" aria-checked={always} disabled={!ready} onClick={toggle}>
+    <button className="sheet-item two-line" role="switch" aria-checked={always} aria-busy={pending} disabled={!ready} onClick={toggle}>
       Ask for a File Password on every upload
       <span className="sheet-reason">{always ? "On: skipping it takes a second tap." : "Off: a File Password is offered."}</span>
     </button>
@@ -295,7 +293,7 @@ export function Barred({ label, reason, danger, icon }: { label: string; reason:
 function MirrorSwitch({ session, compartment }: { session: Session; compartment: Compartment }) {
   const mirror = useFlip(!!compartment.mirrored, useMirrorCompartment(session, compartment).mutateAsync);
   return (
-    <button className="sheet-item two-line" role="switch" aria-checked={mirror.on} onClick={mirror.flip}>
+    <button className="sheet-item two-line" role="switch" aria-checked={mirror.on} aria-busy={mirror.pending} onClick={mirror.flip}>
       Mirror all of it
       <span className="sheet-reason">{mirror.on ? "On: losing a Storage Account doesn't lose it." : "Off: only its Mirrored folders are copied."}</span>
     </button>

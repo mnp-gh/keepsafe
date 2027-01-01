@@ -31,6 +31,8 @@ export interface SheetsContext {
   clash: ClashQuestion | null;
 }
 
+const items = (count: number) => (count === 1 ? "1 item" : `${count.toLocaleString()} items`);
+
 function Adding({ sheets, at }: { sheets: Sheets; at: SheetsContext }) {
   const { setAdding, setCamera } = sheets;
   const { here, folder, each, uploads } = at;
@@ -42,7 +44,7 @@ function Adding({ sheets, at }: { sheets: Sheets; at: SheetsContext }) {
       onUpload={() => (setAdding(false), setPreparing(true), picker.current?.click())}
       onCamera={() => (setAdding(false), setCamera(true))}
       onUploadFolder={"webkitdirectory" in HTMLInputElement.prototype ? () => (setAdding(false), setPreparing(true), folderPicker.current?.click()) : undefined}
-      onFolder={(name) => each([{ name }], ["keep_both", "skip"], (item, onClash) => newFolder(here, folder.id, item.name, onClash))}
+      onFolder={(name) => each([{ name }], ["keep_both", "skip"], (item, onClash) => newFolder(here, folder.id, item.name, onClash), { working: `Making ${name}…` })}
     />
   );
 }
@@ -64,7 +66,7 @@ function PlaceSheets({ sheets, at }: { sheets: Sheets; at: SheetsContext }) {
             const entries = moving;
             setMoving(null);
             onSelect(null);
-            void each(entries, ["keep_both", "skip"], (entry, onClash) => moveEntry(here, entry.id, parentID(target), onClash));
+            void each(entries, ["keep_both", "skip"], (entry, onClash) => moveEntry(here, entry.id, parentID(target), onClash), { working: `Moving ${items(entries.length)}…` });
           }}
         />
       )}

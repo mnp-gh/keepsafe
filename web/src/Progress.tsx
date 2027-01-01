@@ -60,8 +60,9 @@ function UploadProgress({ upload, full, uploads }: { upload: Upload; full: boole
   );
 }
 
-/** What the Drive is busy with, above the tab bar: waiting for room, uploads, downloads and moves to the Trash. */
-export function Progress({ uploads, full, trashing, gathering, downloading }: { uploads: Uploads; full: boolean; trashing: number; gathering: boolean; downloading: Downloading | null }) {
+/** What the Drive is busy with, above the tab bar: waiting for room, uploads, downloads, moves to the Trash and other batches under way. */
+export function Progress(props: { uploads: Uploads; full: boolean; working: string | null; trashing: number; gathering: boolean; downloading: Downloading | null }) {
+  const { uploads, full, working, trashing, gathering, downloading } = props;
   const { upload, preparing, stopping, stopper, setStopping } = uploads;
   return (
     <>
@@ -72,6 +73,7 @@ export function Progress({ uploads, full, trashing, gathering, downloading }: { 
       )}
       {preparing && !upload && <Working text="Preparing your files…" />}
       {trashing > 0 && !upload && !downloading && <Working text={`Moving ${trashing === 1 ? "1 item" : `${trashing} items`} to Trash…`} />}
+      {working && !upload && !downloading && !trashing && <Working text={working} />}
       {gathering && !upload && <Working text="Finding everything in the folders…" />}
       {downloading && !upload && <DownloadProgress downloading={downloading} />}
       {stopping && upload?.files && (
