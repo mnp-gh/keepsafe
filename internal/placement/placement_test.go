@@ -19,13 +19,13 @@ func rooms(rooms ...int64) []Account {
 }
 
 func TestChoose(t *testing.T) {
-	big := []int64{128 << 20, 128 << 20, 10 << 20} // perPiece about 66.5 MB
+	big := []int64{128 << 20, 128 << 20, 10 << 20}
 	for _, tc := range []struct {
 		name     string
 		sizes    []int64
 		accounts []Account
 		overflow bool
-		scheme   string // "4+2" or "N copies"
+		scheme   string
 		where    []string
 	}{
 		{"no accounts: one copy on Telegram", big, nil, true, "1 copies", []string{""}},
@@ -61,8 +61,6 @@ func TestChoose(t *testing.T) {
 		}
 	}
 
-	// Room for one piece each but not two, and no Telegram: not coded;
-	// copies need room for the whole Version, so only a has it.
 	plan, err := Choose(big, rooms(5*GB, 100<<20, 100<<20, 100<<20), false, Default)
 	if err != nil || plan.Scheme == nil || plan.Scheme.Copies != 1 || !slices.Equal(plan.Accounts, []string{"a"}) {
 		t.Errorf("no room to double: %+v, %v", plan, err)
@@ -89,7 +87,6 @@ func TestAnyOneLostAccountLeavesEnough(t *testing.T) {
 				checkLoss(t, plan, Data, Parity, n)
 			}
 		}
-		// One account fewer than coding needs: copies instead.
 		least := Needs(scheme, true)
 		plan, err := Choose([]int64{128 << 20}, rooms(slices.Repeat([]int64{5 * GB}, least-1)...), true, scheme)
 		if err != nil || plan.Scheme == nil || plan.Scheme.Copies == 0 {
@@ -119,25 +116,26 @@ func checkLoss(t *testing.T, plan Plan, Data, Parity, n int) {
 
 func TestProtectedRoom(t *testing.T) {
 	for _, tc := range []struct {
+		name  string
 		rooms []int64
 		want  int64
 	}{
-		{nil, 0},
-		{[]int64{10, 10, 10, 10, 10}, 0},          // five can't hold six pieces
-		{[]int64{10, 10, 10, 10, 10, 10}, 40},     // 6 × 10 = 1.5 × 40
-		{[]int64{100, 10, 10, 10, 10, 10}, 40},    // a big one counts only D/4
-		{[]int64{20, 20, 20, 20, 20, 20, 20}, 92}, // 7 × 20 = 140 ≥ 1.5 × 92 (23 each)
-		{[]int64{0, 10, 10, 10, 10, 10, 10}, 40},
+		{"no accounts", nil, 0},
+		{"five can't hold six pieces", []int64{10, 10, 10, 10, 10}, 0},
+		{"6 × 10 = 1.5 × 40", []int64{10, 10, 10, 10, 10, 10}, 40},
+		{"a big one counts only D/4", []int64{100, 10, 10, 10, 10, 10}, 40},
+		{"7 × 20 = 140 ≥ 1.5 × 92, 23 each", []int64{20, 20, 20, 20, 20, 20, 20}, 92},
+		{"a full one counts nothing", []int64{0, 10, 10, 10, 10, 10, 10}, 40},
 	} {
 		if got := ProtectedRoom(tc.rooms, Default); got != tc.want {
-			t.Errorf("ProtectedRoom(%v) = %d, want %d", tc.rooms, got, tc.want)
+			t.Errorf("%s: ProtectedRoom(%v) = %d, want %d", tc.name, tc.rooms, got, tc.want)
 		}
 	}
 }
 
 func TestProtectedRoomOfOtherSchemes(t *testing.T) {
 	eight := slices.Repeat([]int64{10}, 8)
-	if got := ProtectedRoom(eight, content.Scheme{Data: 6, Parity: 2}); got != 60 { // 8 × 10 = 8/6 × 60
+	if got := ProtectedRoom(eight, content.Scheme{Data: 6, Parity: 2}); got != 60 {
 		t.Errorf("6+2 over eight = %d, want 60", got)
 	}
 	if got := ProtectedRoom(eight[:7], content.Scheme{Data: 6, Parity: 2}); got != 0 {
@@ -165,7 +163,7 @@ func TestOneCopy(t *testing.T) {
 
 func TestOffered(t *testing.T) {
 	if got := Offered(); len(got) != 6 || !slices.Contains(got, Default) || !slices.Contains(got, content.Scheme{Data: 8, Parity: 3}) {
-		t.Errorf("Offered() = %v", got) // every scheme, however few accounts (#465)
+		t.Errorf("Offered() = %v", got)
 	}
 }
 
