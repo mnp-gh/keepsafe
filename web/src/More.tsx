@@ -1,7 +1,7 @@
 // The More tab: the Gateway's state, the File Passwords set this session, the
 // pinned fingerprints, Log out and, for the Owner, Lock.
 import { useState } from "react";
-import { accountLabel, namesOf, schemeName, survives, survivesNow, type Account, type Moving, type Scheme, type Session } from "./gateway";
+import { accountLabel, namesOf, sameGoogle, schemeName, survives, survivesNow, type Account, type Moving, type Scheme, type Session } from "./gateway";
 import { KeptPasswords, type Kept } from "./Password";
 import { Barred, ProtectionSheet, useAskingToggle } from "./Shared";
 import { useAddGoogle, useProtection, useRemoveAccount, useRenameAccount, useSetDraining, useSetLimit, useStatus } from "./queries";
@@ -202,6 +202,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
         <ul className="account-rows">
           {accounts.map((account) => {
             const name = accountLabel(account);
+            const twin = sameGoogle(accounts, account);
             const label = (
               <span>
                 {name}
@@ -225,6 +226,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
                   </>
                 ) : account.state === "starting" ? <span className="quiet">Starting…</span> : <span className="error">{withCode(account.state.replace(/^error: /, ""))}</span>}
                 {account.journal && <span className="quiet"> · Journal</span>}
+                {twin.length > 0 && <span className="error"> · Same Google account as {twin.join(", ")}</span>}
                 {account.waits && <span className="quiet"> · {slowDowns(account.waits)}</span>}
               </>
             );

@@ -126,21 +126,40 @@ func (vault *Vault) FinishGoogle(ctx context.Context, state, code string) (strin
 	if !unlocked {
 		return "", ErrLocked
 	}
-	account := config.Account{ID: pending.id, Type: "drive", Options: map[string]string{"scope": "drive.file", "client_id": vault.google.ID}, Secrets: []string{"client_secret", "token"}}
-	if err := open.Add(ctx, key, account, map[string]string{"client_secret": vault.google.Secret, "token": token}); err != nil {
+	email, err := vault.googleEmail(ctx, token)
+	if err != nil {
 		return "", err
 	}
 	vault.mu.Lock()
 	kept := vault.current().files
 	vault.mu.Unlock()
 	if kept != nil {
+		if other := sameGoogle(open, kept, email); other != "" {
+			return "", fmt.Errorf("the Google account %s is already added as %s", email, other)
+		}
+	}
+	account := config.Account{ID: pending.id, Type: "drive", Options: map[string]string{"scope": "drive.file", "client_id": vault.google.ID}, Secrets: []string{"client_secret", "token"}}
+	if err := open.Add(ctx, key, account, map[string]string{"client_secret": vault.google.Secret, "token": token}); err != nil {
+		return "", err
+	}
+	if kept != nil {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		go func() {
 			defer cancel()
-			vault.knowEmail(ctx, open, kept, pending.id)
+			recordEmail(ctx, open, kept, pending.id, email)
 		}()
 	}
 	return pending.id, nil
+}
+
+func sameGoogle(open *accounts.Open, kept *files.Files, email string) string {
+	names := kept.Names()
+	for id, known := range kept.Emails() {
+		if strings.EqualFold(known, email) && open.Listed(id) {
+			return cmp(names[id], id)
+		}
+	}
+	return ""
 }
 
 func (vault *Vault) knowEmails(ctx context.Context, open *accounts.Open, kept *files.Files) {
@@ -157,15 +176,21 @@ func (vault *Vault) knowEmail(ctx context.Context, open *accounts.Open, kept *fi
 	if err == nil {
 		email, err = vault.googleEmail(ctx, secrets["token"])
 	}
-	if err == nil {
-		err = kept.SetEmail(ctx, id, email)
+	if err != nil {
+		log.Printf("Storage Account %s: finding its Google account: %v", id, err)
+		return
 	}
+	recordEmail(ctx, open, kept, id, email)
+}
+
+func recordEmail(ctx context.Context, open *accounts.Open, kept *files.Files, id, email string) {
+	err := kept.SetEmail(ctx, id, email)
 	if err == nil {
 		note := fmt.Sprintf("obsignet-account: %s\ngoogle-account: %s\n\nThis folder holds Obsignet's encrypted files for its Storage Account %s. Nothing here can be read without the drive's Recovery Phrase.\n", id, email, id)
 		err = open.Note(ctx, id, accountNote, []byte(note))
 	}
 	if err != nil {
-		log.Printf("Storage Account %s: finding its Google account: %v", id, err)
+		log.Printf("Storage Account %s: recording its Google account: %v", id, err)
 	}
 }
 

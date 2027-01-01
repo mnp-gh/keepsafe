@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountLabel, namesOf, storedOn } from "./gateway";
+import { accountLabel, namesOf, sameGoogle, storedOn } from "./gateway";
 
 const size = (bytes: number) => `${bytes} B`;
 
@@ -30,5 +30,18 @@ describe("account names", () => {
     expect([names("gdrive-3"), names("gdrive-1"), names(""), names("gone")]).toEqual(["Photos", "gdrive-1", "Telegram", "gone"]);
     expect(storedOn({ "gdrive-3": { bytes: 7, copies: 1 } }, true, size, names)).toEqual(["Photos · a copy · 7 B"]);
     expect(accountLabel({ id: "", name: "Saved" })).toBe("Saved");
+  });
+});
+
+describe("sameGoogle", () => {
+  it("names the other listed accounts on the same Google account", () => {
+    const accounts = [
+      { id: "gdrive-1", email: "me@example.com", journal: false, room: 0, state: "ok" },
+      { id: "gdrive-2", name: "Photos", email: "Me@example.com", journal: false, room: 0, state: "ok" },
+      { id: "gdrive-3", email: "me@example.com", removed: true, journal: false, room: 0, state: "ok" },
+      { id: "gdrive-4", email: "you@example.com", journal: false, room: 0, state: "ok" },
+      { id: "gdrive-5", journal: false, room: 0, state: "ok" },
+    ];
+    expect(accounts.map((account) => sameGoogle(accounts, account))).toEqual([["Photos"], ["gdrive-1"], [], [], []]);
   });
 });

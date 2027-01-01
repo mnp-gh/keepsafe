@@ -691,6 +691,13 @@ export function storedOn(held: Record<string, Holding>, file: boolean, size: (by
 /** What an account shows as: its name, or its ID, Telegram's "" as Telegram (#457). */
 export const accountLabel = (account: Pick<Account, "id" | "name">) => account.name || account.id || "Telegram";
 
+/** The other listed accounts on the same Google account as account, by label: added twice before #489 refused it. */
+export function sameGoogle(accounts: Account[], account: Account): string[] {
+  const email = account.email?.toLowerCase();
+  if (!email || account.removed) return [];
+  return accounts.filter((other) => other.id !== account.id && !other.removed && other.email?.toLowerCase() === email).map(accountLabel);
+}
+
 /** Labels account IDs by what they show as, given the status's accounts (#457). */
 export function namesOf(accounts: Account[] | undefined): (id: string) => string {
   const named = new Map((accounts ?? []).map((account) => [account.id, accountLabel(account)]));
