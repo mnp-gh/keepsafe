@@ -32,11 +32,11 @@ import (
 // Sidecar is where the sidecar listens and its rc password, from the
 // compose `.env`.
 type Sidecar struct {
-	RC       string // the rc API's base URL, such as http://rclone:5572
-	S3       string // host:port its S3 server listens on, such as rclone:8080
+	RC       string
+	S3       string
 	User     string
 	Password string
-	Client   *http.Client // nil for http.DefaultClient
+	Client   *http.Client
 }
 
 // Config is the "rclone" section of the Gateway's sidecar config, needed
@@ -67,15 +67,14 @@ func Configure(section json.RawMessage, user, password string) (Sidecar, error) 
 	return Sidecar{RC: cfg.RC, S3: cfg.S3, User: user, Password: password}, nil
 }
 
-// An account ID names its bucket, so it follows S3's bucket-name rules.
 var validID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
 
 // ValidID says whether id can name an account.
 func (Sidecar) ValidID(id string) bool { return validID.MatchString(id) }
 
 const (
-	poolRemote    = "pool"  // the combine remote served over S3
-	accountPrefix = "acct-" // before each account's remote, so none is called pool
+	poolRemote    = "pool"
+	accountPrefix = "acct-"
 )
 
 // Pool is the sidecar serving the Storage Accounts for one Unlocked period.
@@ -83,11 +82,11 @@ type Pool struct {
 	sidecar    Sidecar
 	client     *minio.Client
 	serveID    string
-	keyID, key string // the S3 server's credentials, kept when it restarts
+	keyID, key string
 	accounts   []string
-	folders    map[string]bool  // the accounts kept under Folder (#436)
-	left       map[string]error // accounts left out: their Stores couldn't all move into Folder
-	mu         sync.Mutex       // one Add at a time
+	folders    map[string]bool
+	left       map[string]error
+	mu         sync.Mutex
 }
 
 // Folder is where a drive-like account keeps everything of Obsignet's, at
@@ -95,13 +94,8 @@ type Pool struct {
 // are Obsignet's alone and keep their Stores at the top.
 const Folder = "Obsignet"
 
-// folderTypes are the rclone backends kept under Folder: services whose top
-// level the Owner also uses.
 var folderTypes = map[string]bool{"drive": true, "onedrive": true, "dropbox": true, "box": true, "pcloud": true, "koofr": true, "mega": true}
 
-// storeFolder matches the folders an account's Stores are kept in: a
-// derived name, a Compartment's Journal beside its pieces, or the activity
-// Store (#363).
 var storeFolder = regexp.MustCompile(`^([0-9a-f]{16}(\.journal)?|activity)$`)
 
 // Left are the accounts Start left out because their Stores couldn't all be
@@ -135,7 +129,7 @@ func (sidecar Sidecar) start(ctx context.Context, listed []accounts.Account) (*P
 	started := false
 	defer func() {
 		if !started {
-			_ = pool.Stop(context.WithoutCancel(ctx)) // the next Start clears whatever is left
+			_ = pool.Stop(context.WithoutCancel(ctx))
 		}
 	}()
 	for _, account := range listed {
@@ -155,8 +149,6 @@ func (sidecar Sidecar) start(ctx context.Context, listed []accounts.Account) (*P
 	if err := pool.combine(ctx); err != nil {
 		return nil, err
 	}
-	// rclone's S3 server takes a key ID like AWS's, 20 characters, and
-	// rejects very short ones.
 	pool.keyID, pool.key = rand.Text()[:20], rand.Text()+rand.Text()[:14]
 	if err := pool.serve(ctx); err != nil {
 		return nil, err
@@ -183,9 +175,7 @@ func createRequest(name, kind string, options map[string]string) map[string]any 
 		"name":       name,
 		"type":       kind,
 		"parameters": options,
-		// obscure: secrets are given plain and rclone obscures them as its
-		// config needs; nonInteractive: no questions back.
-		"opt": map[string]bool{"obscure": true, "nonInteractive": true},
+		"opt":        map[string]bool{"obscure": true, "nonInteractive": true},
 	}
 }
 
@@ -200,7 +190,6 @@ func transport(client *http.Client) http.RoundTripper {
 	return client.Transport
 }
 
-// clear stops every server and deletes every remote the sidecar holds.
 func (sidecar Sidecar) clear(ctx context.Context) error {
 	if err := sidecar.call(ctx, "serve/stopall", map[string]any{}, nil); err != nil {
 		return err
@@ -249,9 +238,6 @@ func (pool *Pool) Options(ctx context.Context, account string) (map[string]strin
 	return options, nil
 }
 
-// intoFolder moves a drive-like account's Stores from its root into
-// Folder (#436), each a server-side move, and checks none is left behind.
-// It is a no-op once they are all there, and for bucket services.
 func (pool *Pool) intoFolder(ctx context.Context, account accounts.Account) error {
 	if !folderTypes[account.Type] {
 		return nil
@@ -296,8 +282,6 @@ func (pool *Pool) intoFolder(ctx context.Context, account accounts.Account) erro
 	return nil
 }
 
-// combine (re)creates the remote served over S3, combining every account's:
-// a drive-like account's from its Folder.
 func (pool *Pool) combine(ctx context.Context) error {
 	var upstreams []string
 	for _, account := range pool.accounts {
@@ -310,7 +294,6 @@ func (pool *Pool) combine(ctx context.Context) error {
 	return pool.sidecar.call(ctx, "config/create", createRequest(poolRemote, "combine", map[string]string{"upstreams": strings.Join(upstreams, " ")}), nil)
 }
 
-// serve starts the S3 server over the combined remote.
 func (pool *Pool) serve(ctx context.Context) error {
 	var served struct {
 		ID string `json:"id"`
@@ -349,7 +332,7 @@ func (pool *Pool) Add(ctx context.Context, account accounts.Account) error {
 	}
 	pool.serveID = ""
 	if err := pool.sidecar.call(ctx, "fscache/clear", map[string]any{}, nil); err != nil {
-		return err // the S3 server would serve the old combined remote
+		return err
 	}
 	return pool.serve(ctx)
 }
@@ -375,7 +358,6 @@ func prefixed(accounts []string) []string {
 	return names
 }
 
-// call posts one rc command and decodes its answer into out, if not nil.
 func (sidecar Sidecar) call(ctx context.Context, command string, in, out any) error {
 	body, err := json.Marshal(in)
 	if err != nil {

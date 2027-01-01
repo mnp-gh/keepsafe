@@ -16,13 +16,12 @@ import (
 	"obsignet/internal/storage"
 )
 
-// fakeRC answers rc commands, recording each with its input.
 type fakeRC struct {
 	calls   []string
 	inputs  []map[string]any
 	remotes []string
-	fail    string // a command, or "config/create:<name>", that answers 500
-	noFree  bool   // operations/about reports no free room
+	fail    string
+	noFree  bool
 }
 
 func (rc *fakeRC) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -83,7 +82,6 @@ func TestStartThenStop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// gdrive is drive-like, so its root is listed for Stores to move into the folder (#436).
 	want := []string{"serve/stopall", "config/listremotes", "config/delete", "config/create", "operations/list", "config/create", "config/create", "serve/start"}
 	if !slices.Equal(rc.calls, want) {
 		t.Fatalf("calls %v, want %v", rc.calls, want)
@@ -116,7 +114,6 @@ func TestStartThenStop(t *testing.T) {
 		t.Errorf("after Stop: remotes %v, calls %v", rc.remotes, rc.calls)
 	}
 
-	// A fresh key at each Unlock.
 	again, _ := sidecar(t, &fakeRC{}).start(t.Context(), testAccounts)
 	if again.client.EndpointURL() == nil || keyID == "" {
 		t.Fatal("no client")
@@ -185,8 +182,6 @@ func TestWithTheRealSidecar(t *testing.T) {
 	if got, err := one.Get(ctx, "piece-0", 2, 6); err != nil || string(got) != "sealed" {
 		t.Errorf("ranged Get = %q, %v", got, err)
 	}
-	// rclone's memory remotes share one store, so two's bucket shows one's
-	// objects here; real accounts are apart.
 	if _, err := two.Get(ctx, "never-there", 0, 1); !errors.Is(err, storage.ErrNotFound) {
 		t.Errorf("missing object's Get = %v, want ErrNotFound", err)
 	}
@@ -211,8 +206,6 @@ func TestWithTheRealSidecar(t *testing.T) {
 	}
 	one.Delete(ctx, "piece-1")
 
-	// An account added while serving (#431) is served at once, and the
-	// Stores made before go on working under the same key.
 	if err := pool.Add(ctx, accounts.Account{ID: "three", Type: "memory"}); err != nil {
 		t.Fatal(err)
 	}
@@ -231,8 +224,6 @@ func TestWithTheRealSidecar(t *testing.T) {
 		t.Error("added the same account twice")
 	}
 
-	// A second Start, as after a Gateway that stopped without Locking,
-	// replaces the first: its key no longer works.
 	second, err := side.start(ctx, []accounts.Account{{ID: "one", Type: "memory"}})
 	if err != nil {
 		t.Fatal(err)
@@ -262,7 +253,7 @@ func TestStoresMoveIntoTheFolderWithTheRealSidecar(t *testing.T) {
 	account := []accounts.Account{{ID: "moving", Type: "memory"}}
 	data := []byte("a sealed piece")
 
-	before, err := side.start(ctx, account) // memory isn't drive-like: Stores at the root, as before #436
+	before, err := side.start(ctx, account)
 	if err != nil {
 		t.Fatal(err)
 	}

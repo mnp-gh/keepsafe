@@ -152,3 +152,10 @@ Telegram can have a limit as any account can, recorded the same way with account
 
 A Compartment limited to some accounts keeps its Journal on two of them, those with the most room, or on its only chosen account and a Store of its own on Telegram, so it is never in one place. Where it is kept stays put while that still fits the choice. When the choice changes that, the Journal moves at once while Unlocked: writes are held off, it is copied and checked (`journal.Journal.Move`), the drive's Journal records where it now is (a `compartment-journal` Change naming the Journal Store, its accounts and any Telegram Store), and only then is the old copy deleted. A failure leaves it where it was and the Owner is told why; each Unlock tries again. Each move uses a new Journal Store name, so the old copy's final record never lands in the new one. Unlock opens such a Compartment straight from the drive's pointer, and deletes any copy a move left behind. A Telegram Store is addressed by refs, not names, so `storage.ByName` makes it name-addressed to be a side of `storage.Both`.
 
+
+## Notes (#418)
+
+- **Account IDs follow S3's bucket-name rules,** since each names its bucket on the sidecar's S3 server: 3 to 63 lower-case letters, digits and hyphens, starting and ending with a letter or digit.
+- **Account remotes are named `acct-<id>`,** so none can clash with the `combine` remote, `pool`.
+- **The S3 key ID is 20 characters,** like AWS's, because rclone's S3 server rejects very short ones.
+- **Secrets go to rclone plain.** `config/create` is called with `obscure`, so rclone obscures them as its config needs, and with `nonInteractive`, so it asks nothing back.
