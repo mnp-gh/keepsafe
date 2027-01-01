@@ -34,11 +34,10 @@ You need Docker and a dedicated Telegram account for the drive (never your perso
    ```
 
 2. In [`deploy/config.local.json`](./deploy/config.local.json), set `auth.owner` to your email.
-3. Create the drive, write down the two 24-word Recovery Phrases it prints (A and B), then log in the Telegram account:
+3. Create the drive, write down the two 24-word Recovery Phrases it prints (A and B):
 
    ```sh
    docker compose -f deploy/compose.local.yml run --rm --build obsignet init /config.json
-   docker compose -f deploy/compose.local.yml run --rm obsignet login /config.json
    ```
 
 4. Start it, open <http://localhost:8080> and Unlock with both Recovery Phrases:

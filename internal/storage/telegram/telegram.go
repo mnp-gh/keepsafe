@@ -5,25 +5,21 @@
 package telegram
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"obsignet/internal/seal"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/gotd/td/session"
 	"github.com/gotd/td/telegram"
-	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/telegram/dcs"
 	"github.com/gotd/td/tg"
 	"golang.org/x/net/proxy"
@@ -31,8 +27,8 @@ import (
 	"obsignet/internal/storage"
 )
 
-// ErrNotLoggedIn means `obsignet login` has not been run for this drive.
-var ErrNotLoggedIn = errors.New("telegram: Storage Account not logged in; run `obsignet login`")
+// ErrNotLoggedIn means the Telegram login has no session, or it ended.
+var ErrNotLoggedIn = errors.New("telegram: not logged in")
 
 // Config is the "telegram" section of the Gateway's storage config.
 type Config struct {
@@ -77,10 +73,9 @@ type Backend struct {
 }
 
 var (
-	_ storage.Backend     = (*Backend)(nil)
-	_ storage.Interactive = (*Backend)(nil)
-	_ storage.Sharing     = (*Backend)(nil)
-	_ storage.Throttled   = (*Backend)(nil)
+	_ storage.Backend   = (*Backend)(nil)
+	_ storage.Sharing   = (*Backend)(nil)
+	_ storage.Throttled = (*Backend)(nil)
 )
 
 // New prepares a connection whose session on disk is sealed under
@@ -153,67 +148,6 @@ func (backend *Backend) Run(ctx context.Context, connected func(account, user st
 		<-ctx.Done()
 		return nil
 	})
-}
-
-// Login implements storage.Interactive: the one-time phone, code and 2FA login, prompting on in/out, and
-// leaves the sealed session on disk. Nothing typed is stored except by Telegram's
-// own session.
-func (backend *Backend) Login(ctx context.Context, in io.Reader, out io.Writer, readSecret func() (string, error)) error {
-	reader := bufio.NewReader(in)
-	prompt := func(question string) (string, error) {
-		fmt.Fprint(out, question)
-		line, err := reader.ReadString('\n')
-		return strings.TrimSpace(line), err
-	}
-	phone, err := prompt("Storage Account phone number (with country code): ")
-	if err != nil {
-		return err
-	}
-	flow := auth.NewFlow(
-		loginPrompts{
-			phone: phone,
-			code: func(context.Context, *tg.AuthSentCode) (string, error) {
-				return prompt("Code Telegram sent you: ")
-			},
-			password: func() (string, error) {
-				fmt.Fprint(out, "2FA password: ")
-				defer fmt.Fprintln(out)
-				return readSecret()
-			},
-		},
-		auth.SendCodeOptions{},
-	)
-	return backend.client.Run(ctx, func(ctx context.Context) error {
-		if err := backend.client.Auth().IfNecessary(ctx, flow); err != nil {
-			return err
-		}
-		self, err := backend.client.Self(ctx)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "Logged in as %s (id %d)\n", self.Username, self.ID)
-		return nil
-	})
-}
-
-type loginPrompts struct {
-	phone    string
-	code     func(context.Context, *tg.AuthSentCode) (string, error)
-	password func() (string, error)
-}
-
-func (prompts loginPrompts) Phone(context.Context) (string, error) { return prompts.phone, nil }
-func (prompts loginPrompts) Password(context.Context) (string, error) {
-	return prompts.password()
-}
-func (prompts loginPrompts) Code(ctx context.Context, sent *tg.AuthSentCode) (string, error) {
-	return prompts.code(ctx, sent)
-}
-func (prompts loginPrompts) AcceptTermsOfService(context.Context, tg.HelpTermsOfService) error {
-	return nil
-}
-func (prompts loginPrompts) SignUp(context.Context) (auth.UserInfo, error) {
-	return auth.UserInfo{}, errors.New("telegram: this phone number has no Telegram account; create the Storage Account first")
 }
 
 func shown(self *tg.User) string {

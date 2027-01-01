@@ -25,12 +25,8 @@ import (
 )
 
 func serve(cfg config.Config) error {
-	var newBackend func(keys.MasterKeys) (storage.Backend, error)
 	if len(cfg.Storage) > 0 {
-		var err error
-		if newBackend, err = newStorage(cfg); err != nil {
-			return err
-		}
+		log.Printf("config: the storage section is no longer read; Telegram accounts are added in More (#545)")
 	}
 	var newMirrorBackend func(keys.MasterKeys) storage.Backend
 	if len(cfg.Mirror) > 0 {
@@ -76,9 +72,9 @@ func serve(cfg config.Config) error {
 	if id, secret := os.Getenv("GOOGLE_CLIENT_ID"), os.Getenv("GOOGLE_CLIENT_SECRET"); id != "" && secret != "" {
 		google = &vault.GoogleClient{ID: id, Secret: secret}
 	}
-	settings := vaultConfig(cfg, keyChecks, newBackend, newMirrorBackend, readCache, storageAccounts, google)
+	settings := vaultConfig(cfg, keyChecks, newMirrorBackend, readCache, storageAccounts, google)
 	settings.Telegram, _ = router.ByType["telegram"].(vault.TelegramSignIns)
-	settings.BackendRemoved, settings.RemoveBackend = backendRemoval(cfg)
+	settings.BackendRemoved = func() bool { return true }
 	keeper := vault.New(settings)
 	if err := serveControl(cfg, keeper); err != nil {
 		return err
@@ -101,18 +97,11 @@ func serve(cfg config.Config) error {
 	return err
 }
 
-func vaultConfig(cfg config.Config, keyChecks keys.KeyChecks, newBackend func(keys.MasterKeys) (storage.Backend, error), newMirrorBackend func(keys.MasterKeys) storage.Backend, readCache *cache.Cache, storageAccounts *accounts.Runner, google *vault.GoogleClient) vault.Config {
+func vaultConfig(cfg config.Config, keyChecks keys.KeyChecks, newMirrorBackend func(keys.MasterKeys) storage.Backend, readCache *cache.Cache, storageAccounts *accounts.Runner, google *vault.GoogleClient) vault.Config {
 	return vault.Config{
 		KeyChecks:   keyChecks,
 		UnlockKeys:  func() ([]hpke.PrivateKey, error) { return readUnlockKeys(cfg) },
 		TwoRootKeys: func(roots keys.MasterKeys) ([]byte, error) { return twoRootKeys(cfg, roots) },
-		NewBackend: func(key keys.MasterKeys) storage.Backend {
-			backend, err := newBackend(key)
-			if err != nil {
-				return failedBackend{err}
-			}
-			return storage.WithTimeouts(backend)
-		},
 		NewStaging: func(key keys.MasterKeys, compartment string) (*staging.Staging, error) {
 			dir := cfg.StagingDir()
 			if compartment != "" {

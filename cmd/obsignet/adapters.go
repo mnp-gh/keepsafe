@@ -47,13 +47,6 @@ func newStorage(cfg config.Config) (func(keys.MasterKeys) (storage.Backend, erro
 	return nil, fmt.Errorf("config: unknown Storage Backend %q", name)
 }
 
-func backendRemoval(cfg config.Config) (removed func() bool, remove func() error) {
-	if len(cfg.Storage) == 0 {
-		return func() bool { return true }, nil
-	}
-	return func() bool { return telegram.Removed(cfg.DataDir) }, func() error { return telegram.Remove(cfg.DataDir) }
-}
-
 func newSidecars(cfg config.Config, user, password string) (accounts.Router, error) {
 	router := accounts.Router{ByType: map[string]accounts.Sidecar{}}
 	for name, section := range cfg.Sidecar {

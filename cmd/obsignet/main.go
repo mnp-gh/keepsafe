@@ -2,7 +2,6 @@
 //
 //	obsignet init  <config.json>
 //	obsignet serve <config.json>
-//	obsignet login <config.json>
 //	obsignet login mirror <config.json>
 //	obsignet restore <config.json>
 //	obsignet restore account <id|telegram> <config.json>
@@ -25,7 +24,6 @@ import (
 const usage = `usage:
   obsignet init  <config.json>
   obsignet serve <config.json>
-  obsignet login <config.json>
   obsignet login mirror <config.json>
   obsignet login account <id> <config.json>
   obsignet restore <config.json>
@@ -44,7 +42,6 @@ func commands(accountID string) map[string]func(config.Config) error {
 	return map[string]func(config.Config) error{
 		"init":              initDrive,
 		"serve":             serve,
-		"login":             func(cfg config.Config) error { return login(cfg, newStorage) },
 		"login mirror":      func(cfg config.Config) error { return login(cfg, newMirror) },
 		"login account":     func(cfg config.Config) error { return loginAccount(cfg, accountID) },
 		"restore":           restore,

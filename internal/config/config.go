@@ -22,8 +22,9 @@ type Config struct {
 	// Auth says who the Owner is and which identity provider vouches for
 	// each request.
 	Auth Auth `json:"auth"`
-	// Storage optionally says which Storage Backend holds the drive: a
-	// drive without one keeps everything on the Storage Accounts (#545).
+	// Storage is the old Storage Backend section, "telegram": the Gateway
+	// no longer reads it, since Telegram accounts are added in More (#545);
+	// only `obsignet restore` still does.
 	Storage Providers `json:"storage"`
 	// Mirror optionally names the backend holding the Mirror (ADR-0011),
 	// the same way, for example "mirror": {"r2": {...}}.

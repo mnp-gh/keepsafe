@@ -58,22 +58,3 @@ func TestAnOldSessionIsSealedAgainOnAMigratedDrive(t *testing.T) {
 		t.Errorf("session still in format %d", onDisk[0])
 	}
 }
-
-func TestRemove(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, sessionFile), []byte("sealed"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if Removed(dir) {
-		t.Fatal("removed before Remove")
-	}
-	if err := Remove(dir); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, sessionFile)); !errors.Is(err, os.ErrNotExist) || !Removed(dir) {
-		t.Errorf("after Remove: session %v, removed %v", err, Removed(dir))
-	}
-	if err := Remove(dir); err != nil {
-		t.Errorf("again: %v", err)
-	}
-}
