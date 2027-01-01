@@ -66,7 +66,7 @@ func main() {
 		}),
 		"protectHeader": fn(func(args []js.Value) (any, error) {
 			suite := uint8(seal.SuiteAESGCMXChaCha)
-			if args[0].Bool() { // for a secure Compartment
+			if secureCompartment := args[0].Bool(); secureCompartment {
 				suite = seal.SuiteKeccak
 			}
 			return protect.NewHeader(suite), nil
@@ -111,8 +111,6 @@ func main() {
 	select {}
 }
 
-// fn exposes body to JavaScript, turning a []byte result into a Uint8Array
-// and an error into an Error value.
 func fn(body func(args []js.Value) (any, error)) js.Func {
 	return js.FuncOf(func(_ js.Value, args []js.Value) any {
 		result, err := body(args)
@@ -126,7 +124,6 @@ func fn(body func(args []js.Value) (any, error)) js.Func {
 	})
 }
 
-// array copies data into a new Uint8Array.
 func array(data []byte) js.Value {
 	copied := js.Global().Get("Uint8Array").New(len(data))
 	js.CopyBytesToJS(copied, data)

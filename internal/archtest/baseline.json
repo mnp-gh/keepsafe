@@ -1,7 +1,5 @@
 {
   "commentLines": {
-    "cmd/obsignet-wasm/main.go": 4,
-    "cmd/obsignet/health.go": 3,
     "internal/accounts/accounts.go": 24,
     "internal/accounts/accounts_test.go": 4,
     "internal/accounts/added.go": 5,
