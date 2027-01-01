@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 
-	"obsignet/internal/atomicfile"
 	"obsignet/internal/config"
 	"obsignet/internal/keys"
 	"obsignet/internal/seal"
@@ -30,14 +29,10 @@ var addedContext = seal.Context("accounts-added")
 func (runner *Runner) addedPath() string { return filepath.Join(runner.Secrets.DataDir, addedFile) }
 
 func (runner *Runner) readAdded(key keys.MasterKeys) ([]config.Account, error) {
-	sealed, err := os.ReadFile(runner.addedPath())
+	plain, err := seal.ReadFile(runner.addedPath(), key.BackendKeys(addedKeys), keys.Epoch, addedContext)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	plain, err := seal.OpenBytes(key.BackendKeys(addedKeys), addedContext, sealed)
 	if err != nil {
 		return nil, err
 	}
@@ -50,11 +45,7 @@ func (runner *Runner) writeAdded(key keys.MasterKeys, added []config.Account) er
 	if err != nil {
 		return err
 	}
-	sealed, err := seal.Seal(key.BackendKeys(addedKeys), keys.Epoch, addedContext, plain)
-	if err != nil {
-		return err
-	}
-	return atomicfile.Write(runner.addedPath(), sealed)
+	return seal.WriteFile(runner.addedPath(), key.BackendKeys(addedKeys), keys.Epoch, addedContext, plain)
 }
 
 // ErrTaken means an account ID is in use, or once was: an ID names the

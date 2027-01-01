@@ -18,7 +18,6 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 
-	"obsignet/internal/atomicfile"
 	"obsignet/internal/keys"
 	"obsignet/internal/seal"
 	"obsignet/internal/storage"
@@ -96,24 +95,12 @@ func (backend *Backend) connect(key accessKey) (*minio.Client, error) {
 
 // Run implements storage.Backend.
 func (backend *Backend) Run(ctx context.Context, connected func(account string)) error {
-	sealed, err := os.ReadFile(backend.accessKeyPath())
+	plain, err := seal.ReadFile(backend.accessKeyPath(), backend.key, keys.Epoch, accessKeyContext)
 	if errors.Is(err, os.ErrNotExist) {
 		return ErrNotLoggedIn
 	}
 	if err != nil {
 		return err
-	}
-	plain, err := seal.OpenBytes(backend.key, accessKeyContext, sealed)
-	if err != nil {
-		return err
-	}
-	if backend.key.Outdated(sealed) { // sealed again in the drive's newer format (#266)
-		if sealed, err = seal.Seal(backend.key, keys.Epoch, accessKeyContext, plain); err == nil {
-			err = atomicfile.Write(backend.accessKeyPath(), sealed)
-		}
-		if err != nil {
-			return err
-		}
 	}
 	var key accessKey
 	if err := json.Unmarshal(plain, &key); err != nil {
@@ -173,11 +160,7 @@ func (backend *Backend) Login(ctx context.Context, in io.Reader, out io.Writer, 
 	if err != nil {
 		return err
 	}
-	sealed, err := seal.Seal(backend.key, keys.Epoch, accessKeyContext, plain)
-	if err != nil {
-		return err
-	}
-	return atomicfile.Write(backend.accessKeyPath(), sealed)
+	return seal.WriteFile(backend.accessKeyPath(), backend.key, keys.Epoch, accessKeyContext, plain)
 }
 
 // Store implements storage.Backend. A Store needs no creating: it is a

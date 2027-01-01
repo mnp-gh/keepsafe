@@ -23,7 +23,6 @@ import (
 	"sync"
 	"time"
 
-	"obsignet/internal/atomicfile"
 	"obsignet/internal/content"
 	"obsignet/internal/journal"
 	"obsignet/internal/keys"
@@ -121,12 +120,9 @@ func Open(dir string, cap int64, key keys.MasterKeys) (*Staging, error) {
 		return nil, err
 	}
 	staging := &Staging{dir: dir, cap: cap, ready: make(chan struct{}, 1), key: key.StagingKeys()}
-	sealed, err := os.ReadFile(filepath.Join(dir, manifestName))
+	plaintext, err := seal.ReadFile(filepath.Join(dir, manifestName), staging.key, keys.Epoch, manifestContext)
 	if err == nil {
-		var plaintext []byte
-		if plaintext, err = seal.OpenBytes(staging.key, manifestContext, sealed); err == nil {
-			err = json.Unmarshal(plaintext, &staging.versions)
-		}
+		err = json.Unmarshal(plaintext, &staging.versions)
 	} else if errors.Is(err, fs.ErrNotExist) {
 		err = nil
 	}
@@ -148,11 +144,6 @@ func Open(dir string, cap int64, key keys.MasterKeys) (*Staging, error) {
 			if err := os.RemoveAll(filepath.Join(dir, file.Name())); err != nil {
 				return nil, err
 			}
-		}
-	}
-	if staging.key.Outdated(sealed) {
-		if err := staging.edit(func(versions []Version) ([]Version, error) { return versions, nil }); err != nil {
-			return nil, err // sealed again in the drive's newer format (#266)
 		}
 	}
 	if len(staging.versions) > 0 {
@@ -356,11 +347,7 @@ func (staging *Staging) edit(change func([]Version) ([]Version, error)) error {
 	if err != nil {
 		return err
 	}
-	sealed, err := seal.Seal(staging.key, keys.Epoch, manifestContext, plaintext)
-	if err != nil {
-		return err
-	}
-	if err := atomicfile.Write(filepath.Join(staging.dir, manifestName), sealed); err != nil {
+	if err := seal.WriteFile(filepath.Join(staging.dir, manifestName), staging.key, keys.Epoch, manifestContext, plaintext); err != nil {
 		return err
 	}
 	staging.versions = versions
