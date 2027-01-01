@@ -158,3 +158,4 @@ A Compartment limited to some accounts keeps its Journal on two of them, those w
 - **A failing account damages nothing.** When Cleanup checks whether a Chunk can still be read, an object on an account that couldn't be listed isn't counted lost, so a failing account doesn't mark Versions Damaged.
 - **Rebuilding reads whole pieces into memory.** A read that has to decode holds a Chunk's data pieces whole (128 MB's worth) in memory. That is accepted while losing an account is rare and the repair pass (#362) soon moves its pieces.
 - **A short read records no hash.** A Chunk's SHA-256 is recorded only when the store read every byte of it, since a store that read less can't vouch for the rest.
+- **The accounts added in the browser are sealed under keys of their own.** Their list's backend keys are derived with the name `accounts-added`, which no account's can be, since those are all `account/<id>`, so no account's keys open the list.

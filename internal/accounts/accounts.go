@@ -78,32 +78,32 @@ type State struct {
 	ID       string
 	Journal  bool
 	Draining bool
-	Removed  bool   // removed for good from More (#363), though config.json lists it
-	Room     int64  // what the Gateway may still put there, as last read, within its Limit
-	Limit    int64  // the most Obsignet uses of it, in bytes, 0 for none (#443)
-	Email    string // the Google account a Google Drive account is, once known (#452)
-	Name     string // what it shows as, if renamed; its ID otherwise (#457)
-	State    string // "ok", "starting", or why it is left out
+	Removed  bool
+	Room     int64
+	Limit    int64
+	Email    string
+	Name     string
+	State    string
 }
 
 // Open is the accounts of one Unlocked period.
 type Open struct {
 	runner *Runner
-	adding sync.Mutex // one Add at a time
+	adding sync.Mutex
 
 	mu      sync.Mutex
-	listed  []config.Account     // config.json's, then those added in the browser (#431)
-	keys    map[string]seal.Keys // each started account's backend keys, to seal refreshed tokens
-	pool    Pool                 // nil until one has started
+	listed  []config.Account
+	keys    map[string]seal.Keys
+	pool    Pool
 	started []config.Account
 	states  map[string]State
-	changed chan struct{}    // closed, and replaced, when an account's state changes
-	removed []string         // accounts removed for good (#363)
-	limits  map[string]int64 // the most Obsignet uses of each account with a limit (#443)
+	changed chan struct{}
+	removed []string
+	limits  map[string]int64
 
-	throttles storage.Throttles // each account's slow-downs this Unlocked period (#474)
-	drained   []string          // accounts draining from the drive's Journal, Telegram's as "" (#438)
-	used      map[string]int64  // what Obsignet keeps on each, as the repair pass last counted, plus what was put since
+	throttles storage.Throttles
+	drained   []string
+	used      map[string]int64
 }
 
 // SetRemoved notes the accounts removed for good, as the drive's Journal
@@ -133,7 +133,7 @@ func (open *Open) SetDrained(drained []string) {
 	open.mu.Lock()
 	defer open.mu.Unlock()
 	if !slices.Equal(open.drained, drained) && open.changed != nil {
-		close(open.changed) // the repair pass runs soon, to move what a draining account holds
+		close(open.changed)
 		open.changed = make(chan struct{})
 	}
 	open.drained = slices.Clone(drained)
@@ -154,7 +154,7 @@ func (open *Open) BackendPiece() bool {
 	open.mu.Lock()
 	defer open.mu.Unlock()
 	if slices.Contains(open.drained, placement.Overflow) {
-		return false // draining: it takes nothing new (#438)
+		return false
 	}
 	limit, ok := open.limits[placement.Overflow]
 	return !ok || open.used[placement.Overflow] < limit
@@ -174,8 +174,6 @@ func (open *Open) BackendLimit() int64 {
 	return open.limits[placement.Overflow]
 }
 
-// withinLimit is room, as an account's own, cut to what its limit leaves.
-// Call with mu held.
 func (open *Open) withinLimit(id string, room int64) int64 {
 	if limit, ok := open.limits[id]; ok {
 		room = min(room, max(limit-open.used[id], 0))
@@ -299,7 +297,6 @@ func (open *Open) Note(ctx context.Context, id, name string, text []byte) error 
 	return pool.Note(ctx, id, name, text)
 }
 
-// running is the pool and the accounts started in it, as they are now.
 func (open *Open) running() (Pool, []config.Account) {
 	open.mu.Lock()
 	defer open.mu.Unlock()
@@ -361,7 +358,7 @@ func (open *Open) JournalNames(ctx context.Context) ([]string, error) {
 		if !account.Journal {
 			continue
 		}
-		listCtx, cancel := context.WithTimeout(ctx, 2*time.Minute) // as other calls (#210)
+		listCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		names, err := pool.Names(listCtx, account.ID)
 		cancel()
 		if err != nil {
@@ -427,7 +424,7 @@ func (open *Open) Run(ctx context.Context) {
 func (open *Open) close() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	open.adding.Lock() // no Add starts the sidecar again behind it
+	open.adding.Lock()
 	defer open.adding.Unlock()
 	pool, started := open.running()
 	if pool == nil {
@@ -556,7 +553,7 @@ func (open *Open) Use(account string, bytes int64) {
 // ProtectedRoom is how much more can be Stored coded over the accounts
 // that are ok now (placement.ProtectedRoom).
 func (open *Open) ProtectedRoom(scheme content.Scheme) int64 {
-	rooms := []int64{open.BackendRoom()} // Telegram, which takes a piece of each Chunk (#438), within its limit (#451)
+	rooms := []int64{open.BackendRoom()}
 	for _, room := range open.Rooms() {
 		rooms = append(rooms, room.Room)
 	}

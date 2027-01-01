@@ -15,13 +15,8 @@ import (
 	"obsignet/internal/seal"
 )
 
-// addedFile is the accounts added in the browser (#431), sealed in the data
-// directory beside their logins. It can't live in the Journal: the Journal
-// is on the Journal Accounts, whose logins are needed to read it.
 const addedFile = "accounts-added"
 
-// addedKeys names the keys the list is sealed under: not an account's,
-// since those are all "account/<id>".
 const addedKeys = "accounts-added"
 
 var addedContext = seal.Context("accounts-added")

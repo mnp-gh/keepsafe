@@ -2,10 +2,6 @@
   "commentLines": {
     "cmd/obsignet-wasm/main.go": 4,
     "cmd/obsignet/health.go": 3,
-    "internal/accounts/accounts.go": 24,
-    "internal/accounts/accounts_test.go": 4,
-    "internal/accounts/added.go": 5,
-    "internal/accounts/secrets_test.go": 3,
     "internal/atomicfile/atomicfile.go": 2,
     "internal/auth/auth_test.go": 2,
     "internal/auth/cloudflare/cloudflare.go": 6,
@@ -109,7 +105,7 @@
     "internal/vault.Vault.SetSettings": 25
   },
   "fileLines": {
-    "internal/accounts/accounts.go": 578,
+    "internal/accounts/accounts.go": 575,
     "internal/compartment/compartment.go": 814,
     "internal/index/index.go": 845,
     "internal/vault/entries.go": 557

@@ -18,7 +18,7 @@ import (
 
 type fakeSidecar struct {
 	fail    error
-	left    map[string]error // what the pool says it left out
+	left    map[string]error
 	started []Account
 	pool    *fakePool
 }
@@ -36,7 +36,7 @@ func (sidecar *fakeSidecar) Start(_ context.Context, accounts []Account) (Pool, 
 
 type fakePool struct {
 	mu      sync.Mutex
-	touched map[string]int // puts to ActivityStore, by account
+	touched map[string]int
 	added   []Account
 	left    map[string]error
 	stores  map[string]*storagetest.Store
@@ -176,7 +176,6 @@ func TestStartRefreshAndLock(t *testing.T) {
 		t.Errorf("sealed again: %v", values)
 	}
 
-	// A failing account is left out of Rooms until it answers again.
 	pool.roomErr = errors.New("quota API down")
 	open.Refresh(t.Context())
 	if rooms := open.Rooms(); len(rooms) != 0 || !strings.Contains(open.States()[0].State, "quota API down") {
@@ -213,7 +212,7 @@ func TestASidecarThatWontStart(t *testing.T) {
 	}
 	ctx, lock := context.WithCancel(t.Context())
 	lock()
-	open.Run(ctx) // returns at once
+	open.Run(ctx)
 }
 
 // A draining account takes no new pieces; the weekly activity write puts
