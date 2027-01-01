@@ -274,13 +274,13 @@ func TestRoutesByRole(t *testing.T) {
 func TestUnlockStatuses(t *testing.T) {
 	for err, want := range map[error]int{
 		nil:                  http.StatusNoContent,
-		vault.ErrWrongPhrase: http.StatusUnauthorized,
+		vault.ErrWrongPhrase: http.StatusUnprocessableEntity,
 		fmt.Errorf("%w: x", vault.ErrMalformedPhrase): http.StatusBadRequest,
 		vault.ErrAlreadyUnlocked:                      http.StatusConflict,
 		vault.ErrNotInitialised:                       http.StatusServiceUnavailable,
 		fmt.Errorf("%w: x", vault.ErrNoUnlockKey):     http.StatusServiceUnavailable,
 		&vault.TooManyAttempts{Wait: 2 * time.Second}: http.StatusTooManyRequests,
-		errors.New("pinning failed"):                  http.StatusInternalServerError,
+		errors.New("pinning failed"):                  http.StatusBadGateway,
 	} {
 		v := &fakeVault{unlockErr: err}
 		rec := do(v, "POST", "/unlock", "wrapped phrase")
@@ -290,6 +290,25 @@ func TestUnlockStatuses(t *testing.T) {
 		if want == http.StatusTooManyRequests && rec.Header().Get("Retry-After") != "3" {
 			t.Errorf("Retry-After = %q", rec.Header().Get("Retry-After"))
 		}
+	}
+}
+
+func TestOnlyOwnerAndControlSeeBackendErrors(t *testing.T) {
+	backend := errors.New("bucket acct-gdrive: access denied")
+	failing := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fail(w, r, backend) })
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"owner": serveAs(owner, failing, httptest.NewRequest("GET", "/x", nil)),
+		"guest": serveAs(guest, failing, httptest.NewRequest("GET", "/x", nil)),
+	} {
+		shown := strings.Contains(rec.Body.String(), "acct-gdrive")
+		if rec.Code != http.StatusBadGateway || shown != (name == "owner") {
+			t.Errorf("%s: %d %q", name, rec.Code, rec.Body)
+		}
+	}
+	rec := httptest.NewRecorder()
+	ControlHandler(&fakeVault{unlockErr: backend}).ServeHTTP(rec, httptest.NewRequest("POST", "/unlock", strings.NewReader("word word")))
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "acct-gdrive") {
+		t.Errorf("control socket: %d %q", rec.Code, rec.Body)
 	}
 }
 

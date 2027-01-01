@@ -208,7 +208,7 @@ After every start the Gateway is Locked. There are two ways to Unlock:
 
   It asks for phrase A, then B (hidden), and sends them over the local control socket.
 
-`204` (or `Unlocked`) means Unlocked. `401` is a wrong phrase, and its body ends in `A` or `B` to say which; `400` a malformed one (a mistyped word is caught by the checksum) or one that wasn't wrapped to the current Unlock Key. After a failed attempt that Device must wait 1s, then 2s, 4s and so on up to 15 minutes (`429` with `Retry-After`).
+`204` (or `Unlocked`) means Unlocked. `422` is a wrong phrase, and its body ends in `A` or `B` to say which; `400` a malformed one (a mistyped word is caught by the checksum) or one that wasn't wrapped to the current Unlock Key. After a failed attempt that Device must wait 1s, then 2s, 4s and so on up to 15 minutes (`429` with `Retry-After`).
 
 To Lock again, `POST /lock` from a Device, or run `docker exec obsignet /obsignet lock /data/config.json` on the host (it talks to a local socket, `data_dir/control.sock`, which only the Gateway's user can open). Locking zeroes the keys in memory; there is no idle timer, so the drive stays Unlocked until you Lock it or the Gateway restarts.
 
@@ -314,7 +314,7 @@ CI uses fakes for Cloudflare and Telegram, so run this once against the real ser
 - [ ] A `POST` without the CSRF token returns `403`.
 - [ ] Any other path returns `423` while Locked.
 - [ ] `login` succeeds with the Storage Account, and `data_dir` then holds a `telegram-session` file with no readable text in it.
-- [ ] `obsignet unlock` with a wrong phrase gives `401` and then `429`; with the right phrase `Unlocked`, and `/status` shows `"storage":"connected as <username>"`.
+- [ ] `obsignet unlock` with a wrong phrase gives `422` and then `429`; with the right phrase `Unlocked`, and `/status` shows `"storage":"connected as <username>"`.
 - [ ] While Locked, `GET /unlock-key` through Access returns the Unlock Key, whose fingerprint matches `obsignet fingerprint`; `POST /unlock` with a plain phrase returns `400`. After `obsignet unlock-key rotate`, `GET /unlock-key` returns the new key with no restart.
 - [ ] Traffic reaches Telegram only through the proxy (check the proxy's connection log).
 - [ ] While Unlocked, `GET /transport-key` returns the public key and `obsignet fingerprint` prints the same transport fingerprint `init` printed; while Locked `/transport-key` returns `423` and `obsignet fingerprint` says the Gateway is Locked.

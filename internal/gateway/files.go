@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -121,55 +120,6 @@ func (h fileHandlers) thumbnail(w http.ResponseWriter, r *http.Request) {
 
 // secure says r is sealed with the secure transport secret.
 func secure(r *http.Request) bool { return r.Header.Get(secureHeader) == "1" }
-
-// fail answers r with the status for a Vault error.
-func fail(w http.ResponseWriter, r *http.Request, err error) {
-	status := http.StatusBadGateway // reading from or writing to the Storage Backend
-	var tooMany *vault.TooManyAttempts
-	switch {
-	case errors.As(err, &tooMany):
-		w.Header().Set("Retry-After", strconv.Itoa(int(tooMany.Wait.Seconds())+1))
-		status = http.StatusTooManyRequests
-	case errors.Is(err, vault.ErrLocked), errors.Is(err, vault.ErrSecureClosed):
-		status = http.StatusLocked
-	case errors.Is(err, vault.ErrNoSession):
-		status = http.StatusUnauthorized
-	case errors.Is(err, vault.ErrNeedsSecure):
-		status = http.StatusPreconditionRequired
-	case errors.Is(err, vault.ErrForbidden):
-		status = http.StatusForbidden
-	case errors.Is(err, vault.ErrNotReady):
-		w.Header().Set("Retry-After", notReadyRetry)
-		status = http.StatusServiceUnavailable
-	case errors.Is(err, vault.ErrNotFound), errors.Is(err, vault.ErrNoUpload):
-		status = http.StatusNotFound
-	case errors.Is(err, vault.ErrBadRequest), errors.Is(err, vault.ErrInvalidName), errors.Is(err, vault.ErrMalformedPhrase), errors.Is(err, vault.ErrAccountID):
-		status = http.StatusBadRequest
-	case errors.Is(err, vault.ErrConflict), errors.Is(err, vault.ErrOffset), errors.Is(err, vault.ErrRefused), errors.Is(err, vault.ErrJournalAccount), errors.Is(err, vault.ErrJournalStayed), errors.Is(err, vault.ErrAccountTaken), errors.Is(err, vault.ErrNoKeyB), errors.Is(err, vault.ErrNoKeyC), errors.Is(err, vault.ErrNeedsKeyB):
-		status = http.StatusConflict
-	case errors.Is(err, vault.ErrWrongPhrase):
-		status = http.StatusUnprocessableEntity
-	case errors.Is(err, vault.ErrTooLong):
-		status = http.StatusRequestEntityTooLarge
-	case errors.Is(err, vault.ErrFull):
-		status = http.StatusInsufficientStorage
-	case errors.Is(err, vault.ErrRange):
-		status = http.StatusRequestedRangeNotSatisfiable
-	case errors.Is(err, vault.ErrContentMissing):
-		status = http.StatusGone
-	}
-	if status >= 500 {
-		// Cloudflare swaps a 5xx body for its own page, so this is the only trace.
-		// The route's pattern, not its path, so no IDs reach the log.
-		log.Printf("gateway: %d %s: %v", status, r.Pattern, err)
-		if !auth.IsOwner(r) {
-			// Backend errors can name accounts and buckets: only the Owner sees them (#202).
-			http.Error(w, http.StatusText(status), status)
-			return
-		}
-	}
-	http.Error(w, err.Error(), status)
-}
 
 // parseRange reads a single "bytes=a-" or "bytes=a-b" range, or none (from
 // 0). The Vault fits it to the Version.

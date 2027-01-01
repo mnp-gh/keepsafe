@@ -11,13 +11,11 @@ package gateway
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -237,7 +235,7 @@ func ControlHandler(v Locking) http.Handler {
 	mux.HandleFunc("POST /key-c/confirm", locking.confirmKeyC)
 	mux.HandleFunc("POST /secure/open", locking.openSecure)
 	mux.HandleFunc("POST /secure/close", locking.closeSecure)
-	return mux
+	return markControl(mux)
 }
 
 type lockingHandlers struct{ vault Locking }
@@ -328,7 +326,7 @@ func (h lockingHandlers) unlock(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	h.unlocked(w, h.vault.UnlockWrapped(wrapped, auth.Verified(r).Email, caller(r)))
+	h.unlocked(w, r, h.vault.UnlockWrapped(wrapped, auth.Verified(r).Email, caller(r)))
 }
 
 // localUnlock takes the Recovery Phrase as plain text, from `obsignet unlock`
@@ -339,30 +337,17 @@ func (h lockingHandlers) localUnlock(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	h.unlocked(w, h.vault.Unlock(phrase, caller(r)))
+	h.unlocked(w, r, h.vault.Unlock(phrase, caller(r)))
 	clear(phrase)
 }
 
 // unlocked answers an Unlock attempt.
-func (h lockingHandlers) unlocked(w http.ResponseWriter, err error) {
-	var tooMany *vault.TooManyAttempts
-	switch {
-	case err == nil:
-		w.WriteHeader(http.StatusNoContent)
-	case errors.As(err, &tooMany):
-		w.Header().Set("Retry-After", strconv.Itoa(int(tooMany.Wait.Seconds())+1))
-		http.Error(w, err.Error(), http.StatusTooManyRequests)
-	case errors.Is(err, vault.ErrWrongPhrase):
-		http.Error(w, err.Error(), http.StatusUnauthorized)
-	case errors.Is(err, vault.ErrMalformedPhrase):
-		http.Error(w, err.Error(), http.StatusBadRequest)
-	case errors.Is(err, vault.ErrAlreadyUnlocked):
-		http.Error(w, err.Error(), http.StatusConflict)
-	case errors.Is(err, vault.ErrNotInitialised), errors.Is(err, vault.ErrNoUnlockKey):
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
-	default:
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+func (h lockingHandlers) unlocked(w http.ResponseWriter, r *http.Request, err error) {
+	if err != nil {
+		fail(w, r, err)
+		return
 	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // caller names who is guessing, for the Vault's backoff.
