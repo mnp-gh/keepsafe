@@ -304,10 +304,6 @@ func (open *Open) running() (Pool, []config.Account) {
 // account added later joins them (#431).
 func (open *Open) Stores(name string) content.AccountStores { return liveStores{open, name} }
 
-// Waits are the slow-downs each account answered with this Unlocked
-// period, by account ID (#474).
-func (open *Open) Waits() map[string]storage.Waits { return open.throttles.All() }
-
 type liveStores struct {
 	open *Open
 	name string

@@ -55,18 +55,19 @@ func serve(cfg config.Config) error {
 		return err
 	}
 	var storageAccounts *accounts.Runner
-	if password := os.Getenv("RCLONE_RC_PASS"); password != "" {
-		sidecar, err := newSidecar(cfg, "obsignet", password)
-		if err != nil {
-			return err
-		}
+	router, err := newSidecars(cfg, "obsignet", os.Getenv("RCLONE_RC_PASS"))
+	if err != nil {
+		return err
+	}
+	if router.Others == nil && len(cfg.Accounts) > 0 {
+		return errors.New("config lists accounts, but RCLONE_RC_PASS isn't set: see docs/setup.md")
+	}
+	if router.Others != nil || len(router.ByType) > 0 {
 		storageAccounts = &accounts.Runner{
 			Listed:  cfg.Accounts,
 			Secrets: accounts.Secrets{DataDir: cfg.DataDir},
-			Sidecar: sidecar,
+			Sidecar: router,
 		}
-	} else if len(cfg.Accounts) > 0 {
-		return errors.New("config lists accounts, but RCLONE_RC_PASS isn't set: see docs/setup.md")
 	}
 	var google *vault.GoogleClient
 	if id, secret := os.Getenv("GOOGLE_CLIENT_ID"), os.Getenv("GOOGLE_CLIENT_SECRET"); id != "" && secret != "" {

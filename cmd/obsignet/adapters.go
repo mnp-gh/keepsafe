@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"obsignet/internal/accounts"
 	"obsignet/internal/auth"
 	"obsignet/internal/auth/cloudflare"
 	"obsignet/internal/auth/local"
@@ -44,13 +45,30 @@ func newStorage(cfg config.Config) (func(keys.MasterKeys) (storage.Backend, erro
 	return nil, fmt.Errorf("config: unknown Storage Backend %q", name)
 }
 
-func newSidecar(cfg config.Config, user, password string) (rclone.Sidecar, error) {
-	name, section := cfg.Sidecar.Only()
-	switch name {
-	case "", "rclone":
-		return rclone.Configure(section, user, password)
+func newSidecars(cfg config.Config, user, password string) (accounts.Router, error) {
+	router := accounts.Router{ByType: map[string]accounts.Sidecar{}}
+	for name, section := range cfg.Sidecar {
+		switch name {
+		case "rclone":
+		case "telegram":
+			sidecar, err := telegram.ConfigureAccounts(section)
+			if err != nil {
+				return router, err
+			}
+			router.ByType[name] = sidecar
+		default:
+			return router, fmt.Errorf("config: unknown sidecar %q", name)
+		}
 	}
-	return rclone.Sidecar{}, fmt.Errorf("config: unknown sidecar %q", name)
+	if password == "" {
+		return router, nil
+	}
+	sidecar, err := rclone.Configure(cfg.Sidecar["rclone"], user, password)
+	if err != nil {
+		return router, err
+	}
+	router.Others = sidecar
+	return router, nil
 }
 
 func newMirror(cfg config.Config) (func(keys.MasterKeys) (storage.Backend, error), error) {

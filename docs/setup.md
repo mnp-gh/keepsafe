@@ -183,6 +183,8 @@ To cap how much of an account Obsignet uses, tap it under Storage Accounts in Mo
 
 The sidecar's addresses default to `obsignet-rclone:5572` (rc) and `obsignet-rclone:8080` (S3). A `"sidecar": {"rclone": {"rc": "…", "s3": "…"}}` section moves them; a top-level `"rclone"` section, as older configs have, still works. Its rc password is the `RCLONE_RC_PASS` environment variable (see [Home lab](#home-lab)).
 
+Telegram accounts run without rclone, and need a `"telegram": {"proxy": "127.0.0.1:1080"}` section in `"sidecar"`, beside any `"rclone"` one, as the Storage Backend's, with `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` set (#544).
+
 ## Restore from the Mirror
 
 If the Storage Account is banned or lost, the Mirror (ADR-0011) still holds the Journal and every Mirrored Folder. With the Gateway stopped:
