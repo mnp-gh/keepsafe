@@ -11,6 +11,7 @@ import { PasskeySection } from "./PasskeyUnlock";
 import { AddTelegramSheet } from "./AddTelegram";
 import { PhraseBSection } from "./PhraseB";
 import { MovingSection } from "./Moving";
+import { AppearanceRow } from "./Appearance";
 
 export function More(props: { session: Session; onLocked: () => void; onLoggedOut: () => void; kept: Kept[]; onClearKept: () => void }) {
   const { session, onLocked, onLoggedOut } = props;
@@ -132,6 +133,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
           {session.identity} <span className="quiet">· {owner ? "Owner" : "Guest"}</span>
         </dd>
       </dl>
+      <AppearanceRow />
       <div className="stack">
         <button className="button wide" aria-busy={loggingOut} onClick={() => loggingOut || (setLoggingOut(true), session.end().then(onLoggedOut, (err) => (setLoggingOut(false), notice({ text: explain(err) }))))}>
           {loggingOut ? "Logging out…" : "Log out"}

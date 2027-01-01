@@ -1,6 +1,6 @@
 /* Banknote paper: security-paper ground, intaglio ink, quiet figures,
    guilloche hairlines only in the band and the seals.
-   Night follows the system; Locked inverts the shell. */
+   Night follows the system or the Appearance choice; Locked inverts the shell. */
 :root {
   --paper: #eef1ea;
   --sheet: #f7f9f4;
@@ -18,23 +18,21 @@
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #0f1e27;
-    --sheet: #162a35;
-    --ink: #a9c9be;
-    --on-ink: #0b1820;
-    --on-ink-quiet: #24414f;
-    --text: #e6ece6;
-    --muted: #a7b8b1;
-    --hair: #2b4250;
-    --guilloche: #3e5c66;
-    --staged: #86a59b;
-    --danger: #ff8a7a;
-    --pressed: #1b3340;
-    --backdrop: rgb(0 0 0 / 0.6);
-    color-scheme: dark;
-  }
+:root[data-theme="dark"] {
+  --paper: #0f1e27;
+  --sheet: #162a35;
+  --ink: #a9c9be;
+  --on-ink: #0b1820;
+  --on-ink-quiet: #24414f;
+  --text: #e6ece6;
+  --muted: #a7b8b1;
+  --hair: #2b4250;
+  --guilloche: #3e5c66;
+  --staged: #86a59b;
+  --danger: #ff8a7a;
+  --pressed: #1b3340;
+  --backdrop: rgb(0 0 0 / 0.6);
+  color-scheme: dark;
 }
 
 /* Locked: the shell's negative, so the state can't be missed. */
@@ -51,20 +49,18 @@
   --danger: #ffb3a1;
   --pressed: #2c5064;
 }
-@media (prefers-color-scheme: dark) {
-  .app.locked {
-    --paper: #eef1ea;
-    --sheet: #f7f9f4;
-    --ink: #1f3b4d;
-    --on-ink: #ffffff;
-    --on-ink-quiet: #d3e0d9;
-    --text: #15191c;
-    --muted: #4a5853;
-    --hair: #c3cec6;
-    --danger: #a3261a;
-    --pressed: #e2e8e0;
-    color-scheme: light;
-  }
+[data-theme="dark"] .app.locked {
+  --paper: #eef1ea;
+  --sheet: #f7f9f4;
+  --ink: #1f3b4d;
+  --on-ink: #ffffff;
+  --on-ink-quiet: #d3e0d9;
+  --text: #15191c;
+  --muted: #4a5853;
+  --hair: #c3cec6;
+  --danger: #a3261a;
+  --pressed: #e2e8e0;
+  color-scheme: light;
 }
 
 *,
@@ -172,12 +168,10 @@ code {
   -webkit-mask: url(/guilloche.svg) repeat-x center / auto 100%;
   mask: url(/guilloche.svg) repeat-x center / auto 100%;
 }
-@media (prefers-color-scheme: dark) {
-  .app:not(.locked) .band {
-    --on-ink: #e6ece6;
-    --on-ink-quiet: #a7b8b1;
-    background: #0a161d;
-  }
+[data-theme="dark"] .app:not(.locked) .band {
+  --on-ink: #e6ece6;
+  --on-ink-quiet: #a7b8b1;
+  background: #0a161d;
 }
 .band-bar {
   display: flex;
