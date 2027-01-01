@@ -71,8 +71,8 @@ export function useAllCompartments(session: Session) {
 }
 
 /** The Compartments that can be opened: a closed secure one has no name until phrase C is typed. */
-export function useCompartments(session: Session) {
-  return useQuery({ queryKey: keys.compartments, queryFn: () => compartments(session), select: (all: Compartment[]) => all.filter((each) => !each.closed) });
+export function useCompartments(session: Session, enabled = true) {
+  return useQuery({ queryKey: keys.compartments, queryFn: () => compartments(session), select: (all: Compartment[]) => all.filter((each) => !each.closed), enabled });
 }
 
 /** How uploads in the session's space ask for a File Password. */

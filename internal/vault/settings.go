@@ -74,6 +74,7 @@ func (vault *Vault) SetSettings(ctx context.Context, request Request) ([]byte, e
 			if err := session.files.SetChosen(ctx, *body.Accounts); err != nil {
 				return nil, err
 			}
+			vault.urge()
 			if each := vault.spaceOf(session.files); each != nil {
 				if err := vault.placeJournal(ctx, each); err != nil {
 					return nil, journalStayed(err)
@@ -178,6 +179,7 @@ func (vault *Vault) SetDraining(ctx context.Context, request Request, account st
 			return nil, err
 		}
 		open.SetDrained(session.files.Drained())
+		vault.urge()
 		return nil, nil
 	})
 }

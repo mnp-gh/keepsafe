@@ -1,15 +1,16 @@
 // The More tab: the Gateway's state, the File Passwords set this session, the
 // pinned fingerprints, Log out and, for the Owner, Lock.
 import { useState } from "react";
-import { accountLabel, GatewayError, movedBy, namesOf, placeable, sameLogin, schemeName, serviceOf, survives, survivesNow, type Account, type Moving, type Scheme, type Session } from "./gateway";
+import { accountLabel, GatewayError, movedBy, namesOf, placeable, sameLogin, schemeName, serviceOf, survives, survivesNow, type Account, type Scheme, type Session } from "./gateway";
 import { KeptPasswords, type Kept } from "./Password";
 import { Barred, ProtectionSheet, useAskingToggle } from "./Shared";
-import { useAddGoogle, useAddKoofr, useProtection, useRemoveAccount, useRemoveBackend, useRenameAccount, useSetAccountOrder, useSetArchive, useSetDraining, useSetMirrorTarget, useSetLimit, useStatus } from "./queries";
+import { useAddGoogle, useAddKoofr, useProtection, useRemoveAccount, useRemoveBackend, useRenameAccount, useSetAccountOrder, useSetArchive, useSetDraining, useSetMirrorTarget, useSetLimit, useStatus, useCompartments } from "./queries";
 import { pinned } from "./pins";
-import { Confirm, Fingerprint, Icon, Sheet, explain, useNotice } from "./ui";
+import { Confirm, Fingerprint, Icon, Sheet, explain, formatStorage as size, useNotice } from "./ui";
 import { PasskeySection } from "./PasskeyUnlock";
 import { AddTelegramSheet } from "./AddTelegram";
 import { PhraseBSection } from "./PhraseB";
+import { MovingSection } from "./Moving";
 
 export function More(props: { session: Session; onLocked: () => void; onLoggedOut: () => void; kept: Kept[]; onClearKept: () => void }) {
   const { session, onLocked, onLoggedOut } = props;
@@ -19,6 +20,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
   const gateway = useStatus({ refetchInterval: 10_000 });
   const waiting = <span className="quiet">{gateway.isError ? `Can't ask: ${explain(gateway.error)}` : "Checking…"}</span>;
   const owner = session.role === "owner";
+  const compartments = useCompartments(session, owner);
   const uploads = useAskingToggle(session.in(), "drive", owner);
   const archive = owner ? gateway.data?.accounts?.find((account) => account.archive && !account.removed) : undefined;
 
@@ -78,9 +80,9 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
       </dl>
 
       {owner && ((gateway.data?.accounts?.length ?? 0) > 0 || (gateway.data?.add_types?.length ?? 0) > 0) && (
-        <AccountsSection session={session} accounts={gateway.data!.accounts ?? []} moving={!!gateway.data?.moving} archived={gateway.data?.archived} mirrored={gateway.data?.mirrored} mirrorArchive={!!gateway.data?.mirror_archive} protectedRoom={gateway.data!.protected_room ?? 0} lessProtected={gateway.data!.less_protected} counting={!!gateway.data!.counting} filesBytes={gateway.data!.files_bytes} addTypes={gateway.data!.add_types ?? []} />
+        <AccountsSection session={session} accounts={gateway.data!.accounts ?? []} moving={!!gateway.data?.counting || !!gateway.data?.moving?.some((each) => each.from?.includes(""))} archived={gateway.data?.archived} mirrored={gateway.data?.mirrored} mirrorArchive={!!gateway.data?.mirror_archive} protectedRoom={gateway.data!.protected_room ?? 0} lessProtected={gateway.data!.less_protected} counting={!!gateway.data!.counting} filesBytes={gateway.data!.files_bytes} addTypes={gateway.data!.add_types ?? []} />
       )}
-      {gateway.data?.moving && <MovingSection moving={gateway.data.moving} counting={!!gateway.data.counting} names={namesOf(gateway.data.accounts)} />}
+      {owner && <MovingSection moving={gateway.data?.moving ?? []} names={namesOf(gateway.data?.accounts)} places={(space) => (space ? (compartments.data?.find((each) => each.id === space)?.name ?? "A secure Compartment") : "The drive")} />}
 
       {owner && gateway.data?.phrases === 1 && <PhraseBSection session={session} />}
 
@@ -708,54 +710,6 @@ function AddKoofrSheet({ session, taken, onClose }: { session: Session; taken: s
   );
 }
 
-/** What is still to move onto the Storage Accounts (#445): gone once everything is there. */
-function MovingSection({ moving, counting, names }: { moving: Moving; counting: boolean; names: (id: string) => string }) {
-  const { journal, compartments, files } = moving;
-  return (
-    <>
-      <h2 className="section">Moving to the accounts</h2>
-      <dl className="facts">
-        <dt>Journal</dt>
-        <dd>{journal ? `On ${journal.map(names).join(" and ")}` : <>On Telegram <span className="quiet">· moves at the next Unlock</span></>}</dd>
-        {compartments.total > 0 && (
-          <div className="facts-row">
-            <dt>Compartments</dt>
-            <dd>
-              <span className="figure">
-                {compartments.on.toLocaleString()} of {compartments.total.toLocaleString()}
-              </span>{" "}
-              on the accounts
-            </dd>
-          </div>
-        )}
-        {counting && (
-          <div className="facts-row">
-            <dt>Files</dt>
-            <dd>Counting…</dd>
-          </div>
-        )}
-        {!counting && files && (
-          <div className="facts-row">
-            <dt>Files</dt>
-            <dd>
-              {files.moved === files.total ? (
-                "All moved"
-              ) : (
-                <>
-                  <span className="figure">
-                    {files.moved.toLocaleString()} of {files.total.toLocaleString()}
-                  </span>{" "}
-                  moved <span className="quiet">· a batch at a time, in the background</span>
-                </>
-              )}
-            </dd>
-          </div>
-        )}
-      </dl>
-    </>
-  );
-}
-
 /** Sets the most Obsignet uses of an account, recorded in the drive's Journal (#443): at the limit it takes no new pieces. */
 function LimitSheet({ session, account, onClose }: { session: Session; account: Account; onClose: () => void }) {
   const notice = useNotice();
@@ -875,13 +829,6 @@ function breakAfterAt(email: string) {
 /** Text with each `command` in it set as code, as the Gateway's errors quote them. */
 function withCode(text: string) {
   return text.split(/`([^`]+)`/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part));
-}
-
-/** A size in GB, 2^30 bytes each, or MB below one GB. */
-function size(bytes: number): string {
-  if (bytes >= 2 ** 30) return `${(bytes / 2 ** 30).toLocaleString(undefined, { maximumFractionDigits: 1 })} GB`;
-  if (bytes > 0 && bytes < 2 ** 20) return "under 1 MB";
-  return `${Math.floor(bytes / 2 ** 20).toLocaleString()} MB`;
 }
 
 /** Staging's row: the files not Stored yet and the disk they hold (#342). */

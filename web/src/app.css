@@ -1480,6 +1480,9 @@ video.player-media {
 .facts .row-meta {
   display: block;
 }
+.facts.moving .row-meta {
+  white-space: normal;
+}
 /* A sheet's quieter second route, below its actions. */
 .sheet-aside {
   display: grid;

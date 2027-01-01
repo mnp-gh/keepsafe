@@ -113,15 +113,25 @@ export interface Status {
   /** The types of account that can be added from the browser: "drive" with a Google OAuth client (#431), "koofr" (#555), and "telegram" with its sidecar (#544). */
   add_types?: string[];
   /** What is still to move onto the Storage Accounts (#445); absent once everything is there. */
-  moving?: Moving;
+  moving?: Movement[];
 }
 
-export interface Moving {
-  /** The Journal Accounts the drive's Journal is on, or null while it is on Telegram, to move at the next Unlock. */
-  journal: string[] | null;
-  compartments: { on: number; total: number };
-  /** Files Versions on the accounts, as the repair pass last counted; absent until it has run. */
-  files?: { moved: number; total: number };
+/** One movement in Moving now (#574), for the drive ("") or a Compartment's ID: accounts by ID, "" for Telegram. */
+export interface Movement {
+  /** "onto", "drain", "accounts", "archive", "cold", or "journal" and "compartment" for what moves at the next Unlock. */
+  kind: string;
+  space: string;
+  from: string[] | null;
+  /** Empty where the Journal Accounts take it. */
+  to: string[] | null;
+  /** Versions with a Chunk still to move, and the bytes the accounts moved off still hold of them. */
+  files: number;
+  bytes: number;
+  /** The one moved last, within the last minute; speed in bytes a second over that minute. */
+  working?: boolean;
+  speed?: number;
+  /** Its accounts inside a slow-down now. */
+  waiting?: string[];
 }
 
 export interface Account {

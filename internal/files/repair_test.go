@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"obsignet/internal/content"
 	"obsignet/internal/journal"
@@ -175,6 +176,57 @@ func TestRepairDrainsAnAccount(t *testing.T) {
 	}
 }
 
+// What a draining account and accounts a space left still hold show as
+// Movements before the pass moves them, and each Chunk moved is told as
+// the Movement it was for (#574).
+func TestRepairCountsWhatEachMovementHasLeft(t *testing.T) {
+	f := newFiles(t)
+	p, stores := withAccounts(f)
+	stores["g"] = &storagetest.Named{}
+	p.rooms = append(p.rooms, placement.Account{ID: "g", Room: 5 << 30})
+	id := f.newFile(t, "", "big.bin", randomText(3<<20))
+	f.storeAll(t)
+	var first *Report
+	f.Counted = func(report Report) {
+		if first == nil {
+			first = &report
+		}
+	}
+	moved := map[Movement]int64{}
+	f.Moved = func(kind Movement, bytes int64, _ time.Duration) { moved[kind] += bytes }
+	pass := func(kind Movement, from string) {
+		t.Helper()
+		first, moved = nil, map[Movement]int64{}
+		piece := f.chunk(t, id).PieceSize()
+		report, err := f.Repair(t.Context())
+		if err != nil || first == nil {
+			t.Fatalf("Repair: %v, counted %v", err, first)
+		}
+		if got := first.Left[kind]; !slices.Equal(got.From, []string{from}) || got.Versions != 1 || got.Bytes != piece {
+			t.Errorf("%s before: %+v, want %s, 1 Version, %d bytes", kind, got, from, piece)
+		}
+		if moved[kind] != piece || len(report.Left) != 0 {
+			t.Errorf("%s: moved %v, left after %+v", kind, moved, report.Left)
+		}
+	}
+	draining := f.chunk(t, id).Places[0].Account
+	p.draining = map[string]bool{draining: true}
+	pass(Drain, draining)
+
+	p.draining = nil
+	left := f.chunk(t, id).Places[1].Account
+	var chosen []string
+	for _, room := range f.Rooms() {
+		if room.ID != left {
+			chosen = append(chosen, room.ID)
+		}
+	}
+	if err := f.SetChosen(t.Context(), chosen); err != nil {
+		t.Fatal(err)
+	}
+	pass(Leave, left)
+}
+
 // Files from before accounts move a batch a pass, and the report counts
 // what is left (#445).
 func TestRepairMovesOldFilesInBatches(t *testing.T) {
@@ -305,8 +357,8 @@ func TestTelegramAtItsLimitTakesNothing(t *testing.T) {
 	}
 }
 
-// A repair pass gives its figures before it moves anything, then returns
-// them as they are after (#461).
+// A repair pass gives its figures before it moves anything and again after
+// each batch it records (#461, #574), then returns them as they are after.
 func TestRepairCountsBeforeItMoves(t *testing.T) {
 	f := newFiles(t)
 	f.newFile(t, "", "old.bin", randomText(2<<20))
@@ -315,11 +367,14 @@ func TestRepairCountsBeforeItMoves(t *testing.T) {
 	var before []Report
 	f.Counted = func(report Report) { before = append(before, report) }
 	after, err := f.Repair(t.Context())
-	if err != nil || len(before) != 1 {
+	if err != nil || len(before) != 2 {
 		t.Fatalf("Repair: %d counts, %v", len(before), err)
 	}
-	if before[0].Old != 1 || before[0].Moved != 0 || after.Old != 0 || after.Moved != 1 {
-		t.Errorf("before %+v, after %+v", before[0], after)
+	if before[0].Old != 1 || before[0].Moved != 0 || before[1].Old != 0 || after.Old != 0 || after.Moved != 1 {
+		t.Errorf("before %+v, after the batch %+v, after %+v", before[0], before[1], after)
+	}
+	if left := before[0].Left[Onto]; left.Versions != 1 || left.Bytes == 0 || !slices.Equal(left.From, []string{placement.Overflow}) {
+		t.Errorf("onto the accounts before: %+v", left)
 	}
 }
 
