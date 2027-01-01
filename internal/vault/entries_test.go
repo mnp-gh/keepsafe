@@ -113,7 +113,7 @@ func TestOrganisingGoesThroughTheJournal(t *testing.T) {
 	if err := none(func(r Request) ([]byte, error) { return v.EmptyTrash(t.Context(), r) }, "DELETE", "/trash", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := v.drive.Index.Entry(journalID(old)); ok {
+	if _, ok := v.current().drive.Index.Entry(journalID(old)); ok {
 		t.Error("Empty Trash left what was inside the folder")
 	}
 	if err := none(func(r Request) ([]byte, error) { return v.Purge(t.Context(), r, docs) }, "POST", "/entries/"+docs+"/purge", nil); !errors.Is(err, ErrNotFound) {
@@ -144,7 +144,7 @@ func TestMakeFolderClashes(t *testing.T) {
 	if _, err := mk("keep_both"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := v.files.Child("", "Docs (2)"); !ok {
+	if _, ok := v.current().files.Child("", "Docs (2)"); !ok {
 		t.Error("Keep Both did not make Docs (2)")
 	}
 }
@@ -205,8 +205,8 @@ func TestListingsCarryFolderAndDriveTotals(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	stored(v.drive, "inside", docs, "hello")
-	stored(v.drive, "outside", "", "hi")
+	stored(v.current().drive, "inside", docs, "hello")
+	stored(v.current().drive, "outside", "", "hi")
 
 	root := b.list(t, "root", nil, 0)
 	if root.Size == nil || *root.Size != 7 || *root.VersionsSize != 7 {
@@ -222,7 +222,7 @@ func TestListingsCarryFolderAndDriveTotals(t *testing.T) {
 
 	id := shareWith(t, v, "Album", "guest@example.com")
 	v.mu.Lock()
-	album := v.compartments[0]
+	album := v.current().compartments[0]
 	v.mu.Unlock()
 	stored(album.Drive, "photo", "", "a photo")
 	var listed struct{ Compartments []compartmentItem }

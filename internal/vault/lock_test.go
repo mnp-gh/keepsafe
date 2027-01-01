@@ -108,7 +108,7 @@ func uploadOnce(b browser, name, text string) error {
 func TestAnUploadGoneAtLockIsLocked(t *testing.T) {
 	v, _ := unlockWithDrive(t)
 	v.mu.Lock()
-	table := v.uploads
+	table := v.current().uploads
 	v.mu.Unlock()
 	err := upload.ErrNotFound
 	if v.lockedIfGone(table, &err); !errors.Is(err, upload.ErrNotFound) {

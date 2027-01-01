@@ -126,7 +126,7 @@
     "internal/vault/unlock.go": 10,
     "internal/vault/uploads.go": 36,
     "internal/vault/uploads_test.go": 9,
-    "internal/vault/vault.go": 133,
+    "internal/vault/vault.go": 61,
     "internal/vault/vault_test.go": 22
   },
   "complexity": {
@@ -142,8 +142,7 @@
     "internal/accounts/accounts.go": 578,
     "internal/compartment/compartment.go": 814,
     "internal/index/index.go": 845,
-    "internal/vault/entries.go": 557,
-    "internal/vault/vault.go": 1041
+    "internal/vault/entries.go": 557
   },
   "functionLines": {
     "cmd/obsignet-wasm.main": 88,

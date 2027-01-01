@@ -49,12 +49,12 @@ func TestMirrorFollowsMirroredFolders(t *testing.T) {
 	journalStore := fake.Named(v.master.JournalStoreName())
 
 	text := "in a Mirrored Folder"
-	version, err := contenttest.Store(t.Context(), v.drive.Content, v.master, strings.NewReader(text), int64(len(text)))
+	version, err := contenttest.Store(t.Context(), v.current().drive.Content, v.master, strings.NewReader(text), int64(len(text)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	v.storeFile(t, "outside", "not Mirrored")
-	err = v.drive.Record(t.Context(),
+	err = v.current().drive.Record(t.Context(),
 		journal.Change{Kind: journal.Create, Entry: "photos", Name: "Photos", Folder: true},
 		journal.Change{Kind: journal.Create, Entry: "a", Parent: "photos", Name: "a.jpg"},
 		journal.Change{Kind: journal.NewVersion, Entry: "a", Version: &version},
@@ -74,7 +74,7 @@ func TestMirrorFollowsMirroredFolders(t *testing.T) {
 			v.Status().Mirror == "up to date"
 	})
 
-	if err := v.drive.Record(t.Context(), journal.Change{Kind: journal.Unmirror, Entry: "photos"}); err != nil {
+	if err := v.current().drive.Record(t.Context(), journal.Change{Kind: journal.Unmirror, Entry: "photos"}); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "unmarking to empty the Mirror's Content Store", func() bool { return len(mirrored(t, toContent)) == 0 })
@@ -133,7 +133,7 @@ func TestAMirrorOfAnotherDriveIsLeftAloneOnceTheJournalCatchesUp(t *testing.T) {
 	<-fake.connected
 	eventually(t, "the Mirror to report it is ahead", func() bool { return strings.Contains(v.Status().Mirror, "ahead") })
 
-	if err := v.drive.Record(t.Context(), journal.Change{Kind: journal.Create, Entry: "a", Name: "a"}); err != nil {
+	if err := v.current().drive.Record(t.Context(), journal.Change{Kind: journal.Create, Entry: "a", Name: "a"}); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the Mirror to report it doesn't match", func() bool { return strings.Contains(v.Status().Mirror, "doesn't match") })

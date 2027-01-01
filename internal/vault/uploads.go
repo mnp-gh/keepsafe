@@ -71,7 +71,8 @@ type opened struct {
 // may open.
 func (vault *Vault) open(request Request) (opened, error) {
 	vault.mu.Lock()
-	sessions, withStaging, uploads, spaces, opening := vault.sessions, vault.files, vault.uploads, vault.compartments, vault.opening
+	u := vault.current()
+	sessions, withStaging, uploads, spaces, opening := vault.sessions, u.files, u.uploads, u.compartments, u.opening
 	vault.mu.Unlock()
 	if sessions == nil {
 		return opened{}, ErrLocked
@@ -337,10 +338,11 @@ func (vault *Vault) lockedIfGone(uploads *upload.Table, err *error) {
 	}
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
-	if vault.uploads == uploads {
+	u := vault.current()
+	if u.uploads == uploads {
 		return
 	}
-	for _, each := range vault.compartments {
+	for _, each := range u.compartments {
 		if each.uploads == uploads {
 			return
 		}

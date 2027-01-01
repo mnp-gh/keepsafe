@@ -62,7 +62,8 @@ func (vault *Vault) placeJournal(ctx context.Context, each *space) error {
 	vault.placingMu.Lock()
 	defer vault.placingMu.Unlock()
 	vault.mu.Lock()
-	open, drive, sharing := vault.accounts, vault.files, vault.sharing
+	u := vault.current()
+	open, drive, sharing := u.accounts, u.files, u.sharing
 	vault.mu.Unlock()
 	if open == nil || drive == nil || !each.OnAccounts() {
 		return nil
@@ -80,7 +81,7 @@ func (vault *Vault) placeJournal(ctx context.Context, each *space) error {
 func (vault *Vault) spaceOf(of *files.Files) *space {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
-	for _, each := range vault.compartments {
+	for _, each := range vault.current().compartments {
 		if each.files == of {
 			return each
 		}

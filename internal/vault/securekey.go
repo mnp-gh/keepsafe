@@ -295,20 +295,21 @@ func (vault *Vault) openSecure(caller string, phraseFrom func([]hpke.PrivateKey)
 func (vault *Vault) periodNow() context.Context {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
-	return vault.period
+	return vault.current().period
 }
 
 // openClosed opens the secure Compartments found Closed, once Master Key C
 // is given. One that won't open is logged and stays Closed.
 func (vault *Vault) openClosed(ctx context.Context) {
 	vault.mu.Lock()
-	closed, period := vault.closed, vault.period
+	u := vault.current()
+	closed, period := u.closed, u.period
 	if vault.keyC == nil || ctx == nil || period != ctx || len(closed) == 0 {
 		vault.mu.Unlock()
 		return
 	}
 	key := vault.masterKey().WithC(keys.MasterKeyC(vault.keyC.Bytes()))
-	vault.closed = nil
+	u.closed = nil
 	vault.mu.Unlock()
 	defer key.Clear()
 	var still []compartment.Closed
@@ -321,15 +322,15 @@ func (vault *Vault) openClosed(ctx context.Context) {
 		}
 		each := vault.openSpace(ctx, opened) // until Lock, or closeSecure
 		vault.mu.Lock()
-		if vault.period == ctx {
-			vault.compartments = append(vault.compartments, each)
+		if u = vault.current(); u.period == ctx {
+			u.compartments = append(u.compartments, each)
 		}
 		vault.mu.Unlock()
 		go vault.placeJournals(ctx, []*space{each})
 	}
 	vault.mu.Lock()
-	if vault.period == ctx {
-		vault.closed = append(vault.closed, still...)
+	if u = vault.current(); u.period == ctx {
+		u.closed = append(u.closed, still...)
 	}
 	vault.mu.Unlock()
 }
@@ -353,13 +354,17 @@ func (vault *Vault) closeSecure() {
 		vault.keyC.Destroy()
 		vault.keyC = nil
 	}
-	vault.compartments = slices.DeleteFunc(vault.compartments, func(each *space) bool {
+	vault.current().closeSecure()
+}
+
+func (u *unlocked) closeSecure() {
+	u.compartments = slices.DeleteFunc(u.compartments, func(each *space) bool {
 		if !each.Secure() {
 			return false
 		}
 		each.stop()
 		each.Staging.Close()
-		vault.closed = append(vault.closed, each.Closed())
+		u.closed = append(u.closed, each.Closed())
 		return true
 	})
 }

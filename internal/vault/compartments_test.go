@@ -255,7 +255,7 @@ func TestWhoeverSavedLastMayChangeAFile(t *testing.T) {
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
 			v.mu.Lock()
-			opened := v.compartments[0]
+			opened := v.current().compartments[0]
 			v.mu.Unlock()
 			if got, _ := opened.Drive.Index.Entry(entry); len(got.Versions) == count {
 				return got.Versions[count-1].By

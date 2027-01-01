@@ -62,8 +62,8 @@ func TestUnlockDropsCachedChunksNoVersionRefersTo(t *testing.T) {
 	<-fake.connected
 	v.waitOpen(t)
 
-	orphan, _ := v.drive.Content.Put(t.Context(), "orphan", strings.NewReader("sealed"), 6)
-	v.drive.Content.Get(t.Context(), orphan, 0, 6)
+	orphan, _ := v.current().drive.Content.Put(t.Context(), "orphan", strings.NewReader("sealed"), 6)
+	v.current().drive.Content.Get(t.Context(), orphan, 0, 6)
 	if cached, _ := filepath.Glob(filepath.Join(dir, "*.data")); len(cached) != 1 {
 		t.Fatalf("cached %d Chunks", len(cached))
 	}

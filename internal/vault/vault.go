@@ -8,11 +8,7 @@ package vault
 import (
 	"context"
 	"crypto/hpke"
-	"crypto/sha256"
 	"errors"
-	"fmt"
-	"log"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -20,15 +16,11 @@ import (
 	"obsignet/internal/accounts"
 	"obsignet/internal/cache"
 	"obsignet/internal/compartment"
-	"obsignet/internal/content"
 	"obsignet/internal/drive"
 	"obsignet/internal/files"
 	"obsignet/internal/guard"
-	"obsignet/internal/journal"
 	"obsignet/internal/keys"
-	"obsignet/internal/mirror"
 	"obsignet/internal/placement"
-	"obsignet/internal/progress"
 	"obsignet/internal/session"
 	"obsignet/internal/staging"
 	"obsignet/internal/storage"
@@ -91,10 +83,19 @@ type Vault struct {
 	keyC      *guard.Secret  // Master Key C while the secure Compartments are open, else nil
 	failures  map[string]*failure
 
-	disconnect func()            // ends the Storage Backend connection, nil while Locked
+	browsing  browsing   // when a file was last opened, for the repair pass to keep out of the way (#473)
+	placingMu sync.Mutex // one Compartment Journal move at a time (#424)
+	// googlePending are the Google sign-ins begun and not yet back (#431),
+	// by their OAuth state.
+	googlePending map[string]pendingGoogle
+
+	unlocked *unlocked
+}
+
+type unlocked struct {
+	disconnect func()            // ends the Storage Backend connection
 	connection string            // "disconnected", "connecting", "connected as ..." or an error
 	throttled  storage.Throttled // this Unlocked period's Backend, if it can be told to slow down (#474)
-	browsing   browsing          // when a file was last opened, for the repair pass to keep out of the way (#473)
 	drive      *drive.Drive      // the opened drive, nil until the Index is rebuilt
 	files      *files.Files      // the drive with its Staged Versions, nil with drive
 	uploads    *upload.Table     // the uploads in progress, nil with drive
@@ -105,17 +106,13 @@ type Vault struct {
 	// repaired is, by space ("" for the drive), what the repair pass last
 	// left (#362).
 	repaired  map[string]files.Report
-	placingMu sync.Mutex // one Compartment Journal move at a time (#424)
-	opening   bool       // the Compartments are still opening after Unlock (#459)
-	openErr   error      // why they couldn't be found, if so
-	journalOn []string   // the Journal Accounts the drive's Journal is on, nil while on Telegram (#445)
-	// googlePending are the Google sign-ins begun and not yet back (#431),
-	// by their OAuth state.
-	googlePending map[string]pendingGoogle
-	resealing     string // the re-seal into format 2 (#266): "" until it starts, what is left, or "done"
+	opening   bool     // the Compartments are still opening after Unlock (#459)
+	openErr   error    // why they couldn't be found, if so
+	journalOn []string // the Journal Accounts the drive's Journal is on, nil while on Telegram (#445)
+	resealing string   // the re-seal into format 2 (#266): "" until it starts, what is left, or "done"
 
-	period       context.Context      // this Unlocked period, nil while Locked
-	sharing      storage.Sharing      // nil while Locked, or if the Storage Backend can't share
+	period       context.Context      // this Unlocked period, nil without a Storage Backend
+	sharing      storage.Sharing      // nil if the Storage Backend can't share
 	compartments []*space             // opened with drive
 	closed       []compartment.Closed // the secure Compartments while Master Key C is not given (#300)
 	closers      []func()             // Staging to close at Lock, so no Staging key outlives it
@@ -192,10 +189,18 @@ func New(config Config) *Vault {
 		now:             time.Now,
 		repairSettle:    time.Minute,
 		failures:        map[string]*failure{},
-		connection:      "disconnected",
-		index:           "not loaded",
-		mirror:          mirrorOff(config.NewMirror),
 	}
+}
+
+func (vault *Vault) current() *unlocked {
+	if vault.unlocked != nil {
+		return vault.unlocked
+	}
+	return vault.newUnlocked()
+}
+
+func (vault *Vault) newUnlocked() *unlocked {
+	return &unlocked{connection: "disconnected", index: "not loaded", mirror: mirrorOff(vault.newMirror)}
 }
 
 func mirrorOff(newMirror func(keys.MasterKeys) storage.Backend) string {
@@ -272,44 +277,45 @@ type Progress struct {
 func (vault *Vault) Status() Status {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
-	status := Status{Locked: vault.key == nil, Phrases: vault.keyChecks.Phrases(), Storage: vault.connection, Index: vault.index, Mirror: vault.mirror, Reseal: vault.resealing, Secure: vault.secureState()}
+	u := vault.current()
+	status := Status{Locked: vault.key == nil, Phrases: vault.keyChecks.Phrases(), Storage: u.connection, Index: u.index, Mirror: u.mirror, Reseal: u.resealing, Secure: vault.secureState()}
 	status.Waits = map[string]storage.Waits{}
-	if vault.accounts != nil {
-		status.Waits = vault.accounts.Waits()
+	if u.accounts != nil {
+		status.Waits = u.accounts.Waits()
 	}
-	if vault.throttled != nil {
-		if waits := vault.throttled.Waits(); waits.Count > 0 {
+	if u.throttled != nil {
+		if waits := u.throttled.Waits(); waits.Count > 0 {
 			status.Waits[placement.Overflow] = waits
 		}
 	}
-	if vault.index == "rebuilding" {
-		status.Building = vault.building
+	if u.index == "rebuilding" {
+		status.Building = u.building
 	}
-	if vault.accounts != nil {
+	if u.accounts != nil {
 		scheme := placement.Default
-		if vault.files != nil {
-			scheme = vault.files.Scheme()
+		if u.files != nil {
+			scheme = u.files.Scheme()
 		}
 		// Telegram first, an account with unlimited room (#438).
-		backend := accounts.State{ID: placement.Overflow, Room: vault.accounts.BackendRoom(), Limit: vault.accounts.BackendLimit(), Draining: vault.accounts.Draining(placement.Overflow), State: "ok"}
-		if !strings.HasPrefix(vault.connection, "connected") {
-			backend.State = "error: " + vault.connection
+		backend := accounts.State{ID: placement.Overflow, Room: u.accounts.BackendRoom(), Limit: u.accounts.BackendLimit(), Draining: u.accounts.Draining(placement.Overflow), State: "ok"}
+		if !strings.HasPrefix(u.connection, "connected") {
+			backend.State = "error: " + u.connection
 		}
-		status.Accounts = append([]accounts.State{backend}, vault.accounts.States()...)
-		if vault.files != nil {
-			emails, names := vault.files.Emails(), vault.files.Names()
+		status.Accounts = append([]accounts.State{backend}, u.accounts.States()...)
+		if u.files != nil {
+			emails, names := u.files.Emails(), u.files.Names()
 			for i := range status.Accounts {
 				status.Accounts[i].Email = emails[status.Accounts[i].ID] // which Google account (#452)
 				status.Accounts[i].Name = names[status.Accounts[i].ID]   // (#457)
 			}
 		}
-		status.ProtectedRoom = vault.accounts.ProtectedRoom(scheme)
+		status.ProtectedRoom = u.accounts.ProtectedRoom(scheme)
 	}
-	status.AddGoogle = vault.google != nil && vault.accounts != nil
-	if vault.allReported() {
+	status.AddGoogle = vault.google != nil && u.accounts != nil
+	if u.allReported() {
 		total := 0
 		status.Held = map[string]int64{}
-		for _, report := range vault.repaired {
+		for _, report := range u.repaired {
 			total += report.LessProtected
 			for account, bytes := range report.Held {
 				status.Held[account] += bytes
@@ -318,9 +324,9 @@ func (vault *Vault) Status() Status {
 		}
 		status.LessProtected = &total
 	}
-	if vault.accounts != nil && vault.files != nil {
-		status.Counting = vault.counting()
-		status.Moving = vault.moving()
+	if u.accounts != nil && u.files != nil {
+		status.Counting = u.counting()
+		status.Moving = u.moving()
 	}
 	add := func(space *files.Files) {
 		status.Stuck += space.Stuck()
@@ -329,10 +335,10 @@ func (vault *Vault) Status() Status {
 		status.Staged.Bytes += staged.Bytes
 		status.Staged.Cap = staged.Cap
 	}
-	if vault.files != nil {
-		add(vault.files)
+	if u.files != nil {
+		add(u.files)
 	}
-	for _, each := range vault.compartments {
+	for _, each := range u.compartments {
 		add(each.files)
 	}
 	return status
@@ -382,633 +388,19 @@ func (vault *Vault) Lock() {
 // closeDrive disconnects and closes the drive, its Staging and Compartments.
 // Callers hold mu.
 func (vault *Vault) closeDrive() {
-	if vault.disconnect != nil {
-		vault.disconnect()
-		vault.disconnect = nil
+	if vault.unlocked == nil {
+		return
 	}
-	vault.connection, vault.throttled = "disconnected", nil
-	for _, close := range vault.closers {
+	vault.unlocked.close()
+	vault.unlocked = nil
+}
+
+func (u *unlocked) close() {
+	if u.disconnect != nil {
+		u.disconnect()
+	}
+	for _, close := range u.closers {
 		close()
-	}
-	vault.closers = nil
-	vault.drive, vault.files, vault.uploads, vault.accounts = nil, nil, nil, nil
-	vault.period, vault.sharing, vault.compartments, vault.closed = nil, nil, nil, nil
-	vault.index = "not loaded"
-	vault.mirror = mirrorOff(vault.newMirror)
-	vault.resealing = ""
-}
-
-// connect opens the Storage Backend connection for this Unlocked period,
-// then the drive. Callers hold mu.
-func (vault *Vault) connect(key keys.MasterKeys) {
-	if vault.newBackend == nil {
-		return
-	}
-	backend := vault.newBackend(key)
-	vault.throttled, _ = backend.(storage.Throttled)
-	ctx, cancel := context.WithCancel(context.Background())
-	vault.disconnect, vault.period = cancel, ctx
-	vault.connection = "connecting"
-	go func() {
-		defer func() { key = keys.MasterKeys{} }() // this copy only lives until the drive is open
-		err := backend.Run(ctx, func(account string) {
-			vault.setConnection(ctx, "connected as "+account)
-			vault.openDrive(ctx, backend, key)
-			key = keys.MasterKeys{}
-		})
-		if err != nil && ctx.Err() == nil {
-			log.Printf("Storage Backend: %v", err)
-			vault.setConnection(ctx, "error: "+err.Error())
-		}
-	}()
-}
-
-// setConnection records the connection state unless this Unlocked period is
-// already over.
-func (vault *Vault) setConnection(ctx context.Context, state string) {
-	vault.mu.Lock()
-	defer vault.mu.Unlock()
-	if ctx.Err() == nil {
-		vault.connection = state
-	}
-}
-
-// openDrive opens Staging, rebuilds the Index from the Storage Backend and
-// cleans up after it, then starts Storing, the daily Tidy and the deletion
-// of idle uploads. Staging closes, and every upload in progress is deleted,
-// when this Unlocked period ends.
-func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key keys.MasterKeys) {
-	vault.setDrive(ctx, "rebuilding", nil, nil, nil)
-	staged, err := vault.newStaging(key, "")
-	if err != nil {
-		log.Printf("Staging: %v", err)
-		vault.setDrive(ctx, "error: Staging: "+err.Error(), nil, nil, nil)
-		return
-	}
-	vault.closeAtLock(ctx, staged.Close)
-	var stagedVersions []content.Version
-	for _, version := range staged.Versions() {
-		stagedVersions = append(stagedVersions, version.Version)
-	}
-	sharing, _ := backend.(storage.Sharing)
-	if vault.cache != nil {
-		backend = vault.cache.Backend(backend, key.ContentStoreName())
-	}
-	var accountStores content.AccountStores
-	var journalAccounts map[string]storage.NamedStore
-	var open *accounts.Open
-	if vault.accountsRunner != nil {
-		open = vault.accountsRunner.Start(ctx, key)
-		vault.mu.Lock()
-		if ctx.Err() == nil {
-			vault.accounts = open
-		}
-		vault.mu.Unlock()
-		go open.Run(ctx) // drops them from the sidecar at Lock
-		accountStores = open.Stores(key.ContentStoreName())
-		if vault.cache != nil {
-			accountStores = content.CachedAccounts(accountStores, key.ContentStoreName(), vault.cache.Store) // (#463)
-		}
-		journalAccounts = open.JournalStores(key.JournalStoreName())
-	}
-	journalHome, journalOn, err := drive.JournalHome(vault.reporting(ctx, ""), backend, key, journalAccounts)
-	vault.mu.Lock()
-	vault.journalOn = journalOn
-	vault.mu.Unlock()
-	var opened *drive.Drive
-	if err == nil {
-		opened, err = drive.OpenWithAccounts(vault.reporting(ctx, ""), backend, accountStores, journalHome, key, stagedVersions)
-	}
-	if err != nil {
-		log.Printf("Index: %v", err)
-		vault.setDrive(ctx, "error: "+err.Error(), nil, nil, nil)
-		return
-	}
-	vault.mu.Lock()
-	if ctx.Err() == nil {
-		vault.sharing, vault.opening, vault.openErr = sharing, true, nil
-	}
-	vault.mu.Unlock()
-	state := "ready"
-	go vault.check(ctx, opened)
-	if vault.newMirror != nil {
-		wake := make(chan struct{}, 1)
-		opened.Recorded = func() {
-			select {
-			case wake <- struct{}{}:
-			default: // a pass is already due
-			}
-		}
-		go vault.keepMirror(ctx, vault.newMirror(key), key.ContentStoreName(), key.JournalStoreName(), opened, journalHome, wake)
-	}
-	withStaging, uploads := files.New(opened, staged), upload.New()
-	withStaging.Source = vault.source
-	if open != nil {
-		withStaging.Placement = open
-		open.SetRemoved(opened.Index.Removed())
-		open.SetLimits(opened.Index.Limits())
-		open.SetDrained(opened.Index.Drained())
-		if vault.google != nil {
-			go vault.knowEmails(ctx, open, withStaging) // for accounts added before #452
-		}
-		go vault.keepRepaired(ctx, "", withStaging, open.Changed)
-	}
-	vault.setDrive(ctx, state, opened, withStaging, uploads)
-	go vault.openCompartments(ctx, sharing, key, opened, stagedVersions)
-	go vault.tidyDaily(ctx, opened)
-	go withStaging.Run(ctx)
-	go uploads.Run(ctx)
-}
-
-// openCompartments opens the Compartments once the drive is ready, in the
-// background of an Unlock (#459): until it is done, what asks for one is
-// told to wait. It then drops from the read cache what nothing refers to.
-func (vault *Vault) openCompartments(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, opened *drive.Drive, stagedVersions []content.Version) {
-	var found []*compartment.Compartment
-	var closed []compartment.Closed
-	if sharing != nil {
-		local := vault.local(key)
-		local.Homes = opened.Index.Homes()
-		var err error
-		if found, closed, err = compartment.Find(ctx, sharing, key, local); err != nil {
-			if ctx.Err() == nil {
-				log.Printf("Compartments: %v", err)
-				vault.mu.Lock()
-				if vault.period == ctx {
-					vault.openErr = err
-				}
-				vault.mu.Unlock()
-			}
-			found, closed = nil, nil
-		} else if err := compartment.Vanished(ctx, sharing, key, vault.local(key), found); err != nil {
-			log.Printf("Compartments: %v", err)
-		}
-	}
-	var spaces []*space
-	for _, each := range found {
-		spaces = append(spaces, vault.openSpace(ctx, each))
-	}
-	vault.mu.Lock()
-	if vault.period == ctx && ctx.Err() == nil {
-		vault.compartments, vault.closed, vault.opening = spaces, closed, false
-	}
-	vault.mu.Unlock()
-	vault.openClosed(ctx)   // if phrase C was typed while they were opening
-	if vault.cache != nil { // a crash between a Purge and its cache removal leaves nothing behind
-		referenced := map[string]bool{}
-		keep := func(store cacheIDs, versions []content.Version) {
-			for _, version := range versions {
-				for _, chunk := range version.Objects() {
-					for _, key := range store.keys(chunk) {
-						referenced[key] = true
-					}
-				}
-			}
-		}
-		keep(cacheIDs{key.ContentStoreName(), key.ContentStoreName()}, append(opened.Index.Versions(), stagedVersions...))
-		for _, each := range found {
-			ids := cacheIDs{each.ContentStore(), each.PiecesName()}
-			keep(ids, each.Drive.Index.Versions())
-			for _, version := range each.Staging.Versions() {
-				keep(ids, []content.Version{version.Version})
-			}
-		}
-		vault.cache.Keep(referenced)
-	}
-	if key.Two() {
-		go vault.keepResealing(ctx, opened) // the Compartments' too, now they're open
-	}
-	vault.placeJournals(ctx, spaces)
-}
-
-// closeAtLock has Lock call close before it returns, or calls it now if the
-// Unlocked period ctx belongs to is already over.
-func (vault *Vault) closeAtLock(ctx context.Context, close func()) {
-	vault.mu.Lock()
-	defer vault.mu.Unlock()
-	if ctx.Err() != nil {
-		close()
-		return
-	}
-	vault.closers = append(vault.closers, close)
-}
-
-// local is where Compartments keep what they hold on the Gateway's disk.
-func (vault *Vault) local(key keys.MasterKeys) compartment.Local {
-	local := compartment.Local{Dir: vault.compartmentsDir, Staging: func(id string) (*staging.Staging, error) { return vault.newStaging(key, id) }}
-	if vault.cache != nil {
-		local.Cache = vault.cache.Store
-	}
-	vault.mu.Lock()
-	if vault.accounts != nil {
-		local.Accounts = vault.accounts
-	}
-	vault.mu.Unlock()
-	return local
-}
-
-// openSpace starts a Compartment's Storing, daily Tidy and deletion of idle
-// uploads, as openDrive does for the drive, until this Unlocked period ends.
-func (vault *Vault) openSpace(ctx context.Context, opened *compartment.Compartment) *space {
-	vault.closeAtLock(ctx, opened.Staging.Close)
-	ctx, stop := context.WithCancel(ctx)
-	context.AfterFunc(ctx, opened.Staging.Close) // a Shred stops it before Lock
-	each := &space{Compartment: opened, files: files.New(opened.Drive, opened.Staging), uploads: upload.New(), stop: stop}
-	each.files.Source = vault.source
-	vault.mu.Lock()
-	if opened.OnAccounts() && vault.accounts != nil {
-		each.files.Placement = vault.accounts // shares the drive's view of the room left
-		go vault.keepRepaired(ctx, opened.ID, each.files, vault.accounts.Changed)
-	}
-	vault.mu.Unlock()
-	go func() {
-		if err := opened.Drive.Check(ctx); err != nil && ctx.Err() == nil { // in the background, as the drive's (#455)
-			log.Printf("Compartment %s: checking stored files: %v", opened.ID, err)
-		}
-	}()
-	go vault.tidyDaily(ctx, opened.Drive)
-	go each.files.Run(ctx)
-	go each.uploads.Run(ctx)
-	go vault.watchShred(ctx, each)
-	return each
-}
-
-// watchShred checks every few minutes, and after any failed read or write,
-// whether the Compartment's Journal Store was deleted in the Storage
-// Backend. If so it deletes what is left there and on this disk.
-func (vault *Vault) watchShred(ctx context.Context, each *space) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-each.Failed():
-		case <-time.After(vault.shredInterval):
-		}
-		vault.mu.Lock()
-		sharing, period := vault.sharing, vault.period
-		vault.mu.Unlock()
-		if period == nil {
-			return // Locked meanwhile
-		}
-		gone, err := each.Gone(ctx, sharing)
-		if err != nil || !gone {
-			continue
-		}
-		log.Printf("Compartment %q was Shredded in the Storage Backend", each.Name())
-		vault.dropSpace(each)
-		if err := each.Shred(period, sharing, vault.compartmentsDir); err != nil { // its Content Store and local directory
-			log.Printf("Compartment %q: %v; the next Unlock retries", each.Name(), err)
-		}
-		return
-	}
-}
-
-// dropSpace forgets a Compartment: it leaves the list, its background work
-// and Staging stop, and its Chunks leave the read cache.
-func (vault *Vault) dropSpace(each *space) {
-	vault.mu.Lock()
-	vault.compartments = slices.DeleteFunc(vault.compartments, func(listed *space) bool { return listed == each })
-	vault.mu.Unlock()
-	each.stop()
-	each.Staging.Close()
-	if vault.cache != nil {
-		var keys []string
-		ids := cacheIDs{each.ContentStore(), each.PiecesName()}
-		for _, version := range each.Drive.Index.Versions() {
-			for _, chunk := range version.Objects() {
-				keys = append(keys, ids.keys(chunk)...)
-			}
-		}
-		vault.cache.Forget(keys...)
-	}
-}
-
-// spaceFiles finds a space's Files: the drive's for "", or a Compartment's,
-// and whether it is a secure Compartment.
-func (vault *Vault) spaceFiles(id string) (*files.Files, bool, error) {
-	vault.mu.Lock()
-	defer vault.mu.Unlock()
-	if id == "" {
-		if vault.files == nil {
-			return nil, false, ErrNotReady
-		}
-		return vault.files, false, nil
-	}
-	for _, each := range vault.compartments {
-		if each.ID == id {
-			return each.files, each.Secure(), nil
-		}
-	}
-	return nil, false, ErrNotFound
-}
-
-// source finds the Content Store a copy comes from.
-func (vault *Vault) source(id string) (content.Stores, error) {
-	vault.mu.Lock()
-	defer vault.mu.Unlock()
-	if id == "" {
-		if vault.drive == nil {
-			return content.Stores{}, ErrNotReady
-		}
-		return vault.drive.Content, nil
-	}
-	for _, each := range vault.compartments {
-		if each.ID == id {
-			return each.Drive.Content, nil
-		}
-	}
-	return content.Stores{}, storage.ErrStoreGone
-}
-
-// tidyDaily Expires and Purges what is due: at once, to catch up on the time
-// spent Locked, and then once a day until this Unlocked period ends.
-func (vault *Vault) tidyDaily(ctx context.Context, opened *drive.Drive) {
-	for {
-		if err := opened.Tidy(ctx, vault.now()); err != nil && ctx.Err() == nil {
-			log.Printf("Tidy: %v", err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(tidyInterval):
-		}
-	}
-}
-
-// repairEvery is how often the repair pass runs (#362), besides after an
-// account's state changes.
-const repairEvery = 24 * time.Hour
-
-// keepRepaired runs the repair pass over one space's Versions soon after
-// it opens, as the accounts start, then daily and soon after an account's
-// state changes, until this Unlocked period, or the space, ends.
-func (vault *Vault) keepRepaired(ctx context.Context, space string, kept *files.Files, changed func() <-chan struct{}) {
-	defer vault.setRepaired(space, nil)
-	kept.Counted = func(report files.Report) { vault.setRepaired(space, &report) }
-	kept.Yield = vault.browsing.quiet
-	wait := time.After(vault.repairSettle)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-wait:
-		}
-		report, err := kept.Repair(ctx)
-		if err != nil && ctx.Err() == nil {
-			log.Printf("Repair: %v", err)
-		} else if err == nil {
-			vault.setRepaired(space, &report)
-		}
-		next := repairEvery
-		if err == nil && report.Moved > 0 && report.Old > 0 {
-			next = vault.repairSettle // old files still to move: the next batch soon (#445)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-changed():
-			wait = time.After(vault.repairSettle)
-		case <-time.After(next):
-			wait = time.After(0)
-		}
-	}
-}
-
-// moving is what is still to move onto the Storage Accounts, or nil when
-// nothing is. Callers hold mu.
-func (vault *Vault) moving() *Moving {
-	moving := Moving{JournalOn: vault.journalOn, Compartments: len(vault.compartments)}
-	for _, each := range vault.compartments {
-		if each.OnAccounts() {
-			moving.CompartmentsOn++
-		}
-	}
-	old := 0
-	for _, report := range vault.repaired {
-		moving.Files += report.Versions
-		old += report.Old
-	}
-	moving.FilesMoved = moving.Files - old
-	if moving.JournalOn != nil && moving.CompartmentsOn == moving.Compartments && old == 0 && !vault.counting() {
-		return nil
-	}
-	return &moving
-}
-
-func (vault *Vault) setRepaired(space string, report *files.Report) {
-	vault.mu.Lock()
-	defer vault.mu.Unlock()
-	if report == nil {
-		delete(vault.repaired, space)
-		return
-	}
-	if vault.repaired == nil {
-		vault.repaired = map[string]files.Report{}
-	}
-	vault.repaired[space] = *report
-	if vault.accounts != nil {
-		used := map[string]int64{}
-		for _, report := range vault.repaired {
-			for account, bytes := range report.Held {
-				used[account] += bytes
-			}
-		}
-		vault.accounts.SetUsed(used) // what a limit counts against (#443)
-	}
-}
-
-// counting says whether some space on the accounts hasn't been counted
-// yet. Callers hold mu.
-func (vault *Vault) counting() bool {
-	return vault.files != nil && vault.files.Placing() && !vault.allReported()
-}
-
-// allReported says whether every space on the Storage Accounts has had a
-// repair pass count it, so their figures add up to the whole (#461):
-// until then Status shows none. Callers hold mu.
-func (vault *Vault) allReported() bool {
-	if len(vault.repaired) == 0 || vault.opening { // the Compartments still to come (#459)
-		return false
-	}
-	if _, ok := vault.repaired[""]; !ok && vault.files != nil && vault.files.Placing() {
-		return false
-	}
-	for _, each := range vault.compartments {
-		if _, ok := vault.repaired[each.ID]; !ok && each.files.Placing() {
-			return false
-		}
-	}
-	return true
-}
-
-// keepMirror connects to the Mirror and reconciles it with the drive
-// (ADR-0011): at once, after each alteration, and every few minutes, until
-// this Unlocked period ends. A failed pass or connection is retried as often.
-func (vault *Vault) keepMirror(ctx context.Context, backend storage.Backend, contentName, journalName string, opened *drive.Drive, journal storage.Store, wake <-chan struct{}) {
-	for ctx.Err() == nil {
-		vault.setMirror(ctx, "connecting")
-		connected, stop := context.WithCancel(ctx)
-		err := backend.Run(connected, func(string) {
-			go func() {
-				for {
-					behind, err := reconcile(connected, backend, contentName, journalName, opened, journal)
-					switch {
-					case err != nil && behind == 0:
-						log.Printf("Mirror: %v", err)
-						vault.setMirror(connected, "error: "+err.Error())
-					case err != nil:
-						log.Printf("Mirror: %v", err)
-						vault.setMirror(connected, fmt.Sprintf("%d behind, error: %v", behind, err))
-					case behind > 0:
-						vault.setMirror(connected, fmt.Sprintf("%d behind", behind))
-					default:
-						vault.setMirror(connected, "up to date")
-					}
-					select {
-					case <-connected.Done():
-						return
-					case <-wake:
-					case <-time.After(mirrorInterval):
-					}
-				}
-			}()
-		})
-		stop()
-		if err != nil && ctx.Err() == nil {
-			log.Printf("Mirror: %v", err)
-			vault.setMirror(ctx, "error: "+err.Error())
-		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(mirrorInterval):
-		}
-	}
-}
-
-// reconcile is one pass: Chunks first, so a Journal Record in the Mirror
-// never refers to a Chunk that was skipped for want of time.
-func reconcile(ctx context.Context, backend storage.Backend, contentName, journalName string, opened *drive.Drive, journalStore storage.Store) (int, error) {
-	toContent, err := backend.Store(ctx, contentName)
-	if err != nil {
-		return 0, err
-	}
-	toJournal, err := backend.Store(ctx, journalName)
-	if err != nil {
-		return 0, err
-	}
-	// A Mirror ahead of the drive means the drive's Journal is missing or
-	// was replaced, as on a new Storage Account: reconciling would delete
-	// the Mirror, which may be all that's left of the drive.
-	listed, err := journalStore.List(ctx)
-	if err != nil {
-		return 0, err
-	}
-	mirroredJournal, err := toJournal.List(ctx)
-	if err != nil {
-		return 0, err
-	}
-	if err := mirrorFollows(ctx, journalStore, toJournal, listed, mirroredJournal); err != nil {
-		return 0, err
-	}
-	behind, err := mirror.Reconcile(ctx, opened.Content, toContent, mirror.Chunks(opened.Content, opened.Index.MirroredVersions()))
-	if err != nil && !errors.Is(err, storage.ErrNotFound) {
-		return behind, err
-	}
-	journalBehind, journalErr := mirror.Reconcile(ctx, journalStore, toJournal, mirror.All(listed))
-	return behind + journalBehind, errors.Join(err, journalErr)
-}
-
-// mirrorFollows checks that the Mirror's Journal is an earlier copy of the
-// drive's: not ahead of it, and the newest object both hold by name has the
-// same size and bytes on each side. A Mirror that shares nothing with the
-// drive is treated as diverged too, since a lagging Mirror and another
-// drive's look the same then.
-func mirrorFollows(ctx context.Context, journalStore, toJournal storage.Store, listed, mirroredJournal []storage.Object) error {
-	if _, ok := journal.Last(mirroredJournal); !ok {
-		return nil
-	}
-	if journal.Newest(mirroredJournal) > journal.Newest(listed) {
-		return ErrMirrorAhead
-	}
-	ours := map[string]storage.Object{}
-	for _, object := range listed {
-		ours[object.Name] = object
-	}
-	var shared []storage.Object
-	for _, object := range mirroredJournal {
-		if _, ok := ours[object.Name]; ok {
-			shared = append(shared, object)
-		}
-	}
-	theirs, ok := journal.Last(shared)
-	if !ok || ours[theirs.Name].Size != theirs.Size {
-		return ErrMirrorDiverged
-	}
-	mine, err := journalStore.Get(ctx, ours[theirs.Name].Ref, 0, theirs.Size)
-	if err != nil {
-		return err
-	}
-	mirrored, err := toJournal.Get(ctx, theirs.Ref, 0, theirs.Size)
-	if err != nil {
-		return err
-	}
-	if sha256.Sum256(mine) != sha256.Sum256(mirrored) {
-		return ErrMirrorDiverged
-	}
-	return nil
-}
-
-func (vault *Vault) setMirror(ctx context.Context, state string) {
-	vault.mu.Lock()
-	defer vault.mu.Unlock()
-	if ctx.Err() == nil {
-		vault.mirror = state
-	}
-}
-
-// reporting returns ctx with a progress Report that keeps how far the
-// Index has got, for Status: under the step reported, or always under step
-// with no count when step is given.
-func (vault *Vault) reporting(ctx context.Context, step string) context.Context {
-	return progress.With(ctx, func(reported string, done, total int) {
-		building := Progress{Step: reported, Done: done, Total: total}
-		if step != "" {
-			building = Progress{Step: step}
-		}
-		vault.mu.Lock()
-		defer vault.mu.Unlock()
-		if ctx.Err() == nil {
-			vault.building = building
-		}
-	})
-}
-
-// check runs the drive's Check after Unlock, in the background (#455), and
-// then says in the Index's state how many Versions are damaged.
-func (vault *Vault) check(ctx context.Context, opened *drive.Drive) {
-	if err := opened.Check(ctx); err != nil {
-		if ctx.Err() == nil {
-			log.Printf("Index: checking stored files: %v", err)
-		}
-		return
-	}
-	damaged := opened.Damaged()
-	for _, version := range damaged {
-		log.Printf("Index: Version %s is damaged: a Chunk is missing from the Storage Backend", version.ID)
-	}
-	vault.mu.Lock()
-	defer vault.mu.Unlock()
-	if len(damaged) > 0 && vault.drive == opened {
-		vault.index = fmt.Sprintf("ready, %d damaged Versions", len(damaged))
-	}
-}
-
-func (vault *Vault) setDrive(ctx context.Context, state string, opened *drive.Drive, withStaging *files.Files, uploads *upload.Table) {
-	vault.mu.Lock()
-	defer vault.mu.Unlock()
-	if ctx.Err() == nil {
-		vault.index, vault.drive, vault.files, vault.uploads = state, opened, withStaging, uploads
-		vault.building = Progress{}
 	}
 }
 

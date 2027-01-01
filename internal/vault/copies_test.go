@@ -20,11 +20,11 @@ func TestCopyIntoACompartment(t *testing.T) {
 	// that is only Staged.
 	v.storeFile(t, "photo", "sealed bytes")
 	docs := journalID(b.mkdir(t, "root", "Docs"))
-	inside, err := contenttest.Store(t.Context(), v.drive.Content, v.master, strings.NewReader("inside"), 6)
+	inside, err := contenttest.Store(t.Context(), v.current().drive.Content, v.master, strings.NewReader("inside"), 6)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := v.drive.Record(t.Context(),
+	if err := v.current().drive.Record(t.Context(),
 		journal.Change{Kind: journal.Create, Entry: "inside", Parent: docs, Name: "inside.txt"},
 		journal.Change{Kind: journal.NewVersion, Entry: "inside", Version: &inside}); err != nil {
 		t.Fatal(err)
@@ -59,7 +59,7 @@ func TestCopyIntoACompartment(t *testing.T) {
 	}
 
 	v.mu.Lock()
-	album := v.compartments[0]
+	album := v.current().compartments[0]
 	v.mu.Unlock()
 	readBack := func(entry journal.EntryID) string {
 		t.Helper()

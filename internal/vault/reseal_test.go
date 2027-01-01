@@ -51,7 +51,7 @@ func TestMigratedDriveIsResealed(t *testing.T) {
 	// A file, and another Version restored from it that shares its Chunks.
 	first := v.storeFile(t, "a", "first file")
 	restored := first.Restored()
-	if err := v.drive.Record(t.Context(), journal.Change{Kind: journal.Create, Entry: "b", Name: "b"}, journal.Change{Kind: journal.NewVersion, Entry: "b", Version: &restored}); err != nil {
+	if err := v.current().drive.Record(t.Context(), journal.Change{Kind: journal.Create, Entry: "b", Name: "b"}, journal.Change{Kind: journal.NewVersion, Entry: "b", Version: &restored}); err != nil {
 		t.Fatal(err)
 	}
 	b := v.browser(t)
@@ -59,7 +59,7 @@ func TestMigratedDriveIsResealed(t *testing.T) {
 	if err := b.call(t, "POST", "/compartments", map[string]any{"name": "Wedding"}, func(r Request) ([]byte, error) { return v.CreateCompartment(t.Context(), r) }, &created); err != nil {
 		t.Fatal(err)
 	}
-	inside := v.compartments[0].Drive
+	inside := v.current().compartments[0].Drive
 	storeIn(t, inside, v.master, "c", "in a Compartment")
 	oldChunk := first.Chunks[0].Ref
 
@@ -84,7 +84,7 @@ func TestMigratedDriveIsResealed(t *testing.T) {
 	}
 
 	v.mu.Lock()
-	opened, spaces := v.drive, v.compartments
+	opened, spaces := v.current().drive, v.current().compartments
 	v.mu.Unlock()
 	for _, each := range append([]*drive.Drive{opened}, spaces[0].Drive) {
 		for _, version := range each.Index.Versions() {
@@ -118,7 +118,7 @@ func TestMigratedDriveIsResealed(t *testing.T) {
 	}
 	<-backend.opened
 	v.waitOpen(t)
-	if v.compartments == nil || len(v.compartments) != 1 || v.compartments[0].Name() != "Wedding" {
+	if v.current().compartments == nil || len(v.current().compartments) != 1 || v.current().compartments[0].Name() != "Wedding" {
 		t.Error("the Compartment isn't found with its name after its header was sealed again")
 	}
 }

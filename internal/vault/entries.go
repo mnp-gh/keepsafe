@@ -517,7 +517,7 @@ func (vault *Vault) SetOneCopyWhere(ctx context.Context, request Request, entry 
 	}
 	return vault.respond(request, &body, func(session opened) (any, error) {
 		vault.mu.Lock()
-		open := vault.accounts
+		open := vault.current().accounts
 		vault.mu.Unlock()
 		if session.by != "" {
 			return nil, ErrForbidden

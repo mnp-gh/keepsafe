@@ -125,7 +125,7 @@ func (vault *Vault) SetLimit(ctx context.Context, request Request, account strin
 	}
 	return vault.respond(request, &body, func(session opened) (any, error) {
 		vault.mu.Lock()
-		open := vault.accounts
+		open := vault.current().accounts
 		vault.mu.Unlock()
 		switch {
 		case session.by != "":
@@ -155,7 +155,7 @@ func (vault *Vault) SetBackendDraining(ctx context.Context, request Request) ([]
 	}
 	return vault.respond(request, &body, func(session opened) (any, error) {
 		vault.mu.Lock()
-		open := vault.accounts
+		open := vault.current().accounts
 		vault.mu.Unlock()
 		switch {
 		case session.by != "":
@@ -186,7 +186,7 @@ func (vault *Vault) SetAccountName(ctx context.Context, request Request, account
 	}
 	return vault.respond(request, &body, func(session opened) (any, error) {
 		vault.mu.Lock()
-		open := vault.accounts
+		open := vault.current().accounts
 		vault.mu.Unlock()
 		name := strings.TrimSpace(body.Name)
 		switch {
@@ -213,7 +213,7 @@ var ErrJournalAccount = errors.New("vault: a Journal Account can't be removed un
 func (vault *Vault) RemoveAccount(ctx context.Context, request Request, account string) ([]byte, error) {
 	return vault.respond(request, nil, func(session opened) (any, error) {
 		vault.mu.Lock()
-		open := vault.accounts
+		open := vault.current().accounts
 		vault.mu.Unlock()
 		switch {
 		case session.by != "":

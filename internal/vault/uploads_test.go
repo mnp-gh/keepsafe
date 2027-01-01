@@ -29,7 +29,7 @@ func (v *testVault) browserAs(t *testing.T, email string) browser {
 	eventually(t, "Compartments open", func() bool { // in the background of Unlock (#459)
 		v.mu.Lock()
 		defer v.mu.Unlock()
-		return !v.opening
+		return !v.current().opening
 	})
 	id, secret := v.openSessionAs(t, email)
 	return browser{v, id, secret, email, "", false}
@@ -73,7 +73,7 @@ func (v *testVault) waitStored(t *testing.T, entry journal.EntryID, count int) [
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if stored, _ := v.drive.Index.Entry(entry); len(stored.Versions) == count {
+		if stored, _ := v.current().drive.Index.Entry(entry); len(stored.Versions) == count {
 			var versions []content.Version
 			for _, version := range stored.Versions {
 				versions = append(versions, version.Version)
@@ -88,7 +88,7 @@ func (v *testVault) waitStored(t *testing.T, entry journal.EntryID, count int) [
 
 func (v *testVault) read(t *testing.T, version content.Version) string {
 	t.Helper()
-	plaintext, err := content.ReadFrom(content.FromStore(t.Context(), v.drive.Content), v.master, version, 0, version.Size)
+	plaintext, err := content.ReadFrom(content.FromStore(t.Context(), v.current().drive.Content), v.master, version, 0, version.Size)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestNameClashesFollowTheOwnersChoice(t *testing.T) {
 	if err != nil || both.Entry == original.Entry {
 		t.Fatalf("keep both: %+v, %v", both, err)
 	}
-	if entry, ok := v.files.Child("", "a (2).txt"); !ok || entry.ID != both.Entry {
+	if entry, ok := v.current().files.Child("", "a (2).txt"); !ok || entry.ID != both.Entry {
 		t.Errorf("keep both named it %+v", entry)
 	}
 	v.waitStored(t, original.Entry, 2)
