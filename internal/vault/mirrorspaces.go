@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 
+	"obsignet/internal/content"
 	"obsignet/internal/drive"
 	"obsignet/internal/files"
 	"obsignet/internal/journal"
@@ -16,12 +17,12 @@ import (
 
 type mirrorTarget func(ctx context.Context, contentName, journalName string) (storage.Store, storage.Store, error)
 
-func (vault *Vault) mirrorAll(ctx context.Context, key keys.MasterKeys, names [2]string, target mirrorTarget, opened *drive.Drive, journalStore storage.Store) (Archived, int, error) {
+func (vault *Vault) mirrorAll(ctx context.Context, key keys.MasterKeys, names [2]string, target mirrorTarget, opened *drive.Drive, journalStore storage.Store, leave func(content.Chunk) bool) (Archived, int, error) {
 	toContent, toJournal, err := target(ctx, names[0], names[1])
 	if err != nil {
 		return Archived{}, 0, err
 	}
-	behind, err := reconcile(ctx, toContent, toJournal, opened.Content, opened.Index.MirroredVersions(), journalStore)
+	behind, err := reconcile(ctx, toContent, toJournal, opened.Content, mirroring(opened.Index.MirroredVersions(), leave), journalStore)
 	if err != nil {
 		return Archived{}, behind, err
 	}

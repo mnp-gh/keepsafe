@@ -64,7 +64,7 @@ func TestRestoringFromTheArchiveAccount(t *testing.T) {
 	}
 	eventually(t, "the Mirror on the archive account", func() bool {
 		status := v.Status()
-		return status.Mirror == "up to date" && status.Archived != nil && status.Archived.Files == 1
+		return status.Mirror == "up to date" && status.Mirrored != nil && status.Mirrored.Files == 1
 	})
 	v.Lock()
 

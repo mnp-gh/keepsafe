@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"obsignet/internal/content"
 	"obsignet/internal/placement"
 )
 
@@ -47,5 +48,22 @@ func TestArchivingAFolder(t *testing.T) {
 	o.in = album
 	if err := set(o, o.mkdir(t, "root", "Mine"), true, false); !errors.Is(err, ErrRefused) {
 		t.Errorf("in a Compartment = %v", err)
+	}
+}
+
+// The Mirror on the archive account leaves out Chunks whose only copy is
+// already there (#547); the bucket Mirror takes everything.
+func TestTheMirrorLeavesArchivedChunks(t *testing.T) {
+	one := &content.Scheme{Copies: 1}
+	archived := content.Chunk{ID: "a", Scheme: one, Places: []content.Place{{Account: "tg", Ref: "1"}}}
+	ordinary := content.Chunk{ID: "b", Scheme: one, Places: []content.Place{{Account: "gdrive", Ref: "2"}}}
+	versions := []content.Version{{ID: "v", Chunks: []content.Chunk{archived, ordinary}, Thumbnail: &archived}}
+	onArchive := func(chunk content.Chunk) bool { return len(chunk.Places) == 1 && chunk.Places[0].Account == "tg" }
+	kept := mirroring(versions, onArchive)
+	if len(kept[0].Chunks) != 1 || kept[0].Chunks[0].ID != "b" || kept[0].Thumbnail != nil {
+		t.Errorf("mirrored %+v", kept[0])
+	}
+	if len(versions[0].Chunks) != 2 || len(mirroring(versions, nil)[0].Chunks) != 2 {
+		t.Error("the bucket Mirror left something out, or the Index's Versions changed")
 	}
 }

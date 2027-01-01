@@ -132,7 +132,7 @@ func TestTurningArchiveOff(t *testing.T) {
 	if err := f.SetArchived(ctx, left, false, true); err != nil {
 		t.Fatal(err)
 	}
-	if f.Archived(back) || f.Archived(left) || f.Archived(inBack) || !f.Archived(inLeft) {
+	if f.Archived(back) || f.Archived(left) || f.Archived(inBack) || f.Archived(inLeft) {
 		t.Fatalf("archived: back %v, left %v, in back %v, in left %v", f.Archived(back), f.Archived(left), f.Archived(inBack), f.Archived(inLeft))
 	}
 	if report, err := f.Repair(ctx); err != nil || report.LessProtected != 0 {
@@ -145,8 +145,20 @@ func TestTurningArchiveOff(t *testing.T) {
 		t.Errorf("left archived: %+v", f.chunk(t, inLeft))
 	}
 	newer := f.newFile(t, left, "c.bin", randomText(3<<20))
+	upload, err := f.NewVersion(f.key, inLeft, "", 3<<20, nil, false, "")
+	f.save(t, upload, err, randomText(3<<20))
 	f.storeAll(t)
-	if f.onArchive(t, newer) {
-		t.Error("a new file went to the archive after Archive was turned off")
+	if f.onArchive(t, newer) || f.onArchive(t, inLeft) {
+		t.Errorf("after Archive was turned off, on the archive: a new file %v, a new Version %v", f.onArchive(t, newer), f.onArchive(t, inLeft))
+	}
+	report, err := f.Repair(ctx)
+	if chunk := f.chunk(t, inLeft); err != nil || len(chunk.Places) != 1 || chunk.Places[0].Account != "z" {
+		t.Errorf("the Version left archived: %+v, %v", chunk, err)
+	}
+	if f.onArchive(t, inLeft) {
+		t.Error("the repair pass archived the new Version")
+	}
+	if report.OnArchive.Files != 1 || report.OnArchive.Bytes == 0 || report.LessProtected != 0 {
+		t.Errorf("report %+v", report)
 	}
 }

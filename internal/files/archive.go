@@ -19,12 +19,20 @@ func (files *Files) Archived(id journal.EntryID) bool {
 	return chosen && files.drive.Index.Archived(id)
 }
 
+// ArchivedVersion says whether a Version of a file is archived (#547):
+// the file is, or it was left archived with that Version when Archive
+// was turned off around it.
+func (files *Files) ArchivedVersion(entry index.Entry, version index.Version) bool {
+	_, chosen := files.Archive()
+	return files.Archived(entry.ID) || chosen && !entry.ArchivedUntil.IsZero() && !version.Added.After(entry.ArchivedUntil)
+}
+
 // SetArchived makes the files in folder id and below archived, or not
 // (#547): it follows its folder when that already gives what is asked,
-// and says so itself otherwise. Turning it off with leave keeps the files
-// archived now where they are, each by its own choice, so only new files
-// stop going to the archive account; without leave the repair pass moves
-// them back onto the other accounts.
+// and says so itself otherwise. Turning it off with leave keeps the
+// Versions archived now where they are, so new files and new Versions go
+// to the other accounts; without leave the repair pass moves them back
+// onto the other accounts.
 func (files *Files) SetArchived(ctx context.Context, id journal.EntryID, on, leave bool) error {
 	return files.stored(id, func() error {
 		entry, _ := files.drive.Index.Entry(id)
@@ -89,4 +97,35 @@ func (files *Files) placeAnew(chunk content.Chunk, target content.Scheme, archiv
 		}
 	}
 	return files.layout(chunk, target, seen)
+}
+
+func (files *Files) archivedHeld(entries []index.Entry) (held Archived) {
+	counted := map[string]bool{}
+	for _, entry := range entries {
+		on := false
+		for _, version := range entry.Versions {
+			if !files.ArchivedVersion(entry, version) {
+				continue
+			}
+			for _, chunk := range version.Chunks {
+				if files.archived(chunk) {
+					on = true
+					if !counted[chunk.ID] {
+						counted[chunk.ID], held.Bytes = true, held.Bytes+chunk.Size
+					}
+				}
+			}
+		}
+		if on {
+			held.Files++
+		}
+	}
+	return held
+}
+
+// Archived is what the archive account holds of archived files (#547):
+// how many have a Version there, and the bytes of their Chunks there.
+type Archived struct {
+	Files int
+	Bytes int64
 }

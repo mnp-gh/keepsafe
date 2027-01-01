@@ -176,6 +176,7 @@ func (vault *Vault) listItem(f *files.Files, store cacheIDs, entry files.Entry) 
 	} else if stored := len(entry.Versions); stored > 0 {
 		newest := entry.Versions[stored-1]
 		listed.Version, listed.Size, listed.Modified = newest.ID, newest.Size, newest.Added
+		listed.Archive = f.ArchivedVersion(entry.Entry, newest)
 		listed.Protected, listed.Thumbnail = newest.Protected, newest.Thumbnail != nil
 		share := vault.cached(store, newest.Version)
 		listed.Cached = &share

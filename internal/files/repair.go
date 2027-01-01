@@ -118,8 +118,9 @@ func (files *Files) listed(ctx context.Context, list bool) (seen, error) {
 func (files *Files) count(seen seen) Report {
 	report := Report{Held: map[string]int64{}}
 	for _, entry := range files.drive.Index.Entries() {
-		target, archive := files.schemeIn(entry.Parent), files.Archived(entry.ID)
+		target := files.schemeIn(entry.Parent)
 		for _, version := range entry.Versions {
+			archive := files.ArchivedVersion(entry, version)
 			switch {
 			case archive && slices.ContainsFunc(version.Chunks, func(chunk content.Chunk) bool { return chunk.Stored() && !files.archived(chunk) }):
 				report.Archiving++
@@ -134,6 +135,7 @@ func (files *Files) count(seen seen) Report {
 			}
 		}
 	}
+	report.OnArchive = files.archivedHeld(files.drive.Index.Entries())
 	chunks, _, _ := files.chunksAndSchemes()
 	for _, chunk := range chunks {
 		if chunk.Stored() {
@@ -170,11 +172,13 @@ type Report struct {
 	Versions, Old int
 	// Moved is how many old Chunks this pass moved onto the accounts.
 	Moved int
-	// Archiving is how many Versions of archived files are not yet wholly
-	// on the archive account; Archived how many Chunks this pass moved
-	// there, a batch at a time (#547). Archived files never count as less
+	// Archiving is how many archived Versions are not yet wholly on the
+	// archive account; Archived how many Chunks this pass moved there, a
+	// batch at a time (#547). Archived Versions never count as less
 	// protected.
 	Archiving, Archived int
+	// OnArchive is what the archive account holds of archived files.
+	OnArchive Archived
 	// Held is how many bytes of pieces and copies each account holds,
 	// Telegram's old whole Chunks too.
 	Held map[string]int64
@@ -227,8 +231,9 @@ func (files *Files) chunksAndSchemes() ([]content.Chunk, map[string]content.Sche
 	var chunks []content.Chunk
 	targets, archive := map[string]content.Scheme{}, map[string]bool{}
 	for _, entry := range entries {
-		target, archived := files.schemeIn(entry.Parent), files.Archived(entry.ID)
+		target := files.schemeIn(entry.Parent)
 		for _, version := range entry.Versions {
+			archived := files.ArchivedVersion(entry, version)
 			for _, chunk := range version.Chunks {
 				before, known := targets[chunk.ID]
 				if !known {

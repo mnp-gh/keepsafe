@@ -246,7 +246,7 @@ function UnarchiveSheet(props: { entry: Entry; archive: string; coding: string; 
   };
   const choices = [
     { leave: false, label: "Move them back", reason: `Onto your other accounts, ${coding}, in the background.` },
-    { leave: true, label: "Leave them archived", reason: `They stay on ${archive}.` },
+    { leave: true, label: "Leave them archived", reason: `What they hold now stays on ${archive}. New Versions go to your other accounts.` },
   ];
   return (
     <Sheet title="Turn off Archive?" onClose={onClose}>

@@ -275,6 +275,9 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 		if status.MirrorArchive {
 			state["mirror_archive"] = true
 		}
+		if mirrored := status.Mirrored; mirrored != nil {
+			state["mirrored"] = map[string]any{"files": mirrored.Files, "bytes": mirrored.Bytes}
+		}
 		if archived := status.Archived; archived != nil {
 			state["archived"] = map[string]any{"files": archived.Files, "bytes": archived.Bytes}
 		}

@@ -68,8 +68,9 @@ const (
 	UnmirrorCompartment Kind = "unmirror-compartment"
 	// Archiving is a folder's own choice, Archiving ArchiveOn or
 	// ArchiveOff, whether its files, in it and below, go to the archive
-	// account; empty follows its folder. A file has its own ArchiveOn when
-	// Archive was turned off around it and it was left archived (#547).
+	// account; empty follows its folder. On a file, ArchiveOn keeps the
+	// Versions it has so far archived, as when Archive was turned off
+	// around it and it was left archived; empty undoes it (#547).
 	Archiving Kind = "archiving"
 
 	// Only in a Compartment's Journal (ADR-0010):

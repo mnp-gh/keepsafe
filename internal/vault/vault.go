@@ -102,7 +102,7 @@ type unlocked struct {
 	index          string
 	building       Progress
 	mirror         string
-	archived       *Archived
+	mirrored       *Archived
 	mirrorShredded map[string]bool
 	accounts       *accounts.Open
 	repaired       map[string]files.Report
@@ -281,9 +281,12 @@ type Status struct {
 	Bytes int64
 	// MirrorArchive says the Mirror goes to the archive account (#546).
 	MirrorArchive bool
-	// Archived is what the Mirror keeps on the archive account (#546), nil
+	// Mirrored is what the Mirror keeps on the archive account (#546), nil
 	// unless the Mirror goes there and a pass has finished.
-	Archived *Archived
+	Mirrored *Archived
+	// Archived is what the archive account holds of archived files (#547),
+	// as the repair pass last counted; nil before it has.
+	Archived *files.Archived
 	// Moving is what is not on the Storage Accounts yet (#445); nil when
 	// everything is, or without accounts.
 	Moving *Moving
@@ -325,7 +328,7 @@ func (vault *Vault) Status() Status {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
 	u := vault.current()
-	status := Status{Locked: vault.key == nil, Phrases: vault.keyChecks.Phrases(), Storage: u.connection, Index: u.index, Mirror: u.mirror, Archived: u.archived, Reseal: u.resealing, Secure: vault.secureState()}
+	status := Status{Locked: vault.key == nil, Phrases: vault.keyChecks.Phrases(), Storage: u.connection, Index: u.index, Mirror: u.mirror, Mirrored: u.mirrored, Reseal: u.resealing, Secure: vault.secureState()}
 	status.Waits = map[string]storage.Waits{}
 	if u.accounts != nil {
 		status.Waits = u.accounts.Waits()
@@ -360,6 +363,9 @@ func (vault *Vault) Status() Status {
 			status.Bytes += report.Bytes
 		}
 		status.LessProtected = &total
+		if drive, ok := u.repaired[""]; ok {
+			status.Archived = &drive.OnArchive
+		}
 	}
 	if u.accounts != nil && u.files != nil {
 		status.Counting = u.counting()
