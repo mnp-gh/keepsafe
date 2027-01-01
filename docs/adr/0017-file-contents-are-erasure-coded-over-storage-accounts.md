@@ -163,3 +163,4 @@ A Compartment limited to some accounts keeps its Journal on two of them, those w
 - **Account remotes are named `acct-<id>`,** so none can clash with the `combine` remote, `pool`.
 - **The S3 key ID is 20 characters,** like AWS's, because rclone's S3 server rejects very short ones.
 - **Secrets go to rclone plain.** `config/create` is called with `obscure`, so rclone obscures them as its config needs, and with `nonInteractive`, so it asks nothing back.
+- **The accounts added in the browser are sealed under keys of their own.** Their list's backend keys are derived with the name `accounts-added`, which no account's can be, since those are all `account/<id>`, so no account's keys open the list.

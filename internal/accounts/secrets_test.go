@@ -34,7 +34,6 @@ func TestSecretsLoginReadKeep(t *testing.T) {
 		t.Errorf("Read = %v, %v", values, err)
 	}
 
-	// Another account's key, or another drive's, can't open them.
 	if _, err := secrets.Read("b2-free", roots.BackendKeys("account/other")); err == nil {
 		t.Error("opened with another account's key")
 	}
@@ -44,8 +43,6 @@ func TestSecretsLoginReadKeep(t *testing.T) {
 	}
 	os.Rename(filepath.Join(secrets.DataDir, "account-other"), filepath.Join(secrets.DataDir, "account-b2-free"))
 
-	// A refreshed secret is sealed again; options that aren't secret, and
-	// secrets the sidecar didn't send, change nothing.
 	before, _ := os.ReadFile(filepath.Join(secrets.DataDir, "account-b2-free"))
 	if err := secrets.Keep("b2-free", key, map[string]string{"account": "acc", "hard_delete": "true"}); err != nil {
 		t.Fatal(err)
