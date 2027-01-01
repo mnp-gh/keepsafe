@@ -47,13 +47,13 @@ type Table struct {
 }
 
 type upload struct {
-	owner       string     // the identity that started it; only it continues it (#207)
-	mu          sync.Mutex // one Part at a time
+	owner       string
+	mu          sync.Mutex
 	destination Destination
 	size        int64
 	offset      int64
 	lastPart    time.Time
-	gone        bool // committed or deleted
+	gone        bool
 }
 
 func New() *Table {
@@ -163,7 +163,6 @@ func (table *Table) Run(ctx context.Context) {
 	}
 }
 
-// deleteIdle deletes the uploads that have had no Part for Idle.
 func (table *Table) deleteIdle() {
 	now := table.now()
 	table.deleteIf(func(upload *upload) bool { return now.Sub(upload.lastPart) >= Idle })
@@ -185,7 +184,6 @@ func (table *Table) deleteIf(due func(*upload) bool) {
 	}
 }
 
-// delete aborts an upload. Callers hold upload.mu.
 func (table *Table) delete(id string, upload *upload) {
 	upload.destination.Abort()
 	upload.gone = true
@@ -198,7 +196,6 @@ func (table *Table) forget(id string) {
 	delete(table.uploads, id)
 }
 
-// find returns owner's upload id; another identity's is as unknown.
 func (table *Table) find(id, owner string) (*upload, error) {
 	table.mu.Lock()
 	defer table.mu.Unlock()

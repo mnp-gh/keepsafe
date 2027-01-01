@@ -12,11 +12,11 @@ import (
 // reaches the disk before the rename, and the rename before Write returns.
 func Write(path string, data []byte) error {
 	dir := filepath.Dir(path)
-	file, err := os.CreateTemp(dir, filepath.Base(path)+".*") // created 0600
+	file, err := os.CreateTemp(dir, filepath.Base(path)+".*")
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name()) // a no-op once renamed
+	defer os.Remove(file.Name())
 	_, err = file.Write(data)
 	if err == nil {
 		err = file.Sync()
