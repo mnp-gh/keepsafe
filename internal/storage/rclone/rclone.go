@@ -86,6 +86,7 @@ type Pool struct {
 	keyID, key string
 	accounts   []string
 	folders    map[string]bool
+	passwords  map[string][]string
 	left       map[string]error
 	mu         sync.Mutex
 }
@@ -126,7 +127,7 @@ func (sidecar Sidecar) start(ctx context.Context, listed []accounts.Account) (*P
 	if err := sidecar.clear(ctx); err != nil {
 		return nil, err
 	}
-	pool := &Pool{sidecar: sidecar, folders: map[string]bool{}, left: map[string]error{}}
+	pool := &Pool{sidecar: sidecar, folders: map[string]bool{}, passwords: map[string][]string{}, left: map[string]error{}}
 	started := false
 	defer func() {
 		if !started {
@@ -134,7 +135,7 @@ func (sidecar Sidecar) start(ctx context.Context, listed []accounts.Account) (*P
 		}
 	}()
 	for _, account := range listed {
-		if err := sidecar.call(ctx, "config/create", createRequest(accountPrefix+account.ID, account.Type, account.Options), nil); err != nil {
+		if err := pool.create(ctx, account); err != nil {
 			return nil, fmt.Errorf("rclone: account %s: %w", account.ID, err)
 		}
 		if err := pool.intoFolder(ctx, account); err != nil {
@@ -179,6 +180,44 @@ func (sidecar Sidecar) Check(ctx context.Context, account accounts.Account) erro
 		_ = sidecar.call(context.WithoutCancel(ctx), "config/delete", map[string]string{"name": name}, nil)
 	}()
 	return sidecar.call(ctx, "operations/about", map[string]string{"fs": name + ":"}, nil)
+}
+
+func (pool *Pool) create(ctx context.Context, account accounts.Account) error {
+	name := accountPrefix + account.ID
+	if err := pool.sidecar.call(ctx, "config/create", createRequest(name, account.Type, account.Options), nil); err != nil {
+		return err
+	}
+	var held map[string]string
+	if err := pool.sidecar.call(ctx, "config/get", map[string]string{"name": name}, &held); err != nil {
+		return err
+	}
+	var passwords []string
+	for option, value := range account.Options {
+		if held[option] != value {
+			passwords = append(passwords, option)
+		}
+	}
+	pool.passwords[account.ID] = passwords
+	if len(passwords) == 0 || pool.signsIn(ctx, name) {
+		return nil
+	}
+	if err := pool.recreate(ctx, name, account, "noObscure"); err != nil || pool.signsIn(ctx, name) {
+		return err
+	}
+	return pool.recreate(ctx, name, account, "obscure")
+}
+
+func (pool *Pool) signsIn(ctx context.Context, name string) bool {
+	return pool.sidecar.call(ctx, "operations/about", map[string]string{"fs": name + ":"}, nil) == nil
+}
+
+func (pool *Pool) recreate(ctx context.Context, name string, account accounts.Account, obscure string) error {
+	request := createRequest(name, account.Type, account.Options)
+	request["opt"] = map[string]bool{obscure: true, "nonInteractive": true}
+	if err := pool.sidecar.call(ctx, "config/create", request, nil); err != nil {
+		return err
+	}
+	return pool.sidecar.call(ctx, "fscache/clear", map[string]any{}, nil)
 }
 
 func createRequest(name, kind string, options map[string]string) map[string]any {
@@ -242,13 +281,19 @@ func (pool *Pool) Names(ctx context.Context, account string) ([]string, error) {
 
 // Options reads an account's options back from the sidecar, which keeps an
 // OAuth token it refreshes in memory only: the Gateway seals it again so a
-// restart doesn't start from a stale one.
+// restart doesn't start from a stale one. Passwords, which the sidecar
+// holds obscured, are left out (#578).
 func (pool *Pool) Options(ctx context.Context, account string) (map[string]string, error) {
 	var options map[string]string
 	if err := pool.sidecar.call(ctx, "config/get", map[string]string{"name": accountPrefix + account}, &options); err != nil {
 		return nil, err
 	}
 	delete(options, "type")
+	pool.mu.Lock()
+	for _, password := range pool.passwords[account] {
+		delete(options, password)
+	}
+	pool.mu.Unlock()
 	return options, nil
 }
 
@@ -355,7 +400,7 @@ func (pool *Pool) Add(ctx context.Context, account accounts.Account) error {
 	if !validID.MatchString(account.ID) || slices.Contains(pool.accounts, account.ID) {
 		return fmt.Errorf("rclone: account ID %q is invalid or taken", account.ID)
 	}
-	if err := pool.sidecar.call(ctx, "config/create", createRequest(accountPrefix+account.ID, account.Type, account.Options), nil); err != nil {
+	if err := pool.create(ctx, account); err != nil {
 		return fmt.Errorf("rclone: account %s: %w", account.ID, err)
 	}
 	if err := pool.intoFolder(ctx, account); err != nil {
