@@ -469,6 +469,14 @@ func TestAddingGoogleDrive(t *testing.T) {
 	if !strings.Contains(note, "obsignet-account: gdrive-1") || !strings.Contains(note, "me@example.com") {
 		t.Errorf("the note %q", note)
 	}
+	answer, _ = start("gdrive-2", "https://gw.example/oauth/google")
+	signIn, _ = url.Parse(answer.URL)
+	if _, err := v.FinishGoogle(t.Context(), signIn.Query().Get("state"), "good"); err == nil || !strings.Contains(err.Error(), "me@example.com is already added as gdrive-1") {
+		t.Errorf("the same Google account again: %v", err)
+	}
+	if len(v.Status().Accounts) != 2 {
+		t.Errorf("the same Google account was added: %+v", v.Status().Accounts)
+	}
 	if email, err := v.googleEmail(t.Context(), `{"access_token":"old","refresh_token":"rt","expiry":"1970-01-02T00:00:00Z"}`); err != nil || email != "me@example.com" {
 		t.Errorf("an expired token: %q, %v", email, err)
 	}
