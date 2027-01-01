@@ -42,3 +42,7 @@
 - `obsignet init` and `obsignet unlock` ask for and print two phrases. A one-phrase drive still Unlocks with one, and two phrases for it are refused.
 - A Version's wrapped Data Keys take 133 bytes in its Journal record instead of 86.
 - Independent Python implementations of both `seal` formats are checked in CI against frozen digests.
+
+## Notes (#418)
+
+- **Unlock sends no confirmation.** A two-key Session Secret handoff seals a short confirmation so the Gateway knows both exchanges used its keys (#247). Wrapping the phrases to the two Unlock Keys needs none: the sealed phrases open only under the keys the exchanges made, so they confirm the exchange themselves.

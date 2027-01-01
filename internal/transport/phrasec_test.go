@@ -13,7 +13,6 @@ func TestPhraseCHandoff(t *testing.T) {
 	public := PublicKeys(pairs)
 	phrase := []byte("c1 words\nc2 words")
 
-	// Typed in the browser, opened on the Gateway.
 	wrapped, err := WrapPhraseC(public, phrase, "owner@example.com")
 	if err != nil {
 		t.Fatal(err)
@@ -25,7 +24,6 @@ func TestPhraseCHandoff(t *testing.T) {
 		t.Fatalf("phrase C travels in format %d suite %d", header[0], header[1])
 	}
 
-	// Shown: the browser sends the encapsulations, the Gateway seals.
 	encs, browserKeys, err := NewPhraseCHandoff(public, "owner@example.com")
 	if err != nil {
 		t.Fatal(err)

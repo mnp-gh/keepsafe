@@ -28,7 +28,6 @@ import (
 // twice that.
 const SecretSize = 32
 
-// The sizes of an MLKEM768X25519 public key and encapsulation.
 const (
 	publicKeySize = 1216
 	encSize       = 1120
@@ -44,12 +43,10 @@ const (
 )
 
 const (
-	// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 	wrapLabel   = "keepsafe/v1/session-secret"
 	phraseLabel = "keepsafe/v1/recovery-phrase"
 	deriveLabel = "keepsafe/v1/transport/"
 
-	// Two-key handoffs: the HPKE info, then what each exchange exports.
 	sessionLabelV2 = "keepsafe/v3/session-secret"
 	phrasesLabelV2 = "keepsafe/v3/recovery-phrases"
 	aesSuffix      = "/aes"
@@ -65,8 +62,6 @@ var ErrMalformed = errors.New("transport: malformed Session Secret")
 // MLKEM768X25519 keys, or a handoff doesn't match how many there are.
 var ErrKeys = errors.New("transport: expected one or two Gateway public keys")
 
-// A single-key handoff's suite is fixed: hybrid post-quantum KEM,
-// HKDF-SHA256, AES-256-GCM. Two-key exchanges use the SHAKE256 KDF.
 var (
 	kdf   = hpke.HKDFSHA256()
 	aead  = hpke.AES256GCM()
@@ -108,8 +103,6 @@ func UnwrapRecoveryPhrase(unlockKey hpke.PrivateKey, wrapped []byte, identity st
 	return unwrap(unlockKey, phraseLabel, identity, wrapped)
 }
 
-// wrap seals plaintext to publicKey, binding label and the Owner's Access
-// identity in the HPKE info.
 func wrap(publicKey []byte, label, identity string, plaintext []byte) ([]byte, error) {
 	pub, err := hpke.MLKEM768X25519().NewPublicKey(publicKey)
 	if err != nil {
@@ -131,8 +124,6 @@ func Key(sessionSecret []byte, direction Direction, objectID []byte) []byte {
 	return derive(sessionSecret, deriveLabel+string(direction), objectID)
 }
 
-// keysFor derives the seal keys for one object travelling in one direction:
-// one per layer, each from its own half, for a two-key Session Secret.
 func keysFor(sessionSecret []byte, direction Direction, objectID []byte) seal.Keys {
 	switch len(sessionSecret) {
 	case SecureSecretSize:
@@ -148,7 +139,6 @@ func keysFor(sessionSecret []byte, direction Direction, objectID []byte) seal.Ke
 }
 
 func derive(secret []byte, label string, objectID []byte) []byte {
-	// HKDF-Expand cannot fail for a 32-byte output from SHA-256.
 	key, err := hkdf.Key(sha256.New, secret, nil, string(seal.Context(label, objectID)), seal.KeySize)
 	if err != nil {
 		panic(err)
@@ -157,7 +147,6 @@ func derive(secret []byte, label string, objectID []byte) []byte {
 }
 
 func deriveSHA3(secret []byte, label string, objectID []byte) []byte {
-	// HKDF-Expand cannot fail for a 32-byte output from SHA3-512.
 	key, err := hkdf.Key(sha3.New512, secret, nil, string(seal.Context(label, objectID)), seal.KeySize)
 	if err != nil {
 		panic(err)
@@ -181,16 +170,12 @@ func NewHandoff(publicKeys []byte, identity string) (wrapped, sessionSecret []by
 			return nil, nil, err
 		}
 		defer clear(confirm)
-		// An export-only exchange can't fail on its own, so the Gateway
-		// opens this to know both took place with its keys, for identity.
 		check, err := seal.Seal(seal.Keys{AES: confirm[:SecretSize], XChaCha: confirm[SecretSize:]}, transportEpoch, seal.Context(sessionLabelV2+confirmSuffix, []byte(identity)), confirmPlaintext)
 		return append(encs, check...), secret, err
 	}
 	return nil, nil, ErrKeys
 }
 
-// confirmPlaintext is what a two-key handoff's confirmation seals, and
-// confirmSize its sealed length after the encapsulations.
 var confirmPlaintext = []byte("keepsafe handoff")
 
 var confirmSize = int(seal.SealedSize(int64(len(confirmPlaintext))))
@@ -228,7 +213,7 @@ func WrapRecoveryPhrases(unlockPublicKeys []byte, phrases, identity string) ([]b
 		return WrapRecoveryPhrase(unlockPublicKeys, phrases, identity)
 	case 2 * publicKeySize:
 		encs, secret, confirm, err := exchange(unlockPublicKeys, phrasesLabelV2, identity)
-		clear(confirm) // the sealed phrases confirm the exchange themselves
+		clear(confirm)
 		if err != nil {
 			return nil, err
 		}
@@ -260,14 +245,10 @@ func UnwrapRecoveryPhrases(unlockKeys []hpke.PrivateKey, wrapped []byte, identit
 	return nil, ErrKeys
 }
 
-// exporter is either end of an export-only HPKE exchange.
 type exporter interface {
 	Export(exporterContext string, length int) ([]byte, error)
 }
 
-// exchange runs an export-only HPKE exchange with each of two public keys
-// and returns both encapsulations, the AES side's export then the XChaCha
-// side's, and the same again for a confirmation key.
 func exchange(publicKeys []byte, label, identity string) (encs, secret, confirm []byte, err error) {
 	encs, ends, err := senders(publicKeys, label, identity)
 	if err != nil {
@@ -277,7 +258,6 @@ func exchange(publicKeys []byte, label, identity string) (encs, secret, confirm 
 	return encs, secret, confirm, err
 }
 
-// senders starts an export-only HPKE exchange with each of two public keys.
 func senders(publicKeys []byte, label, identity string) (encs []byte, ends []exporter, err error) {
 	for i := range 2 {
 		pub, err := hpke.MLKEM768X25519().NewPublicKey(publicKeys[i*publicKeySize : (i+1)*publicKeySize])
@@ -293,7 +273,6 @@ func senders(publicKeys []byte, label, identity string) (encs []byte, ends []exp
 	return encs, ends, nil
 }
 
-// receive is exchange's other end.
 func receive(privateKeys []hpke.PrivateKey, encs []byte, label, identity string) (secret, confirm []byte, err error) {
 	ends, err := recipients(privateKeys, encs, label, identity)
 	if err != nil {
@@ -302,7 +281,6 @@ func receive(privateKeys []hpke.PrivateKey, encs []byte, label, identity string)
 	return exports(ends, label)
 }
 
-// recipients is senders' other end.
 func recipients(privateKeys []hpke.PrivateKey, encs []byte, label, identity string) ([]exporter, error) {
 	var ends []exporter
 	for i := range 2 {
@@ -318,8 +296,6 @@ func recipients(privateKeys []hpke.PrivateKey, encs []byte, label, identity stri
 	return ends, nil
 }
 
-// exports takes each exchange's half of the secret and of the confirmation
-// key: the AES side's from the first, the XChaCha side's from the second.
 func exports(ends []exporter, label string) (secret, confirm []byte, err error) {
 	for i, suffix := range []string{aesSuffix, xChaChaSuffix} {
 		exported, err := ends[i].Export(label+suffix, SecretSize)
