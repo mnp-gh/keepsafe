@@ -93,6 +93,9 @@ type Placement interface {
 	// Telegram says whether Telegram may take new objects: it has no
 	// limit, or is under it. At its limit it takes nothing (#451).
 	Telegram() bool
+	// Used is what Obsignet keeps on each account, as last counted and
+	// put since: One copy files spread evenly go to the least (#482).
+	Used() map[string]int64
 }
 
 // Placing says whether new files go to the Storage Accounts.
@@ -489,13 +492,19 @@ func (files *Files) plan(version staging.Version) (staging.Version, error) {
 		sizes = append(sizes, chunk.Size)
 	}
 	scheme := files.schemeFor(version)
-	chunks, err := placement.Choose(sizes, rooms, files.Placement.Telegram(), scheme)
+	choose := func(sizes []int64) (placement.Plan, error) {
+		if where := files.drive.Index.OneCopyWhere(files.folderFor(version)); scheme == placement.OneCopy && where != "" {
+			return placement.OneCopyOn(sizes, rooms, files.Placement.Telegram(), where, files.Placement.Used()) // (#482)
+		}
+		return placement.Choose(sizes, rooms, files.Placement.Telegram(), scheme)
+	}
+	chunks, err := choose(sizes)
 	if err != nil {
 		return version, err
 	}
 	var thumbnail *placement.Plan
 	if version.Thumbnail != nil {
-		plan, err := placement.Choose([]int64{version.Thumbnail.Size}, rooms, files.Placement.Telegram(), scheme)
+		plan, err := choose([]int64{version.Thumbnail.Size})
 		if err != nil {
 			return version, err
 		}
@@ -1012,12 +1021,30 @@ func (files *Files) Scheme() content.Scheme {
 
 // schemeFor is how a Staged Version is kept: as schemeIn its folder.
 func (files *Files) schemeFor(version staging.Version) content.Scheme {
-	folder := version.Parent
-	if !version.New {
-		entry, _ := files.drive.Index.Entry(version.Entry)
-		folder = entry.Parent
+	return files.schemeIn(files.folderFor(version))
+}
+
+// folderFor is the folder a Staged Version's file is in.
+func (files *Files) folderFor(version staging.Version) journal.EntryID {
+	if version.New {
+		return version.Parent
 	}
-	return files.schemeIn(folder)
+	entry, _ := files.drive.Index.Entry(version.Entry)
+	return entry.Parent
+}
+
+// OneCopyWhere is where One copy files in folder id go (#482), "" for the
+// account with the most room.
+func (files *Files) OneCopyWhere(id journal.EntryID) string {
+	return files.drive.Index.OneCopyWhere(id)
+}
+
+// SetOneCopyWhere records where One copy files in folder id and below go,
+// "" to follow its folder (#482).
+func (files *Files) SetOneCopyWhere(ctx context.Context, id journal.EntryID, where string) error {
+	return files.stored(id, func() error {
+		return files.drive.Record(ctx, journal.Change{Kind: journal.OneCopyWhere, Entry: id, Where: where})
+	})
 }
 
 // schemeIn is how new files in folder are kept: One copy if it keeps one

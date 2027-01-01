@@ -521,6 +521,14 @@ func (open *Open) InConfig(account string) bool {
 
 // Use counts bytes about to be put on an account against its room, so
 // uploads between two reads of free room don't overfill it.
+// Used is what Obsignet keeps on each account, as the repair pass last
+// counted, plus what was put since (#482).
+func (open *Open) Used() map[string]int64 {
+	open.mu.Lock()
+	defer open.mu.Unlock()
+	return maps.Clone(open.used)
+}
+
 func (open *Open) Use(account string, bytes int64) {
 	open.set(account, func(state *State) { state.Room = max(state.Room-bytes, 0) })
 	open.mu.Lock()

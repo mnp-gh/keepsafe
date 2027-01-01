@@ -86,6 +86,10 @@ func (f *fakeEntries) Stored(_ vault.Request, entry string) ([]byte, error) {
 	return f.did("Stored", entry)
 }
 
+func (f *fakeEntries) SetOneCopyWhere(_ context.Context, _ vault.Request, entry string) ([]byte, error) {
+	return f.did("SetOneCopyWhere", entry)
+}
+
 func (f *fakeEntries) SetOneCopy(_ context.Context, _ vault.Request, entry string) ([]byte, error) {
 	return f.did("SetOneCopy", entry)
 }
@@ -131,6 +135,7 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"PUT /entries/e/mirror":               "Mirror e true",
 		"DELETE /entries/e/mirror":            "Mirror e false",
 		"PUT /entries/e/one-copy":             "SetOneCopy e",
+		"PUT /entries/e/one-copy-where":       "SetOneCopyWhere e",
 		"POST /entries/e/stored":              "Stored e",
 		"POST /accounts/old/remove":           "RemoveAccount old",
 		"PUT /accounts/old/limit":             "SetLimit old",

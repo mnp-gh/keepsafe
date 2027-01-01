@@ -3,6 +3,7 @@ package vault
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"obsignet/internal/cache"
@@ -53,8 +54,9 @@ type item struct {
 	Size         int64           `json:"size"`                    // a folder's: its files' newest Versions, the Trash left out
 	VersionsSize *int64          `json:"versions_size,omitempty"` // a folder's: every Version its files keep
 	Modified     time.Time       `json:"modified,omitzero"`
-	Mirror       bool            `json:"mirror"`             // marked for the Mirror
-	OneCopy      bool            `json:"one_copy,omitempty"` // a folder whose new files keep one copy (#362)
+	Mirror       bool            `json:"mirror"`                   // marked for the Mirror
+	OneCopy      bool            `json:"one_copy,omitempty"`       // a folder whose new files keep one copy (#362)
+	OneCopyWhere string          `json:"one_copy_where,omitempty"` // where its One copy files go, "" for the account with the most room (#482)
 	Trashed      time.Time       `json:"trashed,omitzero"`
 	Protected    bool            `json:"protected"`          // the newest Version has a File Password
 	Thumbnail    bool            `json:"thumbnail"`          // the newest Version has a thumbnail
@@ -171,6 +173,9 @@ func (vault *Vault) listItem(f *files.Files, store cacheIDs, entry files.Entry) 
 	if entry.Folder {
 		listed.Size, listed.VersionsSize = entry.Totals.Size, &entry.Totals.VersionsSize
 		listed.OneCopy = f.OneCopy(entry.ID)
+		if listed.OneCopy {
+			listed.OneCopyWhere = f.OneCopyWhere(entry.ID)
+		}
 	}
 	if staged := len(entry.Staged); staged > 0 {
 		newest := entry.Staged[staged-1]
@@ -500,6 +505,29 @@ func (vault *Vault) SetOneCopy(ctx context.Context, request Request, entry strin
 			return nil, ErrForbidden
 		}
 		return nil, session.files.SetOneCopy(ctx, journal.EntryID(entry), body.OneCopy)
+	})
+}
+
+// SetOneCopyWhere chooses where a folder's One copy files go (#482): ""
+// for the account with the most room, journal.WhereSpread, or
+// journal.WhereAccount and a listed account's ID. Only the Owner may.
+func (vault *Vault) SetOneCopyWhere(ctx context.Context, request Request, entry string) ([]byte, error) {
+	var body struct {
+		Where string `json:"where"`
+	}
+	return vault.respond(request, &body, func(session opened) (any, error) {
+		vault.mu.Lock()
+		open := vault.accounts
+		vault.mu.Unlock()
+		if session.by != "" {
+			return nil, ErrForbidden
+		}
+		if account, ok := strings.CutPrefix(body.Where, journal.WhereAccount); ok && (open == nil || !open.Listed(account)) {
+			return nil, ErrBadRequest
+		} else if !ok && body.Where != "" && body.Where != journal.WhereSpread {
+			return nil, ErrBadRequest
+		}
+		return nil, session.files.SetOneCopyWhere(ctx, journal.EntryID(entry), body.Where)
 	})
 }
 

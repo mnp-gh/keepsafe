@@ -206,6 +206,8 @@ export interface Entry {
   mirror: boolean;
   /** A folder whose new files keep one copy, its own choice or its folder's (#362). */
   one_copy?: boolean;
+  /** Where its One copy files go (#482): absent for the account with the most room, "spread", or "account:" and an ID. */
+  one_copy_where?: string;
   trashed?: string;
   protected: boolean; // the newest Version has a File Password
   thumbnail: boolean; // the newest Version has a thumbnail

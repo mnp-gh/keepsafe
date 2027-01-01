@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"testing"
 
 	"obsignet/internal/content"
@@ -30,6 +32,7 @@ func (p *fakePlacement) Any() bool                    { return true }
 func (p *fakePlacement) Listed(account string) bool { return !p.delisted[account] }
 
 func (p *fakePlacement) Rooms() []placement.Account { return p.rooms }
+func (p *fakePlacement) Used() map[string]int64     { return maps.Clone(p.used) }
 func (p *fakePlacement) Use(account string, bytes int64) {
 	p.used[account] += bytes
 }
@@ -207,5 +210,40 @@ func TestFoldersKeepingOneCopy(t *testing.T) {
 	}
 	if err := f.SetOneCopy(ctx, "missing", true); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a missing folder = %v", err)
+	}
+}
+
+// A One copy folder can send its files to a chosen account, or spread them
+// to the account holding the least (#482).
+func TestOneCopyFilesGoWhereTheFolderSays(t *testing.T) {
+	f := newFiles(t)
+	p, _ := withAccounts(f)
+	ctx := t.Context()
+	if err := f.drive.Record(ctx, journal.Change{Kind: journal.Create, Entry: "photos", Name: "photos", Folder: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SetOneCopy(ctx, "photos", true); err != nil {
+		t.Fatal(err)
+	}
+	on := func(where string) string {
+		t.Helper()
+		if err := f.SetOneCopyWhere(ctx, "photos", where); err != nil {
+			t.Fatal(err)
+		}
+		id := f.newFile(t, "photos", fmt.Sprint(where, ".bin"), randomText(3<<20))
+		f.storeAll(t)
+		return f.chunk(t, id).Places[0].Account
+	}
+	if got := on("account:d"); got != "d" {
+		t.Errorf("chosen account: on %s, want d", got)
+	}
+	for _, id := range []string{"a", "b", "c", "d", "e"} {
+		p.used[id] += 1 << 30
+	}
+	if got := on("spread"); got != "f" {
+		t.Errorf("spread: on %s, want f, the one holding least", got)
+	}
+	if f.OneCopyWhere("photos") != "spread" {
+		t.Errorf("where %q", f.OneCopyWhere("photos"))
 	}
 }
