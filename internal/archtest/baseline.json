@@ -2,7 +2,6 @@
   "commentLines": {
     "cmd/obsignet-wasm/main.go": 4,
     "cmd/obsignet/health.go": 3,
-    "cmd/obsignet/main.go": 72,
     "internal/accounts/accounts.go": 24,
     "internal/accounts/accounts_test.go": 4,
     "internal/accounts/added.go": 5,
@@ -154,7 +153,6 @@
     "internal/vault/vault_test.go": 22
   },
   "complexity": {
-    "cmd/obsignet.main": 30,
     "internal/compartment.Find": 34,
     "internal/files.Files.layout": 40,
     "internal/files.Files.store": 26,
@@ -165,7 +163,6 @@
     "internal/vault.Vault.SetSettings": 25
   },
   "fileLines": {
-    "cmd/obsignet/main.go": 847,
     "internal/accounts/accounts.go": 578,
     "internal/compartment/compartment.go": 822,
     "internal/files/files.go": 1174,
@@ -176,7 +173,6 @@
   },
   "functionLines": {
     "cmd/obsignet-wasm.main": 88,
-    "cmd/obsignet.serve": 111,
     "internal/compartment.Find": 156,
     "internal/files.Files.layout": 91,
     "internal/gateway.entryRoutes": 103,
