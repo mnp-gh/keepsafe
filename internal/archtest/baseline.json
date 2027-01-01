@@ -11,8 +11,6 @@
     "internal/auth/cloudflare/cloudflare.go": 6,
     "internal/auth/cloudflare/cloudflare_test.go": 5,
     "internal/auth/local/local.go": 1,
-    "internal/cache/cache.go": 21,
-    "internal/cache/cache_test.go": 5,
     "internal/compartment/accounts.go": 28,
     "internal/compartment/accounts_test.go": 6,
     "internal/compartment/compartment.go": 53,
