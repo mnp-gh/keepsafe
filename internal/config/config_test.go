@@ -49,11 +49,13 @@ func TestExactlyOneProviderEach(t *testing.T) {
 	if name, _ := cfg.Mirror.Only(); name != "" {
 		t.Errorf("Mirror is optional, got %q", name)
 	}
+	if _, err := Load(writeConfig(t, `{"data_dir":"/data","auth":{"owner":"me@example.com","cloudflare":{}}}`)); err != nil {
+		t.Errorf("without a storage section (#545): %v", err)
+	}
 	storage := `"storage":{"telegram":{}}`
 	for _, body := range []string{
 		`{"data_dir":"/data","auth":{"owner":"me@example.com"},` + storage + `}`,
 		`{"data_dir":"/data","auth":{"owner":"me@example.com","cloudflare":{},"oidc":{}},` + storage + `}`,
-		`{"data_dir":"/data","auth":{"owner":"me@example.com","cloudflare":{}}}`,
 		`{"data_dir":"/data","auth":{"owner":"me@example.com","cloudflare":{}},"storage":{"telegram":{},"b2":{}}}`,
 		`{"data_dir":"/data","auth":{"owner":"me@example.com","cloudflare":{}},` + storage + `,"mirror":{"r2":{},"s3":{}}}`,
 	} {

@@ -64,7 +64,7 @@ The Gateway reads one JSON file:
 | `auth.cloudflare.team_domain` | Your Access team domain, which signs the tokens the Gateway verifies. |
 | `auth.cloudflare.audience` | The Access application's audience (AUD) tag. Tokens for any other application are refused. |
 | `listen` | Where the Gateway serves plain HTTP for `cloudflared`. Defaults to `127.0.0.1:8080`. In a container use `0.0.0.0:8080` and publish the port to no one: put only `cloudflared` on the same Docker network. |
-| `storage.<backend>` | Exactly one Storage Backend's section, named after it. Today that is `telegram`; another backend is a new adapter in `internal/storage/` plus a line in `main.go` (ADR-0009). |
+| `storage.<backend>` | Optional: at most one Storage Backend's section, named after it. Today that is `telegram`; another backend is a new adapter in `internal/storage/` plus a line in `main.go` (ADR-0009). Without it the drive runs on the Storage Accounts alone (#545): list two accounts with `"journal": true` under `accounts`, skip `obsignet login`, and add Telegram accounts later in More. |
 | `mirror.r2.account_id`, `mirror.r2.bucket` | Optional. The Cloudflare account and R2 bucket holding the Mirror (ADR-0011). Its access key is not here: `obsignet login mirror` asks for it and seals it. |
 | `storage.telegram.proxy` | SOCKS5 address all Telegram traffic goes through. Required: the Gateway won't start without it. |
 | `staging_cap_gb` | Optional. The most disk Staging may use, in GB, for saved files not yet Stored. Past it, new saves are refused (507) until the Gateway catches up. Defaults to `50`. Staged files live in `data_dir/staging`, sealed, and each Compartment's in `data_dir/compartments/<id>/staging`, each with this cap. |
@@ -130,7 +130,7 @@ Once the Index is ready, the Gateway keeps the Mirror in step (ADR-0011): at onc
 
 All Telegram traffic goes through the SOCKS5 `proxy`. Without one the Gateway refuses to start, unless `insecure_direct` is set for local development.
 
-After Unlock the Gateway connects to Telegram, and `GET /status` shows `"storage":"connected as <username>"`. If login hasn't been done it shows an error telling you to run `obsignet login`. Lock disconnects, so a Locked Gateway has no Telegram connection at all.
+After Unlock the Gateway connects to Telegram, and `GET /status` shows `"storage":"connected as <username>"` (`"removed"` for a drive without Telegram, #545). If login hasn't been done it shows an error telling you to run `obsignet login`. Lock disconnects, so a Locked Gateway has no Telegram connection at all.
 
 Once connected, the Gateway rebuilds the Index from the Storage Backend (ADR-0001, ADR-0007, ADR-0009). On the first Unlock it creates the drive's two Stores, the Content Store and the Journal Store (in Telegram, two private channels); their names look random and are derived from Recovery Phrase A, so don't rename them. `/status` shows `"index":"rebuilding"`, then `"ready"`. `"ready, N damaged Versions"` means Chunks are missing from the Storage Backend (the Gateway log names the Versions; nothing is deleted for them). An `"error: ..."` about a missing, reordered or altered Journal Record means the Journal Store was tampered with, and the Gateway refuses to trust any of it. After each rebuild, Chunks that no Journal Record refers to and that are more than a day old (left by an interrupted upload) are deleted.
 
