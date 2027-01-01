@@ -95,7 +95,7 @@ func TestRestoreBringsBackTheFolderAndKeepsBothNames(t *testing.T) {
 		folder("docs", "", "Docs"),
 		journal.Change{Kind: journal.Create, Entry: "f", Parent: "docs", Name: "report.tar.gz"},
 		trash("f"), trash("docs"),
-		folder("new-docs", "", "docs"), // the name is taken while the old folder is in the Trash
+		folder("new-docs", "", "docs"),
 	)
 
 	if err := drive.Restore(ctx, "f"); err != nil {
@@ -126,7 +126,6 @@ func TestRestoreVersionSharesChunksUntilNoVersionNeedsThem(t *testing.T) {
 		t.Errorf("%d Chunks in Telegram, want 2: restoring must not upload", len(sent))
 	}
 
-	// Both earlier Versions Expire, including the original the restore shares Chunks with.
 	if err := drive.Tidy(ctx, time.Now().Add(Retention)); err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +154,7 @@ func TestPurgeTakesWhatCameFromInsideAndOnlyFromTheTrash(t *testing.T) {
 		journal.Change{Kind: journal.Create, Entry: "early", Parent: "sub", Name: "early.txt"},
 		journal.Change{Kind: journal.Create, Entry: "kept", Name: "kept.txt"},
 	)
-	change(t, drive, trash("early")) // sent to the Trash before its folder
+	change(t, drive, trash("early"))
 	change(t, drive, trash("docs"))
 
 	if err := drive.Purge(ctx, "kept"); err == nil {
@@ -211,7 +210,7 @@ func TestRecordsCarryTheTotalsTheyLeave(t *testing.T) {
 	drive := mustOpen(t, backend, key)
 	change(t, drive, folder("folder", "", "Docs"), journal.Change{Kind: journal.Create, Entry: "a", Parent: "folder", Name: "a.txt"})
 	forceSnapshot(t, drive)
-	forceSnapshot(t, drive) // trims what came before the first, so openAll starts at a Snapshot
+	forceSnapshot(t, drive)
 	addVersion(t, drive, key, "a", "hello")
 
 	records := openAll(t, key, backend.Named(key.JournalStoreName()))

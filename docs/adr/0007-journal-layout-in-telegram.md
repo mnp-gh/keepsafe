@@ -11,12 +11,14 @@ The drive lives in two private Telegram channels owned by the Storage Account: a
 - Only one Gateway writes. Before each append it checks that the channel's newest record has the sequence number it expects, and refuses to write if not, rather than coordinating with a second writer.
 - A Snapshot is taken after 1,000 Changes or 24 hours after the first uncovered Change, never at Lock. It records the sequence number and hash it covers, and is pinned in the Journal Channel; if the pin is missing, the Gateway searches backwards for the newest Snapshot.
 - After a new Snapshot, records older than the second-newest Snapshot, and older Snapshots, are deleted. The Mirror follows the same trimming.
+- Only an Entry in the Trash can be Purged, and one inside a trashed folder is in the Trash only through that folder. Purging a folder therefore records a Purge for each Entry below it before the folder itself.
 
 ## Chunk rules
 
 - Each Chunk has a random Chunk ID, which is also its upload name. A Journal Record stores both the Chunk ID and its Telegram message ID. The Mirror uses the Chunk ID as its object key, so it needs no location map of its own.
 - A Version's thumbnail (made in the browser) is sealed under that Version's Data Key and sent in the same Telegram message as its first Chunk, so a small photo costs one message, not two. The Journal records where the thumbnail ends.
 - Chunks are uploaded before the record that points to them. After each Unlock, the Gateway deletes Chunks no record refers to that are older than 24 hours, and reports Versions whose Chunks are missing as damaged without deleting anything.
+- A Chunk is deleted only after the record that stops using it is written, and only once no Version uses it, since restored Versions share Chunks. A delete that fails leaves an orphan for that Cleanup.
 
 ## Considered Options
 
