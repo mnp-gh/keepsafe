@@ -2,7 +2,7 @@
 // pinned fingerprints, Log out and, for the Owner, Lock.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { schemeName, status, survives, type Account, type Moving, type Scheme, type Session } from "./gateway";
+import { schemeName, status, survives, survivesNow, type Account, type Moving, type Scheme, type Session } from "./gateway";
 import { KeptPasswords, type Kept } from "./Password";
 import { Barred, ProtectionSheet, useAsking, useProtection } from "./Shared";
 import { pinned } from "./pins";
@@ -157,7 +157,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, file
         <dl className="facts">
           <dt>Protection</dt>
           <dd>
-            {schemeName(scheme)} <span className="quiet">· {survives(scheme).toLowerCase()}</span>
+            {schemeName(scheme)} <span className="quiet">· {(data ? survivesNow(scheme, data.places, data.telegram) : survives(scheme)).toLowerCase()}</span>
           </dd>
           {lessProtected !== undefined && (
             <div className="facts-row">
@@ -287,7 +287,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, file
       )}
       {limiting && <LimitSheet session={session} account={limiting} onClose={() => setLimiting(null)} />}
       {adding && <AddGoogleSheet session={session} taken={accounts.map((account) => account.id)} onClose={() => setAdding(false)} />}
-      {choosing && <ProtectionSheet session={session.in()} spaceKey="drive" title="Protection for the drive" onClose={() => setChoosing(false)} />}
+      {choosing && <ProtectionSheet session={session.in()} spaceKey="drive" title="Protection for the drive" space="the drive" onClose={() => setChoosing(false)} />}
     </>
   );
 }

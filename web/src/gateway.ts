@@ -642,9 +642,9 @@ export interface Scheme {
 
 /** A space's protection: as set, and what it may be set to; none offered without Storage Accounts. */
 /** A space's protection; for a Compartment on the Storage Accounts, also the only accounts it keeps files on, empty for every one (#424). */
-export async function protection(session: Session): Promise<{ scheme: Scheme; offered: Scheme[]; accounts?: string[] }> {
-  const got = (await session.call<{ scheme: Scheme; offered?: Scheme[]; accounts?: string[] }>("POST", "/settings"))!;
-  return { scheme: got.scheme, offered: got.offered ?? [], accounts: got.accounts };
+export async function protection(session: Session): Promise<{ scheme: Scheme; offered: Scheme[]; accounts?: string[]; places: number; telegram: boolean }> {
+  const got = (await session.call<{ scheme: Scheme; offered?: Scheme[]; accounts?: string[]; places?: number; telegram?: boolean }>("POST", "/settings"))!;
+  return { scheme: got.scheme, offered: got.offered ?? [], accounts: got.accounts, places: got.places ?? 0, telegram: !!got.telegram };
 }
 
 export const setScheme = (session: Session, to: Scheme) => session.call("PUT", "/settings", { scheme: to });
@@ -659,6 +659,39 @@ export const schemeName = (scheme: Scheme) => (scheme.copies ? "One copy" : `${s
 
 /** What a scheme survives, as a sentence fragment. */
 export const survives = (scheme: Scheme) => (scheme.copies ? "Losing its account loses the file" : scheme.parity === 1 ? "Any 1 account can be lost" : `Any ${scheme.parity} accounts can be lost`);
+
+/**
+ * How a coded scheme spreads over this many accounts with room, Telegram
+ * taking a piece too if it does (#465), as the Gateway places pieces: one per
+ * account while there are enough, then up to parity each. lost is how many
+ * accounts any of which can be lost; short, how many more accounts it needs
+ * for one piece each; copies, that there are too few even doubled up, so new
+ * files are kept as copies.
+ */
+export function spread(scheme: Scheme, places: number, telegram: boolean): { lost: number; short: number; copies: boolean } {
+  const onAccounts = scheme.data! + scheme.parity! - (telegram ? 1 : 0);
+  const short = Math.max(0, onAccounts - places);
+  if (short === 0) return { lost: scheme.parity!, short, copies: false };
+  if (places * scheme.parity! < onAccounts) return { lost: 0, short, copies: true };
+  const low = Math.floor(onAccounts / places);
+  const counts = [...Array(places)].map((_, i) => (i < onAccounts % places ? low + 1 : low));
+  if (telegram) counts.push(1);
+  counts.sort((a, b) => b - a);
+  let lost = 0;
+  for (let held = 0; lost < counts.length && held + counts[lost] <= scheme.parity!; lost++) held += counts[lost];
+  return { lost, short, copies: false };
+}
+
+/** What a scheme survives with the accounts there are now (#465). */
+export function survivesNow(scheme: Scheme, places: number, telegram: boolean): string {
+  if (scheme.copies) return survives(scheme);
+  const now = spread(scheme, places, telegram);
+  const more = `${now.short} more ${now.short === 1 ? "account" : "accounts"}`;
+  if (now.copies) return `Kept as copies until ${more} ${now.short === 1 ? "has" : "have"} room`;
+  if (now.short === 0) return survives(scheme);
+  const lost = now.lost === 0 ? "No account can be lost" : now.lost === 1 ? "Any 1 account can be lost" : `Any ${now.lost} accounts can be lost`;
+  return `${lost} for now, ${scheme.parity} with ${more}`;
+}
 
 /** The space it takes, against the file's own size. */
 export const spaceUse = (scheme: Scheme) =>

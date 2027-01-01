@@ -43,19 +43,10 @@ func Needs(scheme content.Scheme, telegram bool) int {
 	return (pieces + scheme.Parity - 1) / scheme.Parity
 }
 
-// Offered are the coded schemes the Owner can choose with this many accounts
-// with room besides Telegram, which takes a piece of each Chunk (#438):
-// Default always, since it falls back to doubling pieces or copies, and the
-// others once each piece can go on its own account.
-func Offered(accounts int) []content.Scheme {
-	var offered []content.Scheme
-	for _, scheme := range coded {
-		if scheme == Default || accounts+1 >= scheme.Data+scheme.Parity {
-			offered = append(offered, scheme)
-		}
-	}
-	return offered
-}
+// Offered are the coded schemes the Owner can choose: every one (#465).
+// With fewer accounts than a scheme has pieces, some hold two or more, as
+// codedPlan doubles them, and such files count as less protected.
+func Offered() []content.Scheme { return slices.Clone(coded) }
 
 // Valid says whether scheme is one a drive (or, with compartment, a
 // Compartment) may be set to.
