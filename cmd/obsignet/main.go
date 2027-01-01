@@ -338,7 +338,11 @@ func serve(cfg config.Config) error {
 	// added in the browser even before any is listed (#431).
 	var storageAccounts *accounts.Runner // nil without the sidecar
 	if password := os.Getenv("RCLONE_RC_PASS"); password != "" {
-		storageAccounts = accounts.New(cfg, password)
+		storageAccounts = &accounts.Runner{
+			Listed:  cfg.Accounts,
+			Secrets: accounts.Secrets{DataDir: cfg.DataDir},
+			Sidecar: rclone.Sidecar{RC: cfg.Rclone.RC, S3: cfg.Rclone.S3, User: "obsignet", Password: password},
+		}
 	} else if len(cfg.Accounts) > 0 {
 		return errors.New("config lists accounts, but RCLONE_RC_PASS isn't set: see docs/setup.md")
 	}
@@ -515,8 +519,8 @@ func loginAccount(cfg config.Config, id string) error {
 	if err != nil {
 		return err
 	}
-	secrets := rclone.Secrets{DataDir: cfg.DataDir}
-	err = secrets.Login(id, account.Secrets, key.BackendKeys(rclone.BackendName(id)), os.Stdout, func() (string, error) {
+	secrets := accounts.Secrets{DataDir: cfg.DataDir}
+	err = secrets.Login(id, account.Secrets, key.BackendKeys(accounts.BackendName(id)), os.Stdout, func() (string, error) {
 		secret, err := readSecret()
 		defer clear(secret)
 		return string(secret), err
