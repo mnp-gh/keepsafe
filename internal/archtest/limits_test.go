@@ -29,6 +29,7 @@ var limits = map[string]limit{
 	"fileLines":        {"file length", " lines", "move a part with its own job into a file or package of its own", 500},
 	"interfaceMethods": {"interface size", " methods", "split it by what each consumer uses, and let each consumer ask only for its part", 10},
 	"internalImports":  {"internal imports", "", "the package does too much: split it so each part depends on less", 12},
+	"commentLines":     {"comment lines", "", "delete them and put the reason in an ADR (docs/adr), the issue or the commit message; only doc comments on exported names and package clauses, and //go: directives, stay", 0},
 }
 
 type baseline map[string]map[string]int
@@ -188,6 +189,9 @@ func measure(t *testing.T) baseline {
 	}
 	for pkg, set := range imports {
 		got["internalImports"][pkg] = len(set)
+	}
+	for _, f := range parseGo(t, true) {
+		got["commentLines"][f.path] = bannedCommentLines(f.file)
 	}
 	return got
 }
