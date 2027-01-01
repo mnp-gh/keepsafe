@@ -429,6 +429,7 @@ func (vault *Vault) Lock() {
 		vault.newKeyC.Destroy()
 		vault.newKeyC = nil
 	}
+	vault.recordOpened()
 	vault.settleSnapshots()
 	vault.closeSecure()
 	vault.closeDrive()

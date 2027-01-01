@@ -579,12 +579,14 @@ export class Session {
   /**
    * Reads a Version from start up to end (exclusive, or its end), at most
    * 8 MiB per response, opening it in the browser. It returns the range
-   * read and the Version's size.
+   * read and the Version's size. A read forThumbnail, to make a missing
+   * thumbnail, doesn't count as opening the file (#548).
    */
-  async read(entry: string, version: string, start: number, end?: number): Promise<{ data: Uint8Array<ArrayBuffer>; size: number }> {
+  async read(entry: string, version: string, start: number, end?: number, forThumbnail = false): Promise<{ data: Uint8Array<ArrayBuffer>; size: number }> {
     const path = `${this.prefix}/entries/${entry}/versions/${version}`;
     const range = end === undefined ? `bytes=${start}-` : `bytes=${start}-${end - 1}`;
-    const response = await this.retrying(() => fetch(path, { headers: this.headers({ Range: range }) }));
+    const thumbnail: Record<string, string> = forThumbnail ? { "X-Obsignet-Thumbnail": "1" } : {};
+    const response = await this.retrying(() => fetch(path, { headers: this.headers({ Range: range, ...thumbnail }) }));
     const size = Number(response.headers.get("X-Obsignet-Range")?.split("/")[1] ?? 0);
     const sealed = new Uint8Array(await response.arrayBuffer());
     return { data: await this.basics.crypto.openDownload(this.secret, path, version, start, sealed), size };

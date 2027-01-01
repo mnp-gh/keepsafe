@@ -85,6 +85,9 @@ type DownloadRequest struct {
 	Entry, Version string
 	Path           string
 	Range          Range
+	// ForThumbnail marks a read to make a missing thumbnail, which isn't
+	// an open (#548).
+	ForThumbnail bool
 }
 
 // Download is one download response: up to MaxDownload bytes of plaintext
@@ -137,6 +140,9 @@ func (vault *Vault) Download(ctx context.Context, request DownloadRequest) (Down
 		return Download{}, err
 	}
 	defer clear(plaintext)
+	if !session.compartment && !request.ForThumbnail {
+		withStaging.Opened(journal.EntryID(request.Entry))
+	}
 
 	var sealed bytes.Buffer
 	sealing, err := transport.SealDownload(&sealed, sessionSecret, request.Path, version.ID, start)

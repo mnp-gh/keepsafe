@@ -72,6 +72,9 @@ const (
 	// Versions it has so far archived, as when Archive was turned off
 	// around it and it was left archived; empty undoes it (#547).
 	Archiving Kind = "archiving"
+	// Opened says file Entry was downloaded or previewed by the time of its
+	// Record: the Gateway gathers opens and saves them once a day (#548).
+	Opened Kind = "opened"
 
 	// Only in a Compartment's Journal (ADR-0010):
 	Guest  Kind = "guest"  // lets Email into the Compartment
