@@ -238,3 +238,14 @@ func TestOneCopyOn(t *testing.T) {
 		}
 	}
 }
+
+func TestPreferring(t *testing.T) {
+	accounts := []Account{{ID: "a"}, {ID: "b"}, {ID: "c"}, {ID: "d"}}
+	var got []string
+	for _, account := range Preferring(accounts, []string{"d", "b", "gone"}) {
+		got = append(got, account.ID)
+	}
+	if !slices.Equal(got, []string{"b", "d", "a", "c"}) {
+		t.Errorf("preferring: %v", got)
+	}
+}

@@ -248,11 +248,11 @@ func (s storer) plan(version staging.Version) (staging.Version, error) {
 				return plan, nil
 			}
 		}
+		ticked, spread := files.OneCopyWhere(files.folderFor(version))
 		if scheme == placement.OneCopy {
-			ticked, spread := files.OneCopyWhere(files.folderFor(version))
 			return placement.OneCopyOn(sizes, rooms, ticked, spread, files.Placement.Used())
 		}
-		return placement.Choose(sizes, rooms, scheme)
+		return placement.Choose(sizes, placement.Preferring(rooms, ticked), scheme)
 	}
 	chunks, err := choose(sizes)
 	if err != nil {

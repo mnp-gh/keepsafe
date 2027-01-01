@@ -26,6 +26,10 @@ type settingsBody struct {
 	// Accounts are the only Storage Accounts a Compartment keeps its files
 	// on (#424): absent or empty for every one. Read where it may be set.
 	Accounts *[]string `json:"accounts,omitempty"`
+	// Where is how a Compartment's One copy files go among them where no
+	// folder chose (#573): journal.WhereOrder or journal.WhereSpread.
+	// Absent when set keeps it as it is.
+	Where string `json:"where,omitempty"`
 }
 
 // Settings answers the settings of the drive, or of the Compartment the
@@ -43,6 +47,7 @@ func (vault *Vault) Settings(request Request) ([]byte, error) {
 				chosen = []string{}
 			}
 			body.Accounts = &chosen
+			body.Where = oneCopyRule(session.files.ChosenSpread())
 		}
 		return body, nil
 	})
@@ -52,11 +57,11 @@ func (vault *Vault) Settings(request Request) ([]byte, error) {
 func (vault *Vault) SetSettings(ctx context.Context, request Request) ([]byte, error) {
 	var body settingsBody
 	return vault.respond(request, &body, func(session opened) (any, error) {
-		refusal := refuseChosen(session, body.Accounts)
+		refusal := refuseChosen(session, body.Accounts, body.Where)
 		switch {
 		case session.by != "":
 			return nil, ErrForbidden
-		case body.Asking == "" && body.Scheme == nil && body.Accounts == nil:
+		case body.Asking == "" && body.Scheme == nil && body.Accounts == nil && body.Where == "":
 			return nil, ErrBadRequest
 		case refusal != nil:
 			return nil, refusal
@@ -70,16 +75,8 @@ func (vault *Vault) SetSettings(ctx context.Context, request Request) ([]byte, e
 				return nil, err
 			}
 		}
-		if body.Accounts != nil && !slices.Equal(slices.Sorted(slices.Values(*body.Accounts)), session.files.Chosen()) {
-			if err := session.files.SetChosen(ctx, *body.Accounts); err != nil {
-				return nil, err
-			}
-			vault.urge()
-			if each := vault.spaceOf(session.files); each != nil {
-				if err := vault.placeJournal(ctx, each); err != nil {
-					return nil, journalStayed(err)
-				}
-			}
+		if err := vault.setChosen(ctx, session, body.Accounts, body.Where); err != nil {
+			return nil, err
 		}
 		if body.Scheme != nil && *body.Scheme != session.files.Scheme() {
 			return nil, session.files.SetScheme(ctx, *body.Scheme)
@@ -88,15 +85,41 @@ func (vault *Vault) SetSettings(ctx context.Context, request Request) ([]byte, e
 	})
 }
 
-func refuseChosen(session opened, accounts *[]string) error {
-	switch {
-	case accounts == nil:
+func (vault *Vault) setChosen(ctx context.Context, session opened, accounts *[]string, where string) error {
+	chosen, spread := session.files.Chosen(), session.files.ChosenSpread()
+	moved := accounts != nil && !slices.Equal(slices.Sorted(slices.Values(*accounts)), chosen)
+	if !moved && (where == "" || (where == journal.WhereSpread) == spread) {
 		return nil
+	}
+	if accounts != nil {
+		chosen = *accounts
+	}
+	if where != "" {
+		spread = where == journal.WhereSpread
+	}
+	if err := session.files.SetChosen(ctx, chosen, spread); err != nil || !moved {
+		return err
+	}
+	vault.urge()
+	if each := vault.spaceOf(session.files); each != nil {
+		if err := vault.placeJournal(ctx, each); err != nil {
+			return journalStayed(err)
+		}
+	}
+	return nil
+}
+
+func refuseChosen(session opened, accounts *[]string, where string) error {
+	switch {
+	case accounts == nil && where == "":
+		return nil
+	case where != "" && where != journal.WhereOrder && where != journal.WhereSpread:
+		return ErrBadRequest
 	case !session.compartment || !session.files.Placing():
 		return ErrRefused
-	case unlisted(session.files.Placement.Listed, *accounts):
+	case accounts != nil && unlisted(session.files.Placement.Listed, *accounts):
 		return ErrNotFound
-	case slices.Equal(*accounts, []string{placement.Overflow}):
+	case accounts != nil && slices.Equal(*accounts, []string{placement.Overflow}):
 		return ErrBadRequest
 	}
 	return nil

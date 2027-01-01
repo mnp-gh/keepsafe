@@ -260,3 +260,29 @@ func TestOneCopyFilesGoWhereTheFolderSays(t *testing.T) {
 		t.Errorf("where %v %v", ticked, spread)
 	}
 }
+
+// A coded folder's files go first to the accounts it ticked, the others
+// taking what they can't (#573).
+func TestCodedFilesGoFirstWhereTheFolderSays(t *testing.T) {
+	f := newFiles(t)
+	withAccounts(f)
+	ctx := t.Context()
+	if err := f.SetScheme(ctx, content.Scheme{Data: 4, Parity: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.drive.Record(ctx, journal.Change{Kind: journal.Create, Entry: "docs", Name: "docs", Folder: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SetOneCopyWhere(ctx, "docs", []string{"f", "e", "d", "c", "b"}, false); err != nil {
+		t.Fatal(err)
+	}
+	id := f.newFile(t, "docs", "big.bin", randomText(3<<20))
+	f.storeAll(t)
+	var on []string
+	for _, place := range f.chunk(t, id).Places {
+		on = append(on, place.Account)
+	}
+	if slices.Sort(on); !slices.Equal(on, []string{"b", "c", "d", "e", "f"}) {
+		t.Errorf("pieces on %v, want the ticked b to f", on)
+	}
+}

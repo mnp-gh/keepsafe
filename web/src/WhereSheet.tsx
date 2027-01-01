@@ -17,7 +17,8 @@ export function whereAccounts(accounts: Account[], checked: string[], within?: s
  * Choosing where a Compartment's or a folder's new files go (#573): the
  * accounts checked, none meaning every one, and how One copy files go
  * among them when rule is given. everyAsNone saves every account checked
- * as none, so accounts added later count too.
+ * as none, so accounts added later count too; least is the fewest that
+ * may be checked when any are, as coded files need one per piece.
  */
 export function WhereSheet(props: {
   title: string;
@@ -26,10 +27,11 @@ export function WhereSheet(props: {
   checked: string[];
   rule?: OneCopyRule;
   everyAsNone?: boolean;
+  least?: number;
   save: (accounts: string[], rule: OneCopyRule) => Promise<unknown>;
   onClose: () => void;
 }) {
-  const { title, about, accounts, checked, rule, everyAsNone, save, onClose } = props;
+  const { title, about, accounts, checked, rule, everyAsNone, least = 1, save, onClose } = props;
   const notice = useNotice();
   const [ticked, setTicked] = useState(() => checked.filter((id) => accounts.some((account) => account.id === id)));
   const [where, setWhere] = useState<OneCopyRule>(rule ?? "order");
@@ -40,6 +42,7 @@ export function WhereSheet(props: {
     const every = everyAsNone && accounts.every((account) => ticked.includes(account.id));
     save(every ? [] : ticked, where).then(onClose, (err) => (setBusy(false), notice({ text: explain(err) })));
   };
+  const short = ticked.length > 0 && ticked.length < least;
   const among = ticked.length === 0 ? "account" : "checked account";
   const rules: { where: OneCopyRule; label: string; reason: string }[] = [
     { where: "order", label: "The account order", reason: `Each file goes to the highest ${among} in the order with room.` },
@@ -85,8 +88,8 @@ export function WhereSheet(props: {
         <button className="button" onClick={onClose}>
           Cancel
         </button>
-        <button className="button primary" disabled={busy} aria-busy={busy} onClick={submit}>
-          {busy ? "Saving…" : "Save"}
+        <button className="button primary" disabled={busy || short} aria-busy={busy} onClick={submit}>
+          {busy ? "Saving…" : short ? `Check at least ${least}, or none` : "Save"}
         </button>
       </div>
     </Sheet>

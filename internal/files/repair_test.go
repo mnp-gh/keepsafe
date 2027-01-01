@@ -221,7 +221,7 @@ func TestRepairCountsWhatEachMovementHasLeft(t *testing.T) {
 			chosen = append(chosen, room.ID)
 		}
 	}
-	if err := f.SetChosen(t.Context(), chosen); err != nil {
+	if err := f.SetChosen(t.Context(), chosen, false); err != nil {
 		t.Fatal(err)
 	}
 	pass(Leave, left)
@@ -312,7 +312,7 @@ func TestRepairKeepsASpaceOnItsChosenAccounts(t *testing.T) {
 	id := f.newFile(t, "", "big.bin", randomText(3<<20))
 	f.storeAll(t)
 	chosen := []string{"a", "b", "c", "d", "e", placement.Overflow}
-	if err := f.SetChosen(t.Context(), chosen); err != nil {
+	if err := f.SetChosen(t.Context(), chosen, false); err != nil {
 		t.Fatal(err)
 	}
 	if rooms := f.Rooms(); len(rooms) != 6 {
@@ -331,7 +331,7 @@ func TestRepairKeepsASpaceOnItsChosenAccounts(t *testing.T) {
 			t.Errorf("%s still holds %d objects", account, n)
 		}
 	}
-	if err := f.SetChosen(t.Context(), nil); err != nil || f.Chosen() != nil {
+	if err := f.SetChosen(t.Context(), nil, false); err != nil || f.Chosen() != nil {
 		t.Errorf("every account again: %v, %v", f.Chosen(), err)
 	}
 }

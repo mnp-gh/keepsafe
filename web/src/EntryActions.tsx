@@ -92,7 +92,7 @@ export function EntryActions(props: {
       {sheet === "rename" && <RenameSheet session={session} entry={entry} each={each} onClose={close} />}
       {sheet === "versions" && <Versions session={session} entry={entry} ops={ops} onClose={close} />}
       {sheet === "unarchive" && archiving && <UnarchiveSheet entry={entry} archive={archiving.name} coding={coding} turnOff={turnOff} onClose={close} />}
-      {sheet === "where" && <FolderWhere session={session} entry={entry} accounts={accounts.data?.accounts ?? []} within={protection.data?.accounts} onClose={close} />}
+      {sheet === "where" && scheme && <FolderWhere session={session} entry={entry} scheme={scheme} accounts={accounts.data?.accounts ?? []} within={protection.data?.accounts} onClose={close} />}
     </>
   );
 }
@@ -231,12 +231,12 @@ function EntrySettings(props: {
               : `Coded ${schemeName(scheme)}, like the rest of the drive.`}
         </SwitchItem>
       )}
-      {showOneCopy && oneCopy.on && !archive?.on && (
+      {showOneCopy && !archive?.on && (
         <button className="sheet-item setting" onClick={onWhere}>
           <Icon name="accounts" size={20} />
           <span className="sheet-text">
             Goes to
-            <span className="sheet-reason">{oneCopyWhere(entry, names)}</span>
+            <span className="sheet-reason">{oneCopy.on ? oneCopyWhere(entry, names) : codedWhere(entry, names)}</span>
           </span>
           <Icon name="chevron" size={20} />
         </button>
@@ -302,16 +302,29 @@ function oneCopyWhere(entry: Entry, names: (id: string) => string): string {
   return ticked ? `${ticked}, in the account order` : "The highest account in the order with room";
 }
 
-function FolderWhere({ session, entry, accounts, within, onClose }: { session: Session; entry: Entry; accounts: Account[]; within?: string[]; onClose: () => void }) {
+function codedWhere(entry: Entry, names: (id: string) => string): string {
+  const ticked = entry.one_copy_accounts?.map(names).join(", ");
+  return ticked ? `${ticked} first` : "The highest accounts in the order with room";
+}
+
+function FolderWhere(props: { session: Session; entry: Entry; scheme: Scheme; accounts: Account[]; within?: string[]; onClose: () => void }) {
+  const { session, entry, scheme, accounts, within, onClose } = props;
   const setting = useSetOneCopyWhere(session, entry);
   const checked = entry.one_copy_accounts ?? [];
+  const single = !!entry.one_copy || !!scheme.copies;
+  const pieces = (scheme.data ?? 0) + (scheme.parity ?? 0);
   return (
     <WhereSheet
       title={`Where ${entry.name}'s files go`}
-      about="For new files kept as a single copy. None checked means every account; when every checked one is full, files go to the others in the account order. Files already stored stay where they are."
+      about={
+        single
+          ? "For new files kept as a single copy. None checked means every account; when every checked one is full, files go to the others in the account order. Files already stored stay where they are."
+          : `For new files, coded ${schemeName(scheme)}: one piece on each account checked, so check at least ${pieces}, or none for every account. When the checked ones are full, pieces go to the others in the account order. Files already stored stay where they are.`
+      }
       accounts={whereAccounts(accounts, checked, within)}
       checked={checked}
-      rule={entry.one_copy_where ?? "order"}
+      least={single ? 1 : pieces}
+      rule={single ? (entry.one_copy_where ?? "order") : undefined}
       save={(accounts, where) => setting.mutateAsync({ accounts, where })}
       onClose={onClose}
     />

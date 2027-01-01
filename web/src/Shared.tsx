@@ -227,15 +227,16 @@ function WhereItem({ session, spaceKey, onOpen }: { session: Session; spaceKey: 
   const { data } = useProtection(session, spaceKey);
   const names = namesOf(useStatus().data?.accounts);
   if (!data?.accounts) return null;
+  const on = data.accounts.length === 0 ? "Every Storage Account" : data.accounts.map(names).join(", ");
   return (
     <button className="sheet-item two-line" onClick={onOpen}>
       Goes to
-      <span className="sheet-reason">{data.accounts.length === 0 ? "Every Storage Account" : data.accounts.map(names).join(", ")}</span>
+      <span className="sheet-reason">{data.scheme.copies && data.where === "spread" ? `Spread evenly over ${data.accounts.length === 0 ? "every Storage Account" : on}` : on}</span>
     </button>
   );
 }
 
-/** Choosing the only accounts a Compartment keeps its files on (#424, #573): none or every one checked means every one, added later too. */
+/** Choosing the only accounts a Compartment keeps its files on (#424, #573): none or every one checked means every one, added later too; a One copy Compartment also chooses how its files go among them. */
 function CompartmentWhere({ session, spaceKey, title, onClose }: { session: Session; spaceKey: string; title: string; onClose: () => void }) {
   const { data } = useProtection(session, spaceKey);
   const gateway = useStatus();
@@ -249,8 +250,9 @@ function CompartmentWhere({ session, spaceKey, title, onClose }: { session: Sess
       about="New files go only to the accounts checked, and files already elsewhere move onto them in the background. None checked means every account, added later too."
       accounts={whereAccounts(gateway.data.accounts ?? [], checked)}
       checked={checked}
+      rule={data.scheme.copies ? (data.where ?? "order") : undefined}
       everyAsNone
-      save={(accounts) => set.mutateAsync(accounts).then(() => notice({ text: "Accounts saved. Files elsewhere move in the background." }))}
+      save={(accounts, where) => set.mutateAsync({ accounts, where: data.scheme.copies ? where : undefined }).then(() => notice({ text: "Accounts saved. Files elsewhere move in the background." }))}
       onClose={onClose}
     />
   );

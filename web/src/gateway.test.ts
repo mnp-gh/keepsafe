@@ -363,6 +363,7 @@ describe("api", () => {
     ["protection", (s) => api.protection(s), "POST /settings", null],
     ["setScheme", (s) => api.setScheme(s, { copies: 1 }), "PUT /settings", { scheme: { copies: 1 } }],
     ["setAccounts", (s) => api.setAccounts(s, ["a1"]), "PUT /settings", { accounts: ["a1"] }],
+    ["setAccounts with a rule", (s) => api.setAccounts(s, [], "spread"), "PUT /settings", { accounts: [], where: "spread" }],
     ["asking", (s) => api.asking(s), "POST /settings", null],
     ["setAsking", (s) => api.setAsking(s, "optional"), "PUT /settings", { asking: "optional" }],
     ["children", (s) => api.children(s, "root"), "POST /entries/root/children", { cursor: null, limit: 1000 }],

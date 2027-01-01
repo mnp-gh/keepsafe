@@ -46,12 +46,13 @@ const (
 	Limit              Kind = "limit" // Obsignet uses at most Bytes of the Storage Account Account, 0 for no limit (#443)
 	// CompartmentAccounts: a Compartment keeps its files only on the
 	// Storage Accounts Accounts lists, "" for Telegram, or on every one
-	// when empty (#543).
+	// when empty (#543); its One copy files go among them as Where says,
+	// WhereOrder when empty (#573).
 	CompartmentAccounts Kind = "compartment-accounts"
-	// OneCopyAccounts: a folder's One copy files, in it and below, go to
+	// OneCopyAccounts: a folder's new files, in it and below, go first to
 	// the Storage Accounts Accounts lists, "" for Telegram, or every one
-	// when empty, as Where says; when none of them has room, to the
-	// highest other account with room (#550).
+	// when empty, One copy files among them as Where says; when they have
+	// too little room, to the highest others with room (#550, #573).
 	OneCopyAccounts Kind = "one-copy-accounts"
 	// ArchiveAccount makes the Storage Account Account, "" for Telegram,
 	// the drive's archive account when Archive is set, or leaves the drive
@@ -157,7 +158,7 @@ type Change struct {
 	Cold string `json:"cold,omitempty"`
 	// Months is for ColdTier.
 	Months int `json:"months,omitempty"`
-	// Where is for OneCopyAccounts: WhereOrder or WhereSpread; and for OneCopyWhere.
+	// Where is for OneCopyAccounts and CompartmentAccounts: WhereOrder or WhereSpread; and for OneCopyWhere.
 	Where string `json:"where,omitempty"`
 	// Chunk is for Replace.
 	Chunk *content.Chunk `json:"chunk,omitempty"`

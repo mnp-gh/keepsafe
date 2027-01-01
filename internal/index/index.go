@@ -97,8 +97,8 @@ type Index struct {
 	archive       *string
 	mirrorArchive bool
 	compartments  map[string]bool
-	chosen        []string
-	order         []string
+	chosen, order []string
+	chosenSpread  bool
 	homes         map[string]Home
 	cold          Cold
 	root          journal.Totals

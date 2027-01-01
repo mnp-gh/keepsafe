@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 
+	"obsignet/internal/content"
 	"obsignet/internal/journal"
 )
 
@@ -19,10 +20,11 @@ func (vault *Vault) SetOneCopy(ctx context.Context, request Request, entry strin
 	})
 }
 
-// SetOneCopyWhere chooses where a folder's One copy files go (#550): to
-// the listed accounts Accounts ticks, "" for Telegram, or every one when
-// none is, as Where says, journal.WhereOrder or journal.WhereSpread.
-// Owner only.
+// SetOneCopyWhere chooses where a folder's new files go (#550, #573):
+// first to the listed accounts Accounts ticks, "" for Telegram, or every
+// one when none is, One copy files as Where says, journal.WhereOrder or
+// journal.WhereSpread. Coded files need at least as many ticked as they
+// have pieces. Owner only.
 func (vault *Vault) SetOneCopyWhere(ctx context.Context, request Request, entry string) ([]byte, error) {
 	var body struct {
 		Accounts []string `json:"accounts"`
@@ -41,9 +43,15 @@ func (vault *Vault) SetOneCopyWhere(ctx context.Context, request Request, entry 
 			return nil, ErrBadRequest
 		case open == nil || unlisted(open.Listed, body.Accounts):
 			return nil, ErrNotFound
+		case tooFew(session.files.SchemeIn(journal.EntryID(entry)), len(body.Accounts)):
+			return nil, ErrRefused
 		}
 		return nil, session.files.SetOneCopyWhere(ctx, journal.EntryID(entry), body.Accounts, body.Where == journal.WhereSpread)
 	})
+}
+
+func tooFew(scheme content.Scheme, ticked int) bool {
+	return ticked > 0 && ticked < scheme.Data+scheme.Parity
 }
 
 func oneCopyRule(spread bool) string {
