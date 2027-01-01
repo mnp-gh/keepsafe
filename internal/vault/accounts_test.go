@@ -555,3 +555,23 @@ func TestLimitingTelegram(t *testing.T) {
 		t.Error("Telegram at its limit still takes objects")
 	}
 }
+
+// Storage figures show only once the drive and every Compartment on the
+// accounts have been counted, so a part never passes for the whole (#461).
+func TestStorageFiguresWaitForEverySpace(t *testing.T) {
+	v := newVault(t)
+	withTwoAccounts(t, v)() // repair passes wait a minute: this test reports for them
+	id := shareWith(t, v, "Album", "guest@example.com")
+	eventually(t, "the Compartment on the accounts", func() bool {
+		each := v.space(id)
+		return each != nil && each.files.Placing()
+	})
+	v.setRepaired("", &files.Report{Held: map[string]int64{"ja": 30}, Bytes: 20})
+	if got := v.Status(); got.Held != nil || got.LessProtected != nil {
+		t.Fatalf("figures before the Compartment was counted: %+v", got.Held)
+	}
+	v.setRepaired(id, &files.Report{Held: map[string]int64{"ja": 3}, Bytes: 2})
+	if got := v.Status(); got.Held["ja"] != 33 || got.Bytes != 22 || got.LessProtected == nil {
+		t.Fatalf("figures %+v, %d bytes", got.Held, got.Bytes)
+	}
+}
