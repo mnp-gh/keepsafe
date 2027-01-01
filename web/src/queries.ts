@@ -32,6 +32,8 @@ import {
   setMirror,
   setMirrorTarget,
   setArchived,
+  setColdTier,
+  setNeverCold,
   setOneCopy,
   setOneCopyWhere,
   setScheme,
@@ -286,6 +288,12 @@ export function useSetMirrorTarget(session: Session) {
   return useMutation({ mutationFn: (archive: boolean) => setMirrorTarget(session.in(), archive), onSuccess: () => void refreshStatus(client) });
 }
 
+/** Sets the drive's cold tier, and on turning it off whether the cold files stay; everything is fetched again after. */
+export function useSetColdTier(session: Session) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: ({ months, leave }: { months: number; leave?: boolean }) => setColdTier(session.in(), months, leave), onSuccess: () => void refreshAll(client) });
+}
+
 /** Sets an account's limit; the status is fetched again after. */
 export function useSetLimit(session: Session, account: string) {
   const client = useQueryClient();
@@ -322,6 +330,12 @@ export function useSetOneCopy(session: Session, entry: Entry) {
 export function useSetArchived(session: Session, entry: Entry) {
   const client = useQueryClient();
   return useMutation({ mutationFn: ({ on, leave }: { on: boolean; leave?: boolean }) => setArchived(session, entry.id, on, leave), onSuccess: () => void refreshAll(client) });
+}
+
+/** Whether a folder's files are kept from going cold; everything is fetched again after. */
+export function useSetNeverCold(session: Session, entry: Entry) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (on: boolean) => setNeverCold(session, entry.id, on), onSuccess: () => void refreshAll(client) });
 }
 
 /** Where a folder's One copy files go; everything is fetched again after. */

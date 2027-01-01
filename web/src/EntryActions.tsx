@@ -6,7 +6,7 @@ import { plaintextSize } from "./crypto/obsignet";
 import { accountLabel, namesOf, placeable, schemeName, storedOn, type Account, type Entry, type Holding, type OneCopyRule, type Scheme, type Session } from "./gateway";
 import { storedOf } from "./protection";
 import { facts } from "./Row";
-import { useProtection, useRestoreVersion, useSetArchived, useSetMirror, useSetOneCopy, useSetOneCopyWhere, useStatus, useStored, useVersions } from "./queries";
+import { useProtection, useRestoreVersion, useSetArchived, useSetMirror, useSetNeverCold, useSetOneCopy, useSetOneCopyWhere, useStatus, useStored, useVersions } from "./queries";
 import { Barred, sameEmail } from "./Shared";
 import { Icon, Seal, Sheet, explain, formatDate, formatSize, useNotice, type IconName } from "./ui";
 import type { FileOps } from "./useFileOps";
@@ -39,6 +39,7 @@ export function EntryActions(props: {
   const setArchived = useSetArchived(session, entry);
   const archived = useFlip(!!entry.archive, (on) => setArchived.mutateAsync({ on }));
   const turnOff = (leave: boolean) => setArchived.mutateAsync({ on: false, leave });
+  const neverCold = useFlip(!!entry.never_cold, useSetNeverCold(session, entry).mutateAsync);
   const showMirror = entry.folder && owner;
   const scheme = entry.folder && owner && protection.data && protection.data.offered.length > 0 ? protection.data.scheme : undefined;
   const stored = useStored(session, entry, sheet === "menu");
@@ -46,6 +47,7 @@ export function EntryActions(props: {
   const accountNames = namesOf(accounts.data?.accounts);
   const archive = showMirror && session.space === "drive" ? accounts.data?.accounts?.find((account) => account.archive) : undefined;
   const archiving = archive && { name: accountLabel(archive), on: archived.on, pending: archived.pending, flip: () => (archived.on ? setSheet("unarchive") : archived.flip()) };
+  const coldTier = archive && accounts.data?.cold_months ? { months: accounts.data.cold_months, flip: neverCold } : undefined;
   const coding = oneCopy.on ? "as a single copy" : scheme ? `coded ${schemeName(scheme)}` : "like the rest of the drive";
   return (
     <>
@@ -81,7 +83,7 @@ export function EntryActions(props: {
                 theirs("lock", "Add File Password", () => (close(), ops.password(entry, "add")))
               ))}
             {!stored.isError && <StoredOn held={stored.data} file={!entry.folder} names={accountNames} />}
-            <EntrySettings entry={entry} showMirror={showMirror} mirror={mirror} scheme={scheme} oneCopy={oneCopy} archive={archiving} names={accountNames} onWhere={() => setSheet("where")} />
+            <EntrySettings entry={entry} showMirror={showMirror} mirror={mirror} scheme={scheme} oneCopy={oneCopy} archive={archiving} cold={coldTier} names={accountNames} onWhere={() => setSheet("where")} />
             {theirs("trash", "Move to Trash", () => (close(), onDelete()), true)}
           </div>
         </Sheet>
@@ -195,10 +197,11 @@ function EntrySettings(props: {
   scheme: Scheme | undefined;
   oneCopy: Flip;
   archive: Archiving | undefined;
+  cold: { months: number; flip: Flip } | undefined;
   names: (id: string) => string;
   onWhere: () => void;
 }) {
-  const { entry, showMirror, mirror, scheme, oneCopy, archive, names, onWhere } = props;
+  const { entry, showMirror, mirror, scheme, oneCopy, archive, cold, names, onWhere } = props;
   const showOneCopy = scheme !== undefined;
   return (
     <>
@@ -211,6 +214,11 @@ function EntrySettings(props: {
       {archive && (
         <SwitchItem icon="archive" label="Archive" on={archive.on} pending={archive.pending} onFlip={archive.flip}>
           {archive.on ? `Kept as a single copy on ${archive.name}, the archive account. Files already here move there in the background.` : "Kept on your other accounts, like the rest of the drive."}
+        </SwitchItem>
+      )}
+      {cold && (
+        <SwitchItem icon="cold" label="Never cold" on={cold.flip.on} pending={cold.flip.pending} onFlip={cold.flip.flip}>
+          {cold.flip.on ? "Stays on your accounts however long it goes unopened." : `Files unopened for ${cold.months} months go cold, to the archive account.`}
         </SwitchItem>
       )}
       {showOneCopy && (

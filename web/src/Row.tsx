@@ -15,6 +15,7 @@ export function facts(entry: Entry): string {
         formatDate(entry.trashed ?? entry.modified),
         entry.name.includes("(Conflict Copy") && "Conflict Copy",
         entry.archive && "Archived",
+        entry.cold && "Cold",
       ];
   return meta.filter(Boolean).join(" · ");
 }

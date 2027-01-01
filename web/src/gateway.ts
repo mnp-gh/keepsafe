@@ -91,6 +91,8 @@ export interface Status {
   /** What the Mirror keeps on the archive account (#546): files with a copy there, and every byte, Journals too; absent until a pass there has finished. */
   mirrored?: { files: number; bytes: number };
   archived?: { files: number; bytes: number };
+  cold?: { files: number; bytes: number };
+  cold_months?: number;
   /** What Staging holds, drive and Compartments together, while Unlocked (#342): cap is each one's. */
   staging?: { files: number; bytes: number; cap: number };
   /** Staged Versions that keep failing to Store, set aside so others go first (#199). */
@@ -227,6 +229,8 @@ interface EntryFields {
   one_copy_where?: OneCopyRule;
   one_copy_accounts?: string[];
   archive?: boolean;
+  never_cold?: boolean;
+  cold?: boolean;
   trashed?: string;
   protected: boolean; // the newest Version has a File Password
   thumbnail: boolean; // the newest Version has a thumbnail

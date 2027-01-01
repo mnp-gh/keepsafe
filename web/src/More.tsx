@@ -4,7 +4,7 @@ import { useState } from "react";
 import { accountLabel, GatewayError, movedBy, namesOf, placeable, sameLogin, schemeName, serviceOf, survives, survivesNow, type Account, type Scheme, type Session } from "./gateway";
 import { KeptPasswords, type Kept } from "./Password";
 import { Barred, ProtectionSheet, useAskingToggle } from "./Shared";
-import { useAddGoogle, useAddKoofr, useProtection, useRemoveAccount, useRemoveBackend, useRenameAccount, useSetAccountOrder, useSetArchive, useSetDraining, useSetMirrorTarget, useSetLimit, useStatus, useCompartments } from "./queries";
+import { useAddGoogle, useAddKoofr, useProtection, useRemoveAccount, useRemoveBackend, useRenameAccount, useSetAccountOrder, useSetArchive, useSetColdTier, useSetDraining, useSetMirrorTarget, useSetLimit, useStatus, useCompartments } from "./queries";
 import { pinned } from "./pins";
 import { Confirm, Fingerprint, Icon, Sheet, explain, formatStorage as size, useNotice } from "./ui";
 import { PasskeySection } from "./PasskeyUnlock";
@@ -81,7 +81,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
       </dl>
 
       {owner && ((gateway.data?.accounts?.length ?? 0) > 0 || (gateway.data?.add_types?.length ?? 0) > 0) && (
-        <AccountsSection session={session} accounts={gateway.data!.accounts ?? []} moving={!!gateway.data?.counting || !!gateway.data?.moving?.some((each) => each.from?.includes(""))} archived={gateway.data?.archived} mirrored={gateway.data?.mirrored} mirrorArchive={!!gateway.data?.mirror_archive} protectedRoom={gateway.data!.protected_room ?? 0} lessProtected={gateway.data!.less_protected} counting={!!gateway.data!.counting} filesBytes={gateway.data!.files_bytes} addTypes={gateway.data!.add_types ?? []} />
+        <AccountsSection session={session} accounts={gateway.data!.accounts ?? []} moving={!!gateway.data?.counting || !!gateway.data?.moving?.some((each) => each.from?.includes(""))} archived={gateway.data?.archived} cold={gateway.data?.cold} coldMonths={gateway.data?.cold_months ?? 0} mirrored={gateway.data?.mirrored} mirrorArchive={!!gateway.data?.mirror_archive} protectedRoom={gateway.data!.protected_room ?? 0} lessProtected={gateway.data!.less_protected} counting={!!gateway.data!.counting} filesBytes={gateway.data!.files_bytes} addTypes={gateway.data!.add_types ?? []} />
       )}
       {owner && <MovingSection moving={gateway.data?.moving ?? []} names={namesOf(gateway.data?.accounts)} places={(space) => (space ? (compartments.data?.find((each) => each.id === space)?.name ?? "A secure Compartment") : "The drive")} />}
 
@@ -178,7 +178,7 @@ function HeldRow({ label, held }: { label: string; held: Held }) {
 }
 
 /** The Storage Accounts (#359): the drive's protection (#362) and the room left under it, then each account's room or why it is left out. */
-function AccountsSection({ session, accounts, moving, archived, mirrored, mirrorArchive, protectedRoom, lessProtected, counting, filesBytes, addTypes }: { session: Session; accounts: Account[]; moving: boolean; archived?: Held; mirrored?: Held; mirrorArchive: boolean; protectedRoom: number; lessProtected?: number; counting: boolean; filesBytes?: number; addTypes: string[] }) {
+function AccountsSection({ session, accounts, moving, archived, cold, coldMonths, mirrored, mirrorArchive, protectedRoom, lessProtected, counting, filesBytes, addTypes }: { session: Session; accounts: Account[]; moving: boolean; archived?: Held; cold?: Held; coldMonths: number; mirrored?: Held; mirrorArchive: boolean; protectedRoom: number; lessProtected?: number; counting: boolean; filesBytes?: number; addTypes: string[] }) {
   const { data } = useProtection(session.in(), "drive");
   const [choosing, setChoosing] = useState(false);
   const [adding, setAdding] = useState<"choose" | "drive" | "koofr" | "telegram" | null>(null);
@@ -186,6 +186,7 @@ function AccountsSection({ session, accounts, moving, archived, mirrored, mirror
   const [limiting, setLimiting] = useState<Account | null>(null);
   const [removing, setRemoving] = useState<"list" | Account | null>(null);
   const [archiving, setArchiving] = useState(false);
+  const [cooling, setCooling] = useState(false);
   const removal = useRemoveAccount(session);
   const notice = useNotice();
   const live = accounts.filter((account) => !account.removed);
@@ -220,6 +221,7 @@ function AccountsSection({ session, accounts, moving, archived, mirrored, mirror
             </div>
           )}
           {archive && archived && <HeldRow label={`Archived on ${accountLabel(archive)}`} held={archived} />}
+          {archive && cold && (coldMonths > 0 || cold.files > 0) && <HeldRow label={`Cold on ${accountLabel(archive)}`} held={cold} />}
           {archive && mirrored && <HeldRow label={`Mirror on ${accountLabel(archive)}`} held={mirrored} />}
           {counting && (
             <div className="facts-row">
@@ -239,6 +241,12 @@ function AccountsSection({ session, accounts, moving, archived, mirrored, mirror
           )}
           <dt>Archive account</dt>
           <dd>{archive ? accountLabel(archive) : <span className="quiet">None</span>}</dd>
+          {archive && (
+            <div className="facts-row">
+              <dt>Cold tier</dt>
+              <dd>{coldMonths > 0 ? `Files unopened for ${coldMonths} months` : <span className="quiet">Off</span>}</dd>
+            </div>
+          )}
           <dt>Protected room</dt>
           <dd>
             {protectedRoom > 0 ? (
@@ -330,6 +338,11 @@ function AccountsSection({ session, accounts, moving, archived, mirrored, mirror
             Change archive account
           </button>
         )}
+        {archive && (
+          <button className="button wide" onClick={() => setCooling(true)}>
+            Change cold tier
+          </button>
+        )}
         {removable.length > 0 && (
           <button className="button wide" onClick={() => setRemoving("list")}>
             Remove an account
@@ -365,6 +378,7 @@ function AccountsSection({ session, accounts, moving, archived, mirrored, mirror
           onClose={() => setRemoving(null)}
         />
       )}
+      {cooling && archive && <ColdTierSheet session={session} archive={accountLabel(archive)} months={coldMonths} onClose={() => setCooling(false)} />}
       {archiving && <ArchiveSheet session={session} accounts={live} mirrorArchive={mirrorArchive} onClose={() => setArchiving(false)} />}
       {limiting && <LimitSheet session={session} account={limiting} onClose={() => setLimiting(null)} />}
       {ordering && <OrderSheet session={session} accounts={accounts.filter(placeable)} onClose={() => setOrdering(false)} />}
@@ -602,6 +616,65 @@ function ArchiveSheet({ session, accounts, mirrorArchive, onClose }: { session: 
             item(accountLabel(account), "", account)
           ),
         )}
+      </div>
+    </Sheet>
+  );
+}
+
+function ColdTierSheet({ session, archive, months, onClose }: { session: Session; archive: string; months: number; onClose: () => void }) {
+  const set = useSetColdTier(session);
+  const notice = useNotice();
+  const [sending, setSending] = useState<string | null>(null);
+  const [turningOff, setTurningOff] = useState(false);
+  const send = (key: string, chosen: number, leave: boolean, done: string) => {
+    setSending(key);
+    set.mutateAsync({ months: chosen, leave }).then(
+      () => (notice({ text: done }), onClose()),
+      (err) => (setSending(null), notice({ text: explain(err) })),
+    );
+  };
+  const choose = (chosen: number) => {
+    if (chosen === months) return onClose();
+    if (chosen === 0) return setTurningOff(true);
+    send(String(chosen), chosen, false, `Files unopened for ${chosen} months go cold`);
+  };
+  const busy = sending !== null;
+  const choice = (key: string, label: string, reason: string, onClick: () => void, checked?: boolean) => (
+    <button key={key} className="sheet-item" role={checked === undefined ? undefined : "radio"} aria-checked={checked} aria-busy={sending === key} disabled={busy && sending !== key} onClick={busy ? undefined : onClick}>
+      <span className="sheet-text">
+        {label}
+        <span className="sheet-reason">{reason}</span>
+      </span>
+      {checked && <Icon name="check" size={20} />}
+    </button>
+  );
+  if (turningOff) {
+    return (
+      <Sheet title="Turn off the cold tier?" onClose={onClose}>
+        <p className="sheet-body quiet">No more files will go cold. What about the ones already on {archive}?</p>
+        <div className="sheet-list">
+          {choice("back", "Move them back", "Onto your other accounts, kept as their folders say, in the background.", () => send("back", 0, false, "The cold tier is off; cold files are moving back"))}
+          {choice("leave", "Leave them cold", `They stay on ${archive} until each is opened or gets a new Version.`, () => send("leave", 0, true, `The cold tier is off; cold files stay on ${archive}`))}
+        </div>
+        <div className="sheet-actions">
+          <button className="button" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+        </div>
+      </Sheet>
+    );
+  }
+  const reasons: Record<number, string> = {
+    0: "Every file stays on your accounts.",
+    3: "The shortest wait. Frees the most room.",
+    6: "A season unopened.",
+    12: "Only what you haven't touched in a year.",
+  };
+  return (
+    <Sheet title="Cold tier" onClose={onClose}>
+      <p className="sheet-body quiet">A file nobody downloads or previews for that long goes cold: it moves to {archive} as a single copy, in the background, and its thumbnail stays. Opening it reads it from there, slower, and moves it back.</p>
+      <div className="sheet-list" role="radiogroup" aria-label="Cold tier">
+        {[0, 3, 6, 12].map((each) => choice(String(each), each === 0 ? "Off" : `${each} months unopened`, reasons[each], () => choose(each), each === months))}
       </div>
     </Sheet>
   );

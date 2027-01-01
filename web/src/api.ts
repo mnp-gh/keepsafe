@@ -207,6 +207,12 @@ export const setDraining = (session: Session, account: string, on: boolean) => s
 /** Makes an account, "" for Telegram, the drive's archive account, or leaves it with none for null (#546). */
 export const setArchive = (session: Session, account: string | null) => session.send("PUT", "/archive", { account });
 
+/** Sets the drive's cold tier to 3, 6 or 12 months, or off with 0; turning it off with leave keeps the cold files on the archive account (#548). */
+export const setColdTier = (session: Session, months: number, leave = false) => session.send("PUT", "/cold-tier", { months, leave_cold: leave });
+
+/** Keeps a folder's files, in it and below, from going cold, or not (#548). */
+export const setNeverCold = (session: Session, entry: string, neverCold: boolean) => session.send("PUT", `/entries/${entry}/never-cold`, { never_cold: neverCold });
+
 /** Sends the Mirror to the archive account, or back to the bucket (#546). */
 export const setMirrorTarget = (session: Session, archive: boolean) => session.send("PUT", "/mirror-target", { archive });
 
