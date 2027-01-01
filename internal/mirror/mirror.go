@@ -24,9 +24,7 @@ type Object struct {
 	// in the Mirror recorded with another is copied again, and a read that
 	// doesn't match isn't copied at all.
 	SHA256 string
-	// get, if set, reads it instead of from.Get at Ref: for a Chunk, from
-	// wherever its Places are (#356).
-	get func(context.Context) ([]byte, error)
+	get    func(context.Context) ([]byte, error)
 }
 
 func (object Object) read(ctx context.Context, from storage.Store) ([]byte, error) {
@@ -45,8 +43,6 @@ func Reconcile(ctx context.Context, from, to storage.Store, wanted []Object) (be
 	if err != nil {
 		return len(wanted), err
 	}
-	// An object counts as present only once, and only at the wanted size:
-	// a torn copy or a duplicate is deleted after the copies.
 	size := map[string]int64{}
 	for _, object := range wanted {
 		size[object.Name] = object.Size
@@ -80,7 +76,6 @@ func Reconcile(ctx context.Context, from, to storage.Store, wanted []Object) (be
 	}
 	var lost error
 	for i, object := range missing {
-		// shortcut: holds one object (a Chunk is at most 128 MB) in memory; stream it if memory gets tight.
 		data, err := object.read(ctx, from)
 		if errors.Is(err, storage.ErrNotFound) {
 			behind, lost = behind+1, fmt.Errorf("mirror: %s is missing from the Storage Backend: %w", object.Name, err)
@@ -106,9 +101,6 @@ func Reconcile(ctx context.Context, from, to storage.Store, wanted []Object) (be
 	return behind, lost
 }
 
-// sameHash says whether the Mirror's copy at ref was put with want as its
-// SHA-256, at the cost of one request: true when either is unknown, as for
-// a copy put before #228.
 func sameHash(ctx context.Context, hashing storage.Hashing, ref, want string) (bool, error) {
 	if hashing == nil || want == "" {
 		return true, nil
