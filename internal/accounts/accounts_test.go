@@ -51,6 +51,7 @@ type fakePool struct {
 	roomErr error
 	options map[string]map[string]string
 	stopped bool
+	deleted []string
 }
 
 func (pool *fakePool) Store(account, name string) storage.Store {
@@ -85,6 +86,13 @@ func (store touching) Put(ctx context.Context, name string, data io.Reader, size
 func (pool *fakePool) Names(context.Context, string) ([]string, error) { return nil, nil }
 func (pool *fakePool) Left() map[string]error                          { return pool.left }
 func (pool *fakePool) Note(context.Context, string, string, []byte) error {
+	return nil
+}
+
+func (pool *fakePool) DeleteAll(_ context.Context, account string) error {
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	pool.deleted = append(pool.deleted, account)
 	return nil
 }
 
@@ -370,5 +378,43 @@ func TestArchiveTakesNoPieces(t *testing.T) {
 	open.SetArchive("", false)
 	if _, ok := open.Archive(); ok || len(ids()) != 3 {
 		t.Errorf("none chosen: Rooms %v", ids())
+	}
+}
+
+// Removing an account deletes Obsignet's data on it, and it stops; a
+// Telegram account's sealed session goes too, reached or not (#545).
+func TestDeletingAllOnARemovedAccount(t *testing.T) {
+	key := keys.NewMasterKeys()
+	runner, sidecar := runner(t, key)
+	runner.Listed = append(runner.Listed, config.Account{ID: "tg", Type: "telegram", Secrets: []string{"session"}})
+	if err := runner.Secrets.Login("tg", []string{"session"}, key.BackendKeys(BackendName("tg")), io.Discard, answers("s")); err != nil {
+		t.Fatal(err)
+	}
+	open := runner.Start(t.Context(), key)
+	open.SetRemoved([]string{"b2-free", "tg"})
+	if err := open.DeleteAll(t.Context(), "b2-free"); err != nil {
+		t.Fatal(err)
+	}
+	if err := open.DeleteAll(t.Context(), "tg"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(sidecar.pool.deleted, []string{"b2-free", "tg"}) || open.Stores("content").Store("b2-free") != nil {
+		t.Errorf("deleted %v", sidecar.pool.deleted)
+	}
+	if _, err := runner.Secrets.Read("tg", key.BackendKeys(BackendName("tg"))); !errors.Is(err, ErrNotLoggedIn) {
+		t.Errorf("the Telegram session: %v", err)
+	}
+	if _, err := runner.Secrets.Read("b2-free", key.BackendKeys(BackendName("b2-free"))); err != nil {
+		t.Errorf("another type's secrets: %v", err)
+	}
+	if err := open.DeleteAll(t.Context(), "never-logged-in"); err == nil {
+		t.Error("an account that never started was deleted from")
+	}
+	if !open.Removed("tg") || open.Removed("gdrive") {
+		t.Error("Removed")
+	}
+	open.SetRemoved([]string{placement.Overflow, "b2-free", "tg"})
+	if slices.ContainsFunc(open.Rooms(), func(room placement.Account) bool { return room.ID == placement.Overflow }) {
+		t.Error("Telegram, removed, still takes pieces")
 	}
 }

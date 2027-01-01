@@ -32,7 +32,7 @@ const (
 	Keep          Kind = "keep"           // a folder's own choice for new files in it and below: Keep says which (#362)
 	OneCopyWhere  Kind = "one-copy-where" // as OneCopyAccounts, with Where WhereSpread, WhereAccount and an ID, or empty to follow its folder: how it was recorded before several accounts could be ticked (#482, #550)
 	Replace       Kind = "replace"        // a Chunk kept anew by the repair pass: every Version with it takes Chunk's Scheme and Places (#362)
-	RemoveAccount Kind = "remove-account" // the Storage Account Account is gone for good, though config.json may still list it (#363)
+	RemoveAccount Kind = "remove-account" // the Storage Account Account, "" for Telegram (#545), is gone for good, though config.json may still list it (#363)
 	AccountEmail  Kind = "account-email"  // the Storage Account Account signs in as Email (#452)
 	DrainAccount  Kind = "drain-account"  // the Storage Account Account, "" for Telegram, is draining, or not, as Draining says (#438)
 	AccountName   Kind = "account-name"   // the Storage Account Account, "" for Telegram, shows as Name; no Name shows its ID again (#457)

@@ -107,14 +107,7 @@ func JournalHome(ctx context.Context, backend storage.Backend, key keys.MasterKe
 		return nil, nil, err
 	}
 	if to != nil {
-		if len(to) != 2 || journalAccounts[to[0]] == nil || journalAccounts[to[1]] == nil {
-			return nil, nil, fmt.Errorf("the Journal is on the Journal Accounts %s, which haven't both started", strings.Join(to, " and "))
-		}
-		both := storage.Both(journalAccounts[to[0]], journalAccounts[to[1]])
-		if err := both.Even(ctx); err != nil {
-			log.Printf("Journal: %v", err)
-		}
-		return both, to, nil
+		return journalOn(ctx, journalAccounts, to)
 	}
 	if len(journalAccounts) != 2 {
 		return original, nil, nil
@@ -131,6 +124,27 @@ func JournalHome(ctx context.Context, backend storage.Backend, key keys.MasterKe
 	}
 	log.Printf("Journal: moved to the Journal Accounts %s", strings.Join(ids, " and "))
 	return both, ids, nil
+}
+
+// JournalOnAccounts is the drive's Journal on its two Journal Accounts,
+// for a drive that runs without the Storage Backend (#545): it moved there
+// before the Storage Backend was removed. on is the two accounts.
+func JournalOnAccounts(ctx context.Context, journalAccounts map[string]storage.NamedStore) (home storage.Store, on []string, err error) {
+	if len(journalAccounts) != 2 {
+		return nil, nil, fmt.Errorf("the Journal is on the Journal Accounts, and %d of the 2 have started", len(journalAccounts))
+	}
+	return journalOn(ctx, journalAccounts, slices.Sorted(maps.Keys(journalAccounts)))
+}
+
+func journalOn(ctx context.Context, journalAccounts map[string]storage.NamedStore, to []string) (storage.Store, []string, error) {
+	if len(to) != 2 || journalAccounts[to[0]] == nil || journalAccounts[to[1]] == nil {
+		return nil, nil, fmt.Errorf("the Journal is on the Journal Accounts %s, which haven't both started", strings.Join(to, " and "))
+	}
+	both := storage.Both(journalAccounts[to[0]], journalAccounts[to[1]])
+	if err := both.Even(ctx); err != nil {
+		log.Printf("Journal: %v", err)
+	}
+	return both, to, nil
 }
 
 // OpenStores opens a drive from its two Stores, as a Compartment does

@@ -67,6 +67,8 @@ type Vault struct {
 	accountsRunner  *accounts.Runner
 	google          *GoogleClient
 	telegram        TelegramSignIns
+	backendRemoved  func() bool
+	removeBackend   func() error
 	cache           *cache.Cache
 	now             func() time.Time
 	repairSettle    time.Duration
@@ -108,6 +110,8 @@ type unlocked struct {
 	openErr        error
 	journalOn      []string
 	resealing      string
+
+	withoutBackend bool
 
 	period       context.Context
 	sharing      storage.Sharing
@@ -165,6 +169,12 @@ type Config struct {
 	// Telegram begins Telegram sign-ins, for adding Telegram accounts from
 	// the browser (#544); nil when Telegram accounts can't run.
 	Telegram TelegramSignIns
+	// BackendRemoved says whether the Owner has removed Telegram, the
+	// drive's own, so the drive opens without it (#545); nil for never.
+	BackendRemoved func() bool
+	// RemoveBackend forgets Telegram on the Gateway for good once the Owner
+	// removes it (#545); nil when it can't be removed.
+	RemoveBackend func() error
 }
 
 // New returns a Locked Vault.
@@ -187,6 +197,8 @@ func New(config Config) *Vault {
 		accountsRunner:  config.Accounts,
 		google:          config.Google,
 		telegram:        config.Telegram,
+		backendRemoved:  config.BackendRemoved,
+		removeBackend:   config.RemoveBackend,
 		now:             time.Now,
 		repairSettle:    time.Minute,
 		failures:        map[string]*failure{},
@@ -214,8 +226,8 @@ func mirrorOff(newMirror func(keys.MasterKeys) storage.Backend) string {
 func (u *unlocked) backendState() accounts.State {
 	archive, archiving := u.accounts.Archive()
 	archived := archiving && archive == placement.Overflow
-	backend := accounts.State{ID: placement.Overflow, Room: u.accounts.BackendRoom(), Limit: u.accounts.BackendLimit(), Draining: u.accounts.Draining(placement.Overflow) && !archived, Archive: archived, State: "ok"}
-	if !strings.HasPrefix(u.connection, "connected") {
+	backend := accounts.State{ID: placement.Overflow, Room: u.accounts.BackendRoom(), Limit: u.accounts.BackendLimit(), Draining: u.accounts.Draining(placement.Overflow) && !archived, Archive: archived, Removed: u.accounts.Removed(placement.Overflow), State: "ok"}
+	if !strings.HasPrefix(u.connection, "connected") && !backend.Removed {
 		backend.State = "error: " + u.connection
 	}
 	return backend

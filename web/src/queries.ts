@@ -16,6 +16,7 @@ import {
   protection,
   purgeEntry,
   removeAccount,
+  removeBackend,
   removeUnlockPasskey,
   renameAccount,
   mirrorCompartment,
@@ -236,6 +237,12 @@ export function useRefreshStatus() {
 export function useRemoveAccount(session: Session) {
   const client = useQueryClient();
   return useMutation({ mutationFn: (account: string) => removeAccount(session.in(), account), onSettled: () => refreshStatus(client) });
+}
+
+/** Removes Telegram, the drive's own, confirmed by its name as typed; the status is fetched again after. */
+export function useRemoveBackend(session: Session) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (name: string) => removeBackend(session.in(), name), onSettled: () => refreshStatus(client) });
 }
 
 /** Starts adding a Google Drive account: the sign-in page to go to. */

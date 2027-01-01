@@ -22,6 +22,7 @@ type fakeRC struct {
 	remotes []string
 	fail    string
 	noFree  bool
+	dirs    []string
 }
 
 func (rc *fakeRC) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -57,6 +58,13 @@ func (rc *fakeRC) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			w.Write([]byte(`{"total":16106127360,"used":10737418240,"free":5368709120}`))
 		}
+		return
+	case "operations/list":
+		var list []map[string]any
+		for _, dir := range rc.dirs {
+			list = append(list, map[string]any{"Name": dir, "IsDir": true})
+		}
+		json.NewEncoder(w).Encode(map[string]any{"list": list})
 		return
 	case "serve/start":
 		json.NewEncoder(w).Encode(map[string]string{"id": "s3-1", "addr": "[::]:8080"})
@@ -345,5 +353,36 @@ func TestConfigure(t *testing.T) {
 	}
 	if _, err := Configure([]byte(`[]`), "obsignet", "pass"); err == nil {
 		t.Error("configured from a bad section")
+	}
+}
+
+// Removing an account deletes its Obsignet folder, or, on a bucket
+// service, each of its Stores and nothing else (#545).
+func TestDeletingAll(t *testing.T) {
+	rc := &fakeRC{}
+	pool, err := sidecar(t, rc).start(t.Context(), testAccounts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc.dirs = []string{"0123456789abcdef", "0123456789abcdef.journal", "Photos"}
+	rc.calls, rc.inputs = nil, nil
+	if err := pool.DeleteAll(t.Context(), "gdrive"); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.DeleteAll(t.Context(), "b2-free"); err != nil {
+		t.Fatal(err)
+	}
+	var purged []string
+	for i, call := range rc.calls {
+		if call == "operations/purge" {
+			purged = append(purged, rc.inputs[i]["fs"].(string)+rc.inputs[i]["remote"].(string))
+		}
+	}
+	if want := []string{"acct-gdrive:Obsignet", "acct-b2-free:0123456789abcdef", "acct-b2-free:0123456789abcdef.journal"}; !slices.Equal(purged, want) {
+		t.Errorf("purged %v, want %v", purged, want)
+	}
+	rc.fail = "operations/purge"
+	if err := pool.DeleteAll(t.Context(), "gdrive"); err == nil {
+		t.Error("a failed purge passed")
 	}
 }

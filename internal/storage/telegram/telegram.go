@@ -86,7 +86,7 @@ var (
 // New prepares a connection whose session on disk is sealed under
 // credentialKey.
 func (settings Settings) New(credentialKey seal.Keys) (*Backend, error) {
-	return settings.backend(sealedSession{filepath.Join(settings.dataDir, "telegram-session"), credentialKey})
+	return settings.backend(sealedSession{filepath.Join(settings.dataDir, sessionFile), credentialKey})
 }
 
 func (settings Settings) backend(sessions session.Storage) (*Backend, error) {

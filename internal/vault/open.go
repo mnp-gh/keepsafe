@@ -24,10 +24,15 @@ import (
 func (vault *Vault) connect(key keys.MasterKeys) {
 	u := vault.newUnlocked()
 	vault.unlocked = u
-	if vault.newBackend == nil {
+	u.withoutBackend = vault.backendRemoved != nil && vault.backendRemoved()
+	if vault.newBackend == nil && !u.withoutBackend {
 		return
 	}
-	backend := vault.newBackend(key)
+	var backend storage.Backend = storage.None{}
+	connected := "removed"
+	if !u.withoutBackend {
+		backend, connected = vault.newBackend(key), "connected as "
+	}
 	u.throttled, _ = backend.(storage.Throttled)
 	ctx, cancel := context.WithCancel(context.Background())
 	u.disconnect, u.period = cancel, ctx
@@ -35,7 +40,7 @@ func (vault *Vault) connect(key keys.MasterKeys) {
 	go func() {
 		defer func() { key = keys.MasterKeys{} }()
 		err := backend.Run(ctx, func(account, user string) {
-			vault.setConnection(ctx, "connected as "+account)
+			vault.setConnection(ctx, connected+account)
 			vault.setBackendAs(ctx, index.Login{User: user, Login: account})
 			vault.openDrive(ctx, backend, key)
 			key = keys.MasterKeys{}
@@ -118,7 +123,16 @@ func (vault *Vault) startAccounts(ctx context.Context, key keys.MasterKeys) (*ac
 }
 
 func (vault *Vault) rebuild(ctx context.Context, backend storage.Backend, key keys.MasterKeys, accountStores content.AccountStores, journalAccounts map[string]storage.NamedStore, stagedVersions []content.Version) (*drive.Drive, storage.Store, error) {
-	journalHome, journalOn, err := drive.JournalHome(vault.reporting(ctx, ""), backend, key, journalAccounts)
+	vault.mu.Lock()
+	without := vault.current().withoutBackend
+	vault.mu.Unlock()
+	home := drive.JournalHome
+	if without {
+		home = func(ctx context.Context, _ storage.Backend, _ keys.MasterKeys, journalAccounts map[string]storage.NamedStore) (storage.Store, []string, error) {
+			return drive.JournalOnAccounts(ctx, journalAccounts)
+		}
+	}
+	journalHome, journalOn, err := home(vault.reporting(ctx, ""), backend, key, journalAccounts)
 	vault.mu.Lock()
 	vault.current().journalOn = journalOn
 	vault.mu.Unlock()

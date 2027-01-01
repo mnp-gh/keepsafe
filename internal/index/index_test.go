@@ -510,13 +510,13 @@ func TestRemovedAccountsSurviveASnapshot(t *testing.T) {
 	remove := func(account string) error {
 		return built.Apply(journal.Record{Time: time.Now(), Changes: []journal.Change{{Kind: journal.RemoveAccount, Account: account}}})
 	}
-	if remove("b") != nil || remove("a") != nil || remove("a") == nil {
-		t.Fatal("removing b, a, then a again")
+	if remove("b") != nil || remove("a") != nil || remove("a") == nil || remove("") != nil {
+		t.Fatal("removing b, a, a again, then Telegram")
 	}
 	snapshot, _ := built.Snapshot()
 	restored := New()
 	restored.Restore(snapshot)
-	if got := restored.Removed(); !slices.Equal(got, []string{"a", "b"}) {
+	if got := restored.Removed(); !slices.Equal(got, []string{"", "a", "b"}) {
 		t.Errorf("removed %v", got)
 	}
 }

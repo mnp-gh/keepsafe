@@ -163,8 +163,16 @@ export const saveUnlockPasskey = (session: Session, record: PasskeyRecord & { ph
 /** Removes the passkey-sealed record: Passkey Unlock is off. */
 export const removeUnlockPasskey = (session: Session) => session.send("DELETE", "/unlock-passkey");
 
-/** Removes a Storage Account for good (#363). */
-export const removeAccount = (session: Session, account: string) => session.send("POST", `/accounts/${account}/remove`);
+/** What removing an account answers: unreached when Obsignet's data on it couldn't be deleted, though it is removed all the same (#545). */
+export interface Removal {
+  unreached?: boolean;
+}
+
+/** Removes a Storage Account for good (#363), deleting Obsignet's data on it (#545). */
+export const removeAccount = (session: Session, account: string) => session.call<Removal>("POST", `/accounts/${account}/remove`);
+
+/** Removes Telegram, the drive's own, for good (#545); name is its name as typed to confirm. */
+export const removeBackend = (session: Session, name: string) => session.call<Removal>("POST", "/backend/remove", { name });
 
 /** Starts adding a Google Drive account (#431): the Google sign-in page to send the browser to. */
 export async function addGoogle(session: Session, id: string, redirect: string): Promise<string> {
