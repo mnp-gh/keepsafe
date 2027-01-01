@@ -835,10 +835,12 @@ func TestWhichRepairPassComesNext(t *testing.T) {
 		err            error
 		soon, unlisted bool
 	}{
-		"failed":         {err: errors.New("unreachable"), soon: true},
-		"still moving":   {report: files.Report{Moved: 3, Old: 10}, soon: true, unlisted: true},
-		"moved the last": {report: files.Report{Moved: 3}},
-		"nothing moved":  {report: files.Report{Old: 10}},
+		"failed":          {err: errors.New("unreachable"), soon: true},
+		"still moving":    {report: files.Report{Moved: 3, Old: 10}, soon: true, unlisted: true},
+		"moved the last":  {report: files.Report{Moved: 3}},
+		"nothing moved":   {report: files.Report{Old: 10}},
+		"still archiving": {report: files.Report{Archived: 2, Archiving: 5}, soon: true, unlisted: true},
+		"archive full":    {report: files.Report{Archiving: 5}},
 	} {
 		if soon, unlisted := v.nextRepair(c.report, c.err); soon != c.soon || unlisted != c.unlisted {
 			t.Errorf("%s: soon %v, unlisted %v", name, soon, unlisted)

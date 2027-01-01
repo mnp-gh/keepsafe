@@ -51,6 +51,7 @@ type item struct {
 	OneCopy      bool            `json:"one_copy,omitempty"`
 	OneCopyWhere string          `json:"one_copy_where,omitempty"`
 	OneCopyOn    []string        `json:"one_copy_accounts,omitempty"`
+	Archive      bool            `json:"archive,omitempty"`
 	Trashed      time.Time       `json:"trashed,omitzero"`
 	Protected    bool            `json:"protected"`
 	Thumbnail    bool            `json:"thumbnail"`
@@ -156,7 +157,7 @@ func (vault *Vault) page(session opened, entries []files.Entry, body listBody) p
 }
 
 func (vault *Vault) listItem(f *files.Files, store cacheIDs, entry files.Entry) item {
-	listed := item{ID: entry.ID, Name: entry.Name, Folder: entry.Folder, State: "stored", Mirror: f.Marked(entry), Trashed: entry.Trashed, AddedBy: entry.Adder()}
+	listed := item{ID: entry.ID, Name: entry.Name, Folder: entry.Folder, State: "stored", Mirror: f.Marked(entry), Archive: f.Archived(entry.ID), Trashed: entry.Trashed, AddedBy: entry.Adder()}
 	if entry.Folder {
 		listed.Size, listed.VersionsSize = entry.Totals.Size, &entry.Totals.VersionsSize
 		listed.OneCopy = f.OneCopy(entry.ID)

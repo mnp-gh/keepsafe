@@ -8,18 +8,17 @@
     "internal/vault.Vault.SetSettings": 21
   },
   "fileLines": {
-    "internal/accounts/accounts.go": 526,
+    "internal/accounts/accounts.go": 521,
     "internal/compartment/compartment.go": 790,
-    "internal/index/index.go": 586
+    "internal/index/index.go": 572
   },
   "functionLines": {
     "cmd/obsignet-wasm.main": 88,
     "internal/compartment.Find": 153,
-    "internal/gateway.entryRoutes": 81,
     "internal/index.Index.applyEntries": 132
   },
   "interfaceMethods": {
-    "internal/gateway.Entries": 20,
+    "internal/gateway.Entries": 18,
     "internal/gateway.Locking": 16
   },
   "internalImports": {

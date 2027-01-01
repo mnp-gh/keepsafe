@@ -371,6 +371,9 @@ func TestArchiveTakesNoPieces(t *testing.T) {
 	if !open.Draining("b2-free") || open.States()[1].Draining || !open.States()[1].Archive {
 		t.Errorf("the archive account: %+v", open.States()[1])
 	}
+	if room, ok := open.ArchiveRoom(); !ok || room.ID != "b2-free" || room.Room <= 0 {
+		t.Errorf("the archive's room: %+v, %v", room, ok)
+	}
 	open.SetArchive(placement.Overflow, true)
 	if got := ids(); slices.Contains(got, placement.Overflow) || len(got) != 2 || !open.Draining(placement.Overflow) {
 		t.Errorf("Telegram as the archive: Rooms %v", got)
@@ -378,6 +381,9 @@ func TestArchiveTakesNoPieces(t *testing.T) {
 	open.SetArchive("", false)
 	if _, ok := open.Archive(); ok || len(ids()) != 3 {
 		t.Errorf("none chosen: Rooms %v", ids())
+	}
+	if _, ok := open.ArchiveRoom(); ok {
+		t.Error("room on an archive account when none is chosen")
 	}
 }
 

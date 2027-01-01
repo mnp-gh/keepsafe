@@ -73,6 +73,9 @@ type Placement interface {
 	// Any says whether any account is listed and not removed: with none,
 	// files are kept as before accounts (#431).
 	Any() bool
+	// ArchiveRoom is the archive account as it can take archived copies
+	// now, and whether it can (#547).
+	ArchiveRoom() (placement.Account, bool)
 	// Used is what Obsignet keeps on each account, as last counted and
 	// put since: One copy files spread evenly go to the least (#482).
 	Used() map[string]int64

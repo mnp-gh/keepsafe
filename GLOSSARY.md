@@ -68,6 +68,10 @@ _Avoid_: Telegram user, bot
 The one Storage Account of a drive, or none, that the Owner chooses in More to hold only archived copies, such as the Mirror when it is the Mirror's target. Ordinary placement puts nothing new on it, and moves off what it held (#546).
 _Avoid_: Backup account, cold account
 
+**Archive folder**:
+A drive folder the Owner has marked Archive in its sheet, once there is an Archive account: its files, and those of its subfolders unless they choose otherwise, are kept as one copy on the Archive account. Archive wins over One copy in the same folder. Archived files are shown apart, never as less protected (#547).
+_Avoid_: Cold folder, archived folder
+
 **Index**:
 The Gateway's local, disposable record of what is stored where. It can always be rebuilt from the Storage Backend alone.
 _Avoid_: Database, catalog, metadata store

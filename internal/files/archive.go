@@ -1,0 +1,92 @@
+package files
+
+import (
+	"context"
+	"fmt"
+
+	"obsignet/internal/content"
+	"obsignet/internal/index"
+	"obsignet/internal/journal"
+	"obsignet/internal/placement"
+	"obsignet/internal/staging"
+)
+
+// Archived says whether Entry id's files go to the archive account
+// (#547): the drive has one, and it, or the nearest folder above it that
+// chose, is archived.
+func (files *Files) Archived(id journal.EntryID) bool {
+	_, chosen := files.Archive()
+	return chosen && files.drive.Index.Archived(id)
+}
+
+// SetArchived makes the files in folder id and below archived, or not
+// (#547): it follows its folder when that already gives what is asked,
+// and says so itself otherwise. Turning it off with leave keeps the files
+// archived now where they are, each by its own choice, so only new files
+// stop going to the archive account; without leave the repair pass moves
+// them back onto the other accounts.
+func (files *Files) SetArchived(ctx context.Context, id journal.EntryID, on, leave bool) error {
+	return files.stored(id, func() error {
+		entry, _ := files.drive.Index.Entry(id)
+		if !entry.Folder {
+			return fmt.Errorf("%w: only a folder is archived", index.ErrDoesNotFit)
+		}
+		own := ""
+		switch inherited := files.drive.Index.Archived(entry.Parent); {
+		case on && !inherited:
+			own = journal.ArchiveOn
+		case !on && inherited:
+			own = journal.ArchiveOff
+		}
+		if own == entry.Archiving {
+			return nil
+		}
+		var changes []journal.Change
+		if !on && leave {
+			for _, file := range files.drive.Index.ArchivedBy(id) {
+				changes = append(changes, journal.Change{Kind: journal.Archiving, Entry: file, Archiving: journal.ArchiveOn})
+			}
+		}
+		return files.drive.Record(ctx, append(changes, journal.Change{Kind: journal.Archiving, Entry: id, Archiving: own})...)
+	})
+}
+
+func (files *Files) archivedFor(version staging.Version) bool {
+	if version.New {
+		return files.Archived(version.Parent)
+	}
+	return files.Archived(version.Entry)
+}
+
+func (files *Files) onArchive(sizes []int64) (placement.Plan, error) {
+	room, ok := files.Placement.ArchiveRoom()
+	if !ok {
+		return placement.Plan{}, placement.ErrNoRoom
+	}
+	return placement.OneCopyOn(sizes, []placement.Account{room}, nil, false, nil)
+}
+
+func (files *Files) archived(chunk content.Chunk) bool {
+	archive, chosen := files.Archive()
+	return chosen && chunk.Placed() && len(chunk.Places) == 1 && chunk.Places[0].Account == archive
+}
+
+func (files *Files) archiveLayout(chunk content.Chunk) (scheme content.Scheme, targets []string, from []int, ok bool) {
+	room, can := files.Placement.ArchiveRoom()
+	if !can || room.Room < chunk.Size || !chunk.Placed() && !old(chunk) {
+		return
+	}
+	return placement.OneCopy, []string{room.ID}, []int{-1}, true
+}
+
+func (files *Files) placeAnew(chunk content.Chunk, target content.Scheme, archive bool, seen seen) (scheme content.Scheme, targets []string, from []int, ok bool) {
+	if archive && files.archived(chunk) {
+		return
+	}
+	if archive {
+		if scheme, targets, from, ok = files.archiveLayout(chunk); ok {
+			return
+		}
+	}
+	return files.layout(chunk, target, seen)
+}

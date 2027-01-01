@@ -50,7 +50,7 @@ func (vault *Vault) nextRepair(report files.Report, err error) (soon, unlisted b
 	switch {
 	case err != nil:
 		return true, false
-	case report.Moved > 0 && report.Old > 0:
+	case report.Moved > 0 && report.Old > 0, report.Archived > 0 && report.Archiving > 0:
 		return true, true
 	}
 	return false, false

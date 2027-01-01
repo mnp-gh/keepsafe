@@ -1,0 +1,63 @@
+package index
+
+import (
+	"errors"
+	"slices"
+
+	"obsignet/internal/journal"
+)
+
+func (index *Index) applyArchiving(change journal.Change) error {
+	entry := index.entries[change.Entry]
+	switch {
+	case entry == nil:
+		return errors.New("no such Entry")
+	case change.Archiving != "" && change.Archiving != journal.ArchiveOn && change.Archiving != journal.ArchiveOff:
+		return errors.New("unknown choice for archiving")
+	}
+	entry.Archiving = change.Archiving
+	return nil
+}
+
+// Archived says whether Entry id is archived (#547): the nearest from it
+// upward that chose says journal.ArchiveOn.
+func (index *Index) Archived(id journal.EntryID) bool {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	chooser := index.archiveChooser(index.entries[id])
+	return chooser != nil && chooser.Archiving == journal.ArchiveOn
+}
+
+// ArchivedBy are the files folder id's own choice archives, or the choice
+// of a folder above it, rather than their own or a folder's between
+// (#547): those that stop being archived when it turns Archive off.
+func (index *Index) ArchivedBy(id journal.EntryID) []journal.EntryID {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	var ids []journal.EntryID
+	for _, entry := range index.entries {
+		if entry.Folder || !index.within(entry, id) {
+			continue
+		}
+		chooser := index.archiveChooser(entry)
+		if chooser != nil && chooser.Archiving == journal.ArchiveOn && (chooser.ID == id || !index.within(chooser, id)) {
+			ids = append(ids, entry.ID)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+func (index *Index) archiveChooser(entry *Entry) *Entry {
+	if entry == nil || entry.Archiving != "" {
+		return entry
+	}
+	var chooser *Entry
+	index.ancestors(entry, func(ancestor *Entry) bool {
+		if ancestor.Archiving != "" {
+			chooser = ancestor
+		}
+		return chooser == nil
+	})
+	return chooser
+}

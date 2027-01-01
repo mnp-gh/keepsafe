@@ -23,6 +23,14 @@ type fakePlacement struct {
 	draining     map[string]bool
 	overflowFull bool
 	order        []string
+	archive      *placement.Account
+}
+
+func (p *fakePlacement) ArchiveRoom() (placement.Account, bool) {
+	if p.archive == nil {
+		return placement.Account{}, false
+	}
+	return *p.archive, p.archive.Room > 0
 }
 
 func (p *fakePlacement) Draining(account string) bool { return p.draining[account] }
