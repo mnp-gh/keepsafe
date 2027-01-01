@@ -31,8 +31,8 @@ func roundTrip(t *testing.T, suite uint8) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := int64(len(header) + len(sealed)); got != Size(suite, int64(len(plaintext))) {
-		t.Errorf("protected file is %d bytes, Size says %d", got, Size(suite, int64(len(plaintext))))
+	if got, want := int64(len(header)+len(sealed)), prefixSize+seal.SealedSizeIn(suite, int64(len(plaintext))); got != want {
+		t.Errorf("protected file is %d bytes, want %d", got, want)
 	}
 
 	again, _ := Key("correct horse battery", header)

@@ -18,7 +18,6 @@ import (
 	"github.com/gotd/td/telegram/query/messages"
 	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
-	"github.com/gotd/td/tgerr"
 
 	"obsignet/internal/storage"
 )
@@ -163,15 +162,6 @@ func (backend *Backend) Drop(ctx context.Context, id string) error {
 		return fmt.Errorf("%w: telegram: the Storage Account no longer owns channel %s", storage.ErrRefused, id)
 	}
 	_, err = backend.client.API().ChannelsDeleteChannel(ctx, found.AsInput())
-	return err
-}
-
-// refused marks Telegram's own answers, such as PASSWORD_HASH_INVALID or
-// USER_PRIVACY_RESTRICTED, as refusals; a failed connection stays as it is.
-func refused(err error) error {
-	if _, ok := tgerr.As(err); ok {
-		return fmt.Errorf("%w: telegram: %v", storage.ErrRefused, err)
-	}
 	return err
 }
 

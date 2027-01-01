@@ -88,7 +88,7 @@ func (v *testVault) waitStored(t *testing.T, entry journal.EntryID, count int) [
 
 func (v *testVault) read(t *testing.T, version content.Version) string {
 	t.Helper()
-	plaintext, err := content.Read(t.Context(), v.drive.Content, v.master, version, 0, version.Size)
+	plaintext, err := content.ReadFrom(content.FromStore(t.Context(), v.drive.Content), v.master, version, 0, version.Size)
 	if err != nil {
 		t.Fatal(err)
 	}

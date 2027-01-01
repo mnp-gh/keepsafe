@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"obsignet/internal/content/contenttest"
 	"obsignet/internal/storage"
 	"os"
 	"path/filepath"
@@ -47,7 +48,7 @@ func (f *testFiles) reopen(t *testing.T) {
 	for _, version := range staged.Versions() {
 		versions = append(versions, version.Version)
 	}
-	opened, err := drive.Open(t.Context(), f.backend, f.key, versions)
+	opened, err := openDrive(t.Context(), f.backend, f.key, versions)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +67,7 @@ func (f *testFiles) reopenWith(t *testing.T, accounts map[string]storage.Store) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	opened, err := drive.OpenWithAccounts(t.Context(), f.backend, content.Fixed(accounts), journalStore, f.key, nil)
+	opened, err := drive.OpenWithAccounts(t.Context(), f.backend, storagetest.Fixed(accounts), journalStore, f.key, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +124,7 @@ func (f *testFiles) read(t *testing.T, id journal.EntryID) string {
 	t.Helper()
 	entry, _ := f.drive.Index.Entry(id)
 	version := entry.Versions[len(entry.Versions)-1].Version
-	plaintext, err := content.Read(t.Context(), f.drive.Content, f.key, version, 0, version.Size)
+	plaintext, err := content.ReadFrom(content.FromStore(t.Context(), f.drive.Content), f.key, version, 0, version.Size)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,7 +402,7 @@ func TestADuplicateFoundAfterARestartDeletesWhatItUploaded(t *testing.T) {
 	f.staging.Uploaded(version.ID, 0, content.Chunk{Ref: partial})
 
 	// Meanwhile the same content was Stored under another file.
-	other, err := content.Store(t.Context(), f.drive.Content, f.key, strings.NewReader("same bytes"), 10)
+	other, err := contenttest.Store(t.Context(), f.drive.Content, f.key, strings.NewReader("same bytes"), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -472,7 +473,7 @@ func (s gaugedStore) Put(ctx context.Context, name string, data io.Reader, size 
 func TestRunStoresUpToStoreAtOnceTogether(t *testing.T) {
 	f := newFiles(t)
 	g := &gauge{Backend: f.backend, journal: f.key.JournalStoreName()}
-	opened, err := drive.Open(t.Context(), g, f.key, nil)
+	opened, err := openDrive(t.Context(), g, f.key, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,4 +494,12 @@ func TestRunStoresUpToStoreAtOnceTogether(t *testing.T) {
 	if most := g.most.Load(); most < 2 || most > storeAtOnce {
 		t.Errorf("at most %d Stored at once, want 2 to %d", most, storeAtOnce)
 	}
+}
+
+func openDrive(ctx context.Context, backend storage.Backend, key keys.MasterKeys, staged []content.Version) (*drive.Drive, error) {
+	journalStore, err := backend.Store(ctx, key.JournalStoreName())
+	if err != nil {
+		return nil, err
+	}
+	return drive.OpenWithAccounts(ctx, backend, nil, journalStore, key, staged)
 }

@@ -2,6 +2,7 @@ package vault
 
 import (
 	"errors"
+	"obsignet/internal/keys/keystest"
 	"strings"
 	"testing"
 
@@ -144,7 +145,7 @@ func TestKeyCOpensAndClosesSecureCompartments(t *testing.T) {
 func TestKeyCNeedsTwoRoots(t *testing.T) {
 	v := newVault(t)
 	v.master = keys.MasterKeys{A: v.master.A, Roots: 1}
-	v1, _ := keys.SealKeyCheck(v.master.A)
+	v1, _ := keystest.SealKeyCheckV1(v.master.A)
 	v.keyChecks = keys.KeyChecks{V1: v1}
 	if err := v.unlock(v.master.A.RecoveryPhrase(), "a"); err != nil {
 		t.Fatal(err)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"obsignet/internal/keys/keystest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -88,7 +89,7 @@ func TestUnlockPasskeyIsCheckedKeptAndRemoved(t *testing.T) {
 	// A drive not yet migrated takes v4 records too, holding phrase A alone,
 	// and a passkey manager without PRF gives the user ID alone.
 	old := keys.NewMasterKey()
-	v1, _ := keys.SealKeyCheck(old)
+	v1, _ := keystest.SealKeyCheckV1(old)
 	v.keyChecks = keys.KeyChecks{V1: v1}
 	record["secret"], record["salt"] = "user-id", nil
 	if err := set(b, old.RecoveryPhrase()); err != nil {

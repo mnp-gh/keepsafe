@@ -45,7 +45,7 @@ func withAccounts(f *testFiles) (*fakePlacement, map[string]storage.Store) {
 		stores[id] = &storagetest.Store{}
 		p.rooms = append(p.rooms, placement.Account{ID: id, Room: 5 << 30})
 	}
-	f.drive.Content.Accounts = content.Fixed(stores)
+	f.drive.Content.Accounts = storagetest.Fixed(stores)
 	f.Placement = p
 	return p, stores
 }

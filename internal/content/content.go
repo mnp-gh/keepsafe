@@ -157,41 +157,6 @@ func (version Version) sealedID() string {
 	return version.ID
 }
 
-// Store seals size bytes of plaintext under a fresh Data Key and uploads
-// them as Chunks, one at a time, streaming. If it fails, the Chunks already
-// uploaded are left for Cleanup.
-func Store(ctx context.Context, store storage.Store, masterKey keys.MasterKeys, plaintext io.Reader, size int64) (Version, error) {
-	version := Version{ID: rand.Text(), Size: size}
-	dataKey := keys.NewDataKeys(masterKey)
-	defer dataKey.Clear()
-	wrapped, err := keys.WrapDataKeys(masterKey, []byte(version.ID), dataKey)
-	if err != nil {
-		return Version{}, err
-	}
-	version.WrappedKey = wrapped
-	hashed := newHash(masterKey)
-	plaintext = io.TeeReader(plaintext, hashed)
-
-	perChunk := perChunk(masterKey)
-	for number := 0; int64(number)*perChunk < size; number++ {
-		chunkSize := min(perChunk, size-int64(number)*perChunk)
-		chunk := Chunk{ID: rand.Text(), Size: seal.SealedSizeIn(masterKey.Suite(), chunkSize)}
-
-		sealed, sealing := io.Pipe()
-		go func() {
-			sealing.CloseWithError(sealChunk(sealing, dataKey, chunkContext(version.ID, number), io.LimitReader(plaintext, chunkSize), chunkSize))
-		}()
-		err = PutChunk(ctx, store, &chunk, sealed)
-		sealed.CloseWithError(err) // stops the sealing goroutine if Send gave up early
-		if err != nil {
-			return Version{}, fmt.Errorf("content: storing Chunk %d: %w", number, err)
-		}
-		version.Chunks = append(version.Chunks, chunk)
-	}
-	version.Hash = hashed.Sum(nil)
-	return version, nil
-}
-
 // Reseal copies the Version's Chunks and thumbnail into store under fresh
 // Data Keys, sealed as masterKey seals now, and returns the Version with
 // their new wrapped keys and Chunks; the old Chunks are left for Cleanup.
@@ -449,16 +414,6 @@ func sealChunk(destination io.Writer, dataKey seal.Keys, context []byte, plainte
 // swapped between Versions or reordered.
 func chunkContext(versionID string, number int) []byte {
 	return seal.Context("chunk", []byte(versionID), binary.BigEndian.AppendUint32(nil, uint32(number)))
-}
-
-// Read returns length bytes of the Version's plaintext from offset. It
-// downloads and decrypts only the segments that cover the range, and returns
-// either all of it or an error, never partial data.
-//
-// shortcut: the whole range is held in memory; stream it once M4 serves
-// large HTTP ranges.
-func Read(ctx context.Context, store Stores, masterKey keys.MasterKeys, version Version, offset, length int64) ([]byte, error) {
-	return ReadFrom(FromStore(ctx, store), masterKey, version, offset, length)
 }
 
 // FromStore reads each Chunk's sealed bytes from the Content Store.

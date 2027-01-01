@@ -17,7 +17,7 @@ func TestMasterKeyCPhrases(t *testing.T) {
 		t.Fatalf("round trip: %v", err)
 	}
 	// Each half is an ordinary phrase with its own checksum.
-	if half, err := ParseRecoveryPhrase([]byte(lines[1])); err != nil || [32]byte(key[32:]) != half {
+	if half, err := parseRecoveryPhrase([]byte(lines[1])); err != nil || [32]byte(key[32:]) != half {
 		t.Fatalf("C2 is not a standard phrase: %v", err)
 	}
 
@@ -29,7 +29,7 @@ func TestMasterKeyCPhrases(t *testing.T) {
 		for i := from; i < from+23; i++ {
 			w := append([]string(nil), words...)
 			w[i], w[i+1] = w[i+1], w[i]
-			if _, err := ParseRecoveryPhrase([]byte(strings.Join(w[from:from+24], " "))); err != nil {
+			if _, err := parseRecoveryPhrase([]byte(strings.Join(w[from:from+24], " "))); err != nil {
 				return strings.Join(w, " ")
 			}
 		}

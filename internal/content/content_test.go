@@ -10,6 +10,7 @@ import (
 
 	"obsignet/internal/keys"
 	"obsignet/internal/seal"
+	"obsignet/internal/storage"
 	"obsignet/internal/storage/storagetest"
 )
 
@@ -32,7 +33,7 @@ func pattern(size int) []byte {
 
 func store(t *testing.T, contentStore *storagetest.Store, key keys.MasterKeys, plaintext []byte) Version {
 	t.Helper()
-	version, err := Store(ctx, contentStore, key, bytes.NewReader(plaintext), int64(len(plaintext)))
+	version, err := storeVersion(ctx, contentStore, key, bytes.NewReader(plaintext), int64(len(plaintext)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,11 +68,11 @@ func TestSecureVersionRoundTrips(t *testing.T) {
 	if sealed[1] != seal.SuiteKeccak || int64(len(sealed)) != seal.SealedSizeIn(seal.SuiteKeccak, secureChunkPlaintext) {
 		t.Fatalf("Chunk in suite %d, %d bytes", sealed[1], len(sealed))
 	}
-	got, err := Read(ctx, Stores{Store: contentStore}, key, version, secureChunkPlaintext-10, 20)
+	got, err := ReadFrom(FromStore(ctx, Stores{Store: contentStore}), key, version, secureChunkPlaintext-10, 20)
 	if err != nil || !bytes.Equal(got, want[secureChunkPlaintext-10:secureChunkPlaintext+10]) {
 		t.Fatalf("range across Chunks: %v", err)
 	}
-	if _, err := Read(ctx, Stores{Store: contentStore}, drive, version, 0, 10); err == nil {
+	if _, err := ReadFrom(FromStore(ctx, Stores{Store: contentStore}), drive, version, 0, 10); err == nil {
 		t.Error("read without C")
 	}
 
@@ -105,13 +106,13 @@ func TestMultiChunkVersionRoundTrips(t *testing.T) {
 	if len(version.Chunks) != 3 {
 		t.Fatalf("%d Chunks, want 3", len(version.Chunks))
 	}
-	got, err := Read(ctx, Stores{Store: contentStore}, key, version, 0, version.Size)
+	got, err := ReadFrom(FromStore(ctx, Stores{Store: contentStore}), key, version, 0, version.Size)
 	if err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("round trip: %v", err)
 	}
 
 	// A range that straddles a Chunk boundary.
-	got, err = Read(ctx, Stores{Store: contentStore}, key, version, chunkPlaintext-10, 20)
+	got, err = ReadFrom(FromStore(ctx, Stores{Store: contentStore}), key, version, chunkPlaintext-10, 20)
 	if err != nil || !bytes.Equal(got, want[chunkPlaintext-10:chunkPlaintext+10]) {
 		t.Fatalf("range across Chunks: %v", err)
 	}
@@ -124,7 +125,7 @@ func TestRangeReadDownloadsOnlyItsSegment(t *testing.T) {
 	version := store(t, contentStore, key, want)
 
 	offset := chunkPlaintext + seal.SegmentSize + 100 // the middle segment of the second Chunk
-	got, err := Read(ctx, Stores{Store: contentStore}, key, version, offset, 10)
+	got, err := ReadFrom(FromStore(ctx, Stores{Store: contentStore}), key, version, offset, 10)
 	if err != nil || !bytes.Equal(got, want[offset:offset+10]) {
 		t.Fatalf("range read: %v", err)
 	}
@@ -139,7 +140,7 @@ func TestMissingChunkGivesNoData(t *testing.T) {
 	version := store(t, contentStore, key, pattern(int(2*chunkPlaintext)))
 	contentStore.Delete(ctx, version.Chunks[1].Ref)
 
-	got, err := Read(ctx, Stores{Store: contentStore}, key, version, 0, version.Size)
+	got, err := ReadFrom(FromStore(ctx, Stores{Store: contentStore}), key, version, 0, version.Size)
 	if !errors.Is(err, ErrContentMissing) || got != nil {
 		t.Errorf("got %d bytes, err %v; want no data and ErrContentMissing", len(got), err)
 	}
@@ -151,14 +152,14 @@ func TestSwappedChunksFailToOpen(t *testing.T) {
 	version := store(t, contentStore, key, pattern(int(2*chunkPlaintext)))
 	version.Chunks[0], version.Chunks[1] = version.Chunks[1], version.Chunks[0]
 
-	if _, err := Read(ctx, Stores{Store: contentStore}, key, version, 0, 10); !errors.Is(err, seal.ErrAuth) {
+	if _, err := ReadFrom(FromStore(ctx, Stores{Store: contentStore}), key, version, 0, 10); !errors.Is(err, seal.ErrAuth) {
 		t.Errorf("swapped Chunks: %v, want seal.ErrAuth", err)
 	}
 }
 
 func TestShortInputFailsTheStore(t *testing.T) {
 	contentStore, key := &storagetest.Store{}, keys.NewMasterKeys()
-	if _, err := Store(ctx, contentStore, key, bytes.NewReader(pattern(10)), 20); err == nil {
+	if _, err := storeVersion(ctx, contentStore, key, bytes.NewReader(pattern(10)), 20); err == nil {
 		t.Error("stored 10 bytes as a 20-byte Version")
 	}
 }
@@ -173,7 +174,7 @@ func TestRestoredVersionReadsTheSameChunks(t *testing.T) {
 	if restored.ID == original.ID || restored.SealedAs != original.ID || restored.Chunks[0].ID != original.Chunks[0].ID {
 		t.Fatalf("restored = %+v", restored)
 	}
-	got, err := Read(ctx, Stores{Store: contentStore}, key, restored, 0, restored.Size)
+	got, err := ReadFrom(FromStore(ctx, Stores{Store: contentStore}), key, restored, 0, restored.Size)
 	if err != nil || !bytes.Equal(got, data) {
 		t.Errorf("Read = %v, %v", len(got), err)
 	}
@@ -216,7 +217,7 @@ func TestWriterSealsWhatReadOpensOnceUploaded(t *testing.T) {
 		version.Chunks[number].Ref, _ = contentStore.Put(ctx, chunk.ID, sealed[number], chunk.Size)
 	}
 
-	got, err := Read(ctx, Stores{Store: contentStore}, key, version, chunkPlaintext-10, 20)
+	got, err := ReadFrom(FromStore(ctx, Stores{Store: contentStore}), key, version, chunkPlaintext-10, 20)
 	if err != nil || !bytes.Equal(got, want[chunkPlaintext-10:chunkPlaintext+10]) {
 		t.Errorf("range across Chunks: %v", err)
 	}
@@ -267,7 +268,7 @@ func TestFormat1VersionReadsAfterMigration(t *testing.T) {
 	contentStore, roots := &storagetest.Store{}, keys.NewMasterKeys()
 	want := pattern(int(chunkPlaintext) + 10)
 	old := store(t, contentStore, keys.MasterKeys{A: roots.A, Roots: 1}, want)
-	if got, err := Read(ctx, Stores{Store: contentStore}, roots, old, 0, old.Size); err != nil || !bytes.Equal(got, want) {
+	if got, err := ReadFrom(FromStore(ctx, Stores{Store: contentStore}), roots, old, 0, old.Size); err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("old Version: %v", err)
 	}
 	if contentStore.Data(old.Chunks[0].Ref)[0] != seal.FormatV1 {
@@ -305,13 +306,13 @@ func TestResealMovesAVersionToFormat2(t *testing.T) {
 			t.Errorf("Chunk %d not sealed again in format 2", i)
 		}
 	}
-	if got, err := Read(ctx, Stores{Store: contentStore}, roots, resealed, 0, resealed.Size); err != nil || !bytes.Equal(got, want) {
+	if got, err := ReadFrom(FromStore(ctx, Stores{Store: contentStore}), roots, resealed, 0, resealed.Size); err != nil || !bytes.Equal(got, want) {
 		t.Errorf("content after re-seal: %v", err)
 	}
 	if got, err := ReadThumbnail(roots, resealed, func(chunk Chunk) ([]byte, error) { return contentStore.Get(ctx, chunk.Ref, 0, chunk.Size) }); err != nil || string(got) != "jpeg" {
 		t.Errorf("thumbnail after re-seal = %q, %v", got, err)
 	}
-	if got, err := Read(ctx, Stores{Store: contentStore}, roots, version, 0, version.Size); err != nil || !bytes.Equal(got, want) {
+	if got, err := ReadFrom(FromStore(ctx, Stores{Store: contentStore}), roots, version, 0, version.Size); err != nil || !bytes.Equal(got, want) {
 		t.Errorf("the old Chunks are gone: %v", err)
 	}
 
@@ -329,3 +330,33 @@ func mustUnwrap(t *testing.T, key keys.MasterKeys, version Version) seal.Keys {
 	}
 	return dataKey
 }
+
+func storeVersion(ctx context.Context, store storage.Store, masterKey keys.MasterKeys, plaintext io.Reader, size int64) (Version, error) {
+	var chunks []*bytes.Buffer
+	writer, err := NewWriter(masterKey, size, func(int) (io.WriteCloser, error) {
+		chunk := &bytes.Buffer{}
+		chunks = append(chunks, chunk)
+		return nopWriteCloser{chunk}, nil
+	})
+	if err != nil {
+		return Version{}, err
+	}
+	if _, err := io.Copy(writer, plaintext); err != nil {
+		writer.Close()
+		return Version{}, err
+	}
+	if err := writer.Close(); err != nil {
+		return Version{}, err
+	}
+	version := writer.Version()
+	for i := range version.Chunks {
+		if err := PutChunk(ctx, store, &version.Chunks[i], chunks[i]); err != nil {
+			return Version{}, err
+		}
+	}
+	return version, nil
+}
+
+type nopWriteCloser struct{ io.Writer }
+
+func (nopWriteCloser) Close() error { return nil }

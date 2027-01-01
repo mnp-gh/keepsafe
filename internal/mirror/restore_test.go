@@ -2,6 +2,8 @@ package mirror
 
 import (
 	"context"
+	"obsignet/internal/content/contenttest"
+	"obsignet/internal/storage"
 	"strings"
 	"testing"
 
@@ -18,12 +20,12 @@ func TestRestoreIntoANewStorageAccount(t *testing.T) {
 	contentName, journalName := key.ContentStoreName(), key.JournalStoreName()
 	lost, mirror, fresh := &storagetest.Backend{}, &storagetest.Backend{}, &storagetest.Backend{}
 
-	old, err := drive.Open(ctx, lost, key, nil)
+	old, err := openDrive(ctx, lost, key, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	store := func(text string) *content.Version {
-		version, err := content.Store(ctx, old.Content, key, strings.NewReader(text), int64(len(text)))
+		version, err := contenttest.Store(ctx, old.Content, key, strings.NewReader(text), int64(len(text)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -55,7 +57,7 @@ func TestRestoreIntoANewStorageAccount(t *testing.T) {
 	if err != nil || damaged != 1 {
 		t.Fatalf("damaged %d, %v; want 1", damaged, err)
 	}
-	restored, err := drive.Open(ctx, fresh, key, nil)
+	restored, err := openDrive(ctx, fresh, key, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,14 +66,14 @@ func TestRestoreIntoANewStorageAccount(t *testing.T) {
 	}
 	entry, _ := restored.Index.Entry("a")
 	version := entry.Versions[0].Version
-	if text, err := content.Read(ctx, restored.Content, key, version, 0, version.Size); err != nil || string(text) != "in a Mirrored Folder" {
+	if text, err := content.ReadFrom(content.FromStore(ctx, restored.Content), key, version, 0, version.Size); err != nil || string(text) != "in a Mirrored Folder" {
 		t.Errorf("restored file reads %q, %v", text, err)
 	}
 
 	if err := restored.Record(ctx, journal.Change{Kind: journal.Rename, Entry: "a", Name: "c.jpg"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := drive.Open(ctx, fresh, key, nil); err != nil {
+	if _, err := openDrive(ctx, fresh, key, nil); err != nil {
 		t.Errorf("the new Journal doesn't continue the chain: %v", err)
 	}
 	if newest, _ := fresh.Named(journalName).List(ctx); journal.Newest(newest) <= journal.Newest(listed) {
@@ -80,4 +82,12 @@ func TestRestoreIntoANewStorageAccount(t *testing.T) {
 	if _, err := restore(); err == nil {
 		t.Error("restored over an existing Journal")
 	}
+}
+
+func openDrive(ctx context.Context, backend storage.Backend, key keys.MasterKeys, staged []content.Version) (*drive.Drive, error) {
+	journalStore, err := backend.Store(ctx, key.JournalStoreName())
+	if err != nil {
+		return nil, err
+	}
+	return drive.OpenWithAccounts(ctx, backend, nil, journalStore, key, staged)
 }

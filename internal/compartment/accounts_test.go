@@ -46,7 +46,7 @@ func (accounts *accountsForTest) JournalStores(name string) map[string]storage.S
 func (accounts *accountsForTest) Stores(name string) content.AccountStores {
 	stores := accounts.JournalStores(name)
 	stores["p1"] = accounts.store("p1", name)
-	return content.Fixed(stores)
+	return storagetest.Fixed(stores)
 }
 
 func (accounts *accountsForTest) JournalNames(context.Context) ([]string, error) {
@@ -73,7 +73,7 @@ func TestCreateOnAccounts(t *testing.T) {
 	ctx := context.Background()
 	key := keys.NewMasterKeys()
 	backend := &storagetest.Backend{Password: "2fa"}
-	if _, err := drive.Open(ctx, backend, key, nil); err != nil {
+	if _, err := openDrive(ctx, backend, key, nil); err != nil {
 		t.Fatal(err)
 	}
 	here, accounts := withAccounts(t)
@@ -127,7 +127,7 @@ func TestTelegramCompartmentMoves(t *testing.T) {
 	ctx := context.Background()
 	key := keys.NewMasterKeys()
 	backend := &storagetest.Backend{Password: "2fa"}
-	if _, err := drive.Open(ctx, backend, key, nil); err != nil {
+	if _, err := openDrive(ctx, backend, key, nil); err != nil {
 		t.Fatal(err)
 	}
 	before := local(t)
@@ -204,7 +204,7 @@ func TestMoveCutShortIsTakenUp(t *testing.T) {
 	ctx := context.Background()
 	key := keys.NewMasterKeys()
 	backend := &storagetest.Backend{}
-	if _, err := drive.Open(ctx, backend, key, nil); err != nil {
+	if _, err := openDrive(ctx, backend, key, nil); err != nil {
 		t.Fatal(err)
 	}
 	before := local(t)
@@ -240,7 +240,7 @@ func TestJournalMovesToItsChosenAccounts(t *testing.T) {
 	ctx := context.Background()
 	key := keys.NewMasterKeys()
 	backend := &storagetest.Backend{Password: "2fa"}
-	if _, err := drive.Open(ctx, backend, key, nil); err != nil {
+	if _, err := openDrive(ctx, backend, key, nil); err != nil {
 		t.Fatal(err)
 	}
 	here, accounts := withAccounts(t)
@@ -313,7 +313,7 @@ func TestAFailedJournalMoveLeavesItWhereItWas(t *testing.T) {
 	ctx := context.Background()
 	key := keys.NewMasterKeys()
 	backend := &storagetest.Backend{Password: "2fa"}
-	if _, err := drive.Open(ctx, backend, key, nil); err != nil {
+	if _, err := openDrive(ctx, backend, key, nil); err != nil {
 		t.Fatal(err)
 	}
 	here, accounts := withAccounts(t)
@@ -335,4 +335,12 @@ func TestAFailedJournalMoveLeavesItWhereItWas(t *testing.T) {
 	if err != nil || len(found) != 1 || len(found[0].Guests()) != 1 {
 		t.Fatalf("Find = %+v, %v", found, err)
 	}
+}
+
+func openDrive(ctx context.Context, backend storage.Backend, key keys.MasterKeys, staged []content.Version) (*drive.Drive, error) {
+	journalStore, err := backend.Store(ctx, key.JournalStoreName())
+	if err != nil {
+		return nil, err
+	}
+	return drive.OpenWithAccounts(ctx, backend, nil, journalStore, key, staged)
 }

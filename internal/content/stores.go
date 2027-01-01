@@ -95,12 +95,6 @@ type AccountStores interface {
 	All() map[string]storage.Store
 }
 
-// Fixed are AccountStores that don't change.
-type Fixed map[string]storage.Store
-
-func (fixed Fixed) Store(id string) storage.Store { return fixed[id] }
-func (fixed Fixed) All() map[string]storage.Store { return fixed }
-
 func (stores Stores) account(id string) (storage.Store, error) {
 	if id == "" {
 		return stores.Store, nil

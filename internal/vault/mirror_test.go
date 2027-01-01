@@ -1,12 +1,12 @@
 package vault
 
 import (
+	"obsignet/internal/content/contenttest"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"obsignet/internal/content"
 	"obsignet/internal/journal"
 	"obsignet/internal/keys"
 	"obsignet/internal/storage"
@@ -49,7 +49,7 @@ func TestMirrorFollowsMirroredFolders(t *testing.T) {
 	journalStore := fake.Named(v.master.JournalStoreName())
 
 	text := "in a Mirrored Folder"
-	version, err := content.Store(t.Context(), v.drive.Content, v.master, strings.NewReader(text), int64(len(text)))
+	version, err := contenttest.Store(t.Context(), v.drive.Content, v.master, strings.NewReader(text), int64(len(text)))
 	if err != nil {
 		t.Fatal(err)
 	}

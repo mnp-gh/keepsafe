@@ -15,8 +15,8 @@ func TestRePlaceRebuildsALostPiece(t *testing.T) {
 	sealed := make([]byte, 100_003)
 	rand.Read(sealed)
 	chunk, stores := codedChunk(t, sealed)
-	stores.Accounts.(Fixed)["c"].Delete(t.Context(), chunk.Places[2].Ref)
-	stores.Accounts.(Fixed)["g"] = &storagetest.Store{}
+	stores.Accounts.(storagetest.Fixed)["c"].Delete(t.Context(), chunk.Places[2].Ref)
+	stores.Accounts.(storagetest.Fixed)["g"] = &storagetest.Store{}
 
 	read, bad, err := stores.ReadWhole(t.Context(), chunk)
 	if err != nil || !bytes.Equal(read, sealed) || len(bad) != 1 || bad[2] == nil {
@@ -43,13 +43,13 @@ func TestRePlaceRecodesCopies(t *testing.T) {
 	sealed := make([]byte, 5000)
 	rand.Read(sealed)
 	a, b := &storagetest.Store{}, &storagetest.Store{}
-	stores := Stores{Store: &storagetest.Store{}, Accounts: Fixed{"a": a, "b": b}}
+	stores := Stores{Store: &storagetest.Store{}, Accounts: storagetest.Fixed{"a": a, "b": b}}
 	chunk := Chunk{ID: "c1", Size: int64(len(sealed))}
 	if err := PutPlaced(t.Context(), stores, &chunk, bytes.NewReader(sealed), &Scheme{Copies: 2}, []string{"a", ""}, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	accounts := []string{"a", "b", "c", "d", "e", "f"}
-	stores.Accounts.(Fixed)["c"] = failingPut{&storagetest.Store{}}
+	stores.Accounts.(storagetest.Fixed)["c"] = failingPut{&storagetest.Store{}}
 	if _, err := RePlace(t.Context(), stores, chunk, sealed, Scheme{Data: 4, Parity: 2}, accounts, []int{-1, -1, -1, -1, -1, -1}); err == nil {
 		t.Fatal("put onto a failing account")
 	}
@@ -61,7 +61,7 @@ func TestRePlaceRecodesCopies(t *testing.T) {
 	}
 
 	for _, id := range accounts[2:] {
-		stores.Accounts.(Fixed)[id] = &storagetest.Store{}
+		stores.Accounts.(storagetest.Fixed)[id] = &storagetest.Store{}
 	}
 	coded, err := RePlace(t.Context(), stores, chunk, sealed, Scheme{Data: 4, Parity: 2}, accounts, []int{-1, -1, -1, -1, -1, -1})
 	if err != nil {

@@ -5,7 +5,7 @@
 #   scripts/check fast      changed files only: format, vet, lint, types
 #   scripts/check all       everything, including tests and the web build
 #   scripts/check STEP...   named steps on the whole tree:
-#                           fmt vet lint gotest webtypes webtest webbuild
+#                           fmt vet lint dead gotest webtypes webtest webbuild
 #
 # Prints "<step>-ok" after each step and stops at the first failure.
 set -euo pipefail
@@ -13,6 +13,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 GOLANGCI=github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+DEADCODE=golang.org/x/tools/cmd/deadcode@v0.54.0
 scope=all
 
 changed() {
@@ -47,6 +48,33 @@ step_fmt() {
 step_vet() { go vet ./...; }
 step_lint() { CGO_ENABLED=0 go run "$GOLANGCI" run ./...; }
 step_gotest() { go test -race ./...; }
+
+# A function is dead when no entry point reaches it: the server and the test
+# peer (built for this machine) or the browser's WebAssembly (#406).
+step_dead() {
+  local tmp host wasm dead
+  tmp=$(mktemp -d)
+  GOBIN="$tmp" GOOS= GOARCH= go install "$DEADCODE"
+  host=(./cmd/obsignet ./internal/transport/testdata/peer)
+  wasm=(./cmd/obsignet-wasm)
+  "$tmp/deadcode" "${host[@]}" | sed 's/:[0-9]*:[0-9]*:/:/' | sort > "$tmp/host"
+  GOOS=js GOARCH=wasm "$tmp/deadcode" "${wasm[@]}" | sed 's/:[0-9]*:[0-9]*:/:/' | sort > "$tmp/wasm"
+  go list -deps -f '{{.Dir}}' "${host[@]}" | sed "s|^$PWD/||" | sort > "$tmp/host-pkgs"
+  GOOS=js GOARCH=wasm go list -deps -f '{{.Dir}}' "${wasm[@]}" | sed "s|^$PWD/||" | sort > "$tmp/wasm-pkgs"
+  dead=$(
+    {
+      comm -12 "$tmp/host" "$tmp/wasm"
+      awk -F: 'NR==FNR { linked[$0]; next } { dir=$1; sub(/\/[^\/]*$/, "", dir) } !(dir in linked)' "$tmp/wasm-pkgs" "$tmp/host"
+      awk -F: 'NR==FNR { linked[$0]; next } { dir=$1; sub(/\/[^\/]*$/, "", dir) } !(dir in linked)' "$tmp/host-pkgs" "$tmp/wasm"
+    } | sort -u
+  )
+  rm -rf "$tmp"
+  if [ -n "$dead" ]; then
+    echo "deadcode: no entry point reaches these functions. Delete them; if only tests use one, move it into a test-helper package (like storagetest) or the test file:" >&2
+    echo "$dead" >&2
+    return 1
+  fi
+}
 step_webtypes() { need_web; pnpm -C web exec tsc --noEmit; }
 step_webtest() { need_web; pnpm -C web test; }
 step_webbuild() { need_web; pnpm -C web build; }
@@ -65,7 +93,7 @@ case "${1:-fast}" in
     files=$(changed)
     steps=()
     if echo "$files" | grep -qE '\.go$|^go\.(mod|sum)$|^\.golangci\.yml$'; then
-      steps+=(fmt vet lint)
+      steps+=(fmt vet lint dead)
     fi
     if echo "$files" | grep -qE '^web/(src/|package\.json|tsconfig\.json)'; then
       steps+=(webtypes)
@@ -77,12 +105,12 @@ case "${1:-fast}" in
     run "${steps[@]}"
     ;;
   all)
-    run fmt vet lint gotest webtest webbuild
+    run fmt vet lint dead gotest webtest webbuild
     ;;
   *)
     for s in "$@"; do
       if ! declare -F "step_$s" >/dev/null; then
-        echo "unknown step: $s (steps: fmt vet lint gotest webtypes webtest webbuild)" >&2
+        echo "unknown step: $s (steps: fmt vet lint dead gotest webtypes webtest webbuild)" >&2
         exit 2
       fi
     done

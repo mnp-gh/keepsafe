@@ -132,18 +132,15 @@ func Fingerprint(publicKey []byte) string {
 // Says keepsafe, the name before #185, on purpose: key checks on disk hold it.
 var keyCheckPlaintext = []byte("keepsafe key check")
 
-// SealKeyCheck makes the small file `obsignet init` writes so that Unlock can
-// tell a wrong Recovery Phrase from a right one before doing anything else.
-func SealKeyCheck(key MasterKey) ([]byte, error) {
-	return seal.Seal(seal.Keys{V1: key.derive(checkKeyLabel)}, Epoch, seal.Context(purposeKeyCheck), keyCheckPlaintext)
-}
-
 // ErrWrongKey means the key does not open the key check.
 var ErrWrongKey = errors.New("keys: wrong recovery phrase")
 
+// CheckKeys are the keys a v1 key check is sealed under.
+func (key MasterKey) CheckKeys() seal.Keys { return seal.Keys{V1: key.derive(checkKeyLabel)} }
+
 // VerifyKeyCheck reports whether key is the Master Key that sealed sealed.
 func VerifyKeyCheck(key MasterKey, sealed []byte) error {
-	plaintext, err := seal.OpenBytes(seal.Keys{V1: key.derive(checkKeyLabel)}, seal.Context(purposeKeyCheck), sealed)
+	plaintext, err := seal.OpenBytes(key.CheckKeys(), seal.Context(purposeKeyCheck), sealed)
 	if err != nil || !bytes.Equal(plaintext, keyCheckPlaintext) {
 		return ErrWrongKey
 	}

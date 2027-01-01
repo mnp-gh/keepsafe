@@ -73,22 +73,13 @@ func (drive *Drive) Damaged() []content.Version {
 // Checked is closed once Check has run.
 func (drive *Drive) Checked() <-chan struct{} { return drive.checked }
 
-// Open needs nothing but the Master Key and a connected Storage Backend, so
-// it works the same on an empty disk. On a new Storage Account it creates the
-// Stores. staged are the Versions waiting in Staging: Cleanup keeps the
-// Chunks they have already uploaded, though no Journal Record refers to them
-// yet.
-func Open(ctx context.Context, backend storage.Backend, key keys.MasterKeys, staged []content.Version) (*Drive, error) {
-	journalStore, err := backend.Store(ctx, key.JournalStoreName())
-	if err != nil {
-		return nil, err
-	}
-	return OpenWithAccounts(ctx, backend, nil, journalStore, key, staged)
-}
-
-// OpenWithAccounts is Open for a drive whose Chunks may also be on Storage
-// Accounts (#359): accounts are their Content Stores, by account ID.
-// journalStore is the Journal's home, as JournalHome gives it.
+// OpenWithAccounts needs nothing but the Master Key and a connected Storage
+// Backend, so it works the same on an empty disk. On a new Storage Account
+// it creates the Stores. accounts are the Content Stores of the Storage
+// Accounts (#359), by account ID, and journalStore is the Journal's home, as
+// JournalHome gives it. staged are the Versions waiting in Staging: Cleanup
+// keeps the Chunks they have already uploaded, though no Journal Record
+// refers to them yet.
 func OpenWithAccounts(ctx context.Context, backend storage.Backend, accounts content.AccountStores, journalStore storage.Store, key keys.MasterKeys, staged []content.Version) (*Drive, error) {
 	contentStore, err := backend.Store(ctx, key.ContentStoreName())
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"obsignet/internal/seal"
 	"strings"
 	"testing"
@@ -37,7 +38,7 @@ func TestRecoveryPhraseMatchesBIP39Vectors(t *testing.T) {
 		if got := k.RecoveryPhrase(); got != v.phrase {
 			t.Errorf("entropy %s:\n got %s\nwant %s", v.entropy, got, v.phrase)
 		}
-		parsed, err := ParseRecoveryPhrase([]byte(v.phrase))
+		parsed, err := parseRecoveryPhrase([]byte(v.phrase))
 		if err != nil || parsed != k {
 			t.Errorf("parsing phrase for %s: %v", v.entropy, err)
 		}
@@ -47,7 +48,7 @@ func TestRecoveryPhraseMatchesBIP39Vectors(t *testing.T) {
 func TestRecoveryPhraseRoundTrip(t *testing.T) {
 	k := NewMasterKey()
 	messy := "  " + strings.ToUpper(strings.ReplaceAll(k.RecoveryPhrase(), " ", "\n  ")) + "\t"
-	got, err := ParseRecoveryPhrase([]byte(messy))
+	got, err := parseRecoveryPhrase([]byte(messy))
 	if err != nil || got != k {
 		t.Fatalf("round trip through messy input failed: %v", err)
 	}
@@ -58,15 +59,15 @@ func TestRecoveryPhraseRejectsMistakes(t *testing.T) {
 	swapped := append([]string(nil), words...)
 	swapped[0], swapped[1] = swapped[1], swapped[0]
 
-	if _, err := ParseRecoveryPhrase([]byte(strings.Join(swapped, " "))); !errors.Is(err, ErrPhraseChecksum) {
+	if _, err := parseRecoveryPhrase([]byte(strings.Join(swapped, " "))); !errors.Is(err, ErrPhraseChecksum) {
 		t.Errorf("swapped words: got %v, want ErrPhraseChecksum", err)
 	}
-	if _, err := ParseRecoveryPhrase([]byte(strings.Join(words[:23], " "))); err == nil {
+	if _, err := parseRecoveryPhrase([]byte(strings.Join(words[:23], " "))); err == nil {
 		t.Error("23 words accepted")
 	}
 	typo := append([]string(nil), words...)
 	typo[5] = "sausages"
-	if _, err := ParseRecoveryPhrase([]byte(strings.Join(typo, " "))); err == nil || !strings.Contains(err.Error(), "word 6") {
+	if _, err := parseRecoveryPhrase([]byte(strings.Join(typo, " "))); err == nil || !strings.Contains(err.Error(), "word 6") {
 		t.Errorf("unknown word: got %v, want an error naming word 6", err)
 	}
 }
@@ -160,7 +161,7 @@ func TestMasterKeysBytes(t *testing.T) {
 
 func TestKeyCheck(t *testing.T) {
 	key := NewMasterKey()
-	sealed, err := SealKeyCheck(key)
+	sealed, err := sealKeyCheckV1(key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +273,7 @@ func TestKeyChecks(t *testing.T) {
 	}
 
 	// A drive not yet migrated checks A alone against its old check.
-	v1, _ := SealKeyCheck(roots.A)
+	v1, _ := sealKeyCheckV1(roots.A)
 	old := KeyChecks{V1: v1}
 	if err := old.Verify(MasterKeys{A: roots.A, Roots: 1}); err != nil || old.Phrases() != 1 || old.Empty() {
 		t.Errorf("old drive: %v", err)
@@ -283,4 +284,16 @@ func TestKeyChecks(t *testing.T) {
 	if !(KeyChecks{}).Empty() {
 		t.Error("no checks is not Empty")
 	}
+}
+
+func sealKeyCheckV1(key MasterKey) ([]byte, error) {
+	return seal.Seal(key.CheckKeys(), Epoch, seal.Context(purposeKeyCheck), keyCheckPlaintext)
+}
+
+func parseRecoveryPhrase(phrase []byte) (MasterKey, error) {
+	words := bytes.Fields(bytes.ToLower(phrase))
+	if len(words) != phraseLength {
+		return MasterKey{}, fmt.Errorf("keys: a recovery phrase has %d words, got %d", phraseLength, len(words))
+	}
+	return parseWords(words)
 }

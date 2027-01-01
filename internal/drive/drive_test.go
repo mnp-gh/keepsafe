@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"obsignet/internal/content/contenttest"
+	"obsignet/internal/storage"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +22,7 @@ var ctx = context.Background()
 
 func mustOpen(t *testing.T, backend *storagetest.Backend, key keys.MasterKeys) *Drive {
 	t.Helper()
-	drive, err := Open(ctx, backend, key, nil)
+	drive, err := openDrive(ctx, backend, key, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +38,7 @@ func record(t *testing.T, drive *Drive, changes ...journal.Change) {
 
 func storeFile(t *testing.T, drive *Drive, key keys.MasterKeys, id journal.EntryID, name, text string) {
 	t.Helper()
-	version, err := content.Store(ctx, drive.Content, key, strings.NewReader(text), int64(len(text)))
+	version, err := contenttest.Store(ctx, drive.Content, key, strings.NewReader(text), int64(len(text)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +87,7 @@ func TestIndexRebuildsOnAnEmptyDisk(t *testing.T) {
 		t.Fatalf("rebuilt Index differs:\n got %s\nwant %s", got, want)
 	}
 	for _, version := range rebuilt.Index.Versions() {
-		if _, err := content.Read(ctx, rebuilt.Content, key, version, 0, version.Size); err != nil {
+		if _, err := content.ReadFrom(content.FromStore(ctx, rebuilt.Content), key, version, 0, version.Size); err != nil {
 			t.Errorf("Version %s unreadable after rebuild: %v", version.ID, err)
 		}
 	}
@@ -162,7 +164,7 @@ func TestOpenKeepsChunksAStagedVersionUploaded(t *testing.T) {
 	orphan, _ := contentStore.Put(ctx, "orphan", strings.NewReader("sealed"), 6)
 
 	version := content.Version{ID: "v", Chunks: []content.Chunk{{ID: "staged", Ref: staged}, {ID: "not uploaded yet"}}}
-	drive, err := Open(ctx, backend, key, []content.Version{version})
+	drive, err := openDrive(ctx, backend, key, []content.Version{version})
 	if err == nil {
 		err = drive.Check(ctx)
 	}
@@ -172,4 +174,12 @@ func TestOpenKeepsChunksAStagedVersionUploaded(t *testing.T) {
 	if contentStore.Data(staged) == nil || contentStore.Data(orphan) != nil {
 		t.Errorf("staged kept: %v, orphan deleted: %v", contentStore.Data(staged) != nil, contentStore.Data(orphan) == nil)
 	}
+}
+
+func openDrive(ctx context.Context, backend storage.Backend, key keys.MasterKeys, staged []content.Version) (*Drive, error) {
+	journalStore, err := backend.Store(ctx, key.JournalStoreName())
+	if err != nil {
+		return nil, err
+	}
+	return OpenWithAccounts(ctx, backend, nil, journalStore, key, staged)
 }

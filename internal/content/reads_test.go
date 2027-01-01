@@ -60,9 +60,9 @@ func placed(t *testing.T, stores content.Stores, scheme *content.Scheme, account
 // A copy that doesn't answer doesn't hold up one that does (#463).
 func TestCopiesAreRaced(t *testing.T) {
 	a := &storagetest.Store{}
-	stores := content.Stores{Store: &storagetest.Store{}, Accounts: content.Fixed{"a": a, "b": &storagetest.Store{}}}
+	stores := content.Stores{Store: &storagetest.Store{}, Accounts: storagetest.Fixed{"a": a, "b": &storagetest.Store{}}}
 	sealed, chunk := placed(t, stores, &content.Scheme{Copies: 2}, []string{"a", "b"})
-	stores.Accounts = content.Fixed{"a": slow{a}, "b": stores.Accounts.Store("b")}
+	stores.Accounts = storagetest.Fixed{"a": slow{a}, "b": stores.Accounts.Store("b")}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	if got, err := stores.GetChunk(ctx, chunk, 0, chunk.Size); err != nil || !bytes.Equal(got, sealed) {
@@ -72,7 +72,7 @@ func TestCopiesAreRaced(t *testing.T) {
 
 // A coded Chunk's data pieces are fetched at the same time (#463).
 func TestPiecesAreFetchedAtOnce(t *testing.T) {
-	plain := content.Fixed{}
+	plain := storagetest.Fixed{}
 	for _, id := range []string{"a", "b", "c", "d", "e"} {
 		plain[id] = &storagetest.Store{}
 	}
@@ -80,7 +80,7 @@ func TestPiecesAreFetchedAtOnce(t *testing.T) {
 	sealed, chunk := placed(t, stores, &content.Scheme{Data: 4, Parity: 2}, []string{"a", "b", "c", "d", "e", ""})
 	var arrived sync.WaitGroup
 	arrived.Add(4)
-	meeting := content.Fixed{}
+	meeting := storagetest.Fixed{}
 	for id, store := range plain {
 		meeting[id] = gathering{store.(*storagetest.Store), &arrived}
 	}
@@ -110,7 +110,7 @@ func TestAccountReadsAreCached(t *testing.T) {
 		t.Fatal(err)
 	}
 	var gets atomic.Int64
-	plain := content.Fixed{}
+	plain := storagetest.Fixed{}
 	for _, id := range []string{"a", "b", "c", "d", "e"} {
 		plain[id] = counting{&storagetest.Store{}, &gets}
 	}
