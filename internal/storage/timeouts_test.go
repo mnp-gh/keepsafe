@@ -194,3 +194,19 @@ func TestHashingPassesThrough(t *testing.T) {
 		t.Error("a Store without Hashing gained it")
 	}
 }
+
+type throttledSharing struct{ recordingSharing }
+
+func (throttledSharing) Waits() Waits { return Waits{Count: 3, Last: 29 * time.Second} }
+
+// A Throttled Backend's slow-downs still show through the timeouts (#474):
+// the Gateway wraps Telegram's Backend before the Vault asks it.
+func TestTimeoutsKeepAThrottledBackendsWaits(t *testing.T) {
+	throttled, ok := WithTimeouts(throttledSharing{recordingSharing{recordingBackend{deadlines{}}}}).(Throttled)
+	if !ok || throttled.Waits().Count != 3 {
+		t.Fatalf("waits lost: %v", ok)
+	}
+	if plain, ok := WithTimeouts(recordingSharing{recordingBackend{deadlines{}}}).(Throttled); ok && plain.Waits().Count != 0 {
+		t.Errorf("a Backend that isn't Throttled has waits: %+v", plain.Waits())
+	}
+}

@@ -53,6 +53,15 @@ func StoreWithTimeouts(store Store) Store {
 
 type timedBackend struct{ Backend }
 
+// Waits passes on the slow-downs of a Throttled Backend, so wrapping it
+// doesn't hide them from More (#474); any other Backend has none.
+func (backend timedBackend) Waits() Waits {
+	if throttled, ok := backend.Backend.(Throttled); ok {
+		return throttled.Waits()
+	}
+	return Waits{}
+}
+
 func (backend timedBackend) Store(ctx context.Context, name string) (Store, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
