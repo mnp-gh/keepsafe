@@ -4,10 +4,30 @@ version: "2"
 linters:
   default: none
   enable:
+    - depguard
     - errcheck
     - ineffassign
     - staticcheck
   settings:
+    # A service's SDK only in its adapter (#402); internal/archtest checks
+    # which packages may import the adapters.
+    depguard:
+      rules:
+        telegram:
+          files: ["$all", "!**/internal/storage/telegram/**"]
+          deny:
+            - pkg: github.com/gotd
+              desc: only internal/storage/telegram talks to Telegram; depend on the storage port instead
+        s3:
+          files: ["$all", "!**/internal/storage/r2/**", "!**/internal/storage/rclone/**", "!**/internal/storage/s3/**"]
+          deny:
+            - pkg: github.com/minio
+              desc: only the S3 adapters (internal/storage/r2, rclone, s3) use minio-go; depend on the storage port instead
+        erasure-coding:
+          files: ["$all", "!**/internal/content/**"]
+          deny:
+            - pkg: github.com/klauspost/reedsolomon
+              desc: only internal/content erasure-codes; call content's functions instead
     errcheck:
       # Writing a response: a failure means the client has gone.
       exclude-functions:
