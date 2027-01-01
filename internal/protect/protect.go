@@ -49,8 +49,6 @@ const (
 	// HeaderSize is the File Password header and the seal header after it.
 	HeaderSize = prefixSize + seal.HeaderSize
 
-	// The cost: Argon2id with 19 MiB and 2 passes, then scrypt with N=2^14,
-	// r=8 (16 MiB). Together about 2 s on an iPhone 16 (#175).
 	memoryKiB  = 19 * 1024
 	passes     = 2
 	lanes      = 1
@@ -58,18 +56,15 @@ const (
 	scryptR    = 8
 	scryptP    = 1
 
-	// Headers asking for more than this are refused, so a forged one can't
-	// make the browser run out of memory.
 	maxMemoryKiB    = 256 * 1024
 	maxPasses       = 16
-	maxScryptMemory = 256 << 20 // 128·N·r bytes
+	maxScryptMemory = 256 << 20
 	maxScryptP      = 16
 )
 
 var (
 	magic = []byte("KSFP")
 
-	// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 	aesLabel     = "keepsafe/v2/file-password/aes"
 	xChaChaLabel = "keepsafe/v2/file-password/xchacha"
 	keccakLabel  = "keepsafe/v2/file-password/keccak"
@@ -113,7 +108,6 @@ func Key(password string, header []byte) ([]byte, error) {
 		return argon2.IDKey([]byte(password), salt, time, memory, threads, seal.KeySize), nil
 	case 2, 3:
 		time, threads, logN, r, p := uint32(header[9]), header[10], header[11], int(header[12]), int(header[13])
-		// logN ≤ 21 first, so 1<<logN can't overflow; 128·2^21 is already the limit.
 		if !argon2OK(memory, time, threads) || logN == 0 || logN > 21 || r == 0 || 128<<logN*r > maxScryptMemory || p == 0 || p > maxScryptP {
 			return nil, ErrNotProtected
 		}

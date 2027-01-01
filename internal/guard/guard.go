@@ -34,7 +34,7 @@ func NewSecret(value []byte) (*Secret, error) {
 		return nil, err
 	}
 	if err := unix.Mlock(page); err != nil {
-		_ = unix.Munmap(page) // the Mlock failure is the error to report
+		_ = unix.Munmap(page)
 		return nil, err
 	}
 	copy(page, value)
@@ -52,7 +52,6 @@ func (secret *Secret) Bytes() []byte {
 // Destroy zeroes the secret and releases its page.
 func (secret *Secret) Destroy() {
 	secret.wipe()
-	// The page is already zeroed; a failure here only leaves it mapped.
 	_ = unix.Munlock(secret.page)
 	_ = unix.Munmap(secret.page)
 	secret.page = nil

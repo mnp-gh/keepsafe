@@ -62,7 +62,7 @@ func TestKeepBoth(t *testing.T) {
 }
 
 func TestConflictCopyUsesUTCAndNumbersRepeats(t *testing.T) {
-	at := time.Date(2026, 12, 14, 21, 0, 0, 0, time.FixedZone("IST", 5*3600+1800)) // 15.30 UTC
+	at := time.Date(2026, 12, 14, 21, 0, 0, 0, time.FixedZone("IST", 5*3600+1800))
 	first := ConflictCopy("report.pdf", at, takenOf())
 	if first != "report (conflict 2026-12-14 15.30).pdf" {
 		t.Fatalf("first = %q", first)
