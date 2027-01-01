@@ -76,9 +76,9 @@ step_dead() {
     return 1
   fi
 }
-step_webtypes() { need_web; pnpm -C web exec tsc --noEmit; }
-step_webtest() { need_web; pnpm -C web test; }
-step_webbuild() { need_web; pnpm -C web build; }
+step_webtypes() { need_web; (cd web && pnpm exec tsc --noEmit); }
+step_webtest() { need_web; (cd web && pnpm test); }
+step_webbuild() { need_web; (cd web && pnpm build); }
 
 run() {
   local s
