@@ -5,7 +5,7 @@
 #   scripts/check fast      changed files only: format, vet, lint, types
 #   scripts/check all       everything, including tests and the web build
 #   scripts/check STEP...   named steps on the whole tree:
-#                           fmt vet lint dead gotest webtypes webtest webbuild
+#                           fmt vet lint dead arch gotest webtypes webtest webbuild
 #
 # Prints "<step>-ok" after each step and stops at the first failure.
 set -euo pipefail
@@ -48,6 +48,7 @@ step_fmt() {
 step_vet() { go vet ./...; }
 step_lint() { CGO_ENABLED=0 go run "$GOLANGCI" run ./...; }
 step_gotest() { go test -race ./...; }
+step_arch() { go test ./internal/archtest/; }
 
 # A function is dead when no entry point reaches it: the server and the test
 # peer (built for this machine) or the browser's WebAssembly (#406).
@@ -93,7 +94,7 @@ case "${1:-fast}" in
     files=$(changed)
     steps=()
     if echo "$files" | grep -qE '\.go$|^go\.(mod|sum)$|^\.golangci\.yml$'; then
-      steps+=(fmt vet lint dead)
+      steps+=(fmt vet lint dead arch)
     fi
     if echo "$files" | grep -qE '^web/(src/|package\.json|tsconfig\.json)'; then
       steps+=(webtypes)
@@ -110,7 +111,7 @@ case "${1:-fast}" in
   *)
     for s in "$@"; do
       if ! declare -F "step_$s" >/dev/null; then
-        echo "unknown step: $s (steps: fmt vet lint dead gotest webtypes webtest webbuild)" >&2
+        echo "unknown step: $s (steps: fmt vet lint dead arch gotest webtypes webtest webbuild)" >&2
         exit 2
       fi
     done
