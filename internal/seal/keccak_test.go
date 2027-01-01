@@ -172,7 +172,7 @@ func TestSealKeccak(t *testing.T) {
 		t.Fatal("no fresh salt")
 	}
 	tampered := bytes.Clone(sealed)
-	tampered[3] ^= 1 // in the salt
+	tampered[3] ^= 1
 	for name, attempt := range map[string]func() ([]byte, error){
 		"another key":     func() ([]byte, error) { return OpenKeccak(bytes.Repeat([]byte{1}, KeccakKeySize), context, sealed) },
 		"another Context": func() ([]byte, error) { return OpenKeccak(key, Context("other"), sealed) },

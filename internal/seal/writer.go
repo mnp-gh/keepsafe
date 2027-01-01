@@ -12,7 +12,7 @@ import (
 type Writer struct {
 	destination   io.Writer
 	ciphers       *segmentCiphers
-	pending       []byte // plaintext not yet sealed, at most SegmentSize bytes
+	pending       []byte
 	segmentNumber uint64
 	closed        bool
 }
@@ -22,7 +22,6 @@ func NewWriter(destination io.Writer, keys Keys, epoch uint32, context []byte) (
 	return newWriter(destination, keys, epoch, context, rand.Reader)
 }
 
-// newWriter takes the salt source as a parameter so tests can make output repeatable.
 func newWriter(destination io.Writer, keys Keys, epoch uint32, context []byte, saltSource io.Reader) (*Writer, error) {
 	var salt [saltSize]byte
 	if _, err := io.ReadFull(saltSource, salt[:]); err != nil {

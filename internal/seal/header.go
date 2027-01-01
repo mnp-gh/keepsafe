@@ -55,7 +55,6 @@ func (header Header) bytes() []byte {
 	return append(out, header.Salt[:]...)
 }
 
-// parseHeader reads and checks the header at the start of a sealed object.
 func parseHeader(data []byte) (Header, error) {
 	if len(data) < HeaderSize {
 		return Header{}, ErrMalformed

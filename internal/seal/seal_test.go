@@ -32,7 +32,6 @@ func mustSeal(tb testing.TB, key Keys, context, plaintext []byte) []byte {
 	return sealed
 }
 
-// sizes covers empty, partial, exact-segment and multi-segment objects.
 var sizes = []int{0, 1, SegmentSize - 1, SegmentSize, SegmentSize + 1, 3 * SegmentSize, 3*SegmentSize + 5}
 
 func TestRoundTrip(t *testing.T) {
@@ -53,7 +52,6 @@ func TestRoundTrip(t *testing.T) {
 }
 
 func TestStreamingWritesMatchLayout(t *testing.T) {
-	// Write in odd-sized pieces; the object must still open to the same bytes.
 	want := pattern(2*SegmentSize + 123)
 	var out bytes.Buffer
 	writer, err := NewWriter(&out, testKey, 1, testContext)
@@ -102,10 +100,8 @@ func TestReadAtRanges(t *testing.T) {
 }
 
 func TestEveryByteIsAuthenticated(t *testing.T) {
-	// 25x slower under -race, with nothing concurrent for it to check; CI
-	// runs it without -race under WebAssembly.
 	if raceDetector {
-		t.Skip("slow under -race")
+		t.Skip("25x slower under -race, with nothing concurrent to check; CI runs it without -race under WebAssembly")
 	}
 	sealed := mustSeal(t, testKey, testContext, pattern(SegmentSize+10))
 	for position := range sealed {
@@ -191,7 +187,6 @@ func TestHeader(t *testing.T) {
 	if _, err := OpenBytes(testKey, testContext, future); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("future format: got %v, want ErrUnsupported", err)
 	}
-	// Two seals of the same input must differ: fresh salt, fresh layer keys.
 	if bytes.Equal(mustSeal(t, testKey, testContext, []byte("x")), sealed) {
 		t.Fatal("sealing is deterministic; salt is not random")
 	}
@@ -267,7 +262,7 @@ func TestMeasureSegments(t *testing.T) {
 		name         string
 		bodySize     int64
 		wantSegments uint64
-		wantSize     int64 // plaintext bytes; -1 means the length must be rejected
+		wantSize     int64
 	}{
 		{"nothing", 0, 0, -1},
 		{"too short for tags", SegmentOverhead - 1, 0, -1},
