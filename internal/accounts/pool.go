@@ -22,6 +22,9 @@ type Pool interface {
 	Options(ctx context.Context, account string) (map[string]string, error)
 	Names(ctx context.Context, account string) ([]string, error)
 	Add(ctx context.Context, account Account) error
+	// Renew gives a started account new secrets, such as a changed
+	// password (#601).
+	Renew(ctx context.Context, account Account) error
 	// Left are the accounts Start left out, with why: their Stores couldn't
 	// all move into the Obsignet folder (#436).
 	Left() map[string]error

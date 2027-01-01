@@ -127,3 +127,9 @@ func (runner *Runner) hurry(id string) bool {
 	runner.change(id, func(each *login) { each.Until = runner.clock() })
 	return true
 }
+
+func (runner *Runner) forget(id string) {
+	runner.mu.Lock()
+	defer runner.mu.Unlock()
+	delete(runner.waits, id)
+}

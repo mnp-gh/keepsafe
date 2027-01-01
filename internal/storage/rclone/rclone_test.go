@@ -212,6 +212,28 @@ func TestCheckLeavesNoRemote(t *testing.T) {
 	}
 }
 
+// A started account given new secrets has its remote made again with them
+// and signed in, and the S3 server restarts on it; one not started is
+// refused (#601).
+func TestRenewingAStartedAccount(t *testing.T) {
+	rc := &fakeRC{}
+	koofr := accounts.Account{ID: "koofr-1", Type: "koofr", Options: map[string]string{"user": "me@example.com", "password": "app"}}
+	pool, err := sidecar(t, rc).start(t.Context(), []accounts.Account{testAccounts[0], koofr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc.calls, rc.inputs = nil, nil
+	if err := pool.Renew(t.Context(), koofr); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(rc.calls, []string{"config/create", "config/get", "operations/about", "serve/stop", "fscache/clear", "serve/start"}) || rc.inputs[0]["name"] != "acct-koofr-1" {
+		t.Errorf("calls %v, inputs %v", rc.calls, rc.inputs)
+	}
+	if err := pool.Renew(t.Context(), accounts.Account{ID: "other", Type: "koofr"}); err == nil {
+		t.Error("renewed an account not started")
+	}
+}
+
 // A password account, added, Locked and started again, still logs in: its
 // password is never sealed again as the sidecar's obscured copy, and one
 // sealed that way before is used as it is (#578).

@@ -7,14 +7,16 @@ import (
 	"obsignet/internal/vault"
 )
 
-// SignIns is what the routes that add a Storage Account need: the Owner
-// starts a sign-in and answers its steps. Every body, both ways, is sealed
+// SignIns is what the routes that sign in to a Storage Account need: the
+// Owner starts a sign-in and answers its steps, or changes a password
+// account's password (#601). Every body, both ways, is sealed
 // for its request.
 type SignIns interface {
 	StartGoogle(request vault.Request) ([]byte, error)
 	AddAccount(ctx context.Context, request vault.Request) ([]byte, error)
 	AccountCode(ctx context.Context, request vault.Request, token string) ([]byte, error)
 	AccountPassword(ctx context.Context, request vault.Request, token string) ([]byte, error)
+	ChangeAccountPassword(ctx context.Context, request vault.Request, account string) ([]byte, error)
 }
 
 // Accounts is what the Storage Account routes need: the Owner orders,
@@ -46,6 +48,9 @@ func signInRoutes(handle func(string, http.HandlerFunc), v SignIns) {
 	})
 	route("POST /accounts/{token}/password", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.AccountPassword(r.Context(), q, r.PathValue("token"))
+	})
+	route("PUT /accounts/{account}/password", func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.ChangeAccountPassword(r.Context(), q, r.PathValue("account"))
 	})
 	route("POST /accounts/google", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.StartGoogle(q)

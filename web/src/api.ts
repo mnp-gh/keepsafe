@@ -204,6 +204,9 @@ export const accountPassword = (session: Session, token: string, password: strin
 /** Marks Telegram draining, or not (#438). */
 export const setDraining = (session: Session, account: string, on: boolean) => session.send("PUT", account === "" ? "/backend/draining" : `/accounts/${account}/draining`, { draining: on });
 
+/** Changes a password account's password once the service accepts it (#601): 422 for one it refuses, 429 when it says it was tried too often; neither saves anything. */
+export const changeAccountPassword = (session: Session, account: string, password: string) => session.send("PUT", `/accounts/${account}/password`, { password });
+
 /** Tries an account whose login was refused again at once, instead of when its wait is over (#598). */
 export const retryAccount = (session: Session, account: string) => session.send("POST", `/accounts/${account}/retry`);
 

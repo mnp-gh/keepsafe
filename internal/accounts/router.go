@@ -168,6 +168,14 @@ func (pool *routedPool) DeleteAll(ctx context.Context, account string) error {
 	return owner.DeleteAll(ctx, account)
 }
 
+func (pool *routedPool) Renew(ctx context.Context, account Account) error {
+	owner, err := pool.owner(account.ID)
+	if err != nil {
+		return err
+	}
+	return owner.Renew(ctx, account)
+}
+
 func (pool *routedPool) Add(ctx context.Context, account Account) error {
 	sidecar := pool.router.sidecar(account.Type)
 	if sidecar == nil {

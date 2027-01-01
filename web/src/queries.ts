@@ -7,6 +7,7 @@ import {
   addTelegram,
   addGuest,
   asking,
+  changeAccountPassword,
   closeSecure,
   compartments,
   confirmKey,
@@ -275,6 +276,12 @@ export function useAddTelegram(session: Session) {
 export function useSetDraining(session: Session, account: string) {
   const client = useQueryClient();
   return useMutation({ mutationFn: (on: boolean) => setDraining(session.in(), account, on), onSuccess: () => void refreshStatus(client) });
+}
+
+/** Changes an account's password; the status is fetched again after. */
+export function useChangeAccountPassword(session: Session, account: string) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (password: string) => changeAccountPassword(session.in(), account, password), onSuccess: () => void refreshStatus(client) });
 }
 
 /** Tries an account whose login was refused again at once (#598); the status is fetched again after. */
