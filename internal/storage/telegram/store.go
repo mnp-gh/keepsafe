@@ -295,7 +295,12 @@ func sentMessageID(updates tg.UpdatesClass) (int, error) {
 	return 0, errors.New("telegram: no message ID in the reply to a send")
 }
 
-// read fetches only the KiB-aligned windows that cover the range.
+// readsAtOnce is how many windows of one read are fetched at once (#472):
+// each is a round trip to Telegram, and one after another they add up.
+const readsAtOnce = 4
+
+// read fetches only the KiB-aligned windows that cover the range, a few
+// at once, and puts them together in order.
 //
 // shortcut: reads go to the home DC only, which is where this account's
 // uploads live; handle FILE_MIGRATE if a Chunk ever lives elsewhere.
@@ -304,24 +309,84 @@ func (channel *channel) read(ctx context.Context, messageID int, offset, length 
 	if err != nil {
 		return nil, err
 	}
+	var windows [][2]int64
+	last := (offset + length + readAlign - 1) / readAlign * readAlign
+	for start := offset / readAlign * readAlign; start < last; {
+		end := min((start/readWindow+1)*readWindow, last)
+		windows = append(windows, [2]int64{start, end})
+		start = end
+	}
+	fetcher := &windowFetcher{channel: channel, messageID: messageID, document: document}
+	parts, err := fetcher.all(ctx, windows)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]byte, 0, length)
-	for refreshed := false; int64(len(out)) < length; {
-		position := offset + int64(len(out))
-		start := position / readAlign * readAlign
-		windowEnd := (start/readWindow + 1) * readWindow
-		end := min(windowEnd, (offset+length+readAlign-1)/readAlign*readAlign)
+	for i, window := range windows {
+		part, skip := parts[i], max(offset-window[0], 0)
+		if int64(len(part)) <= skip {
+			return nil, io.ErrUnexpectedEOF
+		}
+		out = append(out, part[skip:min(int64(len(part)), skip+length-int64(len(out)))]...)
+		if int64(len(part)) < window[1]-window[0] && int64(len(out)) < length {
+			return nil, io.ErrUnexpectedEOF // the file ends before the range does
+		}
+	}
+	return out, nil
+}
 
-		file, err := channel.api.UploadGetFile(ctx, &tg.UploadGetFileRequest{
+// windowFetcher fetches the windows of one read, sharing its document: a
+// stale file reference is looked up again once for the whole read.
+type windowFetcher struct {
+	channel   *channel
+	messageID int
+
+	mu        sync.Mutex
+	document  *tg.Document
+	refreshed bool
+}
+
+// all fetches every window, readsAtOnce at a time; the first error stops
+// the rest.
+func (fetcher *windowFetcher) all(ctx context.Context, windows [][2]int64) ([][]byte, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	parts := make([][]byte, len(windows))
+	errs := make([]error, len(windows))
+	slots := make(chan struct{}, readsAtOnce)
+	var wait sync.WaitGroup
+	for i, window := range windows {
+		slots <- struct{}{}
+		wait.Go(func() {
+			defer func() { <-slots }()
+			if parts[i], errs[i] = fetcher.one(ctx, window[0], window[1]); errs[i] != nil {
+				cancel()
+			}
+		})
+	}
+	wait.Wait()
+	for _, err := range errs {
+		if err != nil && !errors.Is(err, context.Canceled) {
+			return nil, err
+		}
+	}
+	return parts, errors.Join(errs...)
+}
+
+// one fetches the window [start, end).
+func (fetcher *windowFetcher) one(ctx context.Context, start, end int64) ([]byte, error) {
+	for {
+		fetcher.mu.Lock()
+		used := fetcher.document
+		fetcher.mu.Unlock()
+		file, err := fetcher.channel.api.UploadGetFile(ctx, &tg.UploadGetFileRequest{
 			Precise:  true,
-			Location: document.AsInputDocumentFileLocation(""),
+			Location: used.AsInputDocumentFileLocation(""),
 			Offset:   start,
 			Limit:    int(end - start),
 		})
-		if downloader.IsFileReferenceError(err) && !refreshed {
-			// File references expire; look the message up again, once.
-			refreshed = true
-			channel.forget(messageID)
-			if document, err = channel.document(ctx, messageID); err != nil {
+		if downloader.IsFileReferenceError(err) {
+			if err := fetcher.refresh(ctx, used, err); err != nil {
 				return nil, err
 			}
 			continue
@@ -330,14 +395,32 @@ func (channel *channel) read(ctx context.Context, messageID int, offset, length 
 			return nil, err
 		}
 		part, ok := file.(*tg.UploadFile)
-		skip := position - start
-		if !ok || int64(len(part.Bytes)) <= skip {
+		if !ok {
 			return nil, io.ErrUnexpectedEOF
 		}
-		wanted := length - int64(len(out))
-		out = append(out, part.Bytes[skip:min(int64(len(part.Bytes)), skip+wanted)]...)
+		return part.Bytes, nil
 	}
-	return out, nil
+}
+
+// refresh looks the message up again, as file references expire: once per
+// read, and not at all if another window already has since used failed.
+func (fetcher *windowFetcher) refresh(ctx context.Context, used *tg.Document, failed error) error {
+	fetcher.mu.Lock()
+	defer fetcher.mu.Unlock()
+	if fetcher.document != used {
+		return nil
+	}
+	if fetcher.refreshed {
+		return failed
+	}
+	fetcher.refreshed = true
+	fetcher.channel.forget(fetcher.messageID)
+	document, err := fetcher.channel.document(ctx, fetcher.messageID)
+	if err != nil {
+		return err
+	}
+	fetcher.document = document
+	return nil
 }
 
 // document returns the file a message holds, or storage.ErrNotFound.
