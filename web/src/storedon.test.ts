@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { storedOn } from "./gateway";
+import { accountLabel, namesOf, storedOn } from "./gateway";
 
 const size = (bytes: number) => `${bytes} B`;
 
@@ -18,5 +18,17 @@ describe("storedOn", () => {
   it("says when nothing is stored", () => {
     expect(storedOn({}, true, size)).toEqual(["Not on the accounts yet"]);
     expect(storedOn({}, false, size)).toEqual(["Nothing stored yet"]);
+  });
+});
+
+describe("account names", () => {
+  it("labels IDs by name, falling back to the ID and to Telegram", () => {
+    const names = namesOf([
+      { id: "gdrive-3", name: "Photos", journal: false, room: 0, state: "ok" },
+      { id: "gdrive-1", journal: false, room: 0, state: "ok" },
+    ]);
+    expect([names("gdrive-3"), names("gdrive-1"), names(""), names("gone")]).toEqual(["Photos", "gdrive-1", "Telegram", "gone"]);
+    expect(storedOn({ "gdrive-3": { bytes: 7, copies: 1 } }, true, size, names)).toEqual(["Photos · a copy · 7 B"]);
+    expect(accountLabel({ id: "", name: "Saved" })).toBe("Saved");
   });
 });

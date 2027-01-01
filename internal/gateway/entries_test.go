@@ -71,6 +71,10 @@ func (f *fakeEntries) Mirror(_ context.Context, _ vault.Request, entry string, m
 	return f.did("Mirror", entry+" "+fmt.Sprint(marked))
 }
 func (f *fakeEntries) StartGoogle(vault.Request) ([]byte, error) { return f.did("StartGoogle") }
+func (f *fakeEntries) SetAccountName(_ context.Context, _ vault.Request, account string) ([]byte, error) {
+	return f.did("SetAccountName", account)
+}
+
 func (f *fakeEntries) SetLimit(_ context.Context, _ vault.Request, account string) ([]byte, error) {
 	return f.did("SetLimit", account)
 }
@@ -130,6 +134,8 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"POST /entries/e/stored":              "Stored e",
 		"POST /accounts/old/remove":           "RemoveAccount old",
 		"PUT /accounts/old/limit":             "SetLimit old",
+		"PUT /accounts/old/name":              "SetAccountName old",
+		"PUT /telegram/name":                  "SetAccountName ",
 		"PUT /telegram/limit":                 "SetLimit",
 		"POST /accounts/google":               "StartGoogle",
 		"POST /compartments":                  "CreateCompartment",

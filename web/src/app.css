@@ -587,6 +587,14 @@ button.account-row {
   cursor: pointer;
 }
 /* Which Google account it is, in full, under its figures (#452). */
+/* A renamed account's ID, small under its name (#457). */
+.account-id {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 16px;
+}
 .account-email {
   display: block;
   margin-top: 2px;

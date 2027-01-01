@@ -1077,6 +1077,15 @@ func (files *Files) SetEmail(ctx context.Context, account, email string) error {
 	return files.drive.Record(ctx, journal.Change{Kind: journal.AccountEmail, Account: account, Email: email})
 }
 
+// SetName records the name a Storage Account shows as, "" for its ID
+// again (#457).
+func (files *Files) SetName(ctx context.Context, account, name string) error {
+	return files.drive.Record(ctx, journal.Change{Kind: journal.AccountName, Account: account, Name: name})
+}
+
+// Names are the names Storage Accounts show as, by ID (#457).
+func (files *Files) Names() map[string]string { return files.drive.Index.Names() }
+
 // SetHome records where Compartment id's Journal now is (#424).
 func (files *Files) SetHome(ctx context.Context, id string, home index.Home) error {
 	return files.drive.Record(ctx, journal.Change{Kind: journal.CompartmentJournal, Compartment: id, Name: home.Name, Accounts: home.Accounts, Store: home.Telegram})

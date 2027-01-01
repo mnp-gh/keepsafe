@@ -297,9 +297,10 @@ func (vault *Vault) Status() Status {
 		}
 		status.Accounts = append([]accounts.State{telegram}, vault.accounts.States()...)
 		if vault.files != nil {
-			emails := vault.files.Emails()
+			emails, names := vault.files.Emails(), vault.files.Names()
 			for i := range status.Accounts {
 				status.Accounts[i].Email = emails[status.Accounts[i].ID] // which Google account (#452)
+				status.Accounts[i].Name = names[status.Accounts[i].ID]   // (#457)
 			}
 		}
 		status.ProtectedRoom = vault.accounts.ProtectedRoom(scheme)
