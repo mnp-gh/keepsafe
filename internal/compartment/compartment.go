@@ -746,22 +746,14 @@ func writeNote(dir string, key keys.MasterKeys, id string, n note) error {
 	if err != nil {
 		return err
 	}
-	sealed, err := seal.Seal(key.CompartmentHeaderKeys(), keys.Epoch, seal.Context("compartment-note", []byte(id)), plaintext)
-	if err != nil {
-		return err
-	}
 	if err := os.MkdirAll(filepath.Join(dir, id), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, id, "note"), sealed, 0o600)
+	return seal.WriteFile(filepath.Join(dir, id, "note"), key.CompartmentHeaderKeys(), keys.Epoch, seal.Context("compartment-note", []byte(id)), plaintext)
 }
 
 func readNote(dir string, key keys.MasterKeys, id string) (note, error) {
-	sealed, err := os.ReadFile(filepath.Join(dir, id, "note"))
-	if err != nil {
-		return note{}, err
-	}
-	plaintext, err := seal.OpenBytes(key.CompartmentHeaderKeys(), seal.Context("compartment-note", []byte(id)), sealed)
+	plaintext, err := seal.ReadFile(filepath.Join(dir, id, "note"), key.CompartmentHeaderKeys(), keys.Epoch, seal.Context("compartment-note", []byte(id)))
 	if err != nil {
 		return note{}, err
 	}

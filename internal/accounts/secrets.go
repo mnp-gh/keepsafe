@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"obsignet/internal/atomicfile"
 	"obsignet/internal/keys"
 	"obsignet/internal/seal"
 )
@@ -61,12 +60,9 @@ func (secrets Secrets) write(id string, key seal.Keys, values map[string]string)
 	if err != nil {
 		return err
 	}
-	sealed, err := seal.Seal(key, keys.Epoch, secretsContext(id), plain)
+	err = seal.WriteFile(secrets.path(id), key, keys.Epoch, secretsContext(id), plain)
 	clear(plain)
-	if err != nil {
-		return err
-	}
-	return atomicfile.Write(secrets.path(id), sealed)
+	return err
 }
 
 // Save seals values as the account's secrets, replacing any it had: for
@@ -78,14 +74,10 @@ func (secrets Secrets) Save(id string, key seal.Keys, values map[string]string) 
 // Read opens the account's secrets, sealing them again first if they are
 // in an older format (#266).
 func (secrets Secrets) Read(id string, key seal.Keys) (map[string]string, error) {
-	sealed, err := os.ReadFile(secrets.path(id))
+	plain, err := seal.ReadFile(secrets.path(id), key, keys.Epoch, secretsContext(id))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("%w: run `obsignet login account %s`", ErrNotLoggedIn, id)
 	}
-	if err != nil {
-		return nil, err
-	}
-	plain, err := seal.OpenBytes(key, secretsContext(id), sealed)
 	if err != nil {
 		return nil, err
 	}
@@ -93,11 +85,6 @@ func (secrets Secrets) Read(id string, key seal.Keys) (map[string]string, error)
 	var values map[string]string
 	if err := json.Unmarshal(plain, &values); err != nil {
 		return nil, err
-	}
-	if key.Outdated(sealed) {
-		if err := secrets.write(id, key, values); err != nil {
-			return nil, err
-		}
 	}
 	return values, nil
 }

@@ -275,9 +275,10 @@ func TestChoosingACompartmentsAccounts(t *testing.T) {
 	}
 	v.Lock()
 	unlock()
-	if v.space(id) == nil || !slices.Equal(v.space(id).JournalOn(), []string{"jb", ""}) {
-		t.Fatal("not found where its Journal moved")
-	}
+	eventually(t, "found where its Journal moved", func() bool {
+		each := v.space(id)
+		return each != nil && slices.Equal(each.JournalOn(), []string{"jb", ""})
+	})
 	c = v.browser(t)
 	c.in = id
 	if err := set(c, []string{}); err != nil || len(*settings(c).Accounts) != 0 {

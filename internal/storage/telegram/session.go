@@ -7,7 +7,6 @@ import (
 
 	"github.com/gotd/td/session"
 
-	"obsignet/internal/atomicfile"
 	"obsignet/internal/keys"
 	"obsignet/internal/seal"
 )
@@ -22,25 +21,14 @@ type sealedSession struct {
 
 var sessionContext = seal.Context("telegram-session")
 
-func (storage sealedSession) LoadSession(ctx context.Context) ([]byte, error) {
-	sealed, err := os.ReadFile(storage.path)
+func (storage sealedSession) LoadSession(_ context.Context) ([]byte, error) {
+	data, err := seal.ReadFile(storage.path, storage.key, keys.Epoch, sessionContext)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, session.ErrNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	data, err := seal.OpenBytes(storage.key, sessionContext, sealed)
-	if err == nil && storage.key.Outdated(sealed) {
-		err = storage.StoreSession(ctx, data) // sealed again in the drive's newer format (#266)
 	}
 	return data, err
 }
 
 func (storage sealedSession) StoreSession(_ context.Context, data []byte) error {
-	sealed, err := seal.Seal(storage.key, keys.Epoch, sessionContext, data)
-	if err != nil {
-		return err
-	}
-	return atomicfile.Write(storage.path, sealed)
+	return seal.WriteFile(storage.path, storage.key, keys.Epoch, sessionContext, data)
 }
