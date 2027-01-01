@@ -157,7 +157,7 @@ A Version the Gateway has accepted and saved locally but not yet written to the 
 _Avoid_: Pending, uploading, queued
 
 **Stored**:
-A Version whose Chunks and Journal Record are in the Storage Backend. Only Stored content can be dropped from the Gateway's local disk.
+A Version whose Chunks are in the Storage Backend and whose Journal Record is there too, or staged on the Gateway's disk until it goes up (ADR-0018). Only Stored content can be dropped from the Gateway's local disk.
 _Avoid_: Synced, uploaded, committed
 
 **Version**:

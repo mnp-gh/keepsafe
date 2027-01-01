@@ -21,9 +21,9 @@ const Retention = 30 * 24 * time.Hour
 var ErrNotFound = errors.New("drive: no such Entry or Version")
 
 // Record checks changes against the Index, records them in the Journal, and
-// then deletes the Chunks no Version refers to any more. Every alteration of
-// the drive goes through it, so a Change that doesn't fit is refused before
-// it reaches the Journal.
+// once their record is in the Journal Store deletes the Chunks no Version
+// refers to any more (ADR-0018). Every alteration of the drive goes through
+// it, so a Change that doesn't fit is refused before it reaches the Journal.
 func (drive *Drive) Record(ctx context.Context, changes ...journal.Change) error {
 	drive.mu.Lock()
 	defer drive.mu.Unlock()
@@ -42,9 +42,6 @@ func (drive *Drive) record(ctx context.Context, changes []journal.Change) error 
 	if err := drive.Journal.Append(ctx, changes...); err != nil {
 		return err
 	}
-	if drive.Recorded != nil {
-		defer drive.Recorded()
-	}
 	after := drive.referencedChunks()
 	var unused []content.Place
 	for place := range before {
@@ -52,8 +49,16 @@ func (drive *Drive) record(ctx context.Context, changes []journal.Change) error 
 			unused = append(unused, place)
 		}
 	}
-	if err := drive.Content.DeleteAt(ctx, unused...); err != nil {
-		log.Printf("drive: deleting %d unused Chunks: %v", len(unused), err)
+	up := drive.Journal.WhenUp(ctx, func(ctx context.Context) {
+		if err := drive.Content.DeleteAt(ctx, unused...); err != nil {
+			log.Printf("drive: deleting %d unused Chunks: %v", len(unused), err)
+		}
+		if drive.Recorded != nil {
+			drive.Recorded()
+		}
+	})
+	if !up && drive.Recorded != nil {
+		drive.Recorded()
 	}
 	return nil
 }

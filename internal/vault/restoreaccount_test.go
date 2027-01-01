@@ -115,11 +115,11 @@ func TestRestoringFromTheArchiveAccount(t *testing.T) {
 		t.Fatalf("restored %+v, %v", restored, err)
 	}
 
-	home, on, err := drive.JournalHome(t.Context(), fresh, key, open.JournalStores(key.JournalStoreName()))
+	home, on, err := drive.JournalHome(t.Context(), fresh, key, open.JournalStores(key.JournalStoreName()), false)
 	if err != nil || len(on) != 2 {
 		t.Fatalf("the restored Journal is on %v, %v", on, err)
 	}
-	rebuilt, err := drive.OpenWithAccounts(t.Context(), fresh, open.Stores(key.ContentStoreName()), home, key, nil)
+	rebuilt, err := drive.OpenWithAccounts(t.Context(), fresh, open.Stores(key.ContentStoreName()), home, "", key, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

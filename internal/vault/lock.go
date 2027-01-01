@@ -35,33 +35,37 @@ func (vault *Vault) Lock() {
 		vault.newKeyC = nil
 	}
 	vault.recordOpened()
-	vault.settleSnapshots()
+	vault.settleJournals()
 	vault.closeSecure()
 	vault.closeDrive()
 }
 
-const snapshotSettle = 30 * time.Second
+const (
+	recordsSettle  = 30 * time.Second
+	snapshotSettle = 30 * time.Second
+)
 
-func (vault *Vault) settleSnapshots() {
+func (vault *Vault) settleJournals() {
 	u := vault.unlocked
 	if u == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), snapshotSettle)
+	journals := u.journals()
+	if settle(journals, recordsSettle, (*journal.Journal).RecordsSettled) {
+		settle(journals, snapshotSettle, (*journal.Journal).SnapshotSettled)
+	}
+}
+
+func settle(journals []*journal.Journal, within time.Duration, settled func(*journal.Journal, context.Context) error) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), within)
 	defer cancel()
-	var journals []*journal.Journal
-	if u.drive != nil {
-		journals = append(journals, u.drive.Journal)
-	}
-	for _, each := range u.compartments {
-		journals = append(journals, each.Drive.Journal)
-	}
 	for _, each := range journals {
-		if err := each.SnapshotSettled(ctx); err != nil {
-			log.Printf("Lock: a Snapshot still uploading is left to be taken again: %v", err)
-			return
+		if err := settled(each, ctx); err != nil {
+			log.Printf("Lock: left to finish at the next Unlock: %v", err)
+			return false
 		}
 	}
+	return true
 }
 
 func (vault *Vault) closeDrive() {

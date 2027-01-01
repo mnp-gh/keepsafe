@@ -121,6 +121,15 @@ type Journal struct {
 	firstUncovered time.Time
 	snapshotting   bool
 	uploads        sync.WaitGroup
+
+	dir        string
+	uploaded   uint64
+	waiting    []stagedRecord
+	whenUp     []afterUp
+	stopped    error
+	finished   bool
+	wake       chan struct{}
+	progressed chan struct{}
 }
 
 type batch struct {
@@ -131,7 +140,15 @@ type batch struct {
 
 // Open rebuilds state from the newest Snapshot and the records after it.
 func Open(ctx context.Context, store storage.Store, key seal.Keys, state State) (*Journal, error) {
-	journal := &Journal{store: store, key: key, state: state, window: Window, now: time.Now}
+	return openJournal(ctx, store, key, state, "")
+}
+
+func openJournal(ctx context.Context, store storage.Store, key seal.Keys, state State, dir string) (*Journal, error) {
+	journal := &Journal{store: store, key: key, state: state, window: Window, now: time.Now, dir: dir, wake: make(chan struct{}, 1), progressed: make(chan struct{})}
+	staged, err := readStaged(dir)
+	if err != nil {
+		return nil, err
+	}
 
 	objects, err := store.List(ctx)
 	if err != nil {
@@ -142,6 +159,7 @@ func Open(ctx context.Context, store storage.Store, key seal.Keys, state State) 
 	if err := journal.restoreNewestSnapshot(ctx, parsed); err != nil {
 		return nil, err
 	}
+	hashes := map[uint64][32]byte{journal.sequence: journal.lastHash}
 	var records []named
 	for _, object := range parsed {
 		if object.snapshot || object.sequence <= journal.snapshotAt {
@@ -160,11 +178,16 @@ func Open(ctx context.Context, store storage.Store, key seal.Keys, state State) 
 		if err := journal.replay(sealed); err != nil {
 			return nil, err
 		}
+		hashes[journal.sequence] = journal.lastHash
 	}
 	progress.Step(ctx, "journal", len(records), len(records))
 
 	journal.writeMu.Lock()
 	defer journal.writeMu.Unlock()
+	journal.uploaded = journal.sequence
+	if err := journal.restage(staged, hashes); err != nil {
+		return nil, err
+	}
 	journal.snapshotIfDue(ctx)
 	return journal, nil
 }
@@ -242,9 +265,14 @@ func (journal *Journal) advance(sealed []byte, record Record) error {
 // the record holding them, so a Device is only told a Change is saved once
 // it is.
 // Changes appended by others within the same Window share one record.
+// A Journal opened with OpenStaged returns as soon as the record is on the
+// Gateway's disk, with no Window (ADR-0018).
 //
 // The error is State's if it rejected a Change: the record is still stored.
 func (journal *Journal) Append(ctx context.Context, changes ...Change) error {
+	if journal.dir != "" {
+		return journal.write(ctx, changes)
+	}
 	journal.mu.Lock()
 	group := journal.pending
 	leader := group == nil
@@ -287,6 +315,9 @@ func (journal *Journal) write(ctx context.Context, changes []Change) error {
 }
 
 func (journal *Journal) writeLocked(ctx context.Context, changes []Change) error {
+	if journal.stopped != nil {
+		return journal.stopped
+	}
 	record := Record{Time: journal.now().UTC(), Changes: changes}
 	plaintext, err := json.Marshal(record)
 	if err != nil {
@@ -297,10 +328,18 @@ func (journal *Journal) writeLocked(ctx context.Context, changes []Change) error
 	if err != nil {
 		return err
 	}
-	if err := journal.put(ctx, recordName(sequence), sealed); err != nil {
+	if journal.dir != "" {
+		err = journal.stage(sequence, sealed)
+	} else {
+		err = journal.put(ctx, recordName(sequence), sealed)
+	}
+	if err != nil {
 		return err
 	}
 	err = journal.advance(sealed, record)
+	if journal.dir == "" {
+		journal.uploaded = journal.sequence
+	}
 	journal.snapshotIfDue(ctx)
 	return err
 }
@@ -311,7 +350,7 @@ func (journal *Journal) put(ctx context.Context, name string, sealed []byte) err
 		return err
 	}
 	for _, object := range parseNames(objects) {
-		if !object.snapshot && object.sequence > journal.sequence {
+		if !object.snapshot && object.sequence > journal.uploaded {
 			return ErrSecondWriter
 		}
 	}

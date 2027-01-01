@@ -203,7 +203,7 @@ func (vault *Vault) reopen() {
 	if vault.key == nil {
 		return
 	}
-	vault.settleSnapshots()
+	vault.settleJournals()
 	vault.closeDrive()
 	key := vault.masterKey()
 	vault.connect(key)

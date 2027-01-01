@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"obsignet/internal/drive"
 	"obsignet/internal/files"
 	"obsignet/internal/index"
+	"obsignet/internal/journal"
 	"obsignet/internal/keys"
 	"obsignet/internal/progress"
 	"obsignet/internal/staging"
@@ -92,6 +94,7 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	vault.mu.Unlock()
 	go vault.check(ctx, opened)
 	vault.startMirror(ctx, key, opened, journalHome, open, backend)
+	go opened.Journal.Run(ctx)
 	withStaging, uploads := files.New(opened, staged), upload.New()
 	withStaging.Source = vault.source
 	if open != nil {
@@ -129,18 +132,18 @@ func (vault *Vault) rebuild(ctx context.Context, backend storage.Backend, key ke
 	vault.mu.Unlock()
 	home := drive.JournalHome
 	if without {
-		home = func(ctx context.Context, _ storage.Backend, _ keys.MasterKeys, journalAccounts map[string]storage.NamedStore) (storage.Store, []string, error) {
+		home = func(ctx context.Context, _ storage.Backend, _ keys.MasterKeys, journalAccounts map[string]storage.NamedStore, _ bool) (storage.Store, []string, error) {
 			return drive.JournalOnAccounts(ctx, journalAccounts)
 		}
 	}
-	journalHome, journalOn, err := home(vault.reporting(ctx, ""), backend, key, journalAccounts)
+	journalHome, journalOn, err := home(vault.reporting(ctx, ""), backend, key, journalAccounts, journal.HasStaged(vault.journalDir))
 	vault.mu.Lock()
 	vault.current().journalOn = journalOn
 	vault.mu.Unlock()
 	if err != nil {
 		return nil, nil, err
 	}
-	opened, err := drive.OpenWithAccounts(vault.reporting(ctx, ""), backend, accountStores, journalHome, key, stagedVersions)
+	opened, err := drive.OpenWithAccounts(vault.reporting(ctx, ""), backend, accountStores, journalHome, vault.journalDir, key, stagedVersions)
 	return opened, journalHome, err
 }
 
@@ -258,6 +261,9 @@ func (vault *Vault) closeAtLock(ctx context.Context, close func()) {
 
 func (vault *Vault) local(key keys.MasterKeys) compartment.Local {
 	local := compartment.Local{Dir: vault.compartmentsDir, Staging: func(id string) (*staging.Staging, error) { return vault.newStaging(key, id) }}
+	if vault.journalDir != "" {
+		local.JournalDir = func(id string) string { return filepath.Join(vault.compartmentsDir, id, "journal") }
+	}
 	if vault.cache != nil {
 		local.Cache = vault.cache.Store
 	}
@@ -275,6 +281,7 @@ func (vault *Vault) openSpace(ctx context.Context, opened *compartment.Compartme
 	context.AfterFunc(ctx, opened.Staging.Close)
 	opened.Drive.Recorded = vault.wakeMirror
 	each := &space{Compartment: opened, files: files.New(opened.Drive, opened.Staging), uploads: upload.New(), stop: stop}
+	go opened.Drive.Journal.Run(ctx)
 	each.files.Source = vault.source
 	vault.mu.Lock()
 	if open := vault.current().accounts; opened.OnAccounts() && open != nil {

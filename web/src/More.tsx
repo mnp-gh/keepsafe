@@ -1,7 +1,7 @@
 // The More tab: the Gateway's state, the File Passwords set this session, the
 // pinned fingerprints, Log out and, for the Owner, Lock.
 import { useState } from "react";
-import { accountLabel, GatewayError, movedBy, namesOf, placeable, sameLogin, schemeName, serviceOf, survives, survivesNow, type Account, type Scheme, type Session } from "./gateway";
+import { accountLabel, GatewayError, movedBy, namesOf, placeable, sameLogin, schemeName, serviceOf, survives, survivesNow, type Account, type Scheme, type Session, type Status as GatewayStatus } from "./gateway";
 import { KeptPasswords, type Kept } from "./Password";
 import { Barred, ProtectionSheet, useAskingToggle } from "./Shared";
 import { useAddGoogle, useAddKoofr, useProtection, useRemoveAccount, useRemoveBackend, useRenameAccount, useSetAccountOrder, useSetArchive, useSetColdTier, useSetDraining, useSetMirrorTarget, useSetLimit, useStatus, useCompartments } from "./queries";
@@ -68,6 +68,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
                 <dd>
                   {staged(gateway.data.staging)}
                   {gateway.data.staging.files > 0 && allFull(gateway.data.accounts ?? []) && <span className="quiet"> · every account is full, so they wait here</span>}
+                  <SavingChanges staging={gateway.data.staging} />
                 </dd>
               </>
             )}
@@ -922,6 +923,17 @@ function staged({ files, bytes, cap }: { files: number; bytes: number; cap: numb
   const gb = (n: number) => (n / 2 ** 30).toLocaleString(undefined, { maximumFractionDigits: 1 });
   const what = files === 0 ? "Uploads arriving" : `${files.toLocaleString()} ${files === 1 ? "file" : "files"} waiting`; // bytes held only by uploads in progress
   return `${what}, ${gb(bytes)} of ${gb(cap)} GB`;
+}
+
+function SavingChanges({ staging }: { staging: NonNullable<GatewayStatus["staging"]> }) {
+  if (staging.stopped) {
+    const why = staging.stopped === "second_writer" ? "another Gateway wrote to the Journal" : "some no longer fit the Journal and were set aside on the Gateway";
+    return <span className="error" role="alert"> · Changes stopped: {why}. Lock and Unlock.</span>;
+  }
+  if (!staging.saving) return null;
+  const minutes = Math.floor(staging.saving.seconds / 60);
+  if (minutes >= 10) return <span className="warning"> · Changes not saved to the accounts for {minutes.toLocaleString()} min</span>;
+  return <span className="quiet"> · Saving changes…</span>;
 }
 
 function allFull(accounts: Account[]): boolean {

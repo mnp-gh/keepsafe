@@ -104,7 +104,7 @@ func findOnAccounts(ctx context.Context, key keys.MasterKeys, local Local) map[s
 }
 
 func moveIfDue(ctx context.Context, key keys.MasterKeys, local Local, closed *Closed) {
-	if closed.header.Pieces != "" || local.Accounts == nil {
+	if closed.header.Pieces != "" || local.Accounts == nil || journal.HasStaged(local.journalDir(closed.ID)) {
 		return
 	}
 	pieces := closed.resume

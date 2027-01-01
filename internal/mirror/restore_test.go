@@ -128,7 +128,7 @@ func TestRestoreOntoTheAccounts(t *testing.T) {
 		t.Fatalf("damaged %d, %v", damaged, err)
 	}
 	journalStore, _ := fresh.Store(ctx, journalName)
-	restored, err := drive.OpenWithAccounts(ctx, fresh, stores, journalStore, key, nil)
+	restored, err := drive.OpenWithAccounts(ctx, fresh, stores, journalStore, "", key, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,5 +147,5 @@ func openDrive(ctx context.Context, backend storage.Backend, key keys.MasterKeys
 	if err != nil {
 		return nil, err
 	}
-	return drive.OpenWithAccounts(ctx, backend, nil, journalStore, key, staged)
+	return drive.OpenWithAccounts(ctx, backend, nil, journalStore, "", key, staged)
 }

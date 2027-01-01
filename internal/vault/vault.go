@@ -21,6 +21,7 @@ import (
 	"obsignet/internal/files"
 	"obsignet/internal/guard"
 	"obsignet/internal/index"
+	"obsignet/internal/journal"
 	"obsignet/internal/keys"
 	"obsignet/internal/placement"
 	"obsignet/internal/session"
@@ -55,6 +56,7 @@ type Vault struct {
 	newBackend      func(keys.MasterKeys) storage.Backend
 	newStaging      func(key keys.MasterKeys, compartment string) (*staging.Staging, error)
 	compartmentsDir string
+	journalDir      string
 	writeKeyChecks  func(keys.KeyChecks) error
 	writeKeyCheckC  func([]byte) error
 	passkeyPath     string
@@ -146,6 +148,10 @@ type Config struct {
 	NewStaging func(key keys.MasterKeys, compartment string) (*staging.Staging, error)
 	// CompartmentsDir holds what each Compartment keeps on disk (ADR-0010).
 	CompartmentsDir string
+	// JournalStagingDir is where the drive's Journal stages its records
+	// before they go up (ADR-0018); empty to write them straight to the
+	// Journal Store.
+	JournalStagingDir string
 	// WriteKeyChecks saves the key checks when a drive gets Master Key B
 	// (#265): key-check-a, then key-check-b, which makes it two-root.
 	WriteKeyChecks func(keys.KeyChecks) error
@@ -186,6 +192,7 @@ func New(config Config) *Vault {
 		newBackend:      config.NewBackend,
 		newStaging:      config.NewStaging,
 		compartmentsDir: config.CompartmentsDir,
+		journalDir:      config.JournalStagingDir,
 		writeKeyChecks:  config.WriteKeyChecks,
 		writeKeyCheckC:  config.WriteKeyCheckC,
 		passkeyPath:     config.UnlockPasskeyPath,
@@ -246,6 +253,9 @@ type Status struct {
 	// Staged is what Staging holds, drive and Compartments together; Cap is
 	// each one's (#342).
 	Staged staging.Usage
+	// Saving is what the Journals, drive and Compartments together, have
+	// staged and not yet saved to their Journal Stores (ADR-0018).
+	Saving journal.Saving
 	// Phrases is how many Recovery Phrases Unlock takes: 2, or 1 until
 	// migrated.
 	Phrases int
@@ -381,7 +391,34 @@ func (vault *Vault) Status() Status {
 	for _, each := range u.compartments {
 		add(each.files)
 	}
+	status.Saving = u.saving()
 	return status
+}
+
+func (u *unlocked) journals() []*journal.Journal {
+	var journals []*journal.Journal
+	if u.drive != nil {
+		journals = append(journals, u.drive.Journal)
+	}
+	for _, each := range u.compartments {
+		journals = append(journals, each.Drive.Journal)
+	}
+	return journals
+}
+
+func (u *unlocked) saving() journal.Saving {
+	var all journal.Saving
+	for _, each := range u.journals() {
+		saving := each.Saving()
+		all.Records += saving.Records
+		if saving.Records > 0 && (all.Since.IsZero() || saving.Since.Before(all.Since)) {
+			all.Since = saving.Since
+		}
+		if all.Stopped == nil {
+			all.Stopped = saving.Stopped
+		}
+	}
+	return all
 }
 
 // TransportPublicKey is the key browsers wrap their Session Secret to

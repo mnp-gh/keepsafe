@@ -94,7 +94,15 @@ export interface Status {
   cold?: { files: number; bytes: number };
   cold_months?: number;
   /** What Staging holds, drive and Compartments together, while Unlocked (#342): cap is each one's. */
-  staging?: { files: number; bytes: number; cap: number };
+  staging?: {
+    files: number;
+    bytes: number;
+    cap: number;
+    /** Journal changes on the Gateway's disk, not yet on the accounts (#590): how many records, and for how long the oldest has waited. */
+    saving?: { records: number; seconds: number };
+    /** Why the Journal takes no more changes until the next Unlock (#590). */
+    stopped?: "second_writer" | "set_aside";
+  };
   /** Staged Versions that keep failing to Store, set aside so others go first (#199). */
   stuck?: number;
   /** The re-seal into format 2 after phrase B is added (#266): what is left, or "done". */
