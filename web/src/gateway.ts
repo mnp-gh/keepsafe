@@ -148,8 +148,12 @@ export interface Account {
   id: string;
   journal: boolean;
   room: number;
-  /** "ok", "starting", or "error: …" */
+  /** "ok", "starting", "refused" while its login waits to be tried again (#598), or "error: …" */
   state: string;
+  /** When an account whose login was refused is tried again, in ms (#598). */
+  retry_at?: number;
+  /** Its login was refused for too many tries (#598). */
+  too_many?: boolean;
   /** Marked draining in config.json: it takes no new pieces, and the repair pass empties it (#363). */
   draining?: boolean;
   /** The drive's archive account (#546): it holds only archived copies, takes no new pieces, and the repair pass moves its ordinary ones off. */

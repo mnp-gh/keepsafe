@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -37,6 +36,8 @@ type Sidecar struct {
 	User     string
 	Password string
 	Client   *http.Client
+
+	readings *readings
 }
 
 // Config is the "rclone" section of the Gateway's sidecar config, needed
@@ -64,7 +65,7 @@ func Configure(section json.RawMessage, user, password string) (Sidecar, error) 
 	if cfg.S3 == "" {
 		cfg.S3 = "obsignet-rclone:8080"
 	}
-	return Sidecar{RC: cfg.RC, S3: cfg.S3, User: user, Password: password}, nil
+	return Sidecar{RC: cfg.RC, S3: cfg.S3, User: user, Password: password, readings: &readings{asSaved: map[string]bool{}}}, nil
 }
 
 var validID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
@@ -100,8 +101,9 @@ var folderTypes = map[string]bool{"drive": true, "onedrive": true, "dropbox": tr
 
 var storeFolder = regexp.MustCompile(`^([0-9a-f]{16}(\.journal)?|activity)$`)
 
-// Left are the accounts Start left out because their Stores couldn't all be
-// moved into Folder, with why; the next Start tries again.
+// Left are the accounts Start left out, with why: their login was refused,
+// or their Stores couldn't all be moved into Folder. The next Start tries
+// again.
 func (pool *Pool) Left() map[string]error { return pool.left }
 
 // Start gives the sidecar these accounts and serves them over S3. Whatever
@@ -135,10 +137,16 @@ func (sidecar Sidecar) start(ctx context.Context, listed []accounts.Account) (*P
 		}
 	}()
 	for _, account := range listed {
-		if err := pool.create(ctx, account); err != nil {
+		err := pool.create(ctx, account)
+		switch {
+		case err == nil:
+			err = pool.intoFolder(ctx, account)
+		case errors.Is(err, accounts.ErrRefused):
+			err = fmt.Errorf("rclone: account %s: %w", account.ID, err)
+		default:
 			return nil, fmt.Errorf("rclone: account %s: %w", account.ID, err)
 		}
-		if err := pool.intoFolder(ctx, account); err != nil {
+		if err != nil {
 			pool.left[account.ID] = err
 			_ = sidecar.call(ctx, "config/delete", map[string]string{"name": accountPrefix + account.ID}, nil)
 			continue
@@ -146,7 +154,7 @@ func (sidecar Sidecar) start(ctx context.Context, listed []accounts.Account) (*P
 		pool.accounts = append(pool.accounts, account.ID)
 	}
 	if len(pool.accounts) == 0 {
-		return nil, errors.Join(slices.Collect(maps.Values(pool.left))...)
+		return nil, accounts.LeftOut(pool.left)
 	}
 	if err := pool.combine(ctx); err != nil {
 		return nil, err
@@ -180,56 +188,6 @@ func (sidecar Sidecar) Check(ctx context.Context, account accounts.Account) erro
 		_ = sidecar.call(context.WithoutCancel(ctx), "config/delete", map[string]string{"name": name}, nil)
 	}()
 	return sidecar.call(ctx, "operations/about", map[string]string{"fs": name + ":"}, nil)
-}
-
-func (pool *Pool) create(ctx context.Context, account accounts.Account) error {
-	name := accountPrefix + account.ID
-	if err := pool.sidecar.call(ctx, "config/create", createRequest(name, account.Type, account.Options), nil); err != nil {
-		return err
-	}
-	var held map[string]string
-	if err := pool.sidecar.call(ctx, "config/get", map[string]string{"name": name}, &held); err != nil {
-		return err
-	}
-	var passwords []string
-	for option, value := range account.Options {
-		if held[option] != value {
-			passwords = append(passwords, option)
-		}
-	}
-	pool.passwords[account.ID] = passwords
-	if len(passwords) == 0 || pool.signsIn(ctx, name) {
-		return nil
-	}
-	if err := pool.recreate(ctx, name, account, "noObscure"); err != nil || pool.signsIn(ctx, name) {
-		return err
-	}
-	return pool.recreate(ctx, name, account, "obscure")
-}
-
-func (pool *Pool) signsIn(ctx context.Context, name string) bool {
-	return pool.sidecar.call(ctx, "operations/about", map[string]string{"fs": name + ":"}, nil) == nil
-}
-
-func (pool *Pool) recreate(ctx context.Context, name string, account accounts.Account, obscure string) error {
-	request := createRequest(name, account.Type, account.Options)
-	request["opt"] = map[string]bool{obscure: true, "nonInteractive": true}
-	if err := pool.sidecar.call(ctx, "config/create", request, nil); err != nil {
-		return err
-	}
-	return pool.sidecar.call(ctx, "fscache/clear", map[string]any{}, nil)
-}
-
-func createRequest(name, kind string, options map[string]string) map[string]any {
-	if options == nil {
-		options = map[string]string{}
-	}
-	return map[string]any{
-		"name":       name,
-		"type":       kind,
-		"parameters": options,
-		"opt":        map[string]bool{"obscure": true, "nonInteractive": true},
-	}
 }
 
 func port(hostport string) string {
@@ -470,7 +428,13 @@ func (sidecar Sidecar) call(ctx context.Context, command string, in, out any) er
 			Error string `json:"error"`
 		}
 		if json.Unmarshal(answer, &failure) != nil || failure.Error == "" {
-			failure.Error = response.Status
+			return fmt.Errorf("rclone: %s: %s", command, response.Status)
+		}
+		switch {
+		case tooMany.MatchString(failure.Error):
+			return fmt.Errorf("rclone: %s: %s: %w", command, failure.Error, accounts.ErrTooManyTries)
+		case refused.MatchString(failure.Error):
+			return fmt.Errorf("rclone: %s: %s: %w", command, failure.Error, accounts.ErrRefused)
 		}
 		return fmt.Errorf("rclone: %s: %s", command, failure.Error)
 	}

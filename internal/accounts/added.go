@@ -115,18 +115,7 @@ func (open *Open) add(ctx context.Context, key keys.MasterKeys, account config.A
 		return err
 	}
 
-	options := maps.Clone(account.Options)
-	if options == nil {
-		options = map[string]string{}
-	}
-	maps.Copy(options, secrets)
-	starting := Account{ID: account.ID, Type: account.Type, Options: options}
-	pool, _ := open.running()
-	if pool == nil {
-		pool, err = open.runner.Sidecar.Start(ctx, []Account{starting})
-	} else {
-		err = pool.Add(ctx, starting)
-	}
+	pool, err := open.launch(ctx, withSecrets(account, secrets))
 
 	open.mu.Lock()
 	open.listed = append(open.listed, account)

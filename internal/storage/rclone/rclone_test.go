@@ -26,6 +26,7 @@ type fakeRC struct {
 	dirs    []string
 	held    map[string]map[string]string
 	token   string
+	refuse  string
 }
 
 func fakeObscure(value string) string { return "obscured:" + value }
@@ -67,6 +68,11 @@ func (rc *fakeRC) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "operations/about":
 		remote, _, _ := strings.Cut(in["fs"].(string), ":")
+		if rc.refuse != "" {
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(map[string]string{"error": rc.refuse})
+			return
+		}
 		if password, ok := rc.held[remote]["password"]; ok && password != fakeObscure("app") {
 			w.WriteHeader(http.StatusInternalServerError)
 			json.NewEncoder(w).Encode(map[string]string{"error": "401 Unauthorized"})
@@ -110,7 +116,7 @@ func (rc *fakeRC) create(name string, in map[string]any) {
 func sidecar(t *testing.T, rc *fakeRC) Sidecar {
 	server := httptest.NewServer(rc)
 	t.Cleanup(server.Close)
-	return Sidecar{RC: server.URL, S3: "rclone:8080", User: "obsignet", Password: "pw"}
+	return Sidecar{RC: server.URL, S3: "rclone:8080", User: "obsignet", Password: "pw", readings: &readings{asSaved: map[string]bool{}}}
 }
 
 var testAccounts = []accounts.Account{
@@ -247,16 +253,62 @@ func TestAPasswordAccountLogsInAfterARestart(t *testing.T) {
 	}
 }
 
-// A password that signs in neither way is given to the sidecar to obscure,
-// as a new one is, so the account fails as it would have.
-func TestAPasswordThatFailsBothWaysIsObscured(t *testing.T) {
+// A password refused both ways leaves the account out, refused, after one
+// sign-in each way: nothing signs in with it again this Start (#598).
+func TestAPasswordRefusedBothWaysIsLeftOut(t *testing.T) {
 	rc := &fakeRC{}
-	if _, err := sidecar(t, rc).start(t.Context(), []accounts.Account{{ID: "koofr-1", Type: "koofr", Options: map[string]string{"password": "wrong"}}}); err != nil {
+	_, err := sidecar(t, rc).start(t.Context(), []accounts.Account{{ID: "koofr-1", Type: "koofr", Options: map[string]string{"password": "wrong"}}})
+	if !errors.Is(err, accounts.ErrRefused) || errors.Is(err, accounts.ErrTooManyTries) {
+		t.Fatalf("err = %v", err)
+	}
+	if got := count(rc.calls, "operations/about"); got != 2 || count(rc.calls, "operations/list") != 0 || len(rc.remotes) != 0 {
+		t.Errorf("signed in %d times; calls %v, remotes %v", got, rc.calls, rc.remotes)
+	}
+}
+
+// Too many tries is the answer however the password is read, so the other
+// reading isn't tried (#598).
+func TestTooManyTriesSignsInOnce(t *testing.T) {
+	rc := &fakeRC{refuse: "failed to get Fs: 429 Too Many Requests: Too many login retries"}
+	pool, err := sidecar(t, rc).start(t.Context(), append([]accounts.Account{{ID: "koofr-1", Type: "koofr", Options: map[string]string{"password": "app"}}}, testAccounts...))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := rc.held["acct-koofr-1"]["password"]; got != fakeObscure("wrong") {
-		t.Errorf("the sidecar holds %q", got)
+	if left := pool.Left()["koofr-1"]; !errors.Is(left, accounts.ErrTooManyTries) || !errors.Is(left, accounts.ErrRefused) {
+		t.Errorf("left: %v", left)
 	}
+	if got := count(rc.calls, "operations/about"); got != 1 || slices.Contains(pool.accounts, "koofr-1") {
+		t.Errorf("signed in %d times; started %v", got, pool.accounts)
+	}
+}
+
+// Once a sealed password has signed in read as saved, later Starts read it
+// that way first, so they sign in once (#598).
+func TestTheReadingThatWorkedIsTriedFirst(t *testing.T) {
+	rc := &fakeRC{}
+	side := sidecar(t, rc)
+	account := accounts.Account{ID: "koofr-1", Type: "koofr", Options: map[string]string{"password": fakeObscure("app")}}
+	for start, want := range []int{2, 1, 1} {
+		rc.calls = nil
+		pool, err := side.start(t.Context(), []accounts.Account{account})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := count(rc.calls, "operations/about"); got != want {
+			t.Errorf("start %d: signed in %d times, want %d: %v", start, got, want, rc.calls)
+		}
+		pool.Stop(t.Context())
+	}
+}
+
+func count(calls []string, command string) int {
+	n := 0
+	for _, call := range calls {
+		if call == command {
+			n++
+		}
+	}
+	return n
 }
 
 func TestAWrongPasswordFails(t *testing.T) {

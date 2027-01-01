@@ -45,6 +45,7 @@ type fakePool struct {
 	mu      sync.Mutex
 	touched map[string]int
 	added   []Account
+	addErr  error
 	left    map[string]error
 	stores  map[string]*storagetest.Store
 	room    map[string]int64
@@ -100,7 +101,7 @@ func (pool *fakePool) Add(_ context.Context, account Account) error {
 	pool.mu.Lock()
 	defer pool.mu.Unlock()
 	pool.added = append(pool.added, account)
-	return nil
+	return pool.addErr
 }
 
 func (pool *fakePool) Room(_ context.Context, account string, size int64, journal bool) (int64, error) {

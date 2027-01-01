@@ -460,39 +460,3 @@ func movingStatus(moving []vault.Movement) []map[string]any {
 	}
 	return list
 }
-
-func accountStatus(status vault.Status, at int) map[string]any {
-	account := status.Accounts[at]
-	each := map[string]any{"id": account.ID, "journal": account.Journal, "room": account.Room, "state": account.State}
-	if account.Type != "" {
-		each["type"] = account.Type
-	}
-	if account.Removed {
-		each["removed"] = true
-	}
-	if account.Email != "" {
-		each["email"] = account.Email
-	}
-	if account.Name != "" {
-		each["name"] = account.Name
-	}
-	if account.Limit > 0 {
-		each["limit"] = account.Limit
-	}
-	if status.Held != nil {
-		each["used"] = status.Held[account.ID]
-	}
-	if waits, ok := status.Waits[account.ID]; ok && waits.Count > 0 {
-		each["waits"] = map[string]any{"count": waits.Count, "last_seconds": int(waits.Last.Seconds()), "at": waits.At.UnixMilli()}
-	}
-	if account.Archive {
-		each["archive"] = true
-	}
-	if account.Draining {
-		each["draining"] = true
-		if status.Held != nil {
-			each["left"] = status.Held[account.ID]
-		}
-	}
-	return each
-}

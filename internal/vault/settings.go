@@ -207,6 +207,27 @@ func (vault *Vault) SetDraining(ctx context.Context, request Request, account st
 	})
 }
 
+// RetryAccount tries a Storage Account whose login was refused again at
+// once, for the Owner, from the drive, instead of when its wait is over
+// (#598).
+func (vault *Vault) RetryAccount(ctx context.Context, request Request, account string) ([]byte, error) {
+	return vault.respond(request, nil, func(session opened) (any, error) {
+		vault.mu.Lock()
+		open := vault.current().accounts
+		vault.mu.Unlock()
+		switch {
+		case session.by != "":
+			return nil, ErrForbidden
+		case session.compartment:
+			return nil, ErrRefused
+		case open == nil || !open.Listed(account):
+			return nil, ErrNotFound
+		}
+		open.TryNow(ctx, account)
+		return nil, nil
+	})
+}
+
 const maxAccountName = 64
 
 // SetAccountName sets the name a Storage Account shows as, "" for its ID

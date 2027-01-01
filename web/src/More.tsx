@@ -4,7 +4,7 @@ import { useState } from "react";
 import { accountLabel, GatewayError, movedBy, namesOf, placeable, sameLogin, schemeName, serviceOf, survives, survivesNow, type Account, type Scheme, type Session, type Status as GatewayStatus } from "./gateway";
 import { KeptPasswords, type Kept } from "./Password";
 import { Barred, ProtectionSheet, useAskingToggle } from "./Shared";
-import { useAddGoogle, useAddKoofr, useProtection, useRemoveAccount, useRemoveBackend, useRenameAccount, useSetAccountOrder, useSetArchive, useSetColdTier, useSetDraining, useSetMirrorTarget, useSetLimit, useStatus, useCompartments } from "./queries";
+import { useAddGoogle, useAddKoofr, useProtection, useRemoveAccount, useRemoveBackend, useRenameAccount, useSetAccountOrder, useSetArchive, useSetColdTier, useSetDraining, useSetMirrorTarget, useSetLimit, useRetryAccount, useStatus, useCompartments } from "./queries";
 import { pinned } from "./pins";
 import { Confirm, Fingerprint, Icon, Sheet, explain, formatStorage as size, useNotice } from "./ui";
 import { PasskeySection } from "./PasskeyUnlock";
@@ -288,7 +288,11 @@ function AccountsSection({ session, accounts, moving, archived, cold, coldMonths
                     <span className="figure">{(account.id === "" || account.type === "telegram") && !account.limit ? "unlimited" : `${size(account.room)} free`}</span>
                     {account.limit !== undefined && <span className="quiet"> · at most {size(account.limit)}</span>}
                   </>
-                ) : account.state === "starting" ? <span className="quiet">Starting…</span> : <span className="error">{withCode(account.state.replace(/^error: /, ""))}</span>}
+                ) : account.state === "starting" ? (
+                  <span className="quiet">Starting…</span>
+                ) : account.state === "refused" ? (
+                  <span className="error">{refusal(account)}</span>
+                ) : <span className="error">{withCode(account.state.replace(/^error: /, ""))}</span>}
                 {account.journal && <span className="quiet"> · Journal</span>}
                 {account.archive && <span className="quiet"> · Archive</span>}
                 {twin.length > 0 && <span className="error"> · Same {serviceOf(account.type)} account as {twin.join(", ")}</span>}
@@ -296,7 +300,7 @@ function AccountsSection({ session, accounts, moving, archived, cold, coldMonths
               </>
             );
             return (
-              <li key={account.id}>
+              <li key={account.id} className={account.state === "refused" && !account.removed ? "account-retrying" : undefined}>
                 {account.removed ? (
                   <div className="account-row">
                     {label}
@@ -315,6 +319,7 @@ function AccountsSection({ session, accounts, moving, archived, cold, coldMonths
                     <Icon name="chevron" size={20} />
                   </button>
                 )}
+                {account.state === "refused" && !account.removed && <TryNow session={session} account={account} />}
               </li>
             );
           })}
@@ -411,6 +416,24 @@ function AccountsSection({ session, accounts, moving, archived, cold, coldMonths
       {adding === "telegram" && <AddTelegramSheet session={session} taken={accounts.map((account) => account.id)} onClose={() => setAdding(null)} />}
       {choosing && <ProtectionSheet session={session.in()} spaceKey="drive" title="Protection for the drive" space="the drive" onClose={() => setChoosing(false)} />}
     </>
+  );
+}
+
+function refusal(account: Account): string {
+  const minutes = Math.ceil(((account.retry_at ?? 0) - Date.now()) / 60_000);
+  const when = minutes <= 0 ? "shortly" : minutes < 60 ? `in ${minutes}\u00a0min` : `in ${Math.round(minutes / 60)}\u00a0h`;
+  return `${serviceOf(account.type)} refused the login${account.too_many ? " (too many tries)" : ""}. Trying again ${when}`;
+}
+
+function TryNow({ session, account }: { session: Session; account: Account }) {
+  const retry = useRetryAccount(session, account.id);
+  const notice = useNotice();
+  return (
+    <div className="account-action">
+      <button className="link" aria-busy={retry.isPending} aria-label={`Try now to sign in to ${accountLabel(account)}`} onClick={() => retry.isPending || retry.mutate(undefined, { onError: (err) => notice({ text: explain(err) }) })}>
+        {retry.isPending ? "Trying…" : "Try now"}
+      </button>
+    </div>
   );
 }
 

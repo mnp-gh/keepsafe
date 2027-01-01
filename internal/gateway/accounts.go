@@ -18,7 +18,8 @@ type SignIns interface {
 }
 
 // Accounts is what the Storage Account routes need: the Owner orders,
-// limits, names, drains and removes them, and chooses the archive account.
+// limits, names, drains and removes them, tries one whose login was
+// refused again at once, and chooses the archive account.
 // Every body, both ways, is sealed for its request.
 type Accounts interface {
 	RemoveAccount(ctx context.Context, request vault.Request, account string) ([]byte, error)
@@ -27,6 +28,7 @@ type Accounts interface {
 	SetAccountName(ctx context.Context, request vault.Request, account string) ([]byte, error)
 	SetAccountOrder(ctx context.Context, request vault.Request) ([]byte, error)
 	SetDraining(ctx context.Context, request vault.Request, account string) ([]byte, error)
+	RetryAccount(ctx context.Context, request vault.Request, account string) ([]byte, error)
 	SetArchive(ctx context.Context, request vault.Request) ([]byte, error)
 	SetMirrorTarget(ctx context.Context, request vault.Request) ([]byte, error)
 	SetColdTier(ctx context.Context, request vault.Request) ([]byte, error)
@@ -66,6 +68,9 @@ func accountRoutes(handle func(string, http.HandlerFunc), v Accounts) {
 	route("PUT /accounts/{account}/draining", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.SetDraining(r.Context(), q, r.PathValue("account"))
 	})
+	route("POST /accounts/{account}/retry", func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.RetryAccount(r.Context(), q, r.PathValue("account"))
+	})
 	route("PUT /accounts/order", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.SetAccountOrder(r.Context(), q)
 	})
@@ -90,4 +95,46 @@ func accountRoutes(handle func(string, http.HandlerFunc), v Accounts) {
 	route("PUT /backend/limit", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.SetLimit(r.Context(), q, "")
 	})
+}
+
+func accountStatus(status vault.Status, at int) map[string]any {
+	account := status.Accounts[at]
+	each := map[string]any{"id": account.ID, "journal": account.Journal, "room": account.Room, "state": account.State}
+	if account.Type != "" {
+		each["type"] = account.Type
+	}
+	if account.Removed {
+		each["removed"] = true
+	}
+	if account.Email != "" {
+		each["email"] = account.Email
+	}
+	if account.Name != "" {
+		each["name"] = account.Name
+	}
+	if account.Limit > 0 {
+		each["limit"] = account.Limit
+	}
+	if status.Held != nil {
+		each["used"] = status.Held[account.ID]
+	}
+	if waits, ok := status.Waits[account.ID]; ok && waits.Count > 0 {
+		each["waits"] = map[string]any{"count": waits.Count, "last_seconds": int(waits.Last.Seconds()), "at": waits.At.UnixMilli()}
+	}
+	if !account.RetryAt.IsZero() {
+		each["retry_at"] = account.RetryAt.UnixMilli()
+	}
+	if account.TooMany {
+		each["too_many"] = true
+	}
+	if account.Archive {
+		each["archive"] = true
+	}
+	if account.Draining {
+		each["draining"] = true
+		if status.Held != nil {
+			each["left"] = status.Held[account.ID]
+		}
+	}
+	return each
 }
