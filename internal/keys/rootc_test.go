@@ -16,15 +16,11 @@ func TestMasterKeyCPhrases(t *testing.T) {
 	if got, err := ParseRecoveryPhraseC([]byte(" " + strings.ToUpper(phrases) + "\n")); err != nil || got != key {
 		t.Fatalf("round trip: %v", err)
 	}
-	// Each half is an ordinary phrase with its own checksum.
 	if half, err := parseRecoveryPhrase([]byte(lines[1])); err != nil || [32]byte(key[32:]) != half {
 		t.Fatalf("C2 is not a standard phrase: %v", err)
 	}
 
 	words := key.Words()
-	// swapIn swaps two neighbouring words of one half, the first pair from
-	// `from` that its checksum refuses: an 8-bit checksum lets about 1 swap
-	// in 256 through, and equal words swap to the same phrase.
 	swapIn := func(from int) string {
 		for i := from; i < from+23; i++ {
 			w := append([]string(nil), words...)
