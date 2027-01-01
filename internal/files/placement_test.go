@@ -212,8 +212,8 @@ func TestFoldersKeepingOneCopy(t *testing.T) {
 	}
 }
 
-// A One copy folder can send its files to a chosen account, or spread them
-// to the account holding the least (#482).
+// A One copy folder can send its files to the accounts it ticks, in the
+// account order or spread to the one holding the least (#482, #550).
 func TestOneCopyFilesGoWhereTheFolderSays(t *testing.T) {
 	f := newFiles(t)
 	p, _ := withAccounts(f)
@@ -224,28 +224,31 @@ func TestOneCopyFilesGoWhereTheFolderSays(t *testing.T) {
 	if err := f.SetOneCopy(ctx, "photos", true); err != nil {
 		t.Fatal(err)
 	}
-	on := func(where string) string {
+	on := func(spread bool, ticked ...string) string {
 		t.Helper()
-		if err := f.SetOneCopyWhere(ctx, "photos", where); err != nil {
+		if err := f.SetOneCopyWhere(ctx, "photos", ticked, spread); err != nil {
 			t.Fatal(err)
 		}
-		id := f.newFile(t, "photos", fmt.Sprint(where, ".bin"), randomText(3<<20))
+		id := f.newFile(t, "photos", fmt.Sprint(ticked, spread, ".bin"), randomText(3<<20))
 		f.storeAll(t)
 		return f.chunk(t, id).Places[0].Account
 	}
-	if got := on("account:d"); got != "d" {
-		t.Errorf("chosen account: on %s, want d", got)
+	if got := on(false, "e", "d"); got != "d" {
+		t.Errorf("ticked accounts: on %s, want d", got)
 	}
-	if got := on(journal.WhereAccount); got != placement.Overflow {
-		t.Errorf("Telegram chosen: on %q", got)
+	if got := on(false, placement.Overflow); got != placement.Overflow {
+		t.Errorf("Telegram ticked: on %q", got)
 	}
 	for _, id := range []string{"a", "b", "c", "d", "e"} {
 		p.used[id] += 1 << 30
 	}
-	if got := on("spread"); got != "f" {
+	if got := on(true); got != "f" {
 		t.Errorf("spread: on %s, want f, the one holding least", got)
 	}
-	if f.OneCopyWhere("photos") != "spread" {
-		t.Errorf("where %q", f.OneCopyWhere("photos"))
+	if got := on(true, "b", "c"); got != "b" && got != "c" {
+		t.Errorf("spread over ticked: on %s", got)
+	}
+	if ticked, spread := f.OneCopyWhere("photos"); !spread || len(ticked) != 2 {
+		t.Errorf("where %v %v", ticked, spread)
 	}
 }

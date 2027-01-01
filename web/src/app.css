@@ -992,6 +992,9 @@ button.account-row {
   color: var(--muted);
   border-bottom: 1px solid var(--hair);
 }
+.sheet-choices {
+  display: grid;
+}
 /* A setting: label and what it does now, its switch at the end. */
 .sheet-item.setting {
   padding-block: 10px;

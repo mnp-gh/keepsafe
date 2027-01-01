@@ -9,7 +9,6 @@ import (
 	"cmp"
 	"errors"
 	"slices"
-	"strings"
 
 	"obsignet/internal/content"
 )
@@ -141,24 +140,21 @@ func fitting(accounts []Account, size int64, times int64) []string {
 	return ids
 }
 
-// OneCopyOn is Choose for One copy files a folder sends somewhere (#482):
-// where is journal.WhereSpread, for the account holding the least of
-// used, or "account:" and an ID, for that account while it has room. Both
-// fall back to the highest account with room.
-func OneCopyOn(sizes []int64, accounts []Account, where string, used map[string]int64) (Plan, error) {
+// OneCopyOn is Choose for One copy files (#482, #550): on the highest
+// in order of the ticked accounts with room, every account when none is
+// ticked, or when spread the one holding the least of used. When none of
+// them has room, on the highest other account with room.
+func OneCopyOn(sizes []int64, accounts []Account, ticked []string, spread bool, used map[string]int64) (Plan, error) {
 	var total int64
 	for _, size := range sizes {
 		total += size
 	}
 	ids := fitting(accounts, total, 1)
-	if chosen, ok := strings.CutPrefix(where, "account:"); ok {
-		if at := slices.Index(ids, chosen); at > 0 {
-			ids = append([]string{chosen}, slices.Delete(ids, at, at+1)...)
-		}
-	} else if where == "spread" {
-		slices.SortStableFunc(ids, func(a, b string) int { return cmp.Compare(used[a], used[b]) })
+	chosen := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return len(ticked) > 0 && !slices.Contains(ticked, id) })
+	if spread {
+		slices.SortStableFunc(chosen, func(a, b string) int { return cmp.Compare(used[a], used[b]) })
 	}
-	return copies(ids, 1)
+	return copies(append(chosen, ids...), 1)
 }
 
 func copies(ids []string, most int) (Plan, error) {

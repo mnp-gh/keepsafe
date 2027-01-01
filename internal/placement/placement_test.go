@@ -203,28 +203,38 @@ func TestNarrowSchemesUseFiveAccounts(t *testing.T) {
 	}
 }
 
-// One copy files go to a chosen account while it has room, or spread to
-// the account holding the least; both fall back to the highest (#482).
+// One copy files go to the highest ticked account with room, or spread to
+// the ticked one holding the least; when every ticked one is full, to the
+// highest other account with room (#482, #550).
 func TestOneCopyOn(t *testing.T) {
 	accounts := []Account{{ID: "a", Room: 10 << 30}, {ID: "b", Room: 5 << 30}, {ID: "c", Room: 1 << 20}}
 	used := map[string]int64{"a": 9 << 30, "b": 2 << 30, "c": 0}
-	on := func(where string, size int64) string {
+	on := func(ticked []string, spread bool, size int64) string {
 		t.Helper()
-		plan, err := OneCopyOn([]int64{size}, accounts, where, used)
+		plan, err := OneCopyOn([]int64{size}, accounts, ticked, spread, used)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return plan.Accounts[0]
 	}
-	for where, want := range map[string]string{"account:b": "b", "account:gone": "a", "spread": "c"} {
-		if got := on(where, 1<<10); got != want {
-			t.Errorf("%s: on %s, want %s", where, got, want)
+	for _, c := range []struct {
+		ticked []string
+		spread bool
+		size   int64
+		want   string
+	}{
+		{nil, false, 1 << 10, "a"},
+		{nil, true, 1 << 10, "c"},
+		{[]string{"b"}, false, 1 << 10, "b"},
+		{[]string{"c", "b"}, false, 1 << 10, "b"},
+		{[]string{"a", "b"}, true, 1 << 10, "b"},
+		{[]string{"gone"}, false, 1 << 10, "a"},
+		{[]string{"c"}, false, 2 << 20, "a"},
+		{nil, true, 2 << 20, "b"},
+		{[]string{"a", "c"}, true, 2 << 20, "a"},
+	} {
+		if got := on(c.ticked, c.spread, c.size); got != c.want {
+			t.Errorf("%v spread %v, %d bytes: on %s, want %s", c.ticked, c.spread, c.size, got, c.want)
 		}
-	}
-	if got := on("account:c", 2<<20); got != "a" {
-		t.Errorf("the chosen account full: on %s, want the highest", got)
-	}
-	if got := on("spread", 2<<20); got != "b" {
-		t.Errorf("spread, the least-held full: on %s, want b", got)
 	}
 }

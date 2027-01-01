@@ -30,7 +30,7 @@ const (
 	Protect       Kind = "scheme"         // how new files are kept on the Storage Accounts: Scheme says how (#362)
 	UseAccounts   Kind = "accounts"       // as CompartmentAccounts, with Telegram too when Accounts lists any: how it was recorded before Telegram could be left out (#424, #543)
 	Keep          Kind = "keep"           // a folder's own choice for new files in it and below: Keep says which (#362)
-	OneCopyWhere  Kind = "one-copy-where" // where a folder's One copy files go, in it and below: Where says (#482)
+	OneCopyWhere  Kind = "one-copy-where" // as OneCopyAccounts, with Where WhereSpread, WhereAccount and an ID, or empty to follow its folder: how it was recorded before several accounts could be ticked (#482, #550)
 	Replace       Kind = "replace"        // a Chunk kept anew by the repair pass: every Version with it takes Chunk's Scheme and Places (#362)
 	RemoveAccount Kind = "remove-account" // the Storage Account Account is gone for good, though config.json may still list it (#363)
 	AccountEmail  Kind = "account-email"  // the Storage Account Account signs in as Email (#452)
@@ -47,6 +47,11 @@ const (
 	// Storage Accounts Accounts lists, "" for Telegram, or on every one
 	// when empty (#543).
 	CompartmentAccounts Kind = "compartment-accounts"
+	// OneCopyAccounts: a folder's One copy files, in it and below, go to
+	// the Storage Accounts Accounts lists, "" for Telegram, or every one
+	// when empty, as Where says; when none of them has room, to the
+	// highest other account with room (#550).
+	OneCopyAccounts Kind = "one-copy-accounts"
 
 	// Only in a Compartment's Journal (ADR-0010):
 	Guest  Kind = "guest"  // lets Email into the Compartment
@@ -66,8 +71,9 @@ const (
 const (
 	KeepOneCopy = "one-copy" // each Chunk whole, on one account
 
-	// Where a OneCopyWhere Change sends One copy files (#482); empty is
-	// the account with the most room, or what the folder above says.
+	// How a OneCopyAccounts or OneCopyWhere Change sends One copy files
+	// (#482, #550).
+	WhereOrder   = "order"    // the highest account in the account order with room
 	WhereSpread  = "spread"   // the account holding the least
 	WhereAccount = "account:" // then an account ID: that one while it has room
 	KeepCoded    = "coded"    // by the scheme, inside a folder that keeps one copy
@@ -100,7 +106,7 @@ type Change struct {
 	Scheme *content.Scheme `json:"scheme,omitempty"`
 	// Keep is for Keep: KeepOneCopy, KeepCoded, or empty to follow its folder.
 	Keep string `json:"keep,omitempty"`
-	// Where is for OneCopyWhere: WhereSpread, WhereAccount and an ID, or empty to follow its folder.
+	// Where is for OneCopyAccounts: WhereOrder or WhereSpread; and for OneCopyWhere.
 	Where string `json:"where,omitempty"`
 	// Chunk is for Replace.
 	Chunk *content.Chunk `json:"chunk,omitempty"`
@@ -110,7 +116,7 @@ type Change struct {
 	Bytes int64 `json:"bytes,omitempty"`
 	// Draining is for DrainAccount.
 	Draining bool `json:"draining,omitempty"`
-	// Accounts is for UseAccounts, CompartmentAccounts and AccountOrder.
+	// Accounts is for UseAccounts, CompartmentAccounts, AccountOrder and OneCopyAccounts.
 	Accounts []string `json:"accounts,omitempty"`
 	// Email is for Guest and Handed.
 	Email string `json:"email,omitempty"`

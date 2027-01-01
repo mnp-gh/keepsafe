@@ -242,8 +242,9 @@ func (s storer) plan(version staging.Version) (staging.Version, error) {
 	}
 	scheme := files.schemeFor(version)
 	choose := func(sizes []int64) (placement.Plan, error) {
-		if where := files.drive.Index.OneCopyWhere(files.folderFor(version)); scheme == placement.OneCopy && where != "" {
-			return placement.OneCopyOn(sizes, rooms, where, files.Placement.Used())
+		if scheme == placement.OneCopy {
+			ticked, spread := files.OneCopyWhere(files.folderFor(version))
+			return placement.OneCopyOn(sizes, rooms, ticked, spread, files.Placement.Used())
 		}
 		return placement.Choose(sizes, rooms, scheme)
 	}
