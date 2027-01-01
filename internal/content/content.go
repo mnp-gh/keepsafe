@@ -29,16 +29,10 @@ import (
 // MaxChunkSize is the most sealed bytes one Chunk holds.
 const MaxChunkSize = 128 << 20
 
-// chunkPlaintext is how much plaintext fills a Chunk: as many whole segments
-// as fit in MaxChunkSize once sealed. Tests shrink it.
 var chunkPlaintext int64 = (MaxChunkSize - seal.HeaderSize) / (seal.SegmentSize + seal.SegmentOverhead) * seal.SegmentSize
 
-// secureChunkPlaintext is chunkPlaintext for a secure Compartment's
-// Versions, whose segments carry suite 2's larger tags (#300). It places
-// every byte of those Versions, as chunkPlaintext does the others'.
 var secureChunkPlaintext int64 = (MaxChunkSize - seal.HeaderSize) / (seal.SegmentSize + seal.Overhead(seal.SuiteKeccak)) * seal.SegmentSize
 
-// perChunk is how much plaintext fills a Chunk sealed under masterKey.
 func perChunk(masterKey keys.MasterKeys) int64 {
 	if masterKey.Three() {
 		return secureChunkPlaintext
@@ -60,14 +54,22 @@ var (
 // Version is where one saved state of a file is stored. Journal Records carry
 // it, so its JSON form is part of the stored format.
 type Version struct {
-	ID         string  `json:"id"`
-	SealedAs   string  `json:"sealed_as,omitempty"` // set on a restored Version: the ID its Data Key and Chunks are bound to
-	WrappedKey []byte  `json:"wrapped_key"`         // the Data Key, sealed under the Master Key
-	Size       int64   `json:"size"`                // plaintext bytes
-	Chunks     []Chunk `json:"chunks"`
-	Hash       []byte  `json:"hash,omitempty"`      // HMAC-SHA256 of the plaintext under the dedup key
-	Thumbnail  *Chunk  `json:"thumbnail,omitempty"` // a small JPEG the browser made, sealed like a Chunk
-	Protected  bool    `json:"protected,omitempty"` // sealed by the browser under a File Password; the Gateway can't read it
+	ID string `json:"id"`
+	// SealedAs is set on a restored Version: the ID its Data Key and Chunks
+	// are bound to.
+	SealedAs string `json:"sealed_as,omitempty"`
+	// WrappedKey is the Data Key, sealed under the Master Key.
+	WrappedKey []byte `json:"wrapped_key"`
+	// Size is in plaintext bytes.
+	Size   int64   `json:"size"`
+	Chunks []Chunk `json:"chunks"`
+	// Hash is HMAC-SHA256 of the plaintext under the dedup key.
+	Hash []byte `json:"hash,omitempty"`
+	// Thumbnail is a small JPEG the browser made, sealed like a Chunk.
+	Thumbnail *Chunk `json:"thumbnail,omitempty"`
+	// Protected says the browser sealed the contents under a File Password,
+	// so the Gateway can't read them.
+	Protected bool `json:"protected,omitempty"`
 }
 
 // Objects is every stored object the Version refers to: its Chunks, then its
@@ -81,9 +83,13 @@ func (version Version) Objects() []Chunk {
 
 // Chunk is one stored piece of a Version.
 type Chunk struct {
-	ID   string `json:"id"`   // random; also its object name, and its key in the Mirror
-	Ref  string `json:"ref"`  // where the drive's own Content Store keeps it, if it isn't Placed
-	Size int64  `json:"size"` // sealed bytes
+	// ID is random; it is also the Chunk's object name, and its key in the
+	// Mirror.
+	ID string `json:"id"`
+	// Ref is where the drive's own Content Store keeps it, if it isn't Placed.
+	Ref string `json:"ref"`
+	// Size is in sealed bytes.
+	Size int64 `json:"size"`
 	// Scheme and Places say how and where a Chunk on Storage Accounts is
 	// kept (#356); a Chunk with neither is a whole Chunk at Ref.
 	Scheme *Scheme `json:"scheme,omitempty"`
@@ -103,7 +109,7 @@ func PutChunk(ctx context.Context, store storage.Store, chunk *Chunk, sealed io.
 		return err
 	}
 	chunk.Ref = ref
-	if counted.n == chunk.Size { // a store that read less can't vouch for the rest
+	if counted.n == chunk.Size {
 		chunk.SHA256 = hex.EncodeToString(hash.Sum(nil))
 	}
 	return nil
@@ -149,7 +155,6 @@ func (version Version) Outdated() bool {
 // shared by every Version restored from it.
 func (version Version) SealedID() string { return version.sealedID() }
 
-// sealedID is the Version ID the Data Key and Chunks were sealed with.
 func (version Version) sealedID() string {
 	if version.SealedAs != "" {
 		return version.SealedAs
@@ -196,7 +201,7 @@ func Reseal(ctx context.Context, store Stores, masterKey keys.MasterKeys, versio
 	if version.Thumbnail != nil {
 		thumbnail, err := ReadThumbnail(masterKey, version, func(chunk Chunk) ([]byte, error) { return store.GetChunk(ctx, chunk, 0, chunk.Size) })
 		if errors.Is(err, storage.ErrNotFound) {
-			resealed.Thumbnail = nil // a lost thumbnail doesn't hold the Version back
+			resealed.Thumbnail = nil
 			return resealed, nil
 		}
 		if err != nil {
@@ -269,17 +274,16 @@ func ReadThumbnail(masterKey keys.MasterKeys, version Version, get func(Chunk) (
 // Chunk into its own destination, sealed exactly as Store would upload it.
 // Staging keeps them on disk and uploads them later as they are.
 type Writer struct {
-	version Version
-	dataKey seal.Keys
-	hash    hash.Hash
-	create  func(number int) (io.WriteCloser, error)
-	// perChunk is the plaintext in each Chunk but the last, by suite.
+	version  Version
+	dataKey  seal.Keys
+	hash     hash.Hash
+	create   func(number int) (io.WriteCloser, error)
 	perChunk int64
 
-	number      int // Chunks begun so far
+	number      int
 	destination io.WriteCloser
 	chunk       *seal.Writer
-	left        int64 // plaintext still to go into the current Chunk
+	left        int64
 	written     int64
 }
 
@@ -387,7 +391,7 @@ func (writer *Writer) Version() Version {
 func (writer *Writer) Close() error {
 	defer writer.dataKey.Clear()
 	if writer.written != writer.version.Size {
-		_ = writer.closeChunk() // the short write is the error to report
+		_ = writer.closeChunk()
 		return io.ErrUnexpectedEOF
 	}
 	if err := writer.closeChunk(); err != nil {
@@ -410,8 +414,6 @@ func sealChunk(destination io.Writer, dataKey seal.Keys, context []byte, plainte
 	return writer.Close()
 }
 
-// chunkContext binds a Chunk to its Version and position, so Chunks can't be
-// swapped between Versions or reordered.
 func chunkContext(versionID string, number int) []byte {
 	return seal.Context("chunk", []byte(versionID), binary.BigEndian.AppendUint32(nil, uint32(number)))
 }
@@ -446,7 +448,7 @@ func ReadFrom(source func(number int, chunk Chunk) io.ReaderAt, masterKey keys.M
 		if err != nil {
 			return nil, err
 		}
-		readEnd := min(length, filled+object.Size()-offsetInChunk) // stop at the end of this Chunk
+		readEnd := min(length, filled+object.Size()-offsetInChunk)
 		read, err := object.ReadAt(out[filled:readEnd], offsetInChunk)
 		if err != nil {
 			return nil, err
@@ -456,7 +458,6 @@ func ReadFrom(source func(number int, chunk Chunk) io.ReaderAt, masterKey keys.M
 	return out, nil
 }
 
-// chunkReader reads a stored Chunk's sealed bytes on demand.
 type chunkReader struct {
 	ctx   context.Context
 	store Stores

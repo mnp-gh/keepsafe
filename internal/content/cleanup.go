@@ -43,7 +43,7 @@ func Cleanup(ctx context.Context, store Stores, versions []Version, now time.Tim
 		}
 		if version.Thumbnail != nil {
 			for _, place := range version.Thumbnail.Locations() {
-				referenced[place] = true // a lost thumbnail doesn't damage the Version
+				referenced[place] = true
 			}
 		}
 		if isDamaged {
@@ -62,10 +62,6 @@ func Cleanup(ctx context.Context, store Stores, versions []Version, now time.Tim
 	return damaged, store.DeleteAt(ctx, orphans...)
 }
 
-// missing says whether too few of a Chunk's objects are listed to read it:
-// none of its copies, more pieces than it has parity, or a whole Chunk's
-// only object. An object on an account that couldn't be listed isn't
-// counted lost: a failing account doesn't damage Versions.
 func missing(chunk Chunk, stored map[Place]bool, unlisted map[string]bool) bool {
 	lost := 0
 	for _, place := range chunk.Locations() {
@@ -75,7 +71,7 @@ func missing(chunk Chunk, stored map[Place]bool, unlisted map[string]bool) bool 
 	}
 	switch {
 	case !chunk.Placed():
-		return chunk.Ref == "" || lost > 0 // no Ref: lost before a restore
+		return chunk.Ref == "" || lost > 0
 	case chunk.Scheme.Copies > 0:
 		return lost == len(chunk.Places)
 	}

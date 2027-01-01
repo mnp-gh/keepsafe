@@ -110,7 +110,7 @@ func RePlace(ctx context.Context, stores Stores, chunk Chunk, sealed []byte, sch
 					unused = append(unused, place)
 				}
 			}
-			_ = stores.DeleteAt(context.WithoutCancel(ctx), unused...) // what's left, Cleanup deletes once a day old
+			_ = stores.DeleteAt(context.WithoutCancel(ctx), unused...)
 			return chunk, fmt.Errorf("content: putting %s on %q: %w", name, account, err)
 		}
 		sum := sha256.Sum256(objects[i])
@@ -144,8 +144,6 @@ func (stores Stores) Check(ctx context.Context, chunk Chunk) error {
 	return nil
 }
 
-// objectsOf is each object of a Chunk kept as scheme says: its pieces, the
-// same bytes PutPlaced puts, or as many whole copies.
 func objectsOf(chunk Chunk, sealed []byte, scheme Scheme) ([][]byte, error) {
 	if int64(len(sealed)) != chunk.Size {
 		return nil, errors.New("content: not all of the Chunk")

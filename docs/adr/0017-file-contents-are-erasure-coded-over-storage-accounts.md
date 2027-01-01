@@ -152,3 +152,9 @@ Telegram can have a limit as any account can, recorded the same way with account
 
 A Compartment limited to some accounts keeps its Journal on two of them, those with the most room, or on its only chosen account and a Store of its own on Telegram, so it is never in one place. Where it is kept stays put while that still fits the choice. When the choice changes that, the Journal moves at once while Unlocked: writes are held off, it is copied and checked (`journal.Journal.Move`), the drive's Journal records where it now is (a `compartment-journal` Change naming the Journal Store, its accounts and any Telegram Store), and only then is the old copy deleted. A failure leaves it where it was and the Owner is told why; each Unlock tries again. Each move uses a new Journal Store name, so the old copy's final record never lands in the new one. Unlock opens such a Compartment straight from the drive's pointer, and deletes any copy a move left behind. A Telegram Store is addressed by refs, not names, so `storage.ByName` makes it name-addressed to be a side of `storage.Both`.
 
+
+## Notes (#418)
+
+- **A failing account damages nothing.** When Cleanup checks whether a Chunk can still be read, an object on an account that couldn't be listed isn't counted lost, so a failing account doesn't mark Versions Damaged.
+- **Rebuilding reads whole pieces into memory.** A read that has to decode holds a Chunk's data pieces whole (128 MB's worth) in memory. That is accepted while losing an account is rare and the repair pass (#362) soon moves its pieces.
+- **A short read records no hash.** A Chunk's SHA-256 is recorded only when the store read every byte of it, since a store that read less can't vouch for the rest.
