@@ -52,7 +52,7 @@ func TestKeyRefuses(t *testing.T) {
 		t.Errorf("short password: %v", err)
 	}
 	forged := bytes.Clone(header)
-	forged[5] = 0xff // 4 GiB of memory
+	forged[5] = 0xff
 	if _, err := Key("long enough password", forged); err != ErrNotProtected {
 		t.Errorf("forged cost: %v", err)
 	}
@@ -62,7 +62,7 @@ func TestKeyRefuses(t *testing.T) {
 	for _, forge := range []struct {
 		at    int
 		value byte
-	}{{11, 0}, {11, 22}, {11, 19}, {12, 0}, {13, 0}, {13, 17}} { // log2 N, r, p; N=2^19 with r=8 is 512 MiB
+	}{{11, 0}, {11, 22}, {11, 19}, {12, 0}, {13, 0}, {13, 17}} {
 		forged := bytes.Clone(header)
 		forged[forge.at] = forge.value
 		if _, err := Key("long enough password", forged); err != ErrNotProtected {
@@ -127,7 +127,6 @@ func TestSuite2NeedsItsKeccakKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The same bytes under a suite 1 header are refused, not opened by two layers.
 	downgraded := bytes.Clone(header)
 	downgraded[prefixSize+1] = seal.SuiteAESGCMXChaCha
 	if segments, err := Segments(key, downgraded); err == nil {

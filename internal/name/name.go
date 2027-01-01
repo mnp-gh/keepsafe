@@ -42,18 +42,8 @@ func Strip(name string) string {
 	return name
 }
 
-// hidden says whether r is a control character, NUL included, or one that
-// changes the direction text is shown in: a name like "invoice\u202efdp.exe"
-// shows as "invoiceexe.pdf" (#203). Zero-width joiners stay, for emoji and
-// scripts that need them.
 func hidden(r rune) bool {
-	switch {
-	case unicode.Is(unicode.Cc, r):
-		return true
-	case r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069: // embeddings, overrides, isolates
-		return true
-	}
-	return r == 0x200e || r == 0x200f || r == 0x061c // left-to-right, right-to-left and Arabic letter marks
+	return unicode.In(r, unicode.Cc, unicode.Bidi_Control)
 }
 
 // Same says whether two names clash: equal once in NFC and case-folded.
@@ -80,8 +70,6 @@ func ConflictCopy(name string, at time.Time, taken func(string) bool) string {
 	return numbered(base+at.UTC().Format(" (conflict 2006-01-02 15.04)"), extension, taken)
 }
 
-// numbered returns base+extension, or the first free one with " (n)" after
-// base.
 func numbered(base, extension string, taken func(string) bool) string {
 	if candidate := base + extension; !taken(candidate) {
 		return candidate
@@ -93,7 +81,6 @@ func numbered(base, extension string, taken func(string) bool) string {
 	}
 }
 
-// split cuts a file name before its first extension. ".bashrc" has none.
 func split(name string) (base, extension string) {
 	withoutLeadingDots := strings.TrimLeft(name, ".")
 	if dot := strings.IndexByte(withoutLeadingDots, '.'); dot >= 0 {

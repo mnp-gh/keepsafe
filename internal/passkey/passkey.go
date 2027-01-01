@@ -19,7 +19,6 @@ import (
 )
 
 const (
-	// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 	aesLabel     = "keepsafe/v2/passkey-unlock/aes"
 	xChaChaLabel = "keepsafe/v2/passkey-unlock/xchacha"
 	// UserIDSize is the passkey user ID's length; WebAuthn allows up to 64.

@@ -18,14 +18,12 @@ type fakeDestination struct {
 func (fake *fakeDestination) Commit() error { fake.committed = true; return nil }
 func (fake *fakeDestination) Abort()        { fake.aborted = true }
 
-// me is the identity the tests' uploads belong to.
 const me = "me@example.com"
 
 func write(table *Table, id string, offset int64, part string) (int64, error) {
 	return table.Write(id, me, offset, strings.NewReader(part), int64(len(part)))
 }
 
-// brokenPart yields its bytes and then fails, as a Part that breaks off does.
 type brokenPart struct{ io.Reader }
 
 func (part brokenPart) Read(buffer []byte) (int, error) {
