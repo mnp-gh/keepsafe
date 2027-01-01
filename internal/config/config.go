@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -144,8 +145,9 @@ func (cfg *Config) moveOldSidecar(raw []byte) error {
 	if !ok {
 		return nil
 	}
-	if _, twice := cfg.Sidecar[oldSection]; twice {
-		return fmt.Errorf("config: %q is given both on its own and under sidecar", oldSection)
+	if len(cfg.Sidecar) > 0 {
+		log.Printf("config: the sidecar section is given, so the old top-level %q section is ignored", oldSection)
+		return nil
 	}
 	if cfg.Sidecar == nil {
 		cfg.Sidecar = Providers{}

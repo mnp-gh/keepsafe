@@ -145,11 +145,11 @@ func (vault *Vault) SetLimit(ctx context.Context, request Request, account strin
 	})
 }
 
-// SetTelegramDraining drains Telegram, or stops, for the Owner, from the
-// drive: the drive's Journal records it (#438). Draining, Telegram takes
+// SetBackendDraining drains the Storage Backend, or stops, for the Owner,
+// from the drive: the drive's Journal records it (#438). Draining, it takes
 // nothing new, and the repair pass moves what it holds onto the other
 // accounts.
-func (vault *Vault) SetTelegramDraining(ctx context.Context, request Request) ([]byte, error) {
+func (vault *Vault) SetBackendDraining(ctx context.Context, request Request) ([]byte, error) {
 	var body struct {
 		Draining bool `json:"draining"`
 	}

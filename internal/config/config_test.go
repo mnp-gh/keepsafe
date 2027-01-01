@@ -1,6 +1,8 @@
 package config
 
 import (
+	"bytes"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -136,9 +138,19 @@ func TestLoadMovesTheOldSidecarSection(t *testing.T) {
 	if name, section := cfg.Sidecar.Only(); name != "rclone" || !strings.Contains(string(section), "elsewhere") {
 		t.Errorf("sidecar = %q %s", name, section)
 	}
-	both := strings.TrimSuffix(old, "}") + `,"sidecar":{"rclone":{}}}`
-	if _, err := Load(writeConfig(t, both)); err == nil {
-		t.Error("loaded the section given twice")
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	both := strings.TrimSuffix(old, "}") + `,"sidecar":{"rclone":{"rc":"http://new:5572"}}}`
+	cfg, err = Load(writeConfig(t, both))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, section := cfg.Sidecar.Only(); !strings.Contains(string(section), "new") || strings.Contains(string(section), "elsewhere") {
+		t.Errorf("sidecar given both ways = %s", section)
+	}
+	if strings.Count(logged.String(), "ignored") != 1 {
+		t.Errorf("logged %q", logged.String())
 	}
 	if _, err := Load(writeConfig(t, strings.TrimSuffix(valid, "}")+`,"sidecar":{"a":{},"b":{}}}`)); err == nil {
 		t.Error("loaded two sidecar sections")

@@ -428,7 +428,7 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
   const drain = (on: boolean) =>
     session
       .in()
-      .call("PUT", "/telegram/draining", { draining: on })
+      .call("PUT", "/backend/draining", { draining: on })
       .then(() => {
         notice({ text: on ? `${name} is draining: nothing new goes there` : `${name} takes new pieces again` });
         client.invalidateQueries({ queryKey: ["status"] });
@@ -439,7 +439,7 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
     setError("");
     session
       .in()
-      .call("PUT", telegram ? "/telegram/limit" : `/accounts/${account.id}/limit`, { bytes })
+      .call("PUT", telegram ? "/backend/limit" : `/accounts/${account.id}/limit`, { bytes })
       .then(
         () => {
           notice({ text: bytes ? `${name}: Obsignet uses at most ${size(bytes)}` : `${name}: no limit` });
@@ -583,7 +583,7 @@ function RenameAccount({ session, account, onClose }: { session: Session; accoun
     setError("");
     session
       .in()
-      .call("PUT", account.id === "" ? "/telegram/name" : `/accounts/${account.id}/name`, { name: to })
+      .call("PUT", account.id === "" ? "/backend/name" : `/accounts/${account.id}/name`, { name: to })
       .then(
         () => {
           notice({ text: to ? `${id} is now ${to}` : `${id} shows as its ID again` });
