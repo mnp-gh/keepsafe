@@ -1,8 +1,8 @@
 // Package placement chooses where a new Version's Chunks go among the
 // Storage Accounts (ADR-0017, #359): coded by the drive's or Compartment's
-// scheme, 4+2 unless set otherwise (#362), over the accounts with the most
-// free room, or full copies for small files and when too few accounts have
-// room. The drive's own Content Store (Telegram) is overflow only.
+// scheme, 4+2 unless set otherwise (#362), over the highest accounts in the
+// drive's order that have room, or full copies for small files and when too
+// few accounts have room. Telegram is an account like the others (#543).
 package placement
 
 import (
@@ -31,14 +31,10 @@ var (
 	coded   = []content.Scheme{{Data: 4, Parity: 1}, {Data: 3, Parity: 2}, Default, {Data: 6, Parity: 2}, {Data: 6, Parity: 3}, {Data: 8, Parity: 3}}
 )
 
-// Needs is how many accounts with room coding by scheme takes, besides
-// Telegram when it takes a piece: those holding at most Parity pieces each.
-func Needs(scheme content.Scheme, telegram bool) int {
-	pieces := scheme.Data + scheme.Parity
-	if telegram {
-		pieces--
-	}
-	return (pieces + scheme.Parity - 1) / scheme.Parity
+// Needs is how many accounts with room coding by scheme takes: those
+// holding at most Parity pieces each.
+func Needs(scheme content.Scheme) int {
+	return (scheme.Data + scheme.Parity + scheme.Parity - 1) / scheme.Parity
 }
 
 // Offered are the coded schemes the Owner can choose: every one (#465).
@@ -85,13 +81,32 @@ func (plan Plan) Uses(sizes []int64) map[string]int64 {
 // small enough to add up without overflowing.
 const Unlimited int64 = 1 << 50
 
-// ErrNoRoom means neither the accounts nor the overflow can take the Version.
+// Ordered are accounts in order, by ID, highest first (#543); those it
+// doesn't name follow, most room first and Unlimited last, as all do until
+// the Owner orders them.
+func Ordered(accounts []Account, order []string) []Account {
+	accounts = slices.Clone(accounts)
+	rank := func(account Account) int {
+		if at := slices.Index(order, account.ID); at >= 0 {
+			return at
+		}
+		if account.Room >= Unlimited {
+			return len(order) + 1
+		}
+		return len(order)
+	}
+	slices.SortStableFunc(accounts, func(a, b Account) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(b.Room, a.Room))
+	})
+	return accounts
+}
+
+// ErrNoRoom means no account can take the Version.
 var ErrNoRoom = errors.New("placement: no Storage Account has room")
 
 // Choose plans a Version whose Chunks are sealed sizes bytes, kept by
-// scheme. overflow says whether the drive's own Content Store can take a
-// piece or copy.
-func Choose(sizes []int64, accounts []Account, overflow bool, scheme content.Scheme) (Plan, error) {
+// scheme, over accounts in order, highest first.
+func Choose(sizes []int64, accounts []Account, scheme content.Scheme) (Plan, error) {
 	var total, perPiece int64
 	for _, size := range sizes {
 		total += size
@@ -99,23 +114,16 @@ func Choose(sizes []int64, accounts []Account, overflow bool, scheme content.Sch
 			perPiece += (size + int64(scheme.Data) - 1) / int64(scheme.Data)
 		}
 	}
-	accounts = slices.Clone(accounts)
-	slices.SortStableFunc(accounts, func(a, b Account) int { return cmp.Compare(b.Room, a.Room) })
-
 	if scheme.Copies > 0 {
-		return oneCopy(fitting(accounts, total, 1), overflow)
+		return copies(fitting(accounts, total, 1), 1)
 	}
 	if total < SmallFile {
-		most := SmallCopies
-		if overflow {
-			most--
-		}
-		return copies(fitting(accounts, total, 1), most, overflow)
+		return copies(fitting(accounts, total, 1), SmallCopies)
 	}
-	if plan, ok := codedPlan(accounts, perPiece, overflow, scheme); ok {
+	if plan, ok := codedPlan(accounts, perPiece, scheme); ok {
 		return plan, nil
 	}
-	return copies(fitting(accounts, total, 1), len(accounts), overflow)
+	return copies(fitting(accounts, total, 1), len(accounts))
 }
 
 func fitting(accounts []Account, size int64, times int64) []string {
@@ -131,14 +139,12 @@ func fitting(accounts []Account, size int64, times int64) []string {
 // OneCopyOn is Choose for One copy files a folder sends somewhere (#482):
 // where is journal.WhereSpread, for the account holding the least of
 // used, or "account:" and an ID, for that account while it has room. Both
-// fall back to the account with the most room, then Telegram.
-func OneCopyOn(sizes []int64, accounts []Account, overflow bool, where string, used map[string]int64) (Plan, error) {
+// fall back to the highest account with room.
+func OneCopyOn(sizes []int64, accounts []Account, where string, used map[string]int64) (Plan, error) {
 	var total int64
 	for _, size := range sizes {
 		total += size
 	}
-	accounts = slices.Clone(accounts)
-	slices.SortStableFunc(accounts, func(a, b Account) int { return cmp.Compare(b.Room, a.Room) })
 	ids := fitting(accounts, total, 1)
 	if chosen, ok := strings.CutPrefix(where, "account:"); ok {
 		if at := slices.Index(ids, chosen); at > 0 {
@@ -147,44 +153,22 @@ func OneCopyOn(sizes []int64, accounts []Account, overflow bool, where string, u
 	} else if where == "spread" {
 		slices.SortStableFunc(ids, func(a, b string) int { return cmp.Compare(used[a], used[b]) })
 	}
-	return oneCopy(ids, overflow)
+	return copies(ids, 1)
 }
 
-func oneCopy(ids []string, overflow bool) (Plan, error) {
-	switch {
-	case len(ids) > 0:
-		return Plan{Scheme: &content.Scheme{Copies: 1}, Accounts: ids[:1]}, nil
-	case overflow:
-		return onOverflow, nil
-	}
-	return Plan{}, ErrNoRoom
-}
-
-var onOverflow = Plan{Scheme: &content.Scheme{Copies: 1}, Accounts: []string{Overflow}}
-
-func copies(ids []string, most int, overflow bool) (Plan, error) {
+func copies(ids []string, most int) (Plan, error) {
 	ids = ids[:min(len(ids), most)]
 	if len(ids) == 0 {
-		if !overflow {
-			return Plan{}, ErrNoRoom
-		}
-		return onOverflow, nil
-	}
-	if overflow {
-		ids = append(ids, Overflow)
+		return Plan{}, ErrNoRoom
 	}
 	return Plan{Scheme: &content.Scheme{Copies: len(ids)}, Accounts: ids}, nil
 }
 
-func codedPlan(accounts []Account, perPiece int64, overflow bool, scheme content.Scheme) (Plan, bool) {
+func codedPlan(accounts []Account, perPiece int64, scheme content.Scheme) (Plan, bool) {
 	ones := fitting(accounts, perPiece, 1)
 	slots := scheme.Data + scheme.Parity
-	if len(ones) < Needs(scheme, overflow) {
+	if len(ones) < Needs(scheme) {
 		return Plan{}, false
-	}
-	useOverflow := overflow
-	if useOverflow {
-		slots--
 	}
 	pieces := make([]string, 0, slots)
 	pieces = append(pieces, ones[:min(len(ones), slots)]...)
@@ -197,9 +181,6 @@ func codedPlan(accounts []Account, perPiece int64, overflow bool, scheme content
 	}
 	if len(pieces) < slots {
 		return Plan{}, false
-	}
-	if useOverflow {
-		pieces = append(pieces, Overflow)
 	}
 	return Plan{Scheme: &content.Scheme{Data: scheme.Data, Parity: scheme.Parity}, Accounts: pieces}, true
 }

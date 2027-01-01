@@ -152,7 +152,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
         <dl className="facts">
           <dt>Protection</dt>
           <dd>
-            {schemeName(scheme)} <span className="quiet">· {(data ? survivesNow(scheme, data.places, data.backend_piece) : survives(scheme)).toLowerCase()}</span>
+            {schemeName(scheme)} <span className="quiet">· {(data ? survivesNow(scheme, data.places) : survives(scheme)).toLowerCase()}</span>
           </dd>
           {counting && (
             <div className="facts-row">

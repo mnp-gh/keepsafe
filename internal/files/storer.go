@@ -243,9 +243,9 @@ func (s storer) plan(version staging.Version) (staging.Version, error) {
 	scheme := files.schemeFor(version)
 	choose := func(sizes []int64) (placement.Plan, error) {
 		if where := files.drive.Index.OneCopyWhere(files.folderFor(version)); scheme == placement.OneCopy && where != "" {
-			return placement.OneCopyOn(sizes, rooms, files.Placement.BackendPiece(), where, files.Placement.Used())
+			return placement.OneCopyOn(sizes, rooms, where, files.Placement.Used())
 		}
-		return placement.Choose(sizes, rooms, files.Placement.BackendPiece(), scheme)
+		return placement.Choose(sizes, rooms, scheme)
 	}
 	chunks, err := choose(sizes)
 	if err != nil {

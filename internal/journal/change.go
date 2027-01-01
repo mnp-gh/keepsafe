@@ -36,6 +36,7 @@ const (
 	AccountEmail  Kind = "account-email"  // the Storage Account Account is the Google account Email (#452)
 	DrainAccount  Kind = "drain-account"  // the Storage Account Account, "" for Telegram, is draining, or not, as Draining says (#438)
 	AccountName   Kind = "account-name"   // the Storage Account Account, "" for Telegram, shows as Name; no Name shows its ID again (#457)
+	AccountOrder  Kind = "account-order"  // new pieces go to the highest Storage Accounts with room, in the order Accounts lists them, "" for Telegram (#543)
 	// CompartmentJournal, in the drive's Journal, says where Compartment
 	// Compartment's Journal is (#424): the Journal Store Name on Accounts,
 	// and on the Telegram Store Store when it is kept on one account only.
@@ -105,7 +106,7 @@ type Change struct {
 	Bytes int64 `json:"bytes,omitempty"`
 	// Draining is for DrainAccount.
 	Draining bool `json:"draining,omitempty"`
-	// Accounts is for UseAccounts.
+	// Accounts is for UseAccounts and AccountOrder.
 	Accounts []string `json:"accounts,omitempty"`
 	// Email is for Guest and Handed.
 	Email string `json:"email,omitempty"`

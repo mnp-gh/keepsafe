@@ -115,8 +115,8 @@ func TestRepairRecodesOverflow(t *testing.T) {
 
 	p.rooms = all
 	f.repair(t, 0)
-	if chunk := f.chunk(t, id); chunk.Scheme.Data != 4 || len(chunk.Places) != 6 || chunk.Places[5].Account != placement.Overflow {
-		t.Errorf("recoded, Telegram taking the last parity piece: %+v", chunk)
+	if chunk := f.chunk(t, id); chunk.Scheme.Data != 4 || len(chunk.Places) != 6 || chunk.Places[5].Account != "f" {
+		t.Errorf("recoded onto the six accounts, Telegram last taking none: %+v", chunk)
 	}
 	if f.read(t, id) != text {
 		t.Error("reads back different")
@@ -124,8 +124,8 @@ func TestRepairRecodesOverflow(t *testing.T) {
 	if chunk := f.chunk(t, old); !chunk.Placed() || chunk.Scheme.Data != 4 {
 		t.Errorf("the whole Chunk from before accounts stayed: %+v", chunk)
 	}
-	if n := objectCount(t, f.drive.Content.Store); n != 2 {
-		t.Errorf("Telegram holds %d objects, want the two parity pieces", n)
+	if n := objectCount(t, f.drive.Content.Store); n != 0 {
+		t.Errorf("Telegram holds %d objects, want none", n)
 	}
 }
 
@@ -199,8 +199,8 @@ func TestRepairMovesOldFilesInBatches(t *testing.T) {
 			t.Errorf("%s didn't move", id)
 		}
 	}
-	if n := objectCount(t, f.drive.Content.Store); n != 3 {
-		t.Errorf("Telegram holds %d objects, want a parity piece of each", n)
+	if n := objectCount(t, f.drive.Content.Store); n != 0 {
+		t.Errorf("Telegram holds %d objects, want none: the accounts above it had room", n)
 	}
 }
 
@@ -259,18 +259,18 @@ func TestRepairKeepsASpaceOnItsChosenAccounts(t *testing.T) {
 	p.rooms = append(p.rooms, placement.Account{ID: "g", Room: 5 << 30})
 	id := f.newFile(t, "", "big.bin", randomText(3<<20))
 	f.storeAll(t)
-	chosen := []string{"a", "b", "c", "d", "e"}
+	chosen := []string{"a", "b", "c", "d", "e", placement.Overflow}
 	if err := f.SetChosen(t.Context(), chosen); err != nil {
 		t.Fatal(err)
 	}
-	if rooms := f.Rooms(); len(rooms) != 5 {
+	if rooms := f.Rooms(); len(rooms) != 6 {
 		t.Errorf("rooms %+v", rooms)
 	}
 	if report, err := f.Repair(t.Context()); err != nil || report.LessProtected != 0 {
 		t.Fatalf("Repair: %+v, %v", report, err)
 	}
 	for _, place := range f.chunk(t, id).Places {
-		if place.Account != placement.Overflow && !slices.Contains(chosen, place.Account) {
+		if !slices.Contains(chosen, place.Account) {
 			t.Errorf("a piece is still on %s", place.Account)
 		}
 	}
@@ -401,6 +401,7 @@ func TestRepairDrainsTelegram(t *testing.T) {
 	p, stores := withAccounts(f)
 	stores["g"] = &storagetest.Named{}
 	p.rooms = append(p.rooms, placement.Account{ID: "g", Room: 5 << 30})
+	p.order = []string{placement.Overflow}
 	text := randomText(3 << 20)
 	id := f.newFile(t, "", "big.bin", text)
 	f.storeAll(t)

@@ -80,6 +80,7 @@ type Index struct {
 	names   map[string]string
 	drained []string
 	chosen  []string
+	order   []string
 	homes   map[string]Home
 	root    journal.Totals
 }
@@ -95,6 +96,7 @@ type withSettings struct {
 	Names   map[string]string          `json:"names,omitempty"`
 	Drained []string                   `json:"drained,omitempty"`
 	Chosen  []string                   `json:"chosen,omitempty"`
+	Order   []string                   `json:"order,omitempty"`
 	Homes   map[string]Home            `json:"homes,omitempty"`
 }
 
@@ -120,7 +122,7 @@ func (index *Index) Restore(snapshot []byte) error {
 	}
 	index.mu.Lock()
 	defer index.mu.Unlock()
-	index.entries, index.asking, index.scheme, index.removed, index.limits, index.emails, index.names, index.drained, index.chosen, index.homes = restored.Entries, restored.Asking, restored.Scheme, restored.Removed, restored.Limits, restored.Emails, restored.Names, restored.Drained, restored.Chosen, restored.Homes
+	index.entries, index.asking, index.scheme, index.removed, index.limits, index.emails, index.names, index.drained, index.chosen, index.order, index.homes = restored.Entries, restored.Asking, restored.Scheme, restored.Removed, restored.Limits, restored.Emails, restored.Names, restored.Drained, restored.Chosen, restored.Order, restored.Homes
 	if restored.Root != nil {
 		index.root = *restored.Root
 	} else {
@@ -145,7 +147,7 @@ func (index *Index) Snapshot() ([]byte, error) {
 	index.mu.RLock()
 	defer index.mu.RUnlock()
 	root := index.root
-	return json.Marshal(withSettings{Entries: index.entries, Asking: index.asking, Root: &root, Scheme: index.scheme, Removed: index.removed, Limits: index.limits, Emails: index.emails, Names: index.names, Drained: index.drained, Chosen: index.chosen, Homes: index.homes})
+	return json.Marshal(withSettings{Entries: index.entries, Asking: index.asking, Root: &root, Scheme: index.scheme, Removed: index.removed, Limits: index.limits, Emails: index.emails, Names: index.names, Drained: index.drained, Chosen: index.chosen, Order: index.order, Homes: index.homes})
 }
 
 // Totals returns a folder's Totals, or the drive's for "".
@@ -216,52 +218,6 @@ func (index *Index) Homes() map[string]Home {
 	return maps.Clone(index.homes)
 }
 
-// Emails are the Google account each Google Drive account is, by ID (#452).
-func (index *Index) Emails() map[string]string {
-	index.mu.RLock()
-	defer index.mu.RUnlock()
-	return maps.Clone(index.emails)
-}
-
-// Drained are the Storage Accounts draining from the drive, Telegram's as
-// "", sorted (#438).
-func (index *Index) Drained() []string {
-	index.mu.RLock()
-	defer index.mu.RUnlock()
-	return slices.Clone(index.drained)
-}
-
-// Names are the names Storage Accounts show as, by ID, Telegram's under
-// "" (#457).
-func (index *Index) Names() map[string]string {
-	index.mu.RLock()
-	defer index.mu.RUnlock()
-	return maps.Clone(index.names)
-}
-
-// Chosen are the only Storage Accounts a Compartment keeps its files on,
-// sorted, or nil for every one (#424).
-func (index *Index) Chosen() []string {
-	index.mu.RLock()
-	defer index.mu.RUnlock()
-	return slices.Clone(index.chosen)
-}
-
-// Limits are the most Obsignet uses of each Storage Account with a limit,
-// in bytes (#443).
-func (index *Index) Limits() map[string]int64 {
-	index.mu.RLock()
-	defer index.mu.RUnlock()
-	return maps.Clone(index.limits)
-}
-
-// Removed are the Storage Accounts removed for good (#363), sorted.
-func (index *Index) Removed() []string {
-	index.mu.RLock()
-	defer index.mu.RUnlock()
-	return slices.Clone(index.removed)
-}
-
 // Fits reports whether changes would all apply, in order, without applying
 // them, and returns them with the Totals each one leaves.
 //
@@ -318,6 +274,9 @@ func (index *Index) apply(change journal.Change, at time.Time, changed map[journ
 }
 
 func (index *Index) applyEntries(change journal.Change, at time.Time, changed map[journal.EntryID]journal.Totals) error {
+	if applied, err := index.applyAccounts(change); applied {
+		return err
+	}
 	if change.Kind == journal.Ask {
 		if change.Asking != journal.AskAlways && change.Asking != journal.AskOptional {
 			return errors.New("unknown way of asking")
@@ -346,80 +305,6 @@ func (index *Index) applyEntries(change journal.Change, at time.Time, changed ma
 			homes[change.Compartment] = Home{Name: change.Name, Accounts: slices.Clone(change.Accounts), Store: change.Store}
 		}
 		index.homes = homes
-		return nil
-	}
-	if change.Kind == journal.AccountEmail {
-		if change.Account == "" || change.Email == "" {
-			return errors.New("no account or email")
-		}
-		emails := maps.Clone(index.emails)
-		if emails == nil {
-			emails = map[string]string{}
-		}
-		emails[change.Account] = change.Email
-		index.emails = emails
-		return nil
-	}
-	if change.Kind == journal.DrainAccount {
-		drained := slices.DeleteFunc(slices.Clone(index.drained), func(account string) bool { return account == change.Account })
-		if change.Draining {
-			drained = append(drained, change.Account)
-			slices.Sort(drained)
-		}
-		if len(drained) == 0 {
-			drained = nil
-		}
-		index.drained = drained
-		return nil
-	}
-	if change.Kind == journal.AccountName {
-		names := maps.Clone(index.names)
-		if names == nil {
-			names = map[string]string{}
-		}
-		names[change.Account] = change.Name
-		if change.Name == "" {
-			delete(names, change.Account)
-		}
-		if len(names) == 0 {
-			names = nil
-		}
-		index.names = names
-		return nil
-	}
-	if change.Kind == journal.UseAccounts {
-		if slices.Contains(change.Accounts, "") {
-			return errors.New("an empty account ID")
-		}
-		index.chosen = nil
-		if len(change.Accounts) > 0 {
-			index.chosen = slices.Compact(slices.Sorted(slices.Values(change.Accounts)))
-		}
-		return nil
-	}
-	if change.Kind == journal.Limit {
-		if change.Bytes < 0 {
-			return errors.New("a limit below 0")
-		}
-		limits := maps.Clone(index.limits)
-		if limits == nil {
-			limits = map[string]int64{}
-		}
-		limits[change.Account] = change.Bytes
-		if change.Bytes == 0 {
-			delete(limits, change.Account)
-		}
-		if len(limits) == 0 {
-			limits = nil
-		}
-		index.limits = limits
-		return nil
-	}
-	if change.Kind == journal.RemoveAccount {
-		if change.Account == "" || slices.Contains(index.removed, change.Account) {
-			return errors.New("no account, or removed already")
-		}
-		index.removed = slices.Sorted(slices.Values(append(slices.Clone(index.removed), change.Account)))
 		return nil
 	}
 	if change.Kind == journal.Reseal {

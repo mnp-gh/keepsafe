@@ -19,6 +19,9 @@ import (
 var ErrJournalStayed = errors.New("accounts saved, but the Compartment's Journal couldn't move onto them and stays where it was")
 
 func journalTarget(rooms []placement.Account, chosen, on []string) ([]string, error) {
+	if chosen != nil {
+		chosen = slices.DeleteFunc(slices.Clone(chosen), func(id string) bool { return id == placement.Overflow })
+	}
 	allowed := func(id string) bool { return chosen == nil || slices.Contains(chosen, id) }
 	fine := len(on) == 2
 	for _, id := range on {
@@ -33,7 +36,7 @@ func journalTarget(rooms []placement.Account, chosen, on []string) ([]string, er
 	}
 	var candidates []placement.Account
 	for _, room := range rooms {
-		if allowed(room.ID) {
+		if room.ID != placement.Overflow && allowed(room.ID) {
 			candidates = append(candidates, room)
 		}
 	}

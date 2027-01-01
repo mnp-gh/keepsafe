@@ -16,9 +16,9 @@ import (
 // Repair is one run of the repair pass (#362), reconciled from the Index
 // and a listing of every account, as the Mirror is (ADR-0011). It
 // rebuilds pieces and copies lost with an account onto other accounts,
-// spreads coded Chunks that had to put more than one piece on an account,
-// or one on Telegram, once others have room, and codes Chunks kept as fallback copies or on
-// Telegram for want of room by the scheme of where they are now. Each
+// spreads coded Chunks that had to put more than one piece on an account
+// once others have room, and codes Chunks kept as fallback copies for want
+// of room by the scheme of where they are now. Each
 // Chunk moved is a Replace Change, after which the objects it no longer
 // uses are deleted. It returns how many Versions are still less protected
 // than their scheme. A draining account's pieces and copies are moved to
@@ -178,11 +178,10 @@ func fallback(chunk content.Chunk, target content.Scheme) bool {
 	if !chunk.Placed() || chunk.Scheme.Copies == 0 {
 		return false
 	}
-	onlyOverflow := chunk.Scheme.Copies == 1 && chunk.Places[0].Account == placement.Overflow
 	if target == placement.OneCopy {
-		return onlyOverflow
+		return false
 	}
-	return onlyOverflow || chunk.Scheme.Copies >= 2 && chunk.Size >= placement.SmallFile
+	return chunk.Scheme.Copies == 1 || chunk.Size >= placement.SmallFile
 }
 
 func (seen seen) lessProtected(chunk content.Chunk, target content.Scheme) bool {
@@ -314,11 +313,10 @@ func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen
 		return
 	}
 	rooms := files.Rooms()
-	slices.SortStableFunc(rooms, func(a, b placement.Account) int { return cmp.Compare(b.Room, a.Room) })
 	isFallback := fallback(chunk, target)
 
 	if old(chunk) {
-		if plan, err := placement.Choose([]int64{chunk.Size}, rooms, files.Placement.BackendPiece(), target); err == nil && achieves(plan, target, chunk.Size) {
+		if plan, err := placement.Choose([]int64{chunk.Size}, rooms, target); err == nil && achieves(plan, target, chunk.Size) {
 			from = make([]int, len(plan.Accounts))
 			for i := range from {
 				from[i] = -1
@@ -328,7 +326,7 @@ func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen
 		return
 	}
 	if isFallback && target.Data > 0 && (chunk.Size >= placement.SmallFile || chunk.Scheme.Copies == 1) {
-		if plan, err := placement.Choose([]int64{chunk.Size}, rooms, files.Placement.BackendPiece(), target); err == nil && achieves(plan, target, chunk.Size) {
+		if plan, err := placement.Choose([]int64{chunk.Size}, rooms, target); err == nil && achieves(plan, target, chunk.Size) {
 			from = make([]int, len(plan.Accounts))
 			for i := range from {
 				from[i] = -1
@@ -347,14 +345,16 @@ func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen
 			held[place.Account]++
 		}
 	}
-	pick := func(limit int) string {
-		for i := range rooms {
-			if rooms[i].Room >= size && held[rooms[i].ID] < limit && !seen.delisted(rooms[i].ID) && !seen.draining(rooms[i].ID) {
-				rooms[i].Room -= size
-				return rooms[i].ID
+	pick := func(limits ...int) (string, bool) {
+		for _, limit := range limits {
+			for i := range rooms {
+				if rooms[i].Room >= size && held[rooms[i].ID] < limit && !seen.delisted(rooms[i].ID) && !seen.draining(rooms[i].ID) {
+					rooms[i].Room -= size
+					return rooms[i].ID, true
+				}
 			}
 		}
-		return ""
+		return "", false
 	}
 	targets, from = make([]string, len(chunk.Places)), make([]int, len(chunk.Places))
 	move := func(i int, to string) {
@@ -368,25 +368,8 @@ func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen
 		targets[i], from[i] = place.Account, i
 	}
 	for i, place := range chunk.Places {
-		switch {
-		case seen.lost(place):
-			to := pick(1)
-			if to == "" {
-				to = pick(most)
-			}
-			if to != "" {
-				move(i, to)
-			}
-		case isFallback && place.Account == placement.Overflow && chunk.Scheme.Copies > 0:
-			if to := pick(1); to != "" {
-				move(i, to)
-			}
-		case seen.draining(place.Account):
-			to := pick(1)
-			if to == "" {
-				to = pick(most)
-			}
-			if to != "" {
+		if seen.lost(place) || seen.draining(place.Account) {
+			if to, found := pick(1, most); found {
 				move(i, to)
 			}
 		}
@@ -394,7 +377,7 @@ func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen
 	if chunk.Scheme.Data > 0 {
 		for i, place := range chunk.Places {
 			if from[i] >= 0 && held[place.Account] > 1 {
-				if to := pick(1); to != "" {
+				if to, found := pick(1); found {
 					move(i, to)
 				}
 			}

@@ -1,28 +1,27 @@
 {
   "complexity": {
     "internal/compartment.Find": 34,
-    "internal/files.Files.layout": 40,
+    "internal/files.Files.layout": 34,
     "internal/gateway.lockingHandlers.status": 24,
-    "internal/index.Index.applyEntries": 74,
+    "internal/index.Index.applyEntries": 53,
     "internal/mirror.Reconcile": 22,
     "internal/vault.Vault.CreateUpload": 25,
     "internal/vault.Vault.SetSettings": 25
   },
   "fileLines": {
-    "internal/accounts/accounts.go": 575,
+    "internal/accounts/accounts.go": 574,
     "internal/compartment/compartment.go": 790,
-    "internal/index/index.go": 825,
+    "internal/index/index.go": 710,
     "internal/vault/entries.go": 529
   },
   "functionLines": {
     "cmd/obsignet-wasm.main": 88,
     "internal/compartment.Find": 153,
-    "internal/files.Files.layout": 91,
-    "internal/gateway.entryRoutes": 102,
-    "internal/index.Index.applyEntries": 209
+    "internal/gateway.entryRoutes": 81,
+    "internal/index.Index.applyEntries": 138
   },
   "interfaceMethods": {
-    "internal/gateway.Entries": 25,
+    "internal/gateway.Entries": 20,
     "internal/gateway.Locking": 16
   },
   "internalImports": {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"slices"
 	"testing"
 
 	"obsignet/internal/content"
@@ -21,17 +22,22 @@ type fakePlacement struct {
 	delisted     map[string]bool
 	draining     map[string]bool
 	overflowFull bool
+	order        []string
 }
-
-func (p *fakePlacement) BackendPiece() bool { return !p.overflowFull }
 
 func (p *fakePlacement) Draining(account string) bool { return p.draining[account] }
 func (p *fakePlacement) Any() bool                    { return true }
 
 func (p *fakePlacement) Listed(account string) bool { return !p.delisted[account] }
 
-func (p *fakePlacement) Rooms() []placement.Account { return p.rooms }
-func (p *fakePlacement) Used() map[string]int64     { return maps.Clone(p.used) }
+func (p *fakePlacement) Rooms() []placement.Account {
+	rooms := slices.Clone(p.rooms)
+	if !p.overflowFull {
+		rooms = append(rooms, placement.Account{ID: placement.Overflow, Room: placement.Unlimited})
+	}
+	return placement.Ordered(rooms, p.order)
+}
+func (p *fakePlacement) Used() map[string]int64 { return maps.Clone(p.used) }
 func (p *fakePlacement) Use(account string, bytes int64) {
 	p.used[account] += bytes
 }
@@ -116,7 +122,7 @@ func TestAFailedPlacementIsChosenAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry, _ := f.drive.Index.Entry(id)
-	if chunk := entry.Versions[0].Chunks[0]; chunk.Scheme == nil || chunk.Scheme.Copies != 3 || chunk.Places[2].Account != "" {
+	if chunk := entry.Versions[0].Chunks[0]; chunk.Scheme == nil || chunk.Scheme.Data != 4 || slices.ContainsFunc(chunk.Places, func(place content.Place) bool { return place.Account == "c" }) {
 		t.Errorf("chosen again: %+v", chunk)
 	}
 }

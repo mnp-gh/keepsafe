@@ -58,7 +58,8 @@ type Files struct {
 
 // Placement is the Storage Accounts as Storing sees them.
 type Placement interface {
-	// Rooms are the accounts that can take objects now, with their room.
+	// Rooms are the accounts that can take objects now, with their room,
+	// Telegram among them, in the drive's order (#543).
 	Rooms() []placement.Account
 	// Use counts bytes about to be put on an account against its room, until
 	// its room is next read.
@@ -72,9 +73,6 @@ type Placement interface {
 	// Any says whether any account is listed and not removed: with none,
 	// files are kept as before accounts (#431).
 	Any() bool
-	// BackendPiece says whether the Storage Backend may take new objects:
-	// it has no limit, or is under it. At its limit it takes nothing (#451).
-	BackendPiece() bool
 	// Used is what Obsignet keeps on each account, as last counted and
 	// put since: One copy files spread evenly go to the least (#482).
 	Used() map[string]int64
@@ -108,7 +106,7 @@ func (files *Files) draining(account string) bool {
 		return true
 	}
 	chosen := files.Chosen()
-	return chosen != nil && account != placement.Overflow && !slices.Contains(chosen, account)
+	return chosen != nil && !slices.Contains(chosen, account)
 }
 
 // Stuck is how many Staged Versions Storing has set aside after failing
@@ -244,6 +242,14 @@ func (files *Files) SetName(ctx context.Context, account, name string) error {
 
 // Names are the names Storage Accounts show as, by ID (#457).
 func (files *Files) Names() map[string]string { return files.drive.Index.Names() }
+
+// SetOrder records the drive's account order, highest first (#543).
+func (files *Files) SetOrder(ctx context.Context, accounts []string) error {
+	return files.drive.Record(ctx, journal.Change{Kind: journal.AccountOrder, Accounts: accounts})
+}
+
+// Order is the drive's account order, nil until the Owner orders them (#543).
+func (files *Files) Order() []string { return files.drive.Index.Order() }
 
 // SetHome records where Compartment id's Journal now is (#424).
 func (files *Files) SetHome(ctx context.Context, id string, home index.Home) error {

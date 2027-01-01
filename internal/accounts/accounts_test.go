@@ -12,6 +12,7 @@ import (
 
 	"obsignet/internal/config"
 	"obsignet/internal/keys"
+	"obsignet/internal/placement"
 	"obsignet/internal/storage"
 	"obsignet/internal/storage/storagetest"
 )
@@ -168,8 +169,12 @@ func TestStartRefreshAndLock(t *testing.T) {
 	if states[0].State != "ok" || states[0].Room != 4<<30 || states[1].Room != 10<<30 {
 		t.Errorf("after Refresh: %+v", states)
 	}
-	if rooms := open.Rooms(); len(rooms) != 2 || rooms[0].ID != "gdrive" || rooms[1].Room != 10<<30 {
-		t.Errorf("Rooms %+v", rooms)
+	if rooms := open.Rooms(); len(rooms) != 3 || rooms[0].ID != "b2-free" || rooms[1].ID != "gdrive" || rooms[2].ID != placement.Overflow {
+		t.Errorf("Rooms, most room first and Telegram last: %+v", rooms)
+	}
+	open.SetOrder([]string{placement.Overflow, "gdrive"})
+	if rooms := open.Rooms(); len(rooms) != 3 || rooms[0].ID != placement.Overflow || rooms[1].ID != "gdrive" || rooms[2].ID != "b2-free" {
+		t.Errorf("Rooms in the drive's order: %+v", rooms)
 	}
 	values, _ := runner.Secrets.Read("gdrive", key.BackendKeys(BackendName("gdrive")))
 	if values["token"] != `{"access_token":"new"}` || values["scope"] != "" {
@@ -178,7 +183,7 @@ func TestStartRefreshAndLock(t *testing.T) {
 
 	pool.roomErr = errors.New("quota API down")
 	open.Refresh(t.Context())
-	if rooms := open.Rooms(); len(rooms) != 0 || !strings.Contains(open.States()[0].State, "quota API down") {
+	if rooms := open.Rooms(); len(rooms) != 1 || rooms[0].ID != placement.Overflow || !strings.Contains(open.States()[0].State, "quota API down") {
 		t.Errorf("failing: %+v, %+v", rooms, open.States())
 	}
 
@@ -207,7 +212,7 @@ func TestASidecarThatWontStart(t *testing.T) {
 	if states := open.States(); !strings.Contains(states[0].State, "connection refused") || !strings.Contains(states[1].State, "connection refused") {
 		t.Errorf("states %+v", states)
 	}
-	if rooms := open.Rooms(); len(rooms) != 0 {
+	if rooms := open.Rooms(); len(rooms) != 1 || rooms[0].ID != placement.Overflow {
 		t.Errorf("Rooms %v", rooms)
 	}
 	ctx, lock := context.WithCancel(t.Context())
@@ -224,7 +229,7 @@ func TestDrainingAndTouch(t *testing.T) {
 	open := runner.Start(t.Context(), key)
 	sidecar.pool.room["gdrive"] = 5 << 30
 	open.Refresh(t.Context())
-	if rooms := open.Rooms(); len(rooms) != 1 || rooms[0].ID != "gdrive" {
+	if rooms := open.Rooms(); len(rooms) != 2 || rooms[0].ID != "gdrive" || rooms[1].ID != placement.Overflow {
 		t.Errorf("Rooms %+v", rooms)
 	}
 	if !open.Draining("b2-free") || open.Draining("gdrive") || !open.States()[1].Draining {

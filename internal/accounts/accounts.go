@@ -104,6 +104,7 @@ type Open struct {
 	throttles storage.Throttles
 	drained   []string
 	used      map[string]int64
+	order     []string
 }
 
 // SetRemoved notes the accounts removed for good, as the drive's Journal
@@ -127,6 +128,14 @@ func (open *Open) SetLimits(limits map[string]int64) {
 	open.limits = maps.Clone(limits)
 }
 
+// SetOrder notes the drive's account order, highest first, as its Journal
+// records it (#543): new pieces go to the highest accounts with room.
+func (open *Open) SetOrder(order []string) {
+	open.mu.Lock()
+	defer open.mu.Unlock()
+	open.order = slices.Clone(order)
+}
+
 // SetDrained notes the accounts the drive's Journal has draining, Telegram's
 // as "" (#438).
 func (open *Open) SetDrained(drained []string) {
@@ -145,19 +154,6 @@ func (open *Open) SetUsed(used map[string]int64) {
 	open.mu.Lock()
 	defer open.mu.Unlock()
 	open.used = maps.Clone(used)
-}
-
-// BackendPiece says whether the Storage Backend may take new objects: it
-// has no limit, or what Obsignet keeps there, files still to move
-// included, is under it (#451).
-func (open *Open) BackendPiece() bool {
-	open.mu.Lock()
-	defer open.mu.Unlock()
-	if slices.Contains(open.drained, placement.Overflow) {
-		return false
-	}
-	limit, ok := open.limits[placement.Overflow]
-	return !ok || open.used[placement.Overflow] < limit
 }
 
 // BackendRoom is what the Storage Backend may still take: Unlimited without a limit.
@@ -495,19 +491,22 @@ func (open *Open) Draining(account string) bool {
 	return ok && listed.Draining
 }
 
-// Rooms are the accounts that can take pieces now: ok, with room, and not
-// draining.
+// Rooms are the accounts that can take pieces now, Telegram among them:
+// ok, with room, and not draining, in the drive's order (#543).
 func (open *Open) Rooms() []placement.Account {
 	open.mu.Lock()
 	defer open.mu.Unlock()
 	var rooms []placement.Account
+	if room := open.withinLimit(placement.Overflow, placement.Unlimited); room > 0 && !slices.Contains(open.drained, placement.Overflow) {
+		rooms = append(rooms, placement.Account{ID: placement.Overflow, Room: room})
+	}
 	for _, account := range open.started {
 		state := open.states[account.ID]
 		if room := open.withinLimit(account.ID, state.Room); state.State == "ok" && room > 0 && !account.Draining && !state.Removed {
 			rooms = append(rooms, placement.Account{ID: account.ID, Room: room})
 		}
 	}
-	return rooms
+	return placement.Ordered(rooms, open.order)
 }
 
 // Listed says whether account is in the config, started or not, and not
@@ -553,7 +552,7 @@ func (open *Open) Use(account string, bytes int64) {
 // ProtectedRoom is how much more can be Stored coded over the accounts
 // that are ok now (placement.ProtectedRoom).
 func (open *Open) ProtectedRoom(scheme content.Scheme) int64 {
-	rooms := []int64{open.BackendRoom()}
+	var rooms []int64
 	for _, room := range open.Rooms() {
 		rooms = append(rooms, room.Room)
 	}

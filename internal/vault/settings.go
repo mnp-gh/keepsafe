@@ -20,11 +20,10 @@ type settingsBody struct {
 	// Offered are the schemes it may be set to: only with Storage Accounts,
 	// and read, not set.
 	Offered []content.Scheme `json:"offered,omitempty"`
-	// Places are how many accounts with room new files spread over, and
-	// BackendPiece whether the Storage Backend takes a piece too (#465): a
-	// scheme with more pieces doubles some up. Read, not set.
-	Places       int  `json:"places,omitempty"`
-	BackendPiece bool `json:"backend_piece,omitempty"`
+	// Places are how many accounts with room new files spread over,
+	// Telegram among them (#465, #543): a scheme with more pieces doubles
+	// some up. Read, not set.
+	Places int `json:"places,omitempty"`
 	// Accounts are the only Storage Accounts a Compartment keeps its files
 	// on (#424): absent or empty for every one. Read where it may be set.
 	Accounts *[]string `json:"accounts,omitempty"`
@@ -37,7 +36,7 @@ func (vault *Vault) Settings(request Request) ([]byte, error) {
 		scheme := session.files.Scheme()
 		body := settingsBody{Asking: session.files.Asking(), Scheme: &scheme, Offered: vault.offered(session)}
 		if body.Offered != nil {
-			body.Places, body.BackendPiece = len(session.files.Rooms()), session.files.Placement.BackendPiece()
+			body.Places = len(session.files.Rooms())
 		}
 		if session.compartment && session.files.Placing() {
 			chosen := session.files.Chosen()
@@ -61,7 +60,7 @@ func (vault *Vault) SetSettings(ctx context.Context, request Request) ([]byte, e
 			return nil, ErrBadRequest
 		case body.Accounts != nil && (!session.compartment || !session.files.Placing()):
 			return nil, ErrRefused
-		case body.Accounts != nil && slices.ContainsFunc(*body.Accounts, func(id string) bool { return !session.files.Placement.Listed(id) }):
+		case body.Accounts != nil && unlisted(session.files.Placement.Listed, *body.Accounts):
 			return nil, ErrNotFound
 		case body.Asking != "" && body.Asking != journal.AskAlways && body.Asking != journal.AskOptional:
 			return nil, ErrBadRequest
@@ -88,6 +87,10 @@ func (vault *Vault) SetSettings(ctx context.Context, request Request) ([]byte, e
 		}
 		return nil, nil
 	})
+}
+
+func unlisted(listed func(string) bool, accounts []string) bool {
+	return slices.ContainsFunc(accounts, func(id string) bool { return id != placement.Overflow && !listed(id) })
 }
 
 func (vault *Vault) offered(session opened) []content.Scheme {
@@ -192,6 +195,35 @@ func (vault *Vault) SetAccountName(ctx context.Context, request Request, account
 			return nil, ErrNotFound
 		}
 		return nil, session.files.SetName(ctx, account, name)
+	})
+}
+
+// SetAccountOrder sets the drive's account order, highest first, "" for
+// Telegram, for the Owner, from the drive: the drive's Journal records it,
+// and new pieces go to the highest accounts with room (#543).
+func (vault *Vault) SetAccountOrder(ctx context.Context, request Request) ([]byte, error) {
+	var body struct {
+		Accounts []string `json:"accounts"`
+	}
+	return vault.respond(request, &body, func(session opened) (any, error) {
+		vault.mu.Lock()
+		open := vault.current().accounts
+		vault.mu.Unlock()
+		switch {
+		case session.by != "":
+			return nil, ErrForbidden
+		case session.compartment:
+			return nil, ErrRefused
+		case len(slices.Compact(slices.Sorted(slices.Values(body.Accounts)))) != len(body.Accounts):
+			return nil, ErrBadRequest
+		case open == nil || unlisted(open.Listed, body.Accounts):
+			return nil, ErrNotFound
+		}
+		if err := session.files.SetOrder(ctx, body.Accounts); err != nil {
+			return nil, err
+		}
+		open.SetOrder(session.files.Order())
+		return nil, nil
 	})
 }
 

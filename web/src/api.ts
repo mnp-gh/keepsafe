@@ -43,9 +43,9 @@ export const shredCompartment = (session: Session, compartment: string, name: st
 export const closeSecure = (session: Session) => session.send("POST", "/secure/close");
 
 /** A space's protection; for a Compartment on the Storage Accounts, also the only accounts it keeps files on, empty for every one (#424). */
-export async function protection(session: Session): Promise<{ scheme: Scheme; offered: Scheme[]; accounts?: string[]; places: number; backend_piece: boolean }> {
-  const got = await session.call<{ scheme: Scheme; offered?: Scheme[]; accounts?: string[]; places?: number; backend_piece?: boolean }>("POST", "/settings");
-  return { scheme: got.scheme, offered: got.offered ?? [], accounts: got.accounts, places: got.places ?? 0, backend_piece: !!got.backend_piece };
+export async function protection(session: Session): Promise<{ scheme: Scheme; offered: Scheme[]; accounts?: string[]; places: number }> {
+  const got = await session.call<{ scheme: Scheme; offered?: Scheme[]; accounts?: string[]; places?: number }>("POST", "/settings");
+  return { scheme: got.scheme, offered: got.offered ?? [], accounts: got.accounts, places: got.places ?? 0 };
 }
 
 /** Sets how new files in a space are kept (#362). */
