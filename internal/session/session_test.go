@@ -35,15 +35,11 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-// open opens an Owner session the way a browser does, with secret filled
-// with fill.
 func (f *fixture) open(t *testing.T, fill byte) string {
 	t.Helper()
 	return f.openAs(t, owner, fill)
 }
 
-// openAs opens a session for identity, a Guest unless it is the Owner. The
-// clock moves on 7s, so no identity opens too many a minute.
 func (f *fixture) openAs(t *testing.T, identity string, fill byte) string {
 	t.Helper()
 	wrapped, err := transport.Wrap(f.key.PublicKey().Bytes(), bytes.Repeat([]byte{fill}, transport.SecretSize), identity)
@@ -54,7 +50,7 @@ func (f *fixture) openAs(t *testing.T, identity string, fill byte) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.clock = f.clock.Add(7 * time.Second)
+	f.clock = f.clock.Add(time.Minute/OpensPerMinute + time.Second)
 	return id
 }
 
@@ -111,7 +107,7 @@ func TestAnIdentityPastItsCapEndsItsOwnLeastRecentlyUsed(t *testing.T) {
 	for i := range ids {
 		ids[i] = f.open(t, byte(i))
 	}
-	f.store.Secret(ids[0], owner) // the oldest is used again, so the second oldest goes
+	f.store.Secret(ids[0], owner)
 
 	newest := f.open(t, 200)
 	if f.isOpen(ids[1], owner) {
@@ -135,7 +131,7 @@ func TestGuestsNeverEndTheOwnersSessions(t *testing.T) {
 	owners := []string{f.open(t, 1), f.open(t, 2)}
 	guests := (Capacity - OwnerSlots) / PerIdentity
 	var first string
-	for g := range guests + 1 { // one Guest more than their share holds
+	for g := range guests + 1 {
 		for i := range PerIdentity {
 			id := f.openAs(t, fmt.Sprintf("guest%d@example.com", g), byte(i))
 			if first == "" {
@@ -166,7 +162,7 @@ func TestOpeningIsLimitedPerIdentity(t *testing.T) {
 	if _, err := f.store.Open([]hpke.PrivateKey{f.key}, wrapped, owner, true, f.clock.Add(time.Hour)); !errors.As(err, &tooMany) || tooMany.Wait != 50*time.Second {
 		t.Fatalf("one more: %v", err)
 	}
-	f.openAs(t, "guest@example.com", 1) // others aren't held up
+	f.openAs(t, "guest@example.com", 1)
 	f.clock = f.clock.Add(50 * time.Second)
 	if _, err := f.store.Open([]hpke.PrivateKey{f.key}, wrapped, owner, true, f.clock.Add(time.Hour)); err != nil {
 		t.Errorf("a minute after the first: %v", err)
