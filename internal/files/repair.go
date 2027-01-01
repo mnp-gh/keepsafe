@@ -61,6 +61,11 @@ func (files *Files) Repair(ctx context.Context) (Report, error) {
 			}
 			moving += chunk.Size
 		}
+		if files.Yield != nil {
+			if err := files.Yield(ctx); err != nil {
+				return Report{}, err
+			}
+		}
 		moved, err := files.repairChunk(ctx, chunk, targets[chunk.ID], seen)
 		if err != nil {
 			log.Printf("Repair: Chunk %s: %v", chunk.ID, err)
