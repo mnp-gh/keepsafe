@@ -1,0 +1,255 @@
+import { useState, type ReactNode } from "react";
+import { NameForm } from "./AddSheet";
+import { renameEntry } from "./api";
+import type { Each } from "./batch";
+import { plaintextSize } from "./crypto/obsignet";
+import { accountLabel, namesOf, schemeName, storedOn, type Account, type Entry, type Holding, type Scheme, type Session } from "./gateway";
+import { storedOf } from "./protection";
+import { facts } from "./Row";
+import { useProtection, useRestoreVersion, useSetMirror, useSetOneCopy, useSetOneCopyWhere, useStatus, useStored, useVersions } from "./queries";
+import { Barred, sameEmail } from "./Shared";
+import { Icon, Seal, Sheet, explain, formatDate, formatSize, useNotice, type IconName } from "./ui";
+import type { FileOps } from "./useFileOps";
+import { useFlip } from "./useFlip";
+
+function barred(session: Session, entry: Entry): string {
+  if (session.role === "owner" || sameEmail(entry.added_by, session.identity)) return "";
+  return entry.added_by ? `Only ${entry.added_by} or the Owner can change this.` : "Only the Owner can change this.";
+}
+
+export function EntryActions(props: {
+  session: Session;
+  entry: Entry;
+  inCompartment: boolean;
+  each: Each;
+  ops: FileOps;
+  onMove: () => void;
+  onCopy: () => void;
+  onDelete: () => void;
+}) {
+  const { session, entry, inCompartment, each, ops, onMove, onCopy, onDelete } = props;
+  const [sheet, setSheet] = useState<"menu" | "rename" | "versions" | "where" | null>(null);
+  const reason = barred(session, entry);
+  const theirs = (icon: IconName, label: string, run: () => void, danger?: boolean) =>
+    reason ? <Barred key={label} icon={icon} label={label} reason={reason} danger={danger} /> : action(icon, label, run, danger);
+  const close = () => setSheet(null);
+  const owner = session.role === "owner";
+  const protection = useProtection(session, session.space, entry.folder && owner);
+  const mirror = useFlip(!!entry.mirror, useSetMirror(session, entry).mutateAsync);
+  const oneCopy = useFlip(!!entry.one_copy, useSetOneCopy(session, entry).mutateAsync);
+  const showMirror = entry.folder && !inCompartment;
+  const scheme = entry.folder && owner && protection.data && protection.data.offered.length > 0 ? protection.data.scheme : undefined;
+  const stored = useStored(session, entry, sheet === "menu");
+  const accounts = useStatus({ enabled: (sheet === "menu" || sheet === "where") && owner });
+  const accountNames = namesOf(accounts.data?.accounts);
+  return (
+    <>
+      <button className="row-more" aria-label={`Actions for ${entry.name}`} onClick={() => setSheet("menu")}>
+        <Icon name="more" />
+      </button>
+      {sheet === "menu" && (
+        <Sheet title={entry.name} onClose={close}>
+          <p className="sheet-facts">
+            {entry.protected && <Icon name="lock" size={13} />}
+            {facts(entry)}
+            {entry.folder && !!entry.versions_size && entry.versions_size !== entry.size && ` · ${formatSize(entry.versions_size)} with old Versions`}
+          </p>
+          <div className="sheet-list">
+            {action("download", "Download", () =>
+              (close(), entry.folder ? ops.downloadAll([entry], entry.name) : ops.open(storedOf(entry), entry.protected, entry.name, true)),
+            )}
+            {theirs("rename", "Rename", () => setSheet("rename"))}
+            {theirs("move", "Move", () => (close(), onMove()))}
+            {session.role === "owner" ? (
+              action("copy", "Copy to…", () => (close(), onCopy()))
+            ) : (
+              <Barred icon="copy" label="Copy to…" reason="Only the Owner copies between the drive and Compartments." />
+            )}
+            {!entry.folder && action("versions", "Versions", () => setSheet("versions"))}
+            {!entry.folder &&
+              (entry.protected ? (
+                <>
+                  {theirs("lock", "Change File Password", () => (close(), ops.password(entry, "change")))}
+                  {theirs("unlock", "Remove File Password", () => (close(), ops.password(entry, "remove")))}
+                </>
+              ) : (
+                theirs("lock", "Add File Password", () => (close(), ops.password(entry, "add")))
+              ))}
+            {!stored.isError && <StoredOn held={stored.data} file={!entry.folder} names={accountNames} />}
+            <EntrySettings entry={entry} showMirror={showMirror} mirror={mirror} scheme={scheme} oneCopy={oneCopy} names={accountNames} onWhere={() => setSheet("where")} />
+            {theirs("trash", "Move to Trash", () => (close(), onDelete()), true)}
+          </div>
+        </Sheet>
+      )}
+      {sheet === "rename" && (
+        <Sheet title={`Rename ${entry.name}`} onClose={close}>
+          <NameForm
+            label="New name"
+            initial={entry.name}
+            action="Rename"
+            onSubmit={(name) => (close(), each([{ name }], ["keep_both", "skip"], (item, onClash) => renameEntry(session, entry.id, item.name, onClash)))}
+            onCancel={close}
+          />
+        </Sheet>
+      )}
+      {sheet === "versions" && <Versions session={session} entry={entry} ops={ops} onClose={close} />}
+      {sheet === "where" && <WhereSheet session={session} entry={entry} accounts={(accounts.data?.accounts ?? []).filter((account) => account.id !== "" && !account.removed && !account.draining)} onClose={close} />}
+    </>
+  );
+}
+
+function Versions({ session, entry, ops, onClose }: { session: Session; entry: Entry; ops: FileOps; onClose: () => void }) {
+  const notice = useNotice();
+  const versions = useVersions(session, entry);
+  const restore = useRestoreVersion(session, entry);
+  return (
+    <Sheet title={`Versions of ${entry.name}`} onClose={onClose}>
+      {versions.isPending && <p className="quiet">Loading…</p>}
+      {versions.isError && <p className="error">{explain(versions.error)}</p>}
+      <ul className="rows">
+        {versions.data?.map((version, i) => (
+          <li key={version.id} className="row version">
+            <span className="row-text">
+              <span className="row-name">
+                {new Date(version.added).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+                {i === 0 && <span className="quiet"> · current</span>}
+              </span>
+              <span className="row-meta">
+                {version.protected && <Icon name="lock" size={13} />}
+                {version.protected && "File Password · "}
+                {formatSize(version.protected ? plaintextSize(version.size) : version.size)}
+              </span>
+            </span>
+            <Seal state={version.state} />
+            <span className="version-actions">
+              <button className="button small" onClick={() => ops.open({ entry: entry.id, version: version.id, size: version.size }, version.protected, entry.name, true)}>
+                Download
+              </button>
+              {i > 0 && session.role === "owner" && (
+                <button
+                  className="button small"
+                  onClick={() =>
+                    restore
+                      .mutateAsync(version.id)
+                      .then(() => (notice({ text: `Restored the Version from ${formatDate(version.added)}` }), onClose()), (err) => notice({ text: explain(err) }))
+                  }
+                >
+                  Restore
+                </button>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="quiet">Versions are kept for 30 days.{session.role !== "owner" && " Only the Owner can restore an earlier one."}</p>
+    </Sheet>
+  );
+}
+
+function action(icon: IconName, label: string, run: () => void, danger?: boolean) {
+  return (
+    <button key={label} className={danger ? "sheet-item danger" : "sheet-item"} onClick={run}>
+      <Icon name={icon} size={20} />
+      {label}
+    </button>
+  );
+}
+
+function StoredOn({ held, file, names }: { held: Record<string, Holding> | undefined; file: boolean; names: (id: string) => string }) {
+  return (
+    <div className="sheet-item setting" role="group" aria-label="Stored on">
+      <Icon name="accounts" size={20} />
+      <span className="sheet-text">
+        Stored on
+        {(held ? storedOn(held, file, formatSize, names) : ["Looking…"]).map((line) => (
+          <span key={line} className="sheet-reason">
+            {line}
+          </span>
+        ))}
+      </span>
+    </div>
+  );
+}
+
+type Flip = ReturnType<typeof useFlip>;
+
+function EntrySettings(props: { entry: Entry; showMirror: boolean; mirror: Flip; scheme: Scheme | undefined; oneCopy: Flip; names: (id: string) => string; onWhere: () => void }) {
+  const { entry, showMirror, mirror, scheme, oneCopy, names, onWhere } = props;
+  const showOneCopy = scheme !== undefined;
+  return (
+    <>
+      {(showMirror || showOneCopy) && <div className="sheet-group">Settings</div>}
+      {showMirror && (
+        <SwitchItem icon="mirror" label="Mirror" on={mirror.on} onFlip={mirror.flip}>
+          {mirror.on ? "Copied to the Mirror, so losing a Storage Account doesn't lose it." : "Not copied to the Mirror."}
+        </SwitchItem>
+      )}
+      {showOneCopy && (
+        <SwitchItem icon="file" label="Single copy of new files" on={oneCopy.on} onFlip={oneCopy.flip}>
+          {oneCopy.on ? "Stored once, to save space. Losing that account loses them." : `Coded ${schemeName(scheme)}, like the rest of the drive.`}
+        </SwitchItem>
+      )}
+      {showOneCopy && oneCopy.on && (
+        <button className="sheet-item setting" onClick={onWhere}>
+          <Icon name="accounts" size={20} />
+          <span className="sheet-text">
+            Goes to
+            <span className="sheet-reason">{oneCopyWhere(entry.one_copy_where, names)}</span>
+          </span>
+          <Icon name="chevron" size={20} />
+        </button>
+      )}
+    </>
+  );
+}
+
+function SwitchItem({ icon, label, on, onFlip, children }: { icon: IconName; label: string; on: boolean; onFlip: () => void; children: ReactNode }) {
+  return (
+    <button className="sheet-item setting" role="switch" aria-checked={on} onClick={onFlip}>
+      <Icon name={icon} size={20} />
+      <span className="sheet-text">
+        {label}
+        <span className="sheet-reason">{children}</span>
+      </span>
+      <span className="switch" aria-hidden="true" />
+    </button>
+  );
+}
+
+function oneCopyWhere(where: string | undefined, names: (id: string) => string): string {
+  if (where === "spread") return "Spread evenly over the accounts";
+  if (where?.startsWith("account:")) return `${names(where.slice("account:".length))}, while it has room`;
+  return "The account with the most room";
+}
+
+function WhereSheet({ session, entry, accounts, onClose }: { session: Session; entry: Entry; accounts: Account[]; onClose: () => void }) {
+  const notice = useNotice();
+  const setting = useSetOneCopyWhere(session, entry);
+  const busy = setting.isPending || setting.isSuccess;
+  const current = entry.one_copy_where ?? "";
+  const choose = (where: string) => {
+    if (where === current) return onClose();
+    setting.mutateAsync(where).then(onClose, (err) => notice({ text: explain(err) }));
+  };
+  const choices: { where: string; label: string; reason: string }[] = [
+    { where: "", label: "The most room", reason: "Each file goes to the account with the most room left." },
+    { where: "spread", label: "Spread evenly", reason: "Each file goes to the account holding the least." },
+    ...accounts.map((account) => ({ where: `account:${account.id}`, label: accountLabel(account), reason: "While it has room; then the one with the most room." })),
+  ];
+  return (
+    <Sheet title={`Where ${entry.name}'s files go`} onClose={onClose}>
+      <p className="sheet-body quiet">For new files kept as a single copy. Files already stored stay where they are.</p>
+      <div className="sheet-list" role="radiogroup" aria-label="Where One copy files go">
+        {choices.map((choice) => (
+          <button key={choice.where} className="sheet-item" role="radio" aria-checked={choice.where === current} disabled={busy} onClick={() => choose(choice.where)}>
+            <span className="sheet-text">
+              {choice.label}
+              <span className="sheet-reason">{choice.reason}</span>
+            </span>
+            {choice.where === current && <Icon name="check" size={20} />}
+          </button>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
