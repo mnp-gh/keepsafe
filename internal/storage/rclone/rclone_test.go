@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"obsignet/internal/keys"
 	"obsignet/internal/storage"
 )
 
@@ -23,7 +24,11 @@ type fakeRC struct {
 	fail    string
 	noFree  bool
 	dirs    []string
+	held    map[string]map[string]string
+	token   string
 }
+
+func fakeObscure(value string) string { return "obscured:" + value }
 
 func (rc *fakeRC) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if user, password, _ := r.BasicAuth(); user != "obsignet" || password != "pw" {
@@ -44,15 +49,29 @@ func (rc *fakeRC) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch command {
 	case "config/create":
 		rc.remotes = append(rc.remotes, name)
+		rc.create(name, in)
 	case "config/delete":
 		rc.remotes = slices.DeleteFunc(rc.remotes, func(r string) bool { return r == name })
 	case "config/listremotes":
 		json.NewEncoder(w).Encode(map[string][]string{"remotes": rc.remotes})
 		return
 	case "config/get":
-		json.NewEncoder(w).Encode(map[string]string{"type": "drive", "token": `{"access_token":"new"}`})
+		held := map[string]string{"type": "drive"}
+		for option, value := range rc.held[name] {
+			held[option] = value
+		}
+		if rc.token != "" {
+			held["token"] = rc.token
+		}
+		json.NewEncoder(w).Encode(held)
 		return
 	case "operations/about":
+		remote, _, _ := strings.Cut(in["fs"].(string), ":")
+		if password, ok := rc.held[remote]["password"]; ok && password != fakeObscure("app") {
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(map[string]string{"error": "401 Unauthorized"})
+			return
+		}
 		if rc.noFree {
 			w.Write([]byte(`{"total":1}`))
 		} else {
@@ -73,6 +92,21 @@ func (rc *fakeRC) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte("{}"))
 }
 
+func (rc *fakeRC) create(name string, in map[string]any) {
+	if rc.held == nil {
+		rc.held = map[string]map[string]string{}
+	}
+	opt, _ := in["opt"].(map[string]any)
+	parameters, _ := in["parameters"].(map[string]any)
+	rc.held[name] = map[string]string{}
+	for option, value := range parameters {
+		rc.held[name][option] = value.(string)
+		if option == "password" && opt["noObscure"] != true {
+			rc.held[name][option] = fakeObscure(value.(string))
+		}
+	}
+}
+
 func sidecar(t *testing.T, rc *fakeRC) Sidecar {
 	server := httptest.NewServer(rc)
 	t.Cleanup(server.Close)
@@ -90,29 +124,30 @@ func TestStartThenStop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"serve/stopall", "config/listremotes", "config/delete", "config/create", "operations/list", "config/create", "config/create", "serve/start"}
+	want := []string{"serve/stopall", "config/listremotes", "config/delete", "config/create", "config/get", "operations/list", "config/create", "config/get", "config/create", "serve/start"}
 	if !slices.Equal(rc.calls, want) {
 		t.Fatalf("calls %v, want %v", rc.calls, want)
 	}
 	if got := rc.inputs[3]; got["name"] != "acct-gdrive" || got["type"] != "drive" || got["parameters"].(map[string]any)["token"] != "t" {
 		t.Errorf("account remote: %v", got)
 	}
-	if got := rc.inputs[6]["parameters"].(map[string]any)["upstreams"]; got != "gdrive=acct-gdrive:Obsignet b2-free=acct-b2-free:" {
+	if got := rc.inputs[8]["parameters"].(map[string]any)["upstreams"]; got != "gdrive=acct-gdrive:Obsignet b2-free=acct-b2-free:" {
 		t.Errorf("combine upstreams %q", got)
 	}
-	serve := rc.inputs[7]
+	serve := rc.inputs[9]
 	keys := serve["auth_key"].([]any)
 	keyID, secret, _ := strings.Cut(keys[0].(string), ",")
 	if serve["fs"] != "pool:" || serve["addr"] != ":8080" || len(keyID) != 20 || len(secret) != 40 {
 		t.Errorf("serve/start %v", serve)
 	}
 
+	rc.token = `{"access_token":"new"}`
 	options, err := pool.Options(t.Context(), "gdrive")
 	if err != nil || options["token"] != `{"access_token":"new"}` || options["type"] != "" {
 		t.Errorf("Options = %v, %v", options, err)
 	}
-	if rc.inputs[8]["name"] != "acct-gdrive" {
-		t.Errorf("config/get %v", rc.inputs[8])
+	if rc.inputs[10]["name"] != "acct-gdrive" {
+		t.Errorf("config/get %v", rc.inputs[10])
 	}
 
 	if err := pool.Stop(t.Context()); err != nil {
@@ -168,6 +203,59 @@ func TestCheckLeavesNoRemote(t *testing.T) {
 		if !slices.Equal(rc.calls, []string{"config/create", "operations/about", "config/delete"}) || !strings.HasPrefix(name, checkPrefix) || rc.inputs[1]["fs"] != name+":" {
 			t.Errorf("fail %q: calls %v, inputs %v", fail, rc.calls, rc.inputs)
 		}
+	}
+}
+
+// A password account, added, Locked and started again, still logs in: its
+// password is never sealed again as the sidecar's obscured copy, and one
+// sealed that way before is used as it is (#578).
+func TestAPasswordAccountLogsInAfterARestart(t *testing.T) {
+	for _, sealed := range []string{"app", fakeObscure("app")} {
+		key := keys.NewMasterKeys().BackendKeys(accounts.BackendName("koofr-1"))
+		secrets := accounts.Secrets{DataDir: t.TempDir()}
+		if err := secrets.Save("koofr-1", key, map[string]string{"password": sealed}); err != nil {
+			t.Fatal(err)
+		}
+		for start := range 2 {
+			values, err := secrets.Read("koofr-1", key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rc := &fakeRC{}
+			pool, err := sidecar(t, rc).start(t.Context(), []accounts.Account{{ID: "koofr-1", Type: "koofr", Options: map[string]string{"user": "me@example.com", "password": values["password"]}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := sidecar(t, rc).call(t.Context(), "operations/about", map[string]string{"fs": "acct-koofr-1:"}, nil); err != nil {
+				t.Errorf("sealed %q, start %d: %v", sealed, start, err)
+			}
+			options, err := pool.Options(t.Context(), "koofr-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := options["password"]; ok {
+				t.Errorf("Options hold the password: %v", options)
+			}
+			if err := secrets.Keep("koofr-1", key, options); err != nil {
+				t.Fatal(err)
+			}
+			pool.Stop(t.Context())
+		}
+		if values, _ := secrets.Read("koofr-1", key); values["password"] != sealed {
+			t.Errorf("sealed %q, then %q", sealed, values["password"])
+		}
+	}
+}
+
+// A password that signs in neither way is given to the sidecar to obscure,
+// as a new one is, so the account fails as it would have.
+func TestAPasswordThatFailsBothWaysIsObscured(t *testing.T) {
+	rc := &fakeRC{}
+	if _, err := sidecar(t, rc).start(t.Context(), []accounts.Account{{ID: "koofr-1", Type: "koofr", Options: map[string]string{"password": "wrong"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := rc.held["acct-koofr-1"]["password"]; got != fakeObscure("wrong") {
+		t.Errorf("the sidecar holds %q", got)
 	}
 }
 
