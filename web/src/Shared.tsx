@@ -2,7 +2,7 @@
 // the sheets that share, hand over and Shred one.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
-import { GatewayError, asking, compartments, keeper, protection, sameScheme, schemeName, setAccounts, setAsking, setScheme, spaceUse, spread, survivesNow, namesOf, status, survives, type Compartment, type Scheme, type Session } from "./gateway";
+import { GatewayError, asking, compartments, protection, sameScheme, schemeName, setAccounts, setAsking, setScheme, spaceUse, spread, survivesNow, namesOf, status, survives, type Compartment, type Scheme, type Session } from "./gateway";
 import { MakePhraseC, OpenSecure } from "./Secure";
 import { Confirm, Icon, Sheet, explain, formatSize, useNotice, type IconName } from "./ui";
 
@@ -118,12 +118,9 @@ export function SharedList({ session, onOpen }: { session: Session; onOpen: (com
 
 /** Who a Compartment is shared with, as printed words: never a pill. */
 function SharingWord({ compartment, viewer }: { compartment: Compartment; viewer: string }) {
-  const kept = keeper(compartment);
   return (
     <span className="sharing">
-      {kept ? (
-        <>Kept by {sameEmail(kept.email, viewer) ? "you" : kept.email}</>
-      ) : compartment.guests.length ? (
+      {compartment.guests.length ? (
         <>
           Shared with <span className="number">{compartment.guests.length}</span>
         </>
@@ -317,11 +314,9 @@ export function Barred({ label, reason, danger, icon }: { label: string; reason:
 }
 
 function CompartmentActions({ session, compartment }: { session: Session; compartment: Compartment }) {
-  const [sheet, setSheet] = useState<"menu" | "guests" | "keeper" | "shred" | "details" | "rename" | "protection" | "accounts" | null>(null);
+  const [sheet, setSheet] = useState<"menu" | "guests" | "shred" | "details" | "rename" | "protection" | "accounts" | null>(null);
   const close = () => setSheet(null);
   const owner = session.role === "owner";
-  const kept = keeper(compartment);
-  const mayShred = owner || sameEmail(kept?.email, session.identity);
   return (
     <>
       <button className="row-more" aria-label={`Actions for ${compartment.name}`} onClick={() => setSheet("menu")}>
@@ -346,27 +341,17 @@ function CompartmentActions({ session, compartment }: { session: Session; compar
                 More details
               </button>
             )}
-            {!kept &&
-              !compartment.on_accounts &&
-              (owner ? (
-                <button className="sheet-item" onClick={() => setSheet("keeper")}>
-                  Make Keeper
-                </button>
-              ) : (
-                <Barred label="Make Keeper" reason="Only the Owner chooses the Keeper." />
-              ))}
-            {mayShred ? (
+            {owner ? (
               <button className="sheet-item danger" onClick={() => setSheet("shred")}>
                 Shred
               </button>
             ) : (
-              <Barred label="Shred" reason="Only the Owner or the Keeper can Shred this." danger />
+              <Barred label="Shred" reason="Only the Owner can Shred this." danger />
             )}
           </div>
         </Sheet>
       )}
       {sheet === "guests" && <GuestsSheet session={session} compartment={compartment} onClose={close} />}
-      {sheet === "keeper" && <KeeperSheet session={session} compartment={compartment} onClose={close} />}
       {sheet === "protection" && <ProtectionSheet session={session.in(compartment.id)} spaceKey={compartment.id} title={`Protection for ${compartment.name}`} space={compartment.name} onClose={close} />}
       {sheet === "accounts" && <AccountsSheet session={session.in(compartment.id)} spaceKey={compartment.id} title={`Accounts for ${compartment.name}`} onClose={close} />}
       {sheet === "shred" && <ShredSheet session={session} compartment={compartment} onClose={close} />}
@@ -436,7 +421,7 @@ function GuestsSheet({ session, compartment, onClose }: { session: Session; comp
             <li key={guest.email} className="row">
               <span className="row-text">
                 <span className="row-name">{guest.email}</span>
-                <span className="row-meta">{guest.telegram ? `Keeper · ${guest.telegram} on Telegram` : "Guest"}</span>
+                <span className="row-meta">Guest</span>
               </span>
             </li>
           ))}
@@ -479,86 +464,6 @@ function GuestsSheet({ session, compartment, onClose }: { session: Session; comp
   );
 }
 
-function KeeperSheet({ session, compartment, onClose }: { session: Session; compartment: Compartment; onClose: () => void }) {
-  const [email, setEmail] = useState(compartment.guests[0]?.email ?? "");
-  const [telegram, setTelegram] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const client = useQueryClient();
-  const notice = useNotice();
-
-  async function hand(event: React.FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const handle = telegram.trim().startsWith("@") ? telegram.trim() : `@${telegram.trim()}`;
-      await session.in(undefined, !!compartment.secure).call("POST", `/compartments/${compartment.id}/keeper`, { email: email.trim(), telegram: handle, password });
-      setPassword("");
-      await client.invalidateQueries({ queryKey: ["compartments"] });
-      notice({ text: `${email.trim()} is now the Keeper of ${compartment.name}.` });
-      onClose();
-    } catch (err) {
-      const status = err instanceof GatewayError ? err.status : 0;
-      setError(
-        status === 422
-          ? `Telegram refused: ${(err as Error).message.replace(/^.*telegram: /, "")}. Check the @username and the password; the Guest may need to be a mutual contact of the Storage Account.`
-          : status === 409
-            ? "This Compartment already has a Keeper."
-            : status === 400
-              ? "Fill in the Guest's email, their Telegram @username and the password."
-              : explain(err),
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Sheet title={`Make Keeper of ${compartment.name}`} onClose={onClose}>
-      <p className="sheet-body">
-        The Keeper owns this Compartment's two Telegram channels and can delete them, Shredding it, without you or the Gateway. <b>This can't be undone.</b>
-      </p>
-      <form className="name-form" onSubmit={hand}>
-        <label htmlFor="keeper-email">Guest</label>
-        {compartment.guests.length ? (
-          <select id="keeper-email" value={email} onChange={(event) => setEmail(event.target.value)}>
-            {compartment.guests.map((guest) => (
-              <option key={guest.email} value={guest.email}>
-                {guest.email}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <input id="keeper-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="off" placeholder="their Cloudflare Access email" />
-        )}
-        <label htmlFor="keeper-telegram">Their Telegram username</label>
-        <input id="keeper-telegram" value={telegram} onChange={(event) => setTelegram(event.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="@username" />
-        <label htmlFor="keeper-password">Storage Account's 2FA password</label>
-        <input id="keeper-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="off" aria-describedby="keeper-note keeper-error" />
-        <p id="keeper-note" className="quiet">
-          Telegram asks for it to hand a channel over. It is sealed to the Gateway, used once and never kept.
-        </p>
-        {error && (
-          <p id="keeper-error" className="error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="sheet-actions">
-          <button type="button" className="button" onClick={onClose}>
-            Cancel
-          </button>
-          <button className="button primary" disabled={busy || !email.trim() || !telegram.trim() || !password}>
-            {busy ? "Handing over…" : "Make Keeper"}
-          </button>
-        </div>
-      </form>
-    </Sheet>
-  );
-}
-
-/** Renames a Compartment, the Owner's alone (#291); a name another Compartment has is refused. */
 function RenameSheet({ session, compartment, onClose }: { session: Session; compartment: Compartment; onClose: () => void }) {
   const [name, setName] = useState(compartment.name);
   const [error, setError] = useState("");
@@ -608,7 +513,6 @@ function ShredSheet({ session, compartment, onClose }: { session: Session; compa
   const [busy, setBusy] = useState(false);
   const client = useQueryClient();
   const notice = useNotice();
-  const kept = keeper(compartment);
 
   async function shred(event: React.FormEvent) {
     event.preventDefault();
@@ -629,7 +533,7 @@ function ShredSheet({ session, compartment, onClose }: { session: Session; compa
     <Sheet title={`Shred ${compartment.name}?`} onClose={onClose}>
       <p className="sheet-body">
         Everything in it goes, for you and every Guest: its files, its Trash and its Versions.{" "}
-        {kept ? "Its Telegram channels are emptied; only the Keeper can delete them." : "Its two Telegram channels are deleted."} It can't be restored, not even with the
+        Its storage is deleted. It can't be restored, not even with the
         Recovery Phrase.
       </p>
       <form className="name-form" onSubmit={shred}>

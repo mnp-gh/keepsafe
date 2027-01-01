@@ -167,11 +167,6 @@ func TestCompartmentsOnTheAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hand := map[string]any{"email": "guest@example.com", "telegram": "@guest", "password": "2fa"}
-	err = b.call(t, "POST", "/compartments/"+created.ID+"/keeper", hand, func(r Request) ([]byte, error) { return v.HandCompartment(t.Context(), r, created.ID) }, nil)
-	if !errors.Is(err, ErrOnAccounts) {
-		t.Fatalf("Hand = %v, want ErrOnAccounts", err)
-	}
 
 	v.Lock()
 	unlock()

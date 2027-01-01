@@ -61,8 +61,9 @@ type StoreInfo struct {
 	Title string // visible to the Storage Backend and whoever owns the Store
 }
 
-// Sharing is a Backend whose Stores can be handed to another account, which
-// then owns them while this one keeps posting and deleting (ADR-0010).
+// Sharing is a Backend that makes and lists Stores for Compartments
+// (ADR-0010). A Store handed to another account before Keepers were
+// removed (#485) refuses Drop.
 type Sharing interface {
 	// Stores lists every Store this account can post to and delete from,
 	// the drive's own included.
@@ -72,10 +73,6 @@ type Sharing interface {
 	Open(ctx context.Context, id string) (Store, error)
 	// Create makes a new Store, even if another has the same title.
 	Create(ctx context.Context, title string) (StoreInfo, Store, error)
-	// Hand makes the account named to the Store's owner. password is this
-	// account's own, needed by the backend to confirm; it is not kept. A
-	// refusal wraps ErrRefused.
-	Hand(ctx context.Context, id, to string, password []byte) error
 	// Drop deletes a Store this account still owns, with everything in it.
 	// One handed to another account gives ErrRefused; a missing one
 	// ErrStoreGone.

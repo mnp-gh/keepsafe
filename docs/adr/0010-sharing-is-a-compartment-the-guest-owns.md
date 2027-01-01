@@ -1,3 +1,5 @@
+*Since #485 (2027-01-01) there are no Keepers: nothing is handed over, and only the Owner Shreds from the app. A `handed` Change in an old Journal is still read, and a channel handed before then is emptied, not deleted, at a Shred. The Keeper rules below are history.*
+
 *Since #361 ([ADR-0017](./0017-file-contents-are-erasure-coded-over-storage-accounts.md)), with Storage Accounts listed, Compartments live on the accounts and can't be handed to a Keeper; only ones already handed stay on Telegram. #182 removes the Keeper.*
 
 *Its rule on channel titles is superseded by [ADR-0015](./0015-compartment-names-are-sealed.md) for Compartments made after it: names are sealed and titles are random.*

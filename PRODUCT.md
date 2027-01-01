@@ -24,7 +24,6 @@ Files and their names are encrypted in the browser before they leave it, and the
 - Saves are Staged on the Gateway and Stored to Telegram in the background, so a file has a visible Staged/Stored state.
 - Staging can fill up; the Gateway then answers 507 and the app says "Gateway is catching up".
 - Mirrored Folders are also copied to a Cloudflare R2 bucket.
-- A Compartment's Keeper owns its Telegram channels and can Shred it from the Telegram app, so a Compartment with a Keeper may vanish at any time.
 
 ## Capabilities and Constraints
 
@@ -33,7 +32,7 @@ Files and their names are encrypted in the browser before they leave it, and the
 - Versions and Trash are kept for 30 days.
 - The browser pins the transport key's and Unlock Key's fingerprints on first use; a changed fingerprint is a hard error.
 - The Session Secret and File Passwords live in memory only, never in browser storage, so a reload starts a new session.
-- Vocabulary follows GLOSSARY.md (Entry, Version, Staged, Stored, Trash, Mirror, Conflict Copy, Unlock, Lock, Compartment, Guest, Keeper, Shred).
+- Vocabulary follows GLOSSARY.md (Entry, Version, Staged, Stored, Trash, Mirror, Conflict Copy, Unlock, Lock, Compartment, Guest, Shred).
 - File Passwords on single files, chosen on the last step of every upload or camera batch (one password per batch), or later from the file's menu. Each space asks for one on every upload (skipping it takes a second, confirmed tap) unless the Owner makes it optional for that space; the drive and new Compartments ask by default. They are entered once, copied to the clipboard, and remembered only for the tab. Protected files have no thumbnails.
 - Thumbnails for images and video, a full-screen player for media the browser can play, and a camera inside the page whose captures never land outside Obsignet.
 

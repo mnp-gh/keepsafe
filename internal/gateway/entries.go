@@ -42,7 +42,6 @@ type Compartments interface {
 	CreateCompartment(ctx context.Context, request vault.Request) ([]byte, error)
 	ListCompartments(request vault.Request) ([]byte, error)
 	AddGuest(ctx context.Context, request vault.Request, id string) ([]byte, error)
-	HandCompartment(ctx context.Context, request vault.Request, id string) ([]byte, error)
 	// IsGuest says whether email is a Guest of any Compartment.
 	IsGuest(email string) bool
 	Copy(ctx context.Context, request vault.Request) ([]byte, error)
@@ -62,11 +61,7 @@ func compartmentRoutes(owner, guests func(string, http.HandlerFunc), v Compartme
 	owner("POST /compartments/{id}/guests", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.AddGuest(r.Context(), q, r.PathValue("id"))
 	}))
-	owner("POST /compartments/{id}/keeper", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
-		return v.HandCompartment(r.Context(), q, r.PathValue("id"))
-	}))
-	// The Vault lets only the Owner and the Keeper through.
-	guests("DELETE /compartments/{id}", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
+	owner("DELETE /compartments/{id}", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.ShredCompartment(r.Context(), q, r.PathValue("id"))
 	}))
 	owner("POST /compartments/{id}/rename", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
