@@ -268,6 +268,12 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 			}
 			state["moving"] = each
 		}
+		if status.MirrorArchive {
+			state["mirror_archive"] = true
+		}
+		if archived := status.Archived; archived != nil {
+			state["archived"] = map[string]any{"files": archived.Files, "bytes": archived.Bytes}
+		}
 		if status.LessProtected != nil {
 			state["less_protected"] = *status.LessProtected
 		}

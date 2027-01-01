@@ -20,6 +20,7 @@ type Accounts interface {
 	SetAccountOrder(ctx context.Context, request vault.Request) ([]byte, error)
 	SetBackendDraining(ctx context.Context, request vault.Request) ([]byte, error)
 	SetArchive(ctx context.Context, request vault.Request) ([]byte, error)
+	SetMirrorTarget(ctx context.Context, request vault.Request) ([]byte, error)
 }
 
 func accountRoutes(handle func(string, http.HandlerFunc), v Accounts) {
@@ -46,6 +47,9 @@ func accountRoutes(handle func(string, http.HandlerFunc), v Accounts) {
 	})
 	route("PUT /archive", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.SetArchive(r.Context(), q)
+	})
+	route("PUT /mirror-target", func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.SetMirrorTarget(r.Context(), q)
 	})
 	route("PUT /backend/draining", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.SetBackendDraining(r.Context(), q)

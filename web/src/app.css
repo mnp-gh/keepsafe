@@ -586,6 +586,9 @@ textarea[aria-invalid="true"] {
 button.account-row {
   cursor: pointer;
 }
+.account-rows + .facts {
+  border-top: 0;
+}
 /* Which Google account it is, in full, under its figures (#452). */
 /* A renamed account's ID, small under its name (#457). */
 .account-id {

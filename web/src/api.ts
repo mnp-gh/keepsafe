@@ -177,6 +177,9 @@ export const setDraining = (session: Session, on: boolean) => session.send("PUT"
 /** Makes an account, "" for Telegram, the drive's archive account, or leaves it with none for null (#546). */
 export const setArchive = (session: Session, account: string | null) => session.send("PUT", "/archive", { account });
 
+/** Sends the Mirror to the archive account, or back to the bucket (#546). */
+export const setMirrorTarget = (session: Session, archive: boolean) => session.send("PUT", "/mirror-target", { archive });
+
 /** The most Obsignet uses of an account, "" for Telegram, in bytes; 0 for no limit (#443). */
 export const setLimit = (session: Session, account: string, bytes: number) => session.send("PUT", account === "" ? "/backend/limit" : `/accounts/${account}/limit`, { bytes });
 

@@ -86,6 +86,10 @@ export interface Status {
   index?: string;
   /** "off", "connecting", "up to date", "N behind" or an error (ADR-0011). */
   mirror?: string;
+  /** The Mirror goes to the archive account, not the bucket (#546). */
+  mirror_archive?: boolean;
+  /** What the Mirror keeps on the archive account (#546): files with a copy there, and every byte, Journals too; absent until a pass there has finished. */
+  archived?: { files: number; bytes: number };
   /** What Staging holds, drive and Compartments together, while Unlocked (#342): cap is each one's. */
   staging?: { files: number; bytes: number; cap: number };
   /** Staged Versions that keep failing to Store, set aside so others go first (#199). */

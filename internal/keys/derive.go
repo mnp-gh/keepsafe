@@ -69,7 +69,13 @@ func (roots MasterKeys) StagingKeys() seal.Keys { return roots.sealKeys(stagingL
 func (roots MasterKeys) DedupKey() []byte         { return roots.A.DedupKey() }
 func (roots MasterKeys) ContentStoreName() string { return roots.A.ContentStoreName() }
 func (roots MasterKeys) JournalStoreName() string { return roots.A.JournalStoreName() }
-func (roots MasterKeys) TransportSeed() []byte    { return roots.A.TransportSeed() }
+func (roots MasterKeys) MirrorContentStoreName() string {
+	return roots.A.MirrorContentStoreName()
+}
+func (roots MasterKeys) MirrorJournalStoreName() string {
+	return roots.A.MirrorJournalStoreName()
+}
+func (roots MasterKeys) TransportSeed() []byte { return roots.A.TransportSeed() }
 func (roots MasterKeys) TransportKey() (hpke.PrivateKey, error) {
 	return roots.A.TransportKey()
 }

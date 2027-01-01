@@ -16,24 +16,21 @@ import (
 
 func (vault *Vault) keepMirror(ctx context.Context, backend storage.Backend, contentName, journalName string, opened *drive.Drive, journal storage.Store, wake <-chan struct{}) {
 	for ctx.Err() == nil {
+		if opened.Index.MirrorToArchive() {
+			select {
+			case <-ctx.Done():
+			case <-wake:
+			case <-time.After(mirrorInterval):
+			}
+			continue
+		}
 		vault.setMirror(ctx, "connecting")
 		connected, stop := context.WithCancel(ctx)
 		err := backend.Run(connected, func(string) {
 			go func() {
-				for {
-					behind, err := reconcile(connected, backend, contentName, journalName, opened, journal)
-					switch {
-					case err != nil && behind == 0:
-						log.Printf("Mirror: %v", err)
-						vault.setMirror(connected, "error: "+err.Error())
-					case err != nil:
-						log.Printf("Mirror: %v", err)
-						vault.setMirror(connected, fmt.Sprintf("%d behind, error: %v", behind, err))
-					case behind > 0:
-						vault.setMirror(connected, fmt.Sprintf("%d behind", behind))
-					default:
-						vault.setMirror(connected, "up to date")
-					}
+				for !opened.Index.MirrorToArchive() {
+					behind, err := reconcileOn(connected, backend, contentName, journalName, opened, journal)
+					vault.setMirrored(connected, behind, err)
 					select {
 					case <-connected.Done():
 						return
@@ -41,21 +38,38 @@ func (vault *Vault) keepMirror(ctx context.Context, backend storage.Backend, con
 					case <-time.After(mirrorInterval):
 					}
 				}
+				stop()
 			}()
 		})
 		stop()
-		if err != nil && ctx.Err() == nil {
+		if err != nil && ctx.Err() == nil && !opened.Index.MirrorToArchive() {
 			log.Printf("Mirror: %v", err)
 			vault.setMirror(ctx, "error: "+err.Error())
 		}
 		select {
 		case <-ctx.Done():
+		case <-wake:
 		case <-time.After(mirrorInterval):
 		}
 	}
 }
 
-func reconcile(ctx context.Context, backend storage.Backend, contentName, journalName string, opened *drive.Drive, journalStore storage.Store) (int, error) {
+func (vault *Vault) setMirrored(ctx context.Context, behind int, err error) {
+	switch {
+	case err != nil && behind == 0:
+		log.Printf("Mirror: %v", err)
+		vault.setMirror(ctx, "error: "+err.Error())
+	case err != nil:
+		log.Printf("Mirror: %v", err)
+		vault.setMirror(ctx, fmt.Sprintf("%d behind, error: %v", behind, err))
+	case behind > 0:
+		vault.setMirror(ctx, fmt.Sprintf("%d behind", behind))
+	default:
+		vault.setMirror(ctx, "up to date")
+	}
+}
+
+func reconcileOn(ctx context.Context, backend storage.Backend, contentName, journalName string, opened *drive.Drive, journalStore storage.Store) (int, error) {
 	toContent, err := backend.Store(ctx, contentName)
 	if err != nil {
 		return 0, err
@@ -64,6 +78,10 @@ func reconcile(ctx context.Context, backend storage.Backend, contentName, journa
 	if err != nil {
 		return 0, err
 	}
+	return reconcile(ctx, toContent, toJournal, opened, journalStore)
+}
+
+func reconcile(ctx context.Context, toContent, toJournal storage.Store, opened *drive.Drive, journalStore storage.Store) (int, error) {
 	listed, err := journalStore.List(ctx)
 	if err != nil {
 		return 0, err

@@ -395,6 +395,7 @@ describe("api", () => {
     ["setDraining", (s) => api.setDraining(s, true), "PUT /backend/draining", { draining: true }],
     ["setArchive", (s) => api.setArchive(s, ""), "PUT /archive", { account: "" }],
     ["setArchive to none", (s) => api.setArchive(s, null), "PUT /archive", { account: null }],
+    ["setMirrorTarget", (s) => api.setMirrorTarget(s, true), "PUT /mirror-target", { archive: true }],
     ["setLimit on Telegram", (s) => api.setLimit(s, "", 5), "PUT /backend/limit", { bytes: 5 }],
     ["setLimit on an account", (s) => api.setLimit(s, "a1", 5), "PUT /accounts/a1/limit", { bytes: 5 }],
     ["renameAccount on Telegram", (s) => api.renameAccount(s, "", "TG"), "PUT /backend/name", { name: "TG" }],

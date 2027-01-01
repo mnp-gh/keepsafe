@@ -1,6 +1,6 @@
 # The Mirror is a second backend, reconciled with the drive in the background
 
-The **Mirror** is a Cloudflare R2 bucket holding a second copy of the drive's Journal Store, its Snapshots, and the Chunks of Mirrored Folders, so the drive survives a Storage Account ban. It is a second Storage Backend behind the same `internal/storage` interface ([ADR-0009](./0009-storage-backend-is-a-neutral-object-store.md)): `internal/storage/r2`, where a Store is a key prefix (the Store's derived name) and a ref is the object's key, which is its name. Telegram stays the source of truth ([ADR-0001](./0001-telegram-is-the-source-of-truth.md)); the Mirror never decides what the drive holds.
+The **Mirror** is a Cloudflare R2 bucket, or the drive's archive account (#546), holding a second copy of the drive's Journal Store, its Snapshots, and the Chunks of Mirrored Folders, so the drive survives a Storage Account ban. It is a second Storage Backend behind the same `internal/storage` interface ([ADR-0009](./0009-storage-backend-is-a-neutral-object-store.md)): `internal/storage/r2`, where a Store is a key prefix (the Store's derived name) and a ref is the object's key, which is its name. Telegram stays the source of truth ([ADR-0001](./0001-telegram-is-the-source-of-truth.md)); the Mirror never decides what the drive holds.
 
 We chose this so the Mirror needs no format of its own: its objects are the same sealed objects under the same names, and recovering from it is a rebuild like any other.
 
@@ -11,6 +11,7 @@ We chose this so the Mirror needs no format of its own: its objects are the same
 - **Present means exact:** a listed object counts only once, and only at its wanted size and, where both sides know it, SHA-256 (#228). A torn copy or a duplicate is deleted after the copies.
 - **After Stored:** a Version is Stored once it is in the Storage Backend, as before. Mirroring follows in the background, so an R2 outage never stalls a save; it is retried on the next pass. `GET /status` reports how many objects the Mirror is behind.
 - **Copied from the Storage Backend:** Chunks are read through the read cache, as a download would read them, and uploaded unchanged. New saves and backfill take the same path.
+- **Target:** the bucket named in `config.json`, or the drive's **Archive account** (#546), one at a time, as the drive's Journal last said (`mirror-target`). On the archive account the Mirror keeps two Stores of its own next to the drive's, named from the Master Key (`mirror-content`, `mirror-journal`), so a pass never deletes the drive's own pieces there. While the Mirror goes to the archive account, the bucket is left alone and the drive can't be left without an archive account. Choosing another archive account rebuilds the Mirror there on the next pass; the old copies stay on the old account until the Owner deletes them.
 - **Credentials:** the R2 bucket and account are named in `config.json` under `"mirror": {"r2": {...}}`. The access key is entered in `obsignet login` (the adapter implements `storage.Interactive`) and sealed under HKDF(Master Key, `keepsafe/v1/backend/r2`), so it is unreadable while Locked.
 - **Recovery:** `obsignet restore` rebuilds the Index from the Mirror and the Recovery Phrase, uploads the Mirrored Chunks to a new Storage Account, and starts its Journal with a Snapshot recording their new refs. Versions outside Mirrored Folders are reported as damaged, as for missing Chunks today.
 - **A restore never writes to the Mirror:** it reads it through a read-only Store, so opening the Journal there can't add a Snapshot to it. The Gateway's next pass copies the new Journal to the Mirror.
@@ -27,6 +28,7 @@ We chose this so the Mirror needs no format of its own: its objects are the same
 - **Stored only once in both backends**: Mirrored files are never in Telegram alone, but an R2 outage stalls saves to Mirrored Folders.
 - **Chunks only, without the Journal**: a smaller Mirror, but its Chunks can't be found or opened without Telegram, so it doesn't survive a ban.
 - **Current Versions only**: smaller, but a restore loses Versions and Trash.
+- **The Mirror in the archive account's own Content Store**: no second copy of a Chunk already there, but a pass could no longer delete what it doesn't want without telling the drive's pieces apart (#546).
 - **The R2 key in an environment variable**: simpler, but it sits in plaintext on the host.
 
 ## Consequences
