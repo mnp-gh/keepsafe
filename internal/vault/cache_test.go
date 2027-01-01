@@ -60,6 +60,7 @@ func TestUnlockDropsCachedChunksNoVersionRefersTo(t *testing.T) {
 	v.newBackend = func(keys.MasterKeys) storage.Backend { return fake }
 	v.unlock(v.master.RecoveryPhrases(), "a")
 	<-fake.connected
+	v.waitOpen(t)
 
 	orphan, _ := v.drive.Content.Put(t.Context(), "orphan", strings.NewReader("sealed"), 6)
 	v.drive.Content.Get(t.Context(), orphan, 0, 6)
@@ -73,6 +74,7 @@ func TestUnlockDropsCachedChunksNoVersionRefersTo(t *testing.T) {
 	fake.connected, fake.stopped = make(chan struct{}), make(chan struct{})
 	v.unlock(v.master.RecoveryPhrases(), "a")
 	<-fake.connected
+	v.waitOpen(t)
 	if cached, _ := filepath.Glob(filepath.Join(dir, "*.data")); len(cached) != 0 {
 		t.Errorf("after Unlock, %d unreferenced Chunks still cached", len(cached))
 	}

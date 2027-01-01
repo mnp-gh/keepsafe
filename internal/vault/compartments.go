@@ -79,7 +79,7 @@ func (vault *Vault) CreateCompartment(ctx context.Context, request Request) ([]b
 			return nil, ErrInvalidName
 		}
 		vault.mu.Lock()
-		sharing, key, period := vault.sharing, vault.masterKey(), vault.period
+		sharing, key, period, opening := vault.sharing, vault.masterKey(), vault.period, vault.opening
 		var secureErr error
 		switch {
 		case !body.Secure:
@@ -97,6 +97,8 @@ func (vault *Vault) CreateCompartment(ctx context.Context, request Request) ([]b
 		switch {
 		case period == nil:
 			return nil, ErrLocked
+		case opening:
+			return nil, ErrNotReady // the ones there are still opening (#459)
 		case sharing == nil:
 			return nil, errNoSharing
 		case secureErr != nil:
@@ -128,7 +130,7 @@ func (vault *Vault) RenameCompartment(ctx context.Context, request Request, id s
 			return nil, ErrInvalidName
 		}
 		vault.mu.Lock()
-		key := vault.masterKey()
+		key, opening := vault.masterKey(), vault.opening
 		var found *space
 		taken := false
 		for _, listed := range vault.compartments {
@@ -152,7 +154,7 @@ func (vault *Vault) RenameCompartment(ctx context.Context, request Request, id s
 		defer key.Clear()
 		switch {
 		case found == nil:
-			return nil, ErrNotFound
+			return nil, notFound(opening)
 		case secureErr != nil:
 			return nil, secureErr
 		case taken:
@@ -183,8 +185,14 @@ func (vault *Vault) IsGuest(email string) bool {
 func (vault *Vault) ListCompartments(request Request) ([]byte, error) {
 	return vault.respond(request, nil, func(opened) (any, error) {
 		vault.mu.Lock()
-		list, closed := vault.compartments, vault.closed
+		list, closed, opening, openErr := vault.compartments, vault.closed, vault.opening, vault.openErr
 		vault.mu.Unlock()
+		switch {
+		case opening:
+			return nil, ErrNotReady // asked again after Retry-After (#459)
+		case openErr != nil:
+			return nil, openErr
+		}
 		items := []compartmentItem{}
 		if request.Owner {
 			for _, each := range closed {
@@ -256,6 +264,15 @@ func (vault *Vault) HandCompartment(ctx context.Context, request Request, id str
 	})
 }
 
+// notFound is what a Compartment that isn't open answers: ErrNotReady
+// while the Compartments are still opening after Unlock (#459).
+func notFound(opening bool) error {
+	if opening {
+		return ErrNotReady
+	}
+	return ErrNotFound
+}
+
 // guestOf finds Compartment id and checks the Guest's email.
 func (vault *Vault) guestOf(id string, body guestBody) (*space, string, error) {
 	email := strings.TrimSpace(body.Email)
@@ -269,7 +286,7 @@ func (vault *Vault) guestOf(id string, body guestBody) (*space, string, error) {
 			return listed, email, nil
 		}
 	}
-	return nil, "", ErrNotFound
+	return nil, "", notFound(vault.opening)
 }
 
 // ShredCompartment destroys a Compartment, for the Owner or its Keeper, once
@@ -280,7 +297,7 @@ func (vault *Vault) ShredCompartment(ctx context.Context, request Request, id st
 	var body compartmentBody
 	return vault.respond(request, &body, func(opened) (any, error) {
 		vault.mu.Lock()
-		sharing := vault.sharing
+		sharing, opening := vault.sharing, vault.opening
 		var found *space
 		for _, listed := range vault.compartments {
 			if listed.ID == id {
@@ -289,7 +306,7 @@ func (vault *Vault) ShredCompartment(ctx context.Context, request Request, id st
 		}
 		vault.mu.Unlock()
 		if found == nil {
-			return nil, ErrNotFound
+			return nil, notFound(opening)
 		}
 		if !request.Owner {
 			keeper, kept := found.Keeper()

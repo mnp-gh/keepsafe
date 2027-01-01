@@ -141,7 +141,7 @@ export interface Account {
 /** A step of rebuilding the Index; done of total counts only during "journal". */
 export interface Building {
   /** "moving" only at the Unlock that moves the Journal to the Journal Accounts (#360). */
-  step: "moving" | "snapshot" | "journal" | "compartments";
+  step: "moving" | "snapshot" | "journal";
   done: number;
   total: number;
 }
@@ -554,7 +554,17 @@ export class Session {
 /** The Compartments this session may see: every one for the Owner, a Guest's own for a Guest. */
 export async function compartments(session: Session): Promise<Compartment[]> {
   // While the secure Compartments are open, only a list sealed in suite 2 names them (#310).
-  const list = (secure: boolean) => session.in(undefined, secure).call<{ compartments: Compartment[] }>("POST", "/compartments/list");
+  const list = async (secure: boolean) => {
+    for (;;) {
+      try {
+        return await session.in(undefined, secure).call<{ compartments: Compartment[] }>("POST", "/compartments/list");
+      } catch (err) {
+        // 503: they're still opening after Unlock (#459); the list stays loading until they're open.
+        if (!(err instanceof GatewayError && err.status === 503)) throw err;
+        await sleep(2);
+      }
+    }
+  };
   let answer;
   try {
     answer = await list((await status()).secure === "open");

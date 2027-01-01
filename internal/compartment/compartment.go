@@ -251,33 +251,70 @@ func put(ctx context.Context, store storage.Store, sealKeys seal.Keys, object st
 
 // Find opens every Compartment in the Storage Backend under the drive's
 // key, skipping the drive's own Stores, and returns the secure ones Closed.
-// A Compartment that can't be opened is logged and left out.
+// A Compartment that can't be opened is logged and left out. Headers are
+// read, and Compartments opened, several at a time (#459); a Content Store
+// whose Journal Store is known isn't listed at all.
 func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, local Local) ([]*Compartment, []Closed, error) {
+	var onAccounts map[string]copied
+	var homed map[string]home
+	var listing sync.WaitGroup
+	listing.Go(func() { onAccounts = findOnAccounts(ctx, key, local) })
+	listing.Go(func() { homed = readHomes(ctx, sharing, key, local) })
 	infos, err := sharing.Stores(ctx)
+	listing.Wait()
 	if err != nil {
 		return nil, nil, err
 	}
-	byID := map[string]storage.StoreInfo{}
+	byID, titles, skip := map[string]storage.StoreInfo{}, map[string]bool{}, map[string]bool{}
 	for _, info := range infos {
 		byID[info.ID] = info
+		titles[info.Title] = true
 	}
-	var found []*Compartment
-	var closed []Closed
-	onAccounts := findOnAccounts(ctx, key, local)
+	for _, copied := range onAccounts {
+		skip[copied.header.Content] = true
+	}
+	for _, each := range homed {
+		skip[each.header.Content] = true
+	}
+
+	type read struct {
+		store storage.Store
+		h     header
+		named sealedName
+		ok    bool
+		err   error
+	}
+	reads := make([]read, len(infos))
+	inParallel(len(infos), headersAtOnce, func(i int) {
+		info := infos[i]
+		if info.Title == key.ContentStoreName() || info.Title == key.JournalStoreName() || skip[info.ID] || titles[info.Title+JournalSuffix] {
+			return // the drive's, or a Compartment's Content Store, which has no header
+		}
+		store, err := sharing.Open(ctx, info.ID)
+		if err != nil {
+			reads[i].err = err
+			return
+		}
+		h, named, ok, err := readHeader(ctx, store, key)
+		reads[i] = read{store, h, named, ok, err}
+	})
+	for _, each := range reads {
+		if each.err != nil {
+			return nil, nil, each.err
+		}
+	}
+
+	// What each Compartment opens from, worked out in order; then opened.
+	type opening struct {
+		label string
+		open  func() (*Compartment, *Closed, error)
+	}
+	var openings []opening
 	movedFrom := map[string]string{} // Telegram Journal Store IDs, by Compartment ID
-	for _, info := range infos {
-		if info.Title == key.ContentStoreName() || info.Title == key.JournalStoreName() {
-			continue
-		}
-		journalStore, err := sharing.Open(ctx, info.ID)
-		if err != nil {
-			return nil, nil, err
-		}
-		h, named, ok, err := readHeader(ctx, journalStore, key)
-		if err != nil {
-			return nil, nil, err
-		}
-		if !ok {
+	for i, info := range infos {
+		each := reads[i]
+		h, named := each.h, each.named
+		if !each.ok {
 			continue // a Content Store, or not Obsignet's
 		}
 		if h.Moved {
@@ -299,69 +336,102 @@ func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, loc
 			resume = copied.header.Pieces // a move cut short: taken up again
 			delete(onAccounts, h.ID)
 		}
-		contentStore, err := sharing.Open(ctx, h.Content)
-		telegram := Closed{ID: h.ID, header: h, contentInfo: byID[h.Content], journalInfo: info, contentStore: contentStore, journalStore: journalStore, resume: resume}
-		if err == nil && h.Secure {
-			closed = append(closed, telegram)
-			continue
-		}
-		if err == nil && named.err == nil {
+		openings = append(openings, opening{info.Title, func() (*Compartment, *Closed, error) {
+			contentStore, err := sharing.Open(ctx, h.Content)
+			if err != nil {
+				return nil, nil, err
+			}
+			telegram := Closed{ID: h.ID, header: h, contentInfo: byID[h.Content], journalInfo: info, contentStore: contentStore, journalStore: each.store, resume: resume}
+			if h.Secure {
+				return nil, &telegram, nil
+			}
+			if named.err != nil {
+				return nil, nil, named.err
+			}
 			moveIfDue(ctx, key, local, &telegram)
-		}
-		if err == nil {
-			err = named.err
-		}
-		if err == nil {
 			if !named.found {
 				named.name = byID[h.Content].Title // made before ADR-0015
 			}
-			var opened *Compartment
-			if opened, err = open(ctx, key, local, telegram, named.name); err == nil {
-				found = append(found, opened)
-				continue
-			}
-		}
-		log.Printf("Compartment %q: %v", info.Title, err)
+			opened, err := open(ctx, key, local, telegram, named.name)
+			return opened, nil, err
+		}})
 	}
-	for _, id := range slices.Sorted(maps.Keys(local.Homes)) {
-		home := local.Homes[id]
-		opened, secure, err := openHome(ctx, sharing, key, local, home, byID, movedFrom[id])
-		switch {
-		case err != nil:
-			log.Printf("Compartment %q: %v", home.Name, err)
-		case opened != nil:
-			found = append(found, opened)
-		case secure != nil:
-			closed = append(closed, *secure)
-		}
+	for _, id := range slices.Sorted(maps.Keys(homed)) {
+		each := homed[id]
+		openings = append(openings, opening{each.home.Name, func() (*Compartment, *Closed, error) {
+			return openHome(ctx, sharing, key, local, each, byID, movedFrom[id])
+		}})
 	}
 	for _, id := range slices.Sorted(maps.Keys(onAccounts)) {
 		copied := onAccounts[id]
-		h := copied.header
-		contentStore, err := sharing.Open(ctx, h.Content)
-		if err == nil {
+		openings = append(openings, opening{copied.journalInfo.Title, func() (*Compartment, *Closed, error) {
+			h := copied.header
+			contentStore, err := sharing.Open(ctx, h.Content)
+			if err != nil {
+				return nil, nil, err
+			}
 			on := Closed{ID: h.ID, header: h, contentInfo: byID[h.Content], journalInfo: copied.journalInfo, contentStore: contentStore,
 				journalStore: copied.journalStore, pieces: local.Accounts.Stores(h.Pieces), oldJournal: movedFrom[h.ID], journalOn: journalAccountIDs(local.Accounts)}
 			if h.Secure {
-				closed = append(closed, on)
-				continue
+				return nil, &on, nil
 			}
-			err = copied.named.err
-			if err == nil {
-				name := copied.named.name
-				if !copied.named.found {
-					name = byID[h.Content].Title // made before ADR-0015
-				}
-				var opened *Compartment
-				if opened, err = open(ctx, key, local, on, name); err == nil {
-					found = append(found, opened)
-					continue
-				}
+			if copied.named.err != nil {
+				return nil, nil, copied.named.err
 			}
+			name := copied.named.name
+			if !copied.named.found {
+				name = byID[h.Content].Title // made before ADR-0015
+			}
+			opened, err := open(ctx, key, local, on, name)
+			return opened, nil, err
+		}})
+	}
+
+	type result struct {
+		opened *Compartment
+		closed *Closed
+	}
+	results := make([]result, len(openings))
+	inParallel(len(openings), openAtOnce, func(i int) {
+		opened, closed, err := openings[i].open()
+		if err != nil {
+			log.Printf("Compartment %q: %v", openings[i].label, err)
+			return
 		}
-		log.Printf("Compartment %q: %v", copied.journalInfo.Title, err)
+		results[i] = result{opened, closed}
+	})
+	var found []*Compartment
+	var closed []Closed
+	for _, each := range results {
+		switch {
+		case each.opened != nil:
+			found = append(found, each.opened)
+		case each.closed != nil:
+			closed = append(closed, *each.closed)
+		}
 	}
 	return found, closed, nil
+}
+
+// headersAtOnce and openAtOnce are how many Stores Find reads a header
+// from, and how many Compartments it opens, at a time (#459).
+const (
+	headersAtOnce = 8
+	openAtOnce    = 4
+)
+
+// inParallel calls do for 0 to n-1, at most atOnce at a time.
+func inParallel(n, atOnce int, do func(i int)) {
+	slots := make(chan struct{}, atOnce)
+	var running sync.WaitGroup
+	for i := range n {
+		slots <- struct{}{}
+		running.Go(func() {
+			defer func() { <-slots }()
+			do(i)
+		})
+	}
+	running.Wait()
 }
 
 // OpenClosed opens a secure Compartment Find left Closed, with key holding
