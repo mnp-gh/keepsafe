@@ -48,12 +48,12 @@ type Files struct {
 	// Content Store, as before them. Set it before Run.
 	Placement Placement
 
-	mu      sync.Mutex // a Staged file is not edited while Storing records it
+	mu      sync.Mutex
 	drive   *drive.Drive
 	staging *staging.Staging
-	stuck   atomic.Int64 // Versions Run has set aside
+	stuck   atomic.Int64
 
-	firstRetry, maxRetry time.Duration // the constants, unless a test shortens them
+	firstRetry, maxRetry time.Duration
 }
 
 // Placement is the Storage Accounts as Storing sees them.
@@ -103,8 +103,6 @@ func (files *Files) Rooms() []placement.Account {
 	return rooms
 }
 
-// draining says whether this space is to move what it has on account
-// elsewhere: the account is draining, or not one it chose (#424).
 func (files *Files) draining(account string) bool {
 	if files.Placement.Draining(account) {
 		return true
@@ -149,12 +147,10 @@ func (files *Files) Scheme() content.Scheme {
 	return placement.Default
 }
 
-// schemeFor is how a Staged Version is kept: as schemeIn its folder.
 func (files *Files) schemeFor(version staging.Version) content.Scheme {
 	return files.schemeIn(files.folderFor(version))
 }
 
-// folderFor is the folder a Staged Version's file is in.
 func (files *Files) folderFor(version staging.Version) journal.EntryID {
 	if version.New {
 		return version.Parent
@@ -177,9 +173,6 @@ func (files *Files) SetOneCopyWhere(ctx context.Context, id journal.EntryID, whe
 	})
 }
 
-// schemeIn is how new files in folder are kept: One copy if it keeps one
-// copy (#362), and otherwise the scheme here, or the default if that is One
-// copy and the folder chose coding.
 func (files *Files) schemeIn(folder journal.EntryID) content.Scheme {
 	scheme := files.Scheme()
 	switch files.drive.Index.KeptAs(folder) {

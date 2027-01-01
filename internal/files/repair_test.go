@@ -57,7 +57,7 @@ func TestRepairRebuildsLostPieces(t *testing.T) {
 	p.rooms = append(p.rooms, placement.Account{ID: "g", Room: 5 << 30})
 	f.repair(t, 0)
 	after := f.chunk(t, id)
-	if to := after.Places[3].Account; to != "f" && to != "g" { // f held none: Telegram took its piece (#438)
+	if to := after.Places[3].Account; to != "f" && to != "g" {
 		t.Errorf("the delisted account's piece: %+v", after.Places[3])
 	}
 	for _, i := range []int{0, 1} {
@@ -77,7 +77,7 @@ func TestRepairSpreadsDoubledPieces(t *testing.T) {
 	p.rooms = all[:3]
 	id := f.newFile(t, "", "big.bin", randomText(3<<20))
 	f.storeAll(t)
-	f.repair(t, 1) // nowhere to spread to yet
+	f.repair(t, 1)
 
 	p.rooms = all
 	f.repair(t, 0)
@@ -90,7 +90,7 @@ func TestRepairSpreadsDoubledPieces(t *testing.T) {
 			t.Errorf("%s: %d pieces recorded, %d objects", account, held[account], objectCount(t, stores[account]))
 		}
 	}
-	if held[placement.Overflow] != 1 { // Telegram keeps the last parity piece (#438)
+	if held[placement.Overflow] != 1 {
 		t.Errorf("Telegram: %d pieces", held[placement.Overflow])
 	}
 }
@@ -101,7 +101,7 @@ func TestRepairSpreadsDoubledPieces(t *testing.T) {
 func TestRepairRecodesOverflow(t *testing.T) {
 	f := newFiles(t)
 	old := f.newFile(t, "", "old.bin", randomText(2<<20))
-	f.storeAll(t) // no accounts yet: whole, as before
+	f.storeAll(t)
 	p, _ := withAccounts(f)
 	all := p.rooms
 	p.rooms = nil
@@ -159,7 +159,7 @@ func TestRepairDrainsAnAccount(t *testing.T) {
 	text := randomText(3 << 20)
 	id := f.newFile(t, "", "big.bin", text)
 	f.storeAll(t)
-	on := f.chunk(t, id).Places[0].Account // any account holding a piece
+	on := f.chunk(t, id).Places[0].Account
 	p.draining = map[string]bool{on: true}
 	report, err := f.Repair(t.Context())
 	if err != nil || report.LessProtected != 0 || report.Held[on] != 0 {
@@ -183,10 +183,10 @@ func TestRepairMovesOldFilesInBatches(t *testing.T) {
 	for _, name := range []string{"a.bin", "b.bin", "c.bin"} {
 		ids = append(ids, f.newFile(t, "", name, randomText(2<<20)))
 	}
-	f.storeAll(t) // no accounts yet: whole, as before
+	f.storeAll(t)
 	withAccounts(f)
 	defer func(was int64) { moveBatch = was }(moveBatch)
-	moveBatch = 1 // one Chunk a pass
+	moveBatch = 1
 
 	for left := 2; left >= 0; left-- {
 		report, err := f.Repair(t.Context())
@@ -242,7 +242,7 @@ func TestRepairCountsOldFilesOnTelegram(t *testing.T) {
 	f.storeAll(t)
 	withAccounts(f)
 	defer func(was int64) { moveBatch = was }(moveBatch)
-	moveBatch = 0 // nothing moves this pass
+	moveBatch = 0
 	size := f.chunk(t, id).Size
 	report, err := f.Repair(t.Context())
 	if err != nil || report.Held[placement.Overflow] != size || report.Bytes != size {
@@ -289,7 +289,7 @@ func TestRepairKeepsASpaceOnItsChosenAccounts(t *testing.T) {
 func TestTelegramAtItsLimitTakesNothing(t *testing.T) {
 	f := newFiles(t)
 	p, _ := withAccounts(f)
-	p.full = true
+	p.overflowFull = true
 	id := f.newFile(t, "", "big.bin", randomText(3<<20))
 	f.storeAll(t)
 	for _, place := range f.chunk(t, id).Places {
@@ -408,7 +408,7 @@ func TestRepairDrainsTelegram(t *testing.T) {
 		t.Fatal("Telegram holds no piece to drain")
 	}
 	p.draining = map[string]bool{placement.Overflow: true}
-	p.full = true // draining, it takes nothing new
+	p.overflowFull = true
 	report, err := f.Repair(t.Context())
 	if err != nil || report.Held[placement.Overflow] != 0 {
 		t.Fatalf("Repair: %+v, %v", report, err)

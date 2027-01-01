@@ -152,3 +152,7 @@ Telegram can have a limit as any account can, recorded the same way with account
 
 A Compartment limited to some accounts keeps its Journal on two of them, those with the most room, or on its only chosen account and a Store of its own on Telegram, so it is never in one place. Where it is kept stays put while that still fits the choice. When the choice changes that, the Journal moves at once while Unlocked: writes are held off, it is copied and checked (`journal.Journal.Move`), the drive's Journal records where it now is (a `compartment-journal` Change naming the Journal Store, its accounts and any Telegram Store), and only then is the old copy deleted. A failure leaves it where it was and the Owner is told why; each Unlock tries again. Each move uses a new Journal Store name, so the old copy's final record never lands in the new one. Unlock opens such a Compartment straight from the drive's pointer, and deletes any copy a move left behind. A Telegram Store is addressed by refs, not names, so `storage.ByName` makes it name-addressed to be a side of `storage.Both`.
 
+
+## Notes (#418)
+
+- **A repair pass records what it put, even when it stops early.** Its Replace Changes are recorded in batches (#479), and the last batch is recorded even when the pass is cancelled or fails, so pieces already put are not left unreferenced. If a batch can't be recorded whole, say because a file went meanwhile, each Change is recorded alone, and the pieces put for any that fails are deleted. Whatever a failed delete leaves, Cleanup removes once it is a day old.

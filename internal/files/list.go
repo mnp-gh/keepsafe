@@ -67,8 +67,6 @@ func (files *Files) Marked(entry Entry) bool {
 	return false
 }
 
-// inTrash says whether a Stored Entry is in the Trash, itself or through a
-// folder above it.
 func (files *Files) inTrash(entry index.Entry) bool {
 	return !entry.Trashed.IsZero() || slices.ContainsFunc(files.drive.Index.Ancestors(entry.ID), func(ancestor index.Entry) bool { return !ancestor.Trashed.IsZero() })
 }
@@ -106,7 +104,7 @@ func Page(entries []Entry, after *Cursor, limit int) ([]Entry, *Cursor) {
 
 type sortKey struct {
 	folder bool
-	name   string // case-folded NFC
+	name   string
 	id     journal.EntryID
 }
 
