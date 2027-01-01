@@ -215,16 +215,16 @@ function Unlock(props: { basics: gateway.Basics; phrases: 1 | 2; unlockKey: Uint
     } catch (err) {
       const status = (err as gateway.GatewayError).status;
       const name = err instanceof DOMException ? err.name : "";
-      const which = status === 401 && typed ? (/ ([AB])$/.exec((err as Error).message)?.[1] ?? "") : "";
+      const which = status === 422 && typed ? (/ ([AB])$/.exec((err as Error).message)?.[1] ?? "") : "";
       setWrong(which);
       setError(
         err instanceof OldRecordError || err instanceof NoUserIDError
           ? `${err.message.replace(/ Set it up again in More\.$/, "")} Use your Recovery Phrase, then set up the passkey again in More.`
           : name === "NotAllowedError"
             ? "The passkey wasn't used. Try again, or use your Recovery Phrase."
-            : (!typed && !(err instanceof gateway.GatewayError)) || (status === 401 && !typed)
+            : (!typed && !(err instanceof gateway.GatewayError)) || (status === 422 && !typed)
               ? "This passkey doesn't open the saved Recovery Phrase. Use your Recovery Phrase, then set up the passkey again in More."
-              : status === 401
+              : status === 422
                 ? which
                   ? `Recovery Phrase ${which} doesn't open this drive. Check it's the one labelled ${which}.`
                   : "That Recovery Phrase doesn't open this drive."
