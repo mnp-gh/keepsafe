@@ -6,11 +6,13 @@ import { makeZip } from "client-zip";
 import { Camera } from "./Camera";
 import { UPLOAD_PART_SIZE, overheadOf, plaintextSize, protectedSize, type Source } from "./crypto/obsignet";
 import { download, downloadStream, play, sourceStream } from "./download";
-import { accountLabel, Cancelled, GatewayError, ROOM_WAIT, byteBudget, alreadyThere, asking, clutter, folderFinder, folderMaker, namesOf, schemeName, sleep, status, storedOn, type Building, type Compartment, type Copied, type Account, type Entry, type FileEntry, type Holding, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
+import { children, copyEntry, folderMaker, moveEntry, newFolder, renameEntry, restoreEntries, trash, trashEntries } from "./api";
+import { accountLabel, Cancelled, GatewayError, ROOM_WAIT, byteBudget, alreadyThere, clutter, folderFinder, namesOf, schemeName, sleep, storedOn, type Building, type Compartment, type Account, type Entry, type FileEntry, type LeftAlone, type Listed, type OnClash, type Protection, type Session } from "./gateway";
 import { More } from "./More";
 import { KeptPasswords, PasswordSheet, UploadSheet, type Kept, type PasswordQuestion } from "./Password";
 import { Player, imageURL } from "./Player";
-import { Barred, NewCompartment, SharedList, sameEmail, useCompartments, useProtection } from "./Shared";
+import { Barred, NewCompartment, SharedList, sameEmail } from "./Shared";
+import { keys, useAsking, useCompartments, useEmptyTrash, useProtection, usePurgeEntry, useRestoreEntry, useRestoreVersion, useSetMirror, useSetOneCopy, useSetOneCopyWhere, useStatus, useStored, useVersions } from "./queries";
 import { plaintext, protect, storedOf, unlockFile, type Stored } from "./protection";
 import { makeThumbnail, mediaType, thumbnailURL, videoThumbnail } from "./thumbnails";
 import { Skipped, thumbnailsOf, type Thumbnails } from "./thumbnailQueue";
@@ -128,7 +130,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const spaces = useCompartments(session);
   // In a secure Compartment, File Passwords seal in suite 2 too (#250).
   const secureHere = !!spaces.data?.find((each) => each.id === space?.space)?.secure;
-  const uploadsAsk = useQuery({ queryKey: ["settings", spaceKey], queryFn: () => asking(here) });
+  const uploadsAsk = useAsking(here, spaceKey);
 
   // A Guest with one Compartment goes straight into it.
   const enteredOnly = useRef(false);
@@ -451,7 +453,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
         continue;
       }
       items.push({ path: `${prefix}${entry.name}/`, of: entry });
-      items.push(...(await gather(await here.list(`/entries/${entry.id}/children`), `${prefix}${entry.name}/`)));
+      items.push(...(await gather((await children(here, entry.id)).entries, `${prefix}${entry.name}/`)));
     }
     return items;
   }
@@ -519,7 +521,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   async function remove(entries: Entry[]) {
     setTrashing(entries.length);
     try {
-      const { failed } = await here.call<LeftAlone>("POST", "/entries/trash", { entries: entries.map((entry) => entry.id) });
+      const { failed } = await trashEntries(here, entries.map((entry) => entry.id));
       const moved = entries.filter((entry) => !failed.some((left) => left.entry === entry.id));
       const text = [moved.length > 0 && (moved.length === 1 ? `${moved[0].name} moved to Trash.` : `${moved.length} items moved to Trash.`), stayed(entries, failed)];
       notice({
@@ -528,8 +530,10 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           ? {
               label: "Undo",
               run: () =>
-                here
-                  .call<LeftAlone>("POST", "/entries/restore", { entries: moved.map((entry) => entry.id) })
+                restoreEntries(
+                  here,
+                  moved.map((entry) => entry.id),
+                )
                   .then(
                     (answer) => answer.failed.length && notice({ text: stayed(moved, answer.failed) }),
                     (err) => notice({ text: explain(err) }),
@@ -560,11 +564,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
     const leftOut: string[] = [];
     await each(entries, ["keep_both", "skip"], async (entry, onClash) => {
       const secure = secureHere || !!spaces.data?.find((each) => each.id === target.space)?.secure; // suite 2 (#310)
-      const copied = await session.in(undefined, secure).call<Copied>("POST", "/copies", {
-        from: { compartment: space?.space ?? "", entry: entry.id },
-        to: { compartment: target.space ?? "", parent: parentID(target.folder) },
-        on_clash: onClash,
-      });
+      const copied = await copyEntry(session.in(undefined, secure), { compartment: space?.space ?? "", entry: entry.id }, { compartment: target.space ?? "", parent: parentID(target.folder) }, onClash);
       leftOut.push(...copied.left_out);
       if (!copied.skipped) started++;
     });
@@ -578,11 +578,11 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
   const browsingFiles = (tab === "drive" || tab === "shared") && !atList;
   // Every "children" query holds a Listed, so the folder picker can share its cache.
   // A big folder shows its first page at once, the rest coming in behind (#216).
-  const childrenKey = ["children", spaceKey, folder.id];
+  const childrenKey = keys.children(spaceKey, folder.id);
   const listed = {
     queryKey: childrenKey,
     // A refetch keeps showing the whole folder it had until the new one is complete.
-    queryFn: () => here.listing(`/entries/${folder.id}/children`, (sofar) => {
+    queryFn: () => children(here, folder.id, (sofar) => {
       const had = client.getQueryData<Listed>(childrenKey);
       if (!had || had.partial) client.setQueryData(childrenKey, sofar);
     }),
@@ -838,7 +838,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           onCamera={() => (setAdding(false), setCamera(true))}
           onUploadFolder={"webkitdirectory" in HTMLInputElement.prototype ? () => (setAdding(false), setPreparing(true), folderPicker.current!.click()) : undefined}
           onFolder={(name) =>
-            each([{ name }], ["keep_both", "skip"], (item, onClash) => here.send("POST", `/entries/${folder.id}/folders`, { name: item.name, on_clash: onClash }))
+            each([{ name }], ["keep_both", "skip"], (item, onClash) => newFolder(here, folder.id, item.name, onClash))
           }
         />
       )}
@@ -854,7 +854,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
             const entries = moving;
             setMoving(null);
             setSelected(null);
-            each(entries, ["keep_both", "skip"], (entry, onClash) => here.send("POST", `/entries/${entry.id}/move`, { parent: parentID(target), on_clash: onClash }));
+            each(entries, ["keep_both", "skip"], (entry, onClash) => moveEntry(here, entry.id, parentID(target), onClash));
           }}
         />
       )}
@@ -885,7 +885,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
           name={playing.name}
           type={playing.type}
           source={playing.source}
-          thumbnail={playing.media[playing.at] && client.getQueryData<string>(["thumbnail", playing.media[playing.at].id, playing.media[playing.at].version])}
+          thumbnail={playing.media[playing.at] && client.getQueryData<string>(keys.thumbnail(playing.media[playing.at].id, playing.media[playing.at].version))}
           image={nearPhoto(playing.media[playing.at])}
           at={playing.at}
           count={playing.media.length}
@@ -992,12 +992,7 @@ function Listing({
  * rather than at its next retry.
  */
 function useBuilding(waiting: boolean, refetch: () => unknown): Building | undefined {
-  const gateway = useQuery({
-    queryKey: ["status"],
-    queryFn: status,
-    enabled: waiting,
-    refetchInterval: 1000, // only while enabled: the listing is waiting
-  });
+  const gateway = useStatus({ enabled: waiting, refetchInterval: 1000 });
   const building = waiting && gateway.data?.index === "rebuilding" ? (gateway.data.building ?? { step: "snapshot", done: 0, total: 0 }) : undefined;
   const was = useRef(false);
   useEffect(() => {
@@ -1148,7 +1143,7 @@ function Thumbnail({ session, entry }: { session: Session; entry: FileEntry }) {
     watcher.observe(spot.current!);
     return () => watcher.disconnect();
   }, []);
-  const key = ["thumbnail", entry.id, entry.version] as const;
+  const key = keys.thumbnail(entry.id, entry.version);
   const thumbnail = useQuery({
     queryKey: key,
     queryFn: async () => {
@@ -1213,16 +1208,12 @@ function EntryActions(props: {
   const owner = session.role === "owner";
   const protection = useProtection(session, session.space, entry.folder && owner);
   // Settings flip at once, the sheet staying open; a refusal flips them back (#433).
-  const mirror = useFlip(!!entry.mirror, (on) => session.send(on ? "PUT" : "DELETE", `/entries/${entry.id}/mirror`));
-  const oneCopy = useFlip(!!entry.one_copy, (on) => session.send("PUT", `/entries/${entry.id}/one-copy`, { one_copy: on }));
+  const mirror = useFlip(!!entry.mirror, useSetMirror(session, entry).mutateAsync);
+  const oneCopy = useFlip(!!entry.one_copy, useSetOneCopy(session, entry).mutateAsync);
   const showMirror = entry.folder && !inCompartment;
   const showOneCopy = entry.folder && owner && !!protection.data && protection.data.offered.length > 0;
-  const stored = useQuery({
-    queryKey: ["stored", session.space, entry.id, entry.version],
-    queryFn: async () => (await session.call<{ held: Record<string, Holding> }>("POST", `/entries/${entry.id}/stored`)).held,
-    enabled: sheet === "menu",
-  });
-  const accounts = useQuery({ queryKey: ["status"], queryFn: status, enabled: (sheet === "menu" || sheet === "where") && owner }); // for the accounts' names (#457)
+  const stored = useStored(session, entry, sheet === "menu");
+  const accounts = useStatus({ enabled: (sheet === "menu" || sheet === "where") && owner });
   const accountNames = namesOf(accounts.data?.accounts);
 
   return (
@@ -1302,7 +1293,7 @@ function EntryActions(props: {
             label="New name"
             initial={entry.name}
             action="Rename"
-            onSubmit={(name) => (close(), each([{ name }], ["keep_both", "skip"], (item, onClash) => session.send("POST", `/entries/${entry.id}/rename`, { name: item.name, on_clash: onClash })))}
+            onSubmit={(name) => (close(), each([{ name }], ["keep_both", "skip"], (item, onClash) => renameEntry(session, entry.id, item.name, onClash)))}
             onCancel={close}
           />
         </Sheet>
@@ -1386,12 +1377,9 @@ function AddSheet({
 }
 
 function Versions({ session, entry, ops, onClose }: { session: Session; entry: Entry; ops: FileOps; onClose: () => void }) {
-  const client = useQueryClient();
   const notice = useNotice();
-  const versions = useQuery({
-    queryKey: ["versions", entry.id],
-    queryFn: async () => (await session.call<{ versions: Version[] }>("GET", `/entries/${entry.id}/versions`)).versions.reverse(),
-  });
+  const versions = useVersions(session, entry);
+  const restore = useRestoreVersion(session, entry);
   return (
     <Sheet title={`Versions of ${entry.name}`} onClose={onClose}>
       {versions.isPending && <p className="quiet">Loading…</p>}
@@ -1419,10 +1407,9 @@ function Versions({ session, entry, ops, onClose }: { session: Session; entry: E
                 <button
                   className="button small"
                   onClick={() =>
-                    session
-                      .send("POST", `/entries/${entry.id}/versions/${version.id}/restore`)
+                    restore
+                      .mutateAsync(version.id)
                       .then(() => (notice({ text: `Restored the Version from ${formatDate(version.added)}` }), onClose()), (err) => notice({ text: explain(err) }))
-                      .finally(() => client.invalidateQueries())
                   }
                 >
                   Restore
@@ -1451,7 +1438,7 @@ function FolderPicker(props: {
   const { session, spaceKey, root, title, action, onPick, onClose, onUp } = props;
   const [trail, setTrail] = useState<Crumb[]>([{ id: "root", name: root }]);
   const here = trail[trail.length - 1];
-  const folders = useQuery({ queryKey: ["children", spaceKey, here.id], queryFn: () => session.listing(`/entries/${here.id}/children`), select: (listed: Listed) => listed.entries });
+  const folders = useQuery({ queryKey: keys.children(spaceKey, here.id), queryFn: () => children(session, here.id), select: (listed: Listed) => listed.entries });
   const up = trail.length > 1 ? () => setTrail(trail.slice(0, -1)) : onUp;
   return (
     <Sheet title={title} onClose={onClose}>
@@ -1578,7 +1565,7 @@ function Trash({ session }: { session: Session }) {
     ...(session.role === "owner" ? [{ key: "drive", name: "Drive", session: session.in() }] : []),
     ...(compartments.data ?? []).map((compartment) => ({ key: compartment.id, name: compartment.name, session: session.in(compartment.id) })),
   ];
-  const trashes = useQueries({ queries: spaces.map((space) => ({ queryKey: ["trash", space.key], queryFn: () => space.session.list("/trash") })) });
+  const trashes = useQueries({ queries: spaces.map((space) => ({ queryKey: keys.trash(space.key), queryFn: () => trash(space.session) })) });
   const loading = compartments.isPending || trashes.some((trash) => trash.isPending);
   const shown = spaces.map((space, i) => ({ space, trash: trashes[i] })).filter(({ trash }) => trash.isError || !!trash.data?.length);
 
@@ -1611,11 +1598,13 @@ function Trash({ session }: { session: Session }) {
 
 /** One space's Trash, with its own Empty Trash for the Owner. */
 function TrashSection({ session, name, trash }: { session: Session; name: string; trash: UseQueryResult<Entry[]> }) {
-  const client = useQueryClient();
   const notice = useNotice();
   const [confirm, setConfirm] = useState<{ title: string; body: string; action: string; working: string; run: () => Promise<unknown> } | null>(null);
   const owner = session.role === "owner";
-  const act = (run: () => Promise<unknown>) => run().catch((err) => notice({ text: explain(err) })).finally(() => client.invalidateQueries());
+  const restore = useRestoreEntry(session);
+  const purge = usePurgeEntry(session);
+  const empty = useEmptyTrash(session);
+  const act = (run: () => Promise<unknown>) => run().catch((err) => notice({ text: explain(err) }));
 
   return (
     <>
@@ -1628,7 +1617,7 @@ function TrashSection({ session, name, trash }: { session: Session; name: string
             session={session}
             key={entry.id}
             entry={entry}
-            onOpen={() => (notice({ text: `Restoring ${entry.name}…` }), act(() => session.send("POST", `/entries/${entry.id}/restore`).then(() => notice({ text: `${entry.name} restored` }))))}
+            onOpen={() => (notice({ text: `Restoring ${entry.name}…` }), act(() => restore.mutateAsync(entry.id).then(() => notice({ text: `${entry.name} restored` }))))}
             actions={
               owner && (
                 <button
@@ -1640,7 +1629,7 @@ function TrashSection({ session, name, trash }: { session: Session; name: string
                       body: "It can't be restored afterwards, not even with the Recovery Phrase.",
                       action: "Delete permanently",
                       working: "Deleting…",
-                      run: () => session.send("POST", `/entries/${entry.id}/purge`).then(() => notice({ text: `${entry.name} deleted permanently` })),
+                      run: () => purge.mutateAsync(entry.id).then(() => notice({ text: `${entry.name} deleted permanently` })),
                     })
                   }
                 >
@@ -1662,7 +1651,7 @@ function TrashSection({ session, name, trash }: { session: Session; name: string
               working: "Emptying…",
               run: () => {
                 const count = trash.data!.length;
-                return session.send("DELETE", "/trash").then(() => notice({ text: `${name}'s Trash emptied: ${count === 1 ? "1 item" : `${count} items`} deleted` }));
+                return empty.mutateAsync().then(() => notice({ text: `${name}'s Trash emptied: ${count === 1 ? "1 item" : `${count} items`} deleted` }));
               },
             })
           }
@@ -1677,7 +1666,6 @@ function TrashSection({ session, name, trash }: { session: Session; name: string
 
 /** A setting's state, flipped at once on a tap and back again if the Gateway refuses (#433). */
 function useFlip(saved: boolean, send: (on: boolean) => Promise<unknown>) {
-  const client = useQueryClient();
   const notice = useNotice();
   const [wanted, setWanted] = useState<boolean | null>(null); // until the saved state catches up
   useEffect(() => {
@@ -1686,10 +1674,7 @@ function useFlip(saved: boolean, send: (on: boolean) => Promise<unknown>) {
   const on = wanted ?? saved;
   const flip = () => {
     setWanted(!on);
-    send(!on).then(
-      () => client.invalidateQueries(),
-      (err) => (setWanted(null), notice({ text: explain(err) })),
-    );
+    send(!on).catch((err) => (setWanted(null), notice({ text: explain(err) })));
   };
   return { on, flip };
 }
@@ -1717,22 +1702,13 @@ function oneCopyWhere(where: string | undefined, names: (id: string) => string):
 
 /** Chooses where a folder's One copy files go (#482). */
 function WhereSheet({ session, entry, accounts, onClose }: { session: Session; entry: Entry; accounts: Account[]; onClose: () => void }) {
-  const client = useQueryClient();
   const notice = useNotice();
-  const [busy, setBusy] = useState(false);
+  const setting = useSetOneCopyWhere(session, entry);
+  const busy = setting.isPending || setting.isSuccess;
   const current = entry.one_copy_where ?? "";
   const choose = (where: string) => {
     if (where === current) return onClose();
-    setBusy(true);
-    session
-      .send("PUT", `/entries/${entry.id}/one-copy-where`, { where })
-      .then(
-        () => {
-          client.invalidateQueries(); // the listing, wherever it is
-          onClose();
-        },
-        (err) => (setBusy(false), notice({ text: explain(err) })),
-      );
+    setting.mutateAsync(where).then(onClose, (err) => notice({ text: explain(err) }));
   };
   const choices: { where: string; label: string; reason: string }[] = [
     { where: "", label: "The most room", reason: "Each file goes to the account with the most room left." },

@@ -1,8 +1,22 @@
 // The Shared tab: Compartments (ADR-0010), each opened like a folder, and
 // the sheets that share, hand over and Shred one.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
-import { GatewayError, asking, compartments, protection, sameScheme, schemeName, setAccounts, setAsking, setScheme, spaceUse, spread, survivesNow, namesOf, status, survives, type Compartment, type Scheme, type Session } from "./gateway";
+import { GatewayError, sameScheme, schemeName, spaceUse, spread, survivesNow, namesOf, survives, type Compartment, type Scheme, type Session } from "./gateway";
+import {
+  useAddGuest,
+  useAllCompartments,
+  useAsking,
+  useCloseSecure,
+  useMakeCompartment,
+  useProtection,
+  useRefreshStatus,
+  useRenameCompartment,
+  useSetAccounts,
+  useSetAsking,
+  useSetScheme,
+  useShredCompartment,
+  useStatus,
+} from "./queries";
 import { MakePhraseC, OpenSecure, phraseCFirst } from "./Secure";
 import { Confirm, Icon, Sheet, explain, formatSize, useNotice, type IconName } from "./ui";
 
@@ -11,36 +25,23 @@ const same = (a: string, b: string) => a.normalize("NFC").toLowerCase() === b.no
 
 export const sameEmail = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
-/** The Compartments that can be opened: a closed secure one has no name until phrase C is typed. */
-export function useCompartments(session: Session) {
-  return useQuery({ queryKey: ["compartments"], queryFn: () => compartments(session), select: (all: Compartment[]) => all.filter((each) => !each.closed) });
-}
-
 /** The Compartments, as rows that open like folders; closed secure ones as one row that asks for phrase C. */
 export function SharedList({ session, onOpen }: { session: Session; onOpen: (compartment: Compartment) => void }) {
-  const all = useQuery({ queryKey: ["compartments"], queryFn: () => compartments(session) });
+  const all = useAllCompartments(session);
   const list = { ...all, data: all.data?.filter((each) => !each.closed) };
   const closed = all.data?.filter((each) => each.closed).length ?? 0;
   const owner = session.role === "owner";
-  const gateway = useQuery({ queryKey: ["status"], queryFn: status, enabled: owner });
+  const gateway = useStatus({ enabled: owner });
   const [opening, setOpening] = useState(false);
-  const [closing, setClosing] = useState(false);
-  const client = useQueryClient();
+  const close = useCloseSecure(session);
+  const closing = close.isPending;
   const notice = useNotice();
 
-  async function closeSecure() {
-    setClosing(true);
-    try {
-      await session.in().send("POST", "/secure/close");
-      session.forgetSecure();
-      await Promise.all([client.invalidateQueries({ queryKey: ["status"] }), client.invalidateQueries({ queryKey: ["compartments"] })]);
-      notice({ text: "Secure Compartments closed. Phrase C opens them again." });
-    } catch (err) {
-      notice({ text: explain(err) });
-    } finally {
-      setClosing(false);
-    }
-  }
+  const closeSecure = () =>
+    close.mutateAsync().then(
+      () => notice({ text: "Secure Compartments closed. Phrase C opens them again." }),
+      (err) => notice({ text: explain(err) }),
+    );
 
   return (
     <>
@@ -132,33 +133,24 @@ function SharingWord({ compartment, viewer }: { compartment: Compartment; viewer
 }
 
 /** How uploads in a space ask for a File Password, and a toggle for the Owner. */
-export function useAsking(session: Session, spaceKey: string, enabled = true) {
-  const client = useQueryClient();
+export function useAskingToggle(session: Session, spaceKey: string, enabled = true) {
   const notice = useNotice();
-  const query = useQuery({ queryKey: ["settings", spaceKey], queryFn: () => asking(session), enabled });
+  const query = useAsking(session, spaceKey, enabled);
+  const set = useSetAsking(session, spaceKey);
   const always = query.data !== "optional";
-  const toggle = () =>
-    setAsking(session, always ? "optional" : "always").then(
-      () => client.invalidateQueries({ queryKey: ["settings", spaceKey] }),
-      (err) => notice({ text: explain(err) }),
-    );
+  const toggle = () => set.mutateAsync(always ? "optional" : "always").catch((err) => notice({ text: explain(err) }));
   return { always, ready: query.isSuccess, toggle };
 }
 
 /** The setting as a two-line sheet item or switch row. */
 export function AskingToggle({ session, spaceKey }: { session: Session; spaceKey: string }) {
-  const { always, ready, toggle } = useAsking(session, spaceKey);
+  const { always, ready, toggle } = useAskingToggle(session, spaceKey);
   return (
     <button className="sheet-item two-line" role="switch" aria-checked={always} disabled={!ready} onClick={toggle}>
       Ask for a File Password on every upload
       <span className="sheet-reason">{always ? "On: skipping it takes a second tap." : "Off: a File Password is offered."}</span>
     </button>
   );
-}
-
-/** A space's protection (#362), for the Owner. */
-export function useProtection(session: Session, spaceKey: string, enabled = true) {
-  return useQuery({ queryKey: ["protection", spaceKey], queryFn: () => protection(session), enabled });
 }
 
 /** The protection as a two-line sheet item, where there is a choice to make. */
@@ -178,23 +170,16 @@ function ProtectionItem({ session, spaceKey, onOpen }: { session: Session; space
 /** Choosing how new files in a space are kept (#362). Files already stored keep theirs. */
 export function ProtectionSheet({ session, spaceKey, title, space, onClose }: { session: Session; spaceKey: string; title: string; space: string; onClose: () => void }) {
   const { data } = useProtection(session, spaceKey);
-  const client = useQueryClient();
+  const set = useSetScheme(session, spaceKey);
   const notice = useNotice();
-  const [busy, setBusy] = useState(false);
+  const busy = set.isPending || set.isSuccess;
   const [confirming, setConfirming] = useState<Scheme | null>(null); // asked first (#465)
   const choose = (scheme: Scheme) => (!data || sameScheme(scheme, data.scheme) ? onClose() : setConfirming(scheme));
-  const change = async (scheme: Scheme) => {
-    setBusy(true);
-    try {
-      await setScheme(session, scheme);
-      await client.invalidateQueries({ queryKey: ["protection", spaceKey] });
-      client.invalidateQueries({ queryKey: ["status"] });
-      onClose();
-    } catch (err) {
-      notice({ text: explain(err) });
-      setBusy(false);
-    }
-  };
+  const change = (scheme: Scheme) =>
+    set.mutateAsync(scheme).then(
+      () => onClose(),
+      (err) => notice({ text: explain(err) }),
+    );
   if (confirming && data) {
     const now = confirming.copies ? null : spread(confirming, data.places, data.backend_piece);
     return (
@@ -251,29 +236,20 @@ function AccountsItem({ session, spaceKey, onOpen }: { session: Session; spaceKe
 /** Choosing the only accounts a Compartment keeps its files on (#424): every one checked means every one, added later too. */
 function AccountsSheet({ session, spaceKey, title, onClose }: { session: Session; spaceKey: string; title: string; onClose: () => void }) {
   const { data } = useProtection(session, spaceKey);
-  const gateway = useQuery({ queryKey: ["status"], queryFn: status });
-  const client = useQueryClient();
+  const gateway = useStatus();
+  const set = useSetAccounts(session, spaceKey);
   const notice = useNotice();
   const all = (gateway.data?.accounts ?? []).filter((account) => account.id !== "" && !account.removed).map((account) => account.id);
   const names = namesOf(gateway.data?.accounts);
   const [picked, setPicked] = useState<string[] | null>(null);
   const chosen = picked ?? (data?.accounts?.length ? data.accounts : all);
-  const [busy, setBusy] = useState(false);
+  const busy = set.isPending || set.isSuccess;
   const flip = (id: string) => setPicked(chosen.includes(id) ? chosen.filter((each) => each !== id) : [...chosen, id]);
-  const save = async () => {
-    setBusy(true);
-    try {
-      await setAccounts(session, all.every((id) => chosen.includes(id)) ? [] : chosen);
-      await client.invalidateQueries({ queryKey: ["protection", spaceKey] });
-      client.invalidateQueries({ queryKey: ["status"] });
-      client.invalidateQueries({ queryKey: ["compartments"] }); // its Journal may have moved (#424)
-      notice({ text: "Accounts saved. Files elsewhere move in the background." });
-      onClose();
-    } catch (err) {
-      notice({ text: explain(err) });
-      setBusy(false);
-    }
-  };
+  const save = () =>
+    set.mutateAsync(all.every((id) => chosen.includes(id)) ? [] : chosen).then(
+      () => (notice({ text: "Accounts saved. Files elsewhere move in the background." }), onClose()),
+      (err) => notice({ text: explain(err) }),
+    );
   return (
     <Sheet title={title} onClose={onClose}>
       <p className="sheet-body quiet">New files go only to the accounts checked; files already elsewhere move onto them in the background. Telegram keeps one piece of each, as for every file.</p>
@@ -368,7 +344,7 @@ const journalOn = (on: string[] | undefined, names: (id: string) => string) => (
 function DetailsSheet({ compartment, onClose }: { compartment: Compartment; onClose: () => void }) {
   const stores = compartment.stores ?? [];
   const legacy = stores.some((store) => store.role === "content" && store.title === compartment.name);
-  const gateway = useQuery({ queryKey: ["status"], queryFn: status }); // for the accounts' names (#457)
+  const gateway = useStatus();
   return (
     <Sheet title={compartment.name} onClose={onClose}>
       <p className="sheet-body quiet">
@@ -393,24 +369,14 @@ function DetailsSheet({ compartment, onClose }: { compartment: Compartment; onCl
 
 function GuestsSheet({ session, compartment, onClose }: { session: Session; compartment: Compartment; onClose: () => void }) {
   const [email, setEmail] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const client = useQueryClient();
+  const adding = useAddGuest(session, compartment);
+  const busy = adding.isPending;
+  const error = adding.error ? (adding.error instanceof GatewayError && adding.error.status === 400 ? "That doesn't look like an email address." : explain(adding.error)) : "";
   const owner = session.role === "owner";
 
-  async function add(event: React.FormEvent) {
+  function add(event: React.FormEvent) {
     event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      await session.in(undefined, !!compartment.secure).send("POST", `/compartments/${compartment.id}/guests`, { email: email.trim() });
-      setEmail("");
-      await client.invalidateQueries({ queryKey: ["compartments"] });
-    } catch (err) {
-      setError(err instanceof GatewayError && err.status === 400 ? "That doesn't look like an email address." : explain(err));
-    } finally {
-      setBusy(false);
-    }
+    adding.mutate(email.trim(), { onSuccess: () => setEmail("") });
   }
 
   return (
@@ -466,22 +432,13 @@ function GuestsSheet({ session, compartment, onClose }: { session: Session; comp
 
 function RenameSheet({ session, compartment, onClose }: { session: Session; compartment: Compartment; onClose: () => void }) {
   const [name, setName] = useState(compartment.name);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const client = useQueryClient();
+  const renaming = useRenameCompartment(session, compartment);
+  const busy = renaming.isPending || renaming.isSuccess;
+  const error = renaming.error ? (renaming.error instanceof GatewayError && renaming.error.clash ? "Another Compartment already has this name." : explain(renaming.error)) : "";
 
-  async function rename(event: React.FormEvent) {
+  function rename(event: React.FormEvent) {
     event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      await session.in(undefined, !!compartment.secure).send("POST", `/compartments/${compartment.id}/rename`, { name: name.trim() });
-      onClose();
-      await client.invalidateQueries({ queryKey: ["compartments"] });
-    } catch (err) {
-      setError(err instanceof GatewayError && err.clash ? "Another Compartment already has this name." : explain(err));
-      setBusy(false);
-    }
+    renaming.mutateAsync(name.trim()).then(onClose, () => undefined);
   }
 
   return (
@@ -509,24 +466,17 @@ function RenameSheet({ session, compartment, onClose }: { session: Session; comp
 
 function ShredSheet({ session, compartment, onClose }: { session: Session; compartment: Compartment; onClose: () => void }) {
   const [typed, setTyped] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const client = useQueryClient();
+  const shredding = useShredCompartment(session, compartment);
+  const busy = shredding.isPending || shredding.isSuccess;
+  const error = shredding.error ? explain(shredding.error) : "";
   const notice = useNotice();
 
-  async function shred(event: React.FormEvent) {
+  function shred(event: React.FormEvent) {
     event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      await session.in(undefined, !!compartment.secure).send("DELETE", `/compartments/${compartment.id}`, { name: typed });
-      notice({ text: `${compartment.name} is Shredded.` });
-      onClose();
-      await client.invalidateQueries({ queryKey: ["compartments"] });
-    } catch (err) {
-      setError(explain(err));
-      setBusy(false);
-    }
+    shredding.mutateAsync(typed).then(
+      () => (notice({ text: `${compartment.name} is Shredded.` }), onClose()),
+      () => undefined,
+    );
   }
 
   return (
@@ -566,46 +516,31 @@ export function NewCompartment({ session, onClose }: { session: Session; onClose
   const [secure, setSecure] = useState(false);
   const [needs, setNeeds] = useState<Promise<string> | "open">(); // phrase C, before a secure one is made
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const client = useQueryClient();
+  const making = useMakeCompartment(session);
+  const busy = making.isPending || making.isSuccess;
   const notice = useNotice();
-  const gateway = useQuery({ queryKey: ["status"], queryFn: status });
+  const gateway = useStatus();
+  const refreshStatus = useRefreshStatus();
 
-  async function make(event?: React.FormEvent) {
+  function make(event?: React.FormEvent) {
     event?.preventDefault();
     const first = secure ? phraseCFirst(session, gateway.data?.secure) : undefined;
     if (first) return setNeeds(first);
     setNeeds(undefined);
-    setBusy(true);
     setError("");
-    try {
-      const made = await session.in(undefined, secure).call<{ id: string }>("POST", "/compartments", { name: name.trim(), secure });
-      if (!always) await setAsking(session.in(made.id, secure), "optional");
-      await client.invalidateQueries({ queryKey: ["compartments"] });
-      notice({ text: `Made ${name.trim()}. Share it from its ⋯ menu.` });
-      onClose();
-    } catch (err) {
-      setBusy(false);
-      if (err instanceof GatewayError && err.status === 423) return setNeeds("open"); // closed since
-      setError(explain(err));
-    }
+    making.mutateAsync({ name: name.trim(), secure, always }).then(
+      () => (notice({ text: `Made ${name.trim()}. Share it from its ⋯ menu.` }), onClose()),
+      (err) => (err instanceof GatewayError && err.status === 423 ? setNeeds("open") : setError(explain(err))),
+    );
   }
 
-  // Phrase C first, then the secure Compartment is made with the name typed.
   const ready = async () => {
-    await client.invalidateQueries({ queryKey: ["status"] });
+    await refreshStatus();
     setNeeds(undefined);
-    setBusy(true);
-    try {
-      const made = await session.in(undefined, true).call<{ id: string }>("POST", "/compartments", { name: name.trim(), secure: true });
-      if (!always) await setAsking(session.in(made.id, true), "optional");
-      await client.invalidateQueries({ queryKey: ["compartments"] });
-      notice({ text: `Made ${name.trim()}, sealed under phrase C too. Share it from its ⋯ menu.` });
-      onClose();
-    } catch (err) {
-      setError(explain(err));
-      setBusy(false);
-    }
+    making.mutateAsync({ name: name.trim(), secure: true, always }).then(
+      () => (notice({ text: `Made ${name.trim()}, sealed under phrase C too. Share it from its ⋯ menu.` }), onClose()),
+      (err) => setError(explain(err)),
+    );
   };
   if (needs === "open") return <OpenSecure session={session} onOpened={ready} onClose={() => setNeeds(undefined)} />;
   if (needs) return <MakePhraseC session={session} making={needs} onMade={ready} onClose={() => setNeeds(undefined)} />;

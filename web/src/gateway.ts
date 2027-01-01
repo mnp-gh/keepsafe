@@ -578,32 +578,6 @@ export class Session {
   }
 }
 
-/** The Compartments this session may see: every one for the Owner, a Guest's own for a Guest. */
-export async function compartments(session: Session): Promise<Compartment[]> {
-  // While the secure Compartments are open, only a list sealed in suite 2 names them (#310).
-  const list = async (secure: boolean) => {
-    for (;;) {
-      try {
-        return await session.in(undefined, secure).call<{ compartments: Compartment[] }>("POST", "/compartments/list");
-      } catch (err) {
-        // 503: they're still opening after Unlock (#459); the list stays loading until they're open.
-        if (!(err instanceof GatewayError && err.status === 503)) throw err;
-        await sleep(2);
-      }
-    }
-  };
-  let answer;
-  try {
-    answer = await list((await status()).secure === "open");
-  } catch (err) {
-    if (!(err instanceof GatewayError && err.status === 423)) throw err;
-    answer = await list(false); // they closed meanwhile
-  }
-  const listed = answer.compartments;
-  session.knowSecure(listed);
-  return listed;
-}
-
 /**
  * For one upload batch: whether a folder of the session's space already
  * holds a file of this name and size. Each folder is listed once, so running
@@ -619,12 +593,6 @@ export function alreadyThere(session: Session): (folderID: string, name: string,
   };
 }
 
-/**
- * For one folder upload: the ID of the folder at path under parent ("" is
- * the space's root), making each part that is missing and reusing a folder
- * already there with the same name, so uploading a folder again fills it in
- * (#319). Each folder is looked up or made once.
- */
 /** Finds the folder at path under parent without making any: null if some part isn't there. */
 export function folderFinder(session: Session): (parent: string, path: string[]) => Promise<string | null> {
   const listed = new Map<string, Promise<Entry[]>>();
@@ -636,28 +604,6 @@ export function folderFinder(session: Session): (parent: string, path: string[])
       id = (await listed.get(id)!).find((entry) => entry.folder && entry.name.normalize("NFC") === same)?.id ?? null;
       if (id === null) return null;
     }
-    return id;
-  };
-}
-
-export function folderMaker(session: Session): (parent: string, path: string[]) => Promise<string> {
-  const made = new Map<string, Promise<string>>();
-  const one = (parent: string, name: string) => {
-    const key = `${parent}/${name.normalize("NFC")}`;
-    if (!made.has(key))
-      made.set(
-        key,
-        (async () => {
-          const listed = await session.list(`/entries/${parent || "root"}/children`);
-          const there = listed.find((entry) => entry.folder && entry.name.normalize("NFC") === name.normalize("NFC"));
-          return there?.id ?? (await session.call<{ entry: string }>("POST", `/entries/${parent || "root"}/folders`, { name, on_clash: "" })).entry;
-        })(),
-      );
-    return made.get(key)!;
-  };
-  return async (parent, path) => {
-    let id = parent;
-    for (const name of path) id = await one(id, name);
     return id;
   };
 }
@@ -675,18 +621,6 @@ export interface Scheme {
   parity?: number;
   copies?: number;
 }
-
-/** A space's protection: as set, and what it may be set to; none offered without Storage Accounts. */
-/** A space's protection; for a Compartment on the Storage Accounts, also the only accounts it keeps files on, empty for every one (#424). */
-export async function protection(session: Session): Promise<{ scheme: Scheme; offered: Scheme[]; accounts?: string[]; places: number; backend_piece: boolean }> {
-  const got = await session.call<{ scheme: Scheme; offered?: Scheme[]; accounts?: string[]; places?: number; backend_piece?: boolean }>("POST", "/settings");
-  return { scheme: got.scheme, offered: got.offered ?? [], accounts: got.accounts, places: got.places ?? 0, backend_piece: !!got.backend_piece };
-}
-
-export const setScheme = (session: Session, to: Scheme) => session.send("PUT", "/settings", { scheme: to });
-
-/** Limits a Compartment to these accounts; none for every one (#424). */
-export const setAccounts = (session: Session, accounts: string[]) => session.send("PUT", "/settings", { accounts });
 
 export const sameScheme = (a: Scheme, b: Scheme) => (a.data ?? 0) === (b.data ?? 0) && (a.parity ?? 0) === (b.parity ?? 0) && (a.copies ?? 0) === (b.copies ?? 0);
 
@@ -732,12 +666,6 @@ export function survivesNow(scheme: Scheme, places: number, backendPiece: boolea
 /** The space it takes, against the file's own size. */
 export const spaceUse = (scheme: Scheme) =>
   scheme.copies ? "1× the space" : `${((scheme.data! + scheme.parity!) / scheme.data!).toLocaleString(undefined, { maximumFractionDigits: 2 })}× the space`;
-
-export async function asking(session: Session): Promise<Asking> {
-  return (await session.call<{ asking: Asking }>("POST", "/settings")).asking;
-}
-
-export const setAsking = (session: Session, to: Asking) => session.send("PUT", "/settings", { asking: to });
 
 /** What one account holds of a file or folder (#470). */
 export type Holding = { bytes: number; pieces?: number; copies?: number };

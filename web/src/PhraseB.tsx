@@ -1,10 +1,11 @@
 // Adding Recovery Phrase B to a drive not yet migrated (#265): More's
 // section, then phrase B shown once, three of its words typed back, and a
 // passkey tap so Passkey Unlock keeps working.
-import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { removeUnlockPasskey } from "./api";
 import { GatewayError, unlockPasskey, type Session } from "./gateway";
 import { addPhraseB } from "./passkey";
+import { useConfirmKey, useNewKeyB, useRefreshAfterPhraseB } from "./queries";
 import { Sheet, explain, useNotice } from "./ui";
 
 type Step = { name: "show" } | { name: "check"; positions: number[] } | { name: "passkey" };
@@ -22,27 +23,22 @@ export function pickPositions(words = 24): number[] {
 /** More's section, shown while the drive has one Recovery Phrase. */
 export function PhraseBSection({ session }: { session: Session }) {
   const notice = useNotice();
-  const client = useQueryClient();
+  const refresh = useRefreshAfterPhraseB();
   const [phrase, setPhrase] = useState<string>();
   const [step, setStep] = useState<Step>({ name: "show" });
-  const [busy, setBusy] = useState(false);
+  const making = useNewKeyB(session);
+  const busy = making.isPending;
 
-  async function start() {
-    setBusy(true);
-    try {
-      setPhrase((await session.call<{ phrase: string }>("POST", "/key-b")).phrase);
-      setStep({ name: "show" });
-    } catch (err) {
-      notice({ text: explain(err) });
-    } finally {
-      setBusy(false);
-    }
+  function start() {
+    making.mutateAsync().then(
+      (made) => (setPhrase(made), setStep({ name: "show" })),
+      (err) => notice({ text: explain(err) }),
+    );
   }
 
   function finish(text: string) {
     setPhrase(undefined);
-    client.invalidateQueries({ queryKey: ["status"] });
-    client.invalidateQueries({ queryKey: ["passkey"] });
+    refresh();
     notice({ text });
   }
 
@@ -82,7 +78,7 @@ export function PhraseBSection({ session }: { session: Session }) {
           phrase={phrase}
           onDone={() => finish("Phrase B added. Unlocking now takes both phrases; your passkey holds both.")}
           onSkip={() =>
-            session.send("DELETE", "/unlock-passkey").then(
+            removeUnlockPasskey(session).then(
               () => finish("Phrase B added. Passkey Unlock is off until you set it up again."),
               () => finish("Phrase B added. Your passkey no longer Unlocks; set it up again below."),
             )
@@ -131,23 +127,19 @@ export function CheckPhrase(props: {
   onClose: () => void;
 }) {
   const [words, setWords] = useState<Record<number, string>>({});
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const id = props.letter === "B" ? "b" : "c";
+  const confirming = useConfirmKey(props.session, id);
+  const busy = confirming.isPending;
+  const error = confirming.error
+    ? confirming.error instanceof GatewayError && confirming.error.status === 422
+      ? `A word doesn't match. Check what you wrote down, or go back to see phrase ${props.letter} again.`
+      : explain(confirming.error)
+    : "";
   const filled = props.positions.every((position) => words[position]?.trim());
-  const id = props.letter.toLowerCase();
 
-  async function submit(event: React.FormEvent) {
+  function submit(event: React.FormEvent) {
     event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      await props.session.send("POST", `/key-${id}/confirm`, { words });
-      props.onConfirmed();
-    } catch (err) {
-      setError(err instanceof GatewayError && err.status === 422 ? `A word doesn't match. Check what you wrote down, or go back to see phrase ${props.letter} again.` : explain(err));
-    } finally {
-      setBusy(false);
-    }
+    confirming.mutateAsync(words).then(props.onConfirmed, () => undefined);
   }
 
   return (

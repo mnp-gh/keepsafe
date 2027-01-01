@@ -1,9 +1,9 @@
 // Passkey Unlock's screens (ADR-0013): the offer after a typed Unlock, and
 // its section in More. The Unlock screen's passkey button is in App.tsx.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { GatewayError, normalizePhrase, status, unlockPasskey, type Session } from "./gateway";
-import { NoUserIDError, OldRecordError, setUp, userIDOf, type PasskeyRecord } from "./passkey";
+import { GatewayError, normalizePhrase, type Session } from "./gateway";
+import { NoUserIDError, OldRecordError, userIDOf, type PasskeyRecord } from "./passkey";
+import { usePasskey, useRemovePasskey, useSetUpPasskey, useStatus } from "./queries";
 import { Confirm, Sheet, explain, useNotice } from "./ui";
 
 const DECLINED = "obsignet.passkey.declined";
@@ -36,23 +36,15 @@ function why(err: unknown): string {
 /** The once-per-browser offer, with the phrase just typed to Unlock. */
 export function PasskeyOffer({ session, phrase, onDone }: { session: Session; phrase: string; onDone: () => void }) {
   const notice = useNotice();
-  const client = useQueryClient();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const settingUp = useSetUpPasskey(session);
+  const busy = settingUp.isPending;
+  const error = settingUp.error ? why(settingUp.error) : "";
 
-  async function setUpNow() {
-    setBusy(true);
-    setError("");
-    try {
-      await setUp(session, phrase);
-      client.invalidateQueries({ queryKey: ["passkey"] });
-      notice({ text: "Passkey Unlock is on. After a restart, tap Unlock with passkey." });
-      onDone();
-    } catch (err) {
-      setError(why(err));
-    } finally {
-      setBusy(false);
-    }
+  function setUpNow() {
+    settingUp.mutateAsync({ phrases: phrase }).then(
+      () => (notice({ text: "Passkey Unlock is on. After a restart, tap Unlock with passkey." }), onDone()),
+      () => undefined,
+    );
   }
 
   return (
@@ -78,16 +70,16 @@ export function PasskeyOffer({ session, phrase, onDone }: { session: Session; ph
 /** More's section: whether a passkey Unlocks, and setting it up, replacing or removing it. */
 export function PasskeySection({ session }: { session: Session }) {
   const notice = useNotice();
-  const client = useQueryClient();
-  const record = useQuery({ queryKey: ["passkey"], queryFn: unlockPasskey });
+  const record = usePasskey();
+  const removal = useRemovePasskey(session);
   const [sheet, setSheet] = useState<"phrase" | "replace" | "remove" | null>(null);
   const [reuse, setReuse] = useState<Uint8Array<ArrayBuffer>>(); // the replaced passkey's user ID, kept so its manager overwrites it
   const [fresh, setFresh] = useState(false); // replacing with a new secret, leaving the old passkey behind
   const on = !!record.data;
 
   function remove() {
-    return session.send("DELETE", "/unlock-passkey").then(
-      () => (client.invalidateQueries({ queryKey: ["passkey"] }), notice({ text: "Passkey removed. Unlock with your Recovery Phrase from now on." })),
+    return removal.mutateAsync().then(
+      () => notice({ text: "Passkey removed. Unlock with your Recovery Phrase from now on." }),
       (err) => notice({ text: explain(err) }),
     );
   }
@@ -142,11 +134,7 @@ export function PasskeySection({ session }: { session: Session }) {
         <PhraseSheet
           session={session}
           reuse={reuse}
-          onDone={() => (
-            setSheet(null),
-            client.invalidateQueries({ queryKey: ["passkey"] }),
-            notice({ text: fresh ? "Passkey replaced. Delete the old one in your passkey manager." : "Passkey Unlock is on." })
-          )}
+          onDone={() => (setSheet(null), notice({ text: fresh ? "Passkey replaced. Delete the old one in your passkey manager." : "Passkey Unlock is on." }))}
           onClose={() => setSheet(null)}
         />
       )}
@@ -208,27 +196,21 @@ function ReplaceSheet(props: { record: PasskeyRecord; onReplace: (userID: Uint8A
 /** Asks for the Recovery Phrases, then makes the passkey that seals them, reusing the replaced one's user ID if given. */
 function PhraseSheet({ session, reuse, onDone, onClose }: { session: Session; reuse?: Uint8Array<ArrayBuffer>; onDone: () => void; onClose: () => void }) {
   const [phrase, setPhrase] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const gateway = useQuery({ queryKey: ["status"], queryFn: status });
+  const settingUp = useSetUpPasskey(session);
+  const busy = settingUp.isPending;
+  const error = settingUp.error ? why(settingUp.error) : "";
+  const gateway = useStatus();
   const two = gateway.data?.phrases === 2;
   const words = phrase.trim() ? phrase.trim().split(/\s+/).length : 0;
   const want = two ? 48 : 24;
 
-  async function submit(event: React.FormEvent) {
+  function submit(event: React.FormEvent) {
     event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const typed = normalizePhrase(phrase).split(" ");
-      await setUp(session, two ? typed.slice(0, 24).join(" ") + "\n" + typed.slice(24).join(" ") : typed.join(" "), reuse);
-      setPhrase("");
-      onDone();
-    } catch (err) {
-      setError(why(err));
-    } finally {
-      setBusy(false);
-    }
+    const typed = normalizePhrase(phrase).split(" ");
+    settingUp.mutateAsync({ phrases: two ? typed.slice(0, 24).join(" ") + "\n" + typed.slice(24).join(" ") : typed.join(" "), reuse }).then(
+      () => (setPhrase(""), onDone()),
+      () => undefined,
+    );
   }
 
   return (
