@@ -10,22 +10,16 @@ import (
 	"obsignet/internal/keys"
 )
 
-// passkeyRecord is the Recovery Phrases sealed in the browser under a
-// passkey's user ID, and its PRF secret if its manager gives one (ADR-0013,
-// #248). The Gateway can't open it.
 type passkeyRecord struct {
-	Version    int    `json:"v"`              // 4; older records no longer open, and the Owner sets the passkey up again
-	Secret     string `json:"secret"`         // "prf": the user ID and PRF secret; "user-id": the user ID alone
-	Credential []byte `json:"credential"`     // the passkey's credential ID
-	Salt       []byte `json:"salt,omitempty"` // the PRF input, for "prf"
-	Sealed     []byte `json:"sealed"`         // seal format 2, bound to the credential, identity and drive
+	Version    int    `json:"v"`
+	Secret     string `json:"secret"`
+	Credential []byte `json:"credential"`
+	Salt       []byte `json:"salt,omitempty"`
+	Sealed     []byte `json:"sealed"`
 }
 
-// passkeyVersion is the only record version PUT accepts.
 const passkeyVersion = 4
 
-// setPasskeyBody is a new record, with the phrase it seals so the Gateway
-// can check it opens this drive.
 type setPasskeyBody struct {
 	passkeyRecord
 	Phrase secretText `json:"phrase"`
@@ -47,7 +41,7 @@ func (vault *Vault) SetUnlockPasskey(request Request) ([]byte, error) {
 	return vault.respond(request, &body, func(session opened) (any, error) {
 		record := body.passkeyRecord
 		vault.mu.Lock()
-		checks := vault.keyChecks // Master Key B may change it (#265)
+		checks := vault.keyChecks
 		vault.mu.Unlock()
 		switch {
 		case session.by != "" || session.compartment:

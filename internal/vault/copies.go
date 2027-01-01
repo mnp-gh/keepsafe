@@ -8,8 +8,6 @@ import (
 	"obsignet/internal/keys"
 )
 
-// copyBody is the sealed body of POST /copies. An empty Compartment is the
-// drive.
 type copyBody struct {
 	From struct {
 		Compartment string          `json:"compartment"`
@@ -19,12 +17,12 @@ type copyBody struct {
 		Compartment string          `json:"compartment"`
 		Parent      journal.EntryID `json:"parent"`
 	} `json:"to"`
-	OnClash string `json:"on_clash"` // "keep_both" or "skip"
+	OnClash string `json:"on_clash"`
 }
 
 type copiedBody struct {
 	entryBody
-	LeftOut []journal.EntryID `json:"left_out"` // files skipped for having nothing Stored yet
+	LeftOut []journal.EntryID `json:"left_out"`
 }
 
 // Copy copies a file or folder between the drive and a Compartment, or

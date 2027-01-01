@@ -20,17 +20,16 @@ import (
 	"obsignet/internal/transport"
 )
 
-// owner is the identity every test browser wraps for.
 const owner = "Owner@Example.com"
 
 type testVault struct {
 	*Vault
 	master     keys.MasterKeys
 	unlockKey  hpke.PrivateKey
-	unlockKeyB hpke.PrivateKey // made, with the transport seeds, at the first two-root Unlock
-	seeds      []byte          // the transport key pairs' seeds kept "on disk" (#247)
+	unlockKeyB hpke.PrivateKey
+	seeds      []byte
 	clock      time.Time
-	staging    string // the staging directory
+	staging    string
 }
 
 func newVault(t *testing.T) *testVault {
@@ -71,9 +70,6 @@ func newVault(t *testing.T) *testVault {
 	return v
 }
 
-// stagingDir is a staging directory removed after the test. Background work
-// may still be finishing when the test Locks, so removing it retries for a
-// moment, where t.TempDir would fail.
 func stagingDir(t *testing.T) string {
 	dir, err := os.MkdirTemp("", "staging-")
 	if err != nil {
@@ -91,14 +87,10 @@ func stagingDir(t *testing.T) string {
 	return dir
 }
 
-// unlock Unlocks as a browser does: the phrase wrapped to the Unlock Key for
-// the Owner's identity, from caller.
 func (v *testVault) unlock(phrase, caller string) error {
 	return v.unlockAs(owner, phrase, caller)
 }
 
-// unlockAs wraps the phrase for wrappedFor, as a browser would, and sends it
-// in a request from the Owner.
 func (v *testVault) unlockAs(wrappedFor, phrase, caller string) error {
 	public, _ := v.UnlockPublicKey()
 	wrapped, err := transport.WrapRecoveryPhrases(public, phrase, wrappedFor)
@@ -169,12 +161,12 @@ func TestFailedUnlocksBackOffPerCaller(t *testing.T) {
 	wrong := keys.NewMasterKeys().RecoveryPhrases()
 	var tooMany *TooManyAttempts
 
-	v.unlock(wrong, "a") // wait is now 1s
+	v.unlock(wrong, "a")
 	if err := v.unlock(v.master.RecoveryPhrases(), "a"); !errors.As(err, &tooMany) || tooMany.Wait != time.Second {
 		t.Errorf("right phrase during backoff: %v", err)
 	}
 	v.clock = v.clock.Add(1100 * time.Millisecond)
-	v.unlock(wrong, "a") // wait is now 2s
+	v.unlock(wrong, "a")
 	v.clock = v.clock.Add(1100 * time.Millisecond)
 	if err := v.unlock(v.master.RecoveryPhrases(), "a"); !errors.As(err, &tooMany) {
 		t.Errorf("backoff did not double: %v", err)
@@ -200,7 +192,7 @@ func TestUnlockKeyRotatesAtOnce(t *testing.T) {
 		t.Fatal("not the Unlock Key")
 	}
 	old := v.unlockKey.PublicKey().Bytes()
-	v.unlockKey, _ = keys.NewUnlockKey() // what `obsignet unlock-key rotate` does on disk
+	v.unlockKey, _ = keys.NewUnlockKey()
 	if got, _ := v.UnlockPublicKey(); bytes.Equal(got, old) {
 		t.Error("still the replaced key")
 	}
@@ -216,13 +208,11 @@ func TestUnlockWithAPlainPhrase(t *testing.T) {
 	}
 }
 
-// fakeBackend is an in-memory Storage Account that says when it connects
-// and disconnects.
 type fakeBackend struct {
 	storagetest.Backend
 	connected chan struct{}
 	stopped   chan struct{}
-	hold      atomic.Pointer[chan struct{}] // if set, uploads wait until it is closed
+	hold      atomic.Pointer[chan struct{}]
 }
 
 func (fake *fakeBackend) Store(ctx context.Context, name string) (storage.Store, error) {
@@ -230,7 +220,6 @@ func (fake *fakeBackend) Store(ctx context.Context, name string) (storage.Store,
 	return heldStore{store, fake}, err
 }
 
-// heldStore keeps Versions Staged while the test holds uploads.
 type heldStore struct {
 	storage.Store
 	fake *fakeBackend
@@ -291,8 +280,6 @@ func TestStagedVersionsAreStoredAfterTheNextUnlock(t *testing.T) {
 	<-fake.connected
 	stopped := fake.stopped
 
-	// Stage a file the worker can't reach: Lock first, then commit to a
-	// Staging opened on the same disk, as a restart leaves it.
 	withStaging := v.current().files
 	v.Lock()
 	<-stopped
@@ -319,7 +306,7 @@ func TestStagedVersionsAreStoredAfterTheNextUnlock(t *testing.T) {
 		opened := v.current().drive
 		v.mu.Unlock()
 		left, _ := os.ReadDir(v.staging)
-		if entry, ok := opened.Index.Entry("f"); ok && len(entry.Versions) == 1 && len(left) == 1 { // only the manifest
+		if entry, ok := opened.Index.Entry("f"); ok && len(entry.Versions) == 1 && len(left) == 1 {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -370,7 +357,6 @@ func TestOldDriveRefusesTwoPhrases(t *testing.T) {
 	}
 }
 
-// throttledBackend is a fake Backend that Telegram has slowed down.
 type throttledBackend struct{ *fakeBackend }
 
 func (throttledBackend) Waits() storage.Waits { return storage.Waits{Count: 3} }

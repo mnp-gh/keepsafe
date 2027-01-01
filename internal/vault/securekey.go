@@ -32,9 +32,6 @@ var (
 	ErrNeedsSecure = errors.New("vault: seal this with a secure transport secret")
 )
 
-// keyCBody carries phrase C between the browser and the Gateway: the
-// handoff's encapsulations when the browser asks for a new phrase, and the
-// phrase sealed with seal suite 2 either way (#250).
 type keyCBody struct {
 	Handoff []byte `json:"handoff,omitempty"`
 	Phrase  []byte `json:"phrase,omitempty"`
@@ -64,7 +61,6 @@ func (vault *Vault) NewKeyC(request Request) ([]byte, error) {
 	})
 }
 
-// receivePhraseC is the Gateway's end of a phrase C handoff.
 func (vault *Vault) receivePhraseC(encs []byte, identity string) (keysOut seal.Keys, err error) {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
@@ -220,8 +216,6 @@ func (vault *Vault) ConfirmKeyCLocal(words map[int]string) error {
 	return nil
 }
 
-// typedBack says the Owner typed back at least confirmWords words of
-// phrase, all right, by position from 1.
 func typedBack(phrase []string, words map[int]string) bool {
 	if len(words) < confirmWords {
 		return false
@@ -244,8 +238,6 @@ func (vault *Vault) OpenSecureLocal(phrase []byte, caller string) error {
 	return err
 }
 
-// openSecure checks phrase C against key-check-c and keeps it, so the
-// secure Compartments open. After a wrong guess caller waits, as at Unlock.
 func (vault *Vault) openSecure(caller string, phraseFrom func([]hpke.PrivateKey) ([]byte, error)) error {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
@@ -281,7 +273,7 @@ func (vault *Vault) openSecure(caller string, phraseFrom func([]hpke.PrivateKey)
 	}
 	delete(vault.failures, caller)
 	if vault.keyC != nil {
-		return nil // already open
+		return nil
 	}
 	secret, err := guard.NewSecret(keyC[:])
 	if err != nil {
@@ -291,15 +283,12 @@ func (vault *Vault) openSecure(caller string, phraseFrom func([]hpke.PrivateKey)
 	return nil
 }
 
-// periodNow is this Unlocked period, or nil while Locked.
 func (vault *Vault) periodNow() context.Context {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
 	return vault.current().period
 }
 
-// openClosed opens the secure Compartments found Closed, once Master Key C
-// is given. One that won't open is logged and stays Closed.
 func (vault *Vault) openClosed(ctx context.Context) {
 	vault.mu.Lock()
 	u := vault.current()
@@ -320,7 +309,7 @@ func (vault *Vault) openClosed(ctx context.Context) {
 			still = append(still, each)
 			continue
 		}
-		each := vault.openSpace(ctx, opened) // until Lock, or closeSecure
+		each := vault.openSpace(ctx, opened)
 		vault.mu.Lock()
 		if u = vault.current(); u.period == ctx {
 			u.compartments = append(u.compartments, each)
@@ -343,9 +332,6 @@ func (vault *Vault) CloseSecureLocal() {
 	vault.closeSecure()
 }
 
-// closeSecure wipes Master Key C and closes the secure Compartments: their
-// background work and Staging stop, and they are listed Closed again.
-// Callers hold mu.
 func (vault *Vault) closeSecure() {
 	if vault.sessions != nil {
 		vault.sessions.CloseSecure()
@@ -369,8 +355,6 @@ func (u *unlocked) closeSecure() {
 	})
 }
 
-// secureState is what Status says of the secure Compartments: "" on a drive
-// without Master Key C, else "open" or "closed". Callers hold mu.
 func (vault *Vault) secureState() string {
 	switch {
 	case vault.keyChecks.C == nil:

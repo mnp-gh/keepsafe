@@ -10,7 +10,6 @@ import (
 	"obsignet/internal/transport"
 )
 
-// thumbnail asks for a Version's thumbnail and opens it as the browser does.
 func (b browser) thumbnail(t *testing.T, entry, version string) (string, error) {
 	t.Helper()
 	path := "/entries/" + entry + "/versions/" + version + "/thumbnail"
@@ -85,7 +84,6 @@ func TestProtectedVersionsCarryNoThumbnail(t *testing.T) {
 	}
 }
 
-// addThumbnail gives a Version a thumbnail as the Owner's browser does (#339).
 func (b browser) addThumbnail(t *testing.T, entry journal.EntryID, version, jpeg string) error {
 	t.Helper()
 	path := "/entries/" + string(entry) + "/versions/" + version + "/thumbnail"
@@ -98,7 +96,7 @@ func TestAThumbnailIsAddedToAStoredVersion(t *testing.T) {
 	v, _ := unlockWithDrive(t)
 	b := v.browser(t)
 	first := b.upload(t, map[string]any{"name": "clip.mov"}, "a video")
-	same := b.upload(t, map[string]any{"name": "copy.mov"}, "a video") // shares the first's Chunks
+	same := b.upload(t, map[string]any{"name": "copy.mov"}, "a video")
 	stored := v.waitStored(t, first.Entry, 1)[0]
 	v.waitStored(t, same.Entry, 1)
 

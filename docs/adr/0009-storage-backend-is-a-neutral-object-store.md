@@ -39,3 +39,7 @@ We chose this so that no third-party service is built into the core: swapping Te
 
 - The stored format changed (object names, `ref`, store-name and credential labels). Only test data existed, so there is no migration; test drives log in again and start fresh.
 - Moving a drive to another backend means copying every object and recording new refs, as ADR-0007 already said of Telegram.
+
+## Notes (#418)
+
+- **A bad cached block is read again.** If a download's Chunks fail to open, the Gateway drops that Version's Chunks from the read cache and reads once more from the Storage Backend, so a damaged copy on the Gateway's disk never makes a good file unreadable.

@@ -15,8 +15,6 @@ import (
 	"obsignet/internal/transport"
 )
 
-// unlockWithDrive Unlocks with an in-memory Storage Account and waits until
-// the Index is ready.
 func unlockWithDrive(t *testing.T) (*testVault, *fakeBackend) {
 	t.Helper()
 	v := newVault(t)
@@ -29,7 +27,6 @@ func unlockWithDrive(t *testing.T) (*testVault, *fakeBackend) {
 	return v, fake
 }
 
-// storeFile saves text as entry's only Version and returns that Version.
 func (v *testVault) storeFile(t *testing.T, entry journal.EntryID, text string) content.Version {
 	t.Helper()
 	version, err := contenttest.Store(t.Context(), v.current().drive.Content, v.master, strings.NewReader(text), int64(len(text)))
@@ -45,7 +42,6 @@ func (v *testVault) storeFile(t *testing.T, entry journal.EntryID, text string) 
 	return version
 }
 
-// openSession does what a browser does at the start of a session.
 func (v *testVault) openSession(t *testing.T) (id string, secret []byte) {
 	t.Helper()
 	return v.openSessionAs(t, owner)
@@ -93,7 +89,6 @@ func TestDownloadIsSealedForTheSessionAndRequest(t *testing.T) {
 		t.Errorf("opened %q, %v", opened, err)
 	}
 
-	// A Version in the Trash can still be previewed.
 	v.current().drive.Record(t.Context(), journal.Change{Kind: journal.Delete, Entry: "f"})
 	if got, err := v.download(t, id, "f", version, Range{Start: 0, End: -1}); err != nil || got.Length != 22 {
 		t.Errorf("download from the Trash = %+v, %v", got, err)
@@ -162,7 +157,7 @@ func TestSessionsEndOnLogoutAndLock(t *testing.T) {
 	if _, err := v.download(t, beforeLock, "f", version, all); !errors.Is(err, ErrLocked) {
 		t.Errorf("while Locked: %v", err)
 	}
-	v.newBackend = nil // the session check comes before the Index is needed
+	v.newBackend = nil
 	v.unlock(v.master.RecoveryPhrases(), "a")
 	if _, err := v.download(t, beforeLock, "f", version, all); !errors.Is(err, ErrNoSession) {
 		t.Errorf("session from before Lock: %v", err)
@@ -174,7 +169,7 @@ func TestDownloadBeforeTheIndexIsReady(t *testing.T) {
 	if _, err := v.OpenSession(nil, owner, true, time.Now()); !errors.Is(err, ErrLocked) {
 		t.Errorf("OpenSession while Locked: %v", err)
 	}
-	v.unlock(v.master.RecoveryPhrases(), "a") // no Storage Backend, so the Index never gets ready
+	v.unlock(v.master.RecoveryPhrases(), "a")
 	id, _ := v.openSession(t)
 	if _, err := v.download(t, id, "f", content.Version{ID: "v"}, Range{Start: 0, End: -1}); !errors.Is(err, ErrNotReady) {
 		t.Errorf("before the Index is ready: %v", err)

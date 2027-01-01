@@ -28,13 +28,9 @@ import (
 )
 
 const (
-	tidyInterval = 24 * time.Hour
-	// mirrorInterval is how often the Mirror is reconciled, or reconnected,
-	// besides after each alteration.
+	tidyInterval   = 24 * time.Hour
 	mirrorInterval = 5 * time.Minute
-	// shredInterval is how often each Compartment is checked for a Shred
-	// done in the Storage Backend, besides after any failed read or write.
-	shredInterval = 10 * time.Minute
+	shredInterval  = 10 * time.Minute
 )
 
 var (
@@ -51,7 +47,7 @@ var (
 
 // Vault holds the Locked/Unlocked state and, while Unlocked, the Master Key.
 type Vault struct {
-	keyChecks       keys.KeyChecks // empty until `obsignet init` has run; guarded by mu once Unlocked
+	keyChecks       keys.KeyChecks
 	unlockKeys      func() ([]hpke.PrivateKey, error)
 	twoRootKeys     func(keys.MasterKeys) ([]byte, error)
 	newBackend      func(keys.MasterKeys) storage.Backend
@@ -63,67 +59,59 @@ type Vault struct {
 	shredInterval   time.Duration
 	resealPause     time.Duration
 	resealRetry     time.Duration
-	newMirror       func(keys.MasterKeys) storage.Backend // nil for no Mirror
-	accountsRunner  *accounts.Runner                      // nil with no Storage Accounts
+	newMirror       func(keys.MasterKeys) storage.Backend
+	accountsRunner  *accounts.Runner
 	google          *GoogleClient
-	cache           *cache.Cache // nil for none
+	cache           *cache.Cache
 	now             func() time.Time
-	// repairSettle is how long the repair pass waits after the drive
-	// opens, or an account's state changes, before it runs (#362): long
-	// enough for the rest to have started too.
-	repairSettle time.Duration
+	repairSettle    time.Duration
 
 	mu        sync.Mutex
-	key       *guard.Secret  // the Master Key, nil while Locked
-	transport []byte         // the transport public key, nil while Locked
-	seed      *guard.Secret  // the transport key pairs' seeds, one or A's then B's, nil while Locked (#204, #247)
-	sessions  *session.Store // browser sessions, nil while Locked
-	keyB      *guard.Secret  // a new Master Key B waiting to be confirmed (#265), or nil
-	newKeyC   *guard.Secret  // a new Master Key C waiting to be confirmed (#299), or nil
-	keyC      *guard.Secret  // Master Key C while the secure Compartments are open, else nil
+	key       *guard.Secret
+	transport []byte
+	seed      *guard.Secret
+	sessions  *session.Store
+	keyB      *guard.Secret
+	newKeyC   *guard.Secret
+	keyC      *guard.Secret
 	failures  map[string]*failure
 
-	browsing  browsing   // when a file was last opened, for the repair pass to keep out of the way (#473)
-	placingMu sync.Mutex // one Compartment Journal move at a time (#424)
-	// googlePending are the Google sign-ins begun and not yet back (#431),
-	// by their OAuth state.
+	browsing      browsing
+	placingMu     sync.Mutex
 	googlePending map[string]pendingGoogle
 
 	unlocked *unlocked
 }
 
 type unlocked struct {
-	disconnect func()            // ends the Storage Backend connection
-	connection string            // "disconnected", "connecting", "connected as ..." or an error
-	throttled  storage.Throttled // this Unlocked period's Backend, if it can be told to slow down (#474)
-	drive      *drive.Drive      // the opened drive, nil until the Index is rebuilt
-	files      *files.Files      // the drive with its Staged Versions, nil with drive
-	uploads    *upload.Table     // the uploads in progress, nil with drive
-	index      string            // "not loaded", "rebuilding", "ready ..." or an error
-	building   Progress          // how far "rebuilding" has got (#315)
-	mirror     string            // "off", "disconnected", "connecting", "up to date", "N behind" or an error
-	accounts   *accounts.Open    // the Storage Accounts, while the drive is open
-	// repaired is, by space ("" for the drive), what the repair pass last
-	// left (#362).
-	repaired  map[string]files.Report
-	opening   bool     // the Compartments are still opening after Unlock (#459)
-	openErr   error    // why they couldn't be found, if so
-	journalOn []string // the Journal Accounts the drive's Journal is on, nil while on Telegram (#445)
-	resealing string   // the re-seal into format 2 (#266): "" until it starts, what is left, or "done"
+	disconnect func()
+	connection string
+	throttled  storage.Throttled
+	drive      *drive.Drive
+	files      *files.Files
+	uploads    *upload.Table
+	index      string
+	building   Progress
+	mirror     string
+	accounts   *accounts.Open
+	repaired   map[string]files.Report
+	opening    bool
+	openErr    error
+	journalOn  []string
+	resealing  string
 
-	period       context.Context      // this Unlocked period, nil without a Storage Backend
-	sharing      storage.Sharing      // nil if the Storage Backend can't share
-	compartments []*space             // opened with drive
-	closed       []compartment.Closed // the secure Compartments while Master Key C is not given (#300)
-	closers      []func()             // Staging to close at Lock, so no Staging key outlives it
+	period       context.Context
+	sharing      storage.Sharing
+	compartments []*space
+	closed       []compartment.Closed
+	closers      []func()
 }
 
-// space is an opened Compartment with its Staging on top and its uploads.
 type space struct {
 	*compartment.Compartment
 	files   *files.Files
 	uploads *upload.Table
-	stop    context.CancelFunc // ends its background work
+	stop    context.CancelFunc
 }
 
 // Config is what a Vault is made from.
@@ -213,19 +201,25 @@ func mirrorOff(newMirror func(keys.MasterKeys) storage.Backend) string {
 // Status is what /status reports.
 type Status struct {
 	Locked  bool
-	Storage string // the Storage Backend connection
+	Storage string
 	Index   string
 	Mirror  string
-	Stuck   int // Staged Versions Storing has set aside, drive and Compartments (#199)
+	Stuck   int
 	// Waits are the slow-downs each account was answered with this
 	// Unlocked period, by account ID, Telegram's under "" (#474).
 	Waits map[string]storage.Waits
 	// Staged is what Staging holds, drive and Compartments together; Cap is
 	// each one's (#342).
-	Staged  staging.Usage
-	Phrases int    // how many Recovery Phrases Unlock takes: 2, or 1 until migrated (#246)
-	Reseal  string // the re-seal into format 2 on a migrated drive (#266), "" until it starts
-	Secure  string // the secure Compartments: "open", "closed", or "" with no Master Key C (#299)
+	Staged staging.Usage
+	// Phrases is how many Recovery Phrases Unlock takes: 2, or 1 until
+	// migrated.
+	Phrases int
+	// Reseal is the re-seal into format 2 on a migrated drive: "" until it
+	// starts, what is left, or "done".
+	Reseal string
+	// Secure is the secure Compartments' state: "open", "closed", or "" with
+	// no Master Key C.
+	Secure string
 	// Building is how far the Index has got while it is "rebuilding".
 	Building Progress
 	// Accounts are the Storage Accounts while Unlocked (#359), and
@@ -296,7 +290,6 @@ func (vault *Vault) Status() Status {
 		if u.files != nil {
 			scheme = u.files.Scheme()
 		}
-		// Telegram first, an account with unlimited room (#438).
 		backend := accounts.State{ID: placement.Overflow, Room: u.accounts.BackendRoom(), Limit: u.accounts.BackendLimit(), Draining: u.accounts.Draining(placement.Overflow), State: "ok"}
 		if !strings.HasPrefix(u.connection, "connected") {
 			backend.State = "error: " + u.connection
@@ -305,8 +298,8 @@ func (vault *Vault) Status() Status {
 		if u.files != nil {
 			emails, names := u.files.Emails(), u.files.Names()
 			for i := range status.Accounts {
-				status.Accounts[i].Email = emails[status.Accounts[i].ID] // which Google account (#452)
-				status.Accounts[i].Name = names[status.Accounts[i].ID]   // (#457)
+				status.Accounts[i].Email = emails[status.Accounts[i].ID]
+				status.Accounts[i].Name = names[status.Accounts[i].ID]
 			}
 		}
 		status.ProtectedRoom = u.accounts.ProtectedRoom(scheme)
@@ -370,7 +363,7 @@ func (vault *Vault) Lock() {
 		vault.seed = nil
 	}
 	if vault.sessions != nil {
-		vault.sessions.Destroy() // every Session Secret is wiped
+		vault.sessions.Destroy()
 		vault.sessions = nil
 	}
 	if vault.keyB != nil {
@@ -385,8 +378,6 @@ func (vault *Vault) Lock() {
 	vault.closeDrive()
 }
 
-// closeDrive disconnects and closes the drive, its Staging and Compartments.
-// Callers hold mu.
 func (vault *Vault) closeDrive() {
 	if vault.unlocked == nil {
 		return
@@ -404,13 +395,11 @@ func (u *unlocked) close() {
 	}
 }
 
-// keyFor is the key a session's requests work with: the Master Keys, with
-// Master Key C for a secure Compartment's. Clear it when done.
 func (vault *Vault) keyFor(session opened) (keys.MasterKeys, error) {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
 	if vault.key == nil {
-		return keys.MasterKeys{}, ErrLocked // Locked since the request began (#219)
+		return keys.MasterKeys{}, ErrLocked
 	}
 	key := vault.masterKey()
 	if !session.secure {
@@ -423,8 +412,6 @@ func (vault *Vault) keyFor(session opened) (keys.MasterKeys, error) {
 	return key.WithC(keys.MasterKeyC(vault.keyC.Bytes())), nil
 }
 
-// masterKey copies the Master Keys out of pinned memory. Clear the copy when
-// done with it. Callers hold mu, and the Vault is Unlocked.
 func (vault *Vault) masterKey() keys.MasterKeys {
 	if vault.key == nil {
 		return keys.MasterKeys{}

@@ -18,7 +18,7 @@ import (
 // fail with ErrLocked: no other error, and nothing -race can see (#219).
 func TestLockWhileDownloadsAndUploadsAreInFlight(t *testing.T) {
 	v, _ := unlockWithDrive(t)
-	text := strings.Repeat("in flight ", 30000) // several sealed segments
+	text := strings.Repeat("in flight ", 30000)
 	version := v.storeFile(t, "f", text)
 	b := v.browser(t)
 
@@ -72,7 +72,7 @@ func TestLockWhileDownloadsAndUploadsAreInFlight(t *testing.T) {
 
 	time.Sleep(100 * time.Millisecond)
 	v.Lock()
-	time.Sleep(50 * time.Millisecond) // a few calls more, all after Lock
+	time.Sleep(50 * time.Millisecond)
 	close(stop)
 	running.Wait()
 
@@ -84,7 +84,6 @@ func TestLockWhileDownloadsAndUploadsAreInFlight(t *testing.T) {
 	}
 }
 
-// uploadOnce creates an upload and sends its one Part, returning the first error.
 func uploadOnce(b browser, name, text string) error {
 	body, _ := json.Marshal(map[string]any{"parent": "", "name": name, "size": len(text)})
 	sealed, err := transport.SealRequest(b.secret, "r-"+name, "POST", "/uploads", body)
