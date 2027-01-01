@@ -11,3 +11,7 @@ The Gateway runs on a rented cloud VM (Oracle Cloud), not hardware the Owner con
 - The path between Devices and the Gateway must never be decrypted by a third party (see [ADR-0003](./0003-tailscale-not-cloudflare-for-device-access.md)).
 - After every Gateway restart the drive is Locked until the Owner enters the Recovery Phrase; Devices cannot read or save in the meantime.
 - Losing the Recovery Phrase loses the drive permanently. Rebuilding needs Telegram *and* the Recovery Phrase; neither is enough alone.
+
+## Notes (#418)
+
+- **A Staged Version survives a crash.** Saving reports success once a Version is Staged, so each file a Chunk is sealed into reaches the disk before it closes, and the Staging Manifest is saved before the copy in memory changes. Files an upload never committed, or a failed delete left behind, are removed at the next Unlock, when Staging opens.

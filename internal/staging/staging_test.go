@@ -113,7 +113,7 @@ func TestBeginRefusesOverTheCapCountingUploadsInProgress(t *testing.T) {
 		t.Fatalf("over the cap: %v, want ErrFull", err)
 	}
 
-	first.Abort() // frees its reservation
+	first.Abort()
 	if _, err := staging.Begin(key, Version{Entry: "c", New: true}, size, nil); err != nil {
 		t.Errorf("after an Abort: %v", err)
 	}
