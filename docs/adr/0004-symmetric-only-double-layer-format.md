@@ -17,3 +17,8 @@ Everything stored in Telegram and the Mirror is encrypted with 256-bit symmetric
 
 - **Single layer of XChaCha20-Poly1305**: already sufficient by most experts' standards; rejected only because the data is meant to last "forever".
 - **age or other public-key envelopes**: convenient tooling, but X25519 recipients are exactly what a future quantum computer breaks.
+
+## Notes (#418)
+
+- **Segment lengths.** Every segment is full except the last, which holds 1 to 64 KiB of plaintext. An empty last segment exists only in an empty object, which is that one segment. A sealed length no writer could produce is refused as malformed.
+- **An empty object is still checked.** Opening one decrypts its single empty segment, so a wrong key, Context or tag fails even though there is no plaintext to read.

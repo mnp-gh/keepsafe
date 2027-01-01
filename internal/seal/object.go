@@ -46,11 +46,6 @@ func Open(source io.ReaderAt, sealedSize int64, keys Keys, context []byte) (*Obj
 	}, nil
 }
 
-// measureSegments works out how many segments follow the header and how much
-// plaintext they hold. Every segment is full except the last, which holds
-// 1 to SegmentSize bytes (or 0 bytes, but only when the whole object is
-// empty). overhead is what the object's suite adds to each segment. Lengths
-// a Writer could never produce are rejected.
 func measureSegments(bodySize, overhead int64) (segmentCount uint64, plaintextSize int64, err error) {
 	sealedSegment := SegmentSize + overhead
 	fullSegments := bodySize / sealedSegment
@@ -58,14 +53,13 @@ func measureSegments(bodySize, overhead int64) (segmentCount uint64, plaintextSi
 
 	switch {
 	case bodySize < overhead:
-		return 0, 0, ErrMalformed // too short for even one segment's tags
+		return 0, 0, ErrMalformed
 	case leftover == 0:
-		// The last segment happens to be exactly full.
 		return uint64(fullSegments), fullSegments * SegmentSize, nil
 	case leftover < overhead:
-		return 0, 0, ErrMalformed // a last segment too short to hold its tags
+		return 0, 0, ErrMalformed
 	case leftover == overhead && fullSegments > 0:
-		return 0, 0, ErrMalformed // an empty last segment only exists in an empty object
+		return 0, 0, ErrMalformed
 	}
 
 	lastSegmentPlaintext := leftover - overhead
@@ -88,7 +82,6 @@ func SealedSizeIn(suite uint8, plaintextSize int64) int64 {
 // Size returns the length of the plaintext.
 func (object *Object) Size() int64 { return object.plaintextSize }
 
-// segment returns the authenticated plaintext of one segment.
 func (object *Object) segment(segmentNumber uint64) ([]byte, error) {
 	if segmentNumber >= object.segmentCount {
 		return nil, ErrMalformed
@@ -145,8 +138,6 @@ func OpenBytes(keys Keys, context, sealed []byte) ([]byte, error) {
 	}
 
 	if object.Size() == 0 {
-		// Reading nothing would decrypt nothing: open the one empty final
-		// segment, so the key, the Context and the tags are still checked.
 		if _, err := object.segment(0); err != nil {
 			return nil, err
 		}
@@ -159,8 +150,6 @@ func OpenBytes(keys Keys, context, sealed []byte) ([]byte, error) {
 	return plaintext, nil
 }
 
-// readExactly fills buffer from offset, treating a short read as a malformed
-// object rather than a plain end of file.
 func readExactly(source io.ReaderAt, buffer []byte, offset int64) error {
 	_, err := source.ReadAt(buffer, offset)
 	if errors.Is(err, io.EOF) {

@@ -34,7 +34,6 @@ const (
 
 	sealedSegmentSize = SegmentSize + SegmentOverhead
 
-	// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 	aesKeyLabel     = "keepsafe/v1/layer/aes-256-gcm"
 	xChaChaKeyLabel = "keepsafe/v1/layer/xchacha20-poly1305"
 
@@ -100,20 +99,17 @@ func (keys Keys) Clear() {
 	clear(keys.V1)
 }
 
-// segmentCiphers encrypts and decrypts the segments of one object.
 type segmentCiphers struct {
-	aesGCM  cipher.AEAD  // suite 1: inner layer; suite 2: outer
-	xChaCha cipher.AEAD  // suite 1: outer layer; suite 2: middle
-	keccak  *keccakLayer // suite 2's inner layer, nil in suite 1
+	aesGCM  cipher.AEAD
+	xChaCha cipher.AEAD
+	keccak  *keccakLayer
 	header  []byte
 	context []byte
 }
 
-// newSegmentCiphers derives this object's layer keys from the caller's keys
-// and the object's salt, and sets up the ciphers.
 func newSegmentCiphers(keys Keys, header Header, context []byte) (*segmentCiphers, error) {
 	if (keys.Keccak != nil) != (header.Suite == SuiteKeccak) {
-		return nil, ErrUnsupported // a suite these keys don't open
+		return nil, ErrUnsupported
 	}
 	aesRoot, xChaChaRoot, aesLabel, xChaChaLabel := keys.V1, keys.V1, aesKeyLabel, xChaChaKeyLabel
 	if header.Format == FormatV2 {
@@ -150,7 +146,6 @@ func newSegmentCiphers(keys Keys, header Header, context []byte) (*segmentCipher
 	return ciphers, nil
 }
 
-// overhead is what this object's suite adds to each segment.
 func (ciphers *segmentCiphers) overhead() int64 {
 	if ciphers.keccak != nil {
 		return Overhead(SuiteKeccak)
@@ -158,7 +153,6 @@ func (ciphers *segmentCiphers) overhead() int64 {
 	return SegmentOverhead
 }
 
-// layerKey derives one layer's key for this object from the caller's key.
 func layerKey(key []byte, header Header, label string) ([]byte, error) {
 	if len(key) != KeySize {
 		return nil, fmt.Errorf("seal: format %d key must be %d bytes, got %d", header.Format, KeySize, len(key))
@@ -166,9 +160,6 @@ func layerKey(key []byte, header Header, label string) ([]byte, error) {
 	return hkdf.Key(sha256.New, key, header.Salt[:], label, KeySize)
 }
 
-// encrypt seals one segment: in suite 1 AES-256-GCM first, then
-// XChaCha20-Poly1305 over the result; in suite 2 Keccak, then
-// XChaCha20-Poly1305, then AES-256-GCM.
 func (ciphers *segmentCiphers) encrypt(plaintext []byte, segmentNumber uint64, isFinal bool) []byte {
 	associatedData := ciphers.associatedData(isFinal)
 
@@ -181,8 +172,6 @@ func (ciphers *segmentCiphers) encrypt(plaintext []byte, segmentNumber uint64, i
 	return ciphers.xChaCha.Seal(nil, nonceFor(ciphers.xChaCha, segmentNumber), innerLayer, associatedData)
 }
 
-// decrypt reverses encrypt, peeling the outer layer and then the inner one.
-// Any mismatch (key, Context, position, final flag or content) returns ErrAuth.
 func (ciphers *segmentCiphers) decrypt(sealedSegment []byte, segmentNumber uint64, isFinal bool) ([]byte, error) {
 	associatedData := ciphers.associatedData(isFinal)
 
@@ -208,8 +197,6 @@ func (ciphers *segmentCiphers) decrypt(sealedSegment []byte, segmentNumber uint6
 	return plaintext, nil
 }
 
-// associatedData is what each segment is bound to besides its key and
-// position: the header, whether it's the last segment, and the Context.
 func (ciphers *segmentCiphers) associatedData(isFinal bool) []byte {
 	finalFlag := byte(0)
 	if isFinal {
@@ -221,20 +208,12 @@ func (ciphers *segmentCiphers) associatedData(isFinal bool) []byte {
 	return append(data, ciphers.context...)
 }
 
-// nonceFor builds a nonce holding the segment number in its last 8 bytes.
-// Counter nonces are safe here only because every object has its own keys.
 func nonceFor(aead cipher.AEAD, segmentNumber uint64) []byte {
 	nonce := make([]byte, aead.NonceSize())
 	binary.BigEndian.PutUint64(nonce[len(nonce)-8:], segmentNumber)
 	return nonce
 }
 
-// keccakLayer is suite 2's inner layer (#250), built from the SHA-3 family
-// alone so that it shares nothing with AES or ChaCha: a cSHAKE256 keystream
-// XORed with the plaintext, then an HMAC-SHA3-512 tag over the ciphertext
-// (encrypt-then-MAC). Its two 512-bit keys come from the caller's Keccak key
-// and the object's salt, so the segment number is a safe nonce, as in the
-// other layers.
 type keccakLayer struct {
 	streamKey, macKey []byte
 }
@@ -254,9 +233,6 @@ func newKeccakLayer(key []byte, header Header) (*keccakLayer, error) {
 	return &keccakLayer{streamKey: streamKey, macKey: macKey}, nil
 }
 
-// xorKeystream XORs data in place with the segment's cSHAKE256 keystream,
-// customised with the stream label and absorbing the stream key, then the
-// segment number (8 bytes, big-endian).
 func (layer *keccakLayer) xorKeystream(data []byte, segmentNumber uint64) {
 	stream := sha3.NewCSHAKE256(nil, []byte(keccakStreamLabel))
 	stream.Write(layer.streamKey)
@@ -266,9 +242,6 @@ func (layer *keccakLayer) xorKeystream(data []byte, segmentNumber uint64) {
 	subtle.XORBytes(data, data, keystream)
 }
 
-// tag is HMAC-SHA3-512 over the segment number and the length of the
-// associated data (8 bytes each, big-endian), the associated data, then the
-// ciphertext.
 func (layer *keccakLayer) tag(ciphertext []byte, segmentNumber uint64, associatedData []byte) []byte {
 	mac := hmac.New(func() hash.Hash { return sha3.New512() }, layer.macKey)
 	mac.Write(binary.BigEndian.AppendUint64(nil, segmentNumber))

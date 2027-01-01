@@ -11,15 +11,15 @@ import (
 // bad segment fails there, after the segments before it.
 type Reader struct {
 	source        io.Reader
-	keys          Keys // until the header is read
+	keys          Keys
 	context       []byte
 	ciphers       *segmentCiphers
 	segmentCount  uint64
 	segmentNumber uint64
 	plaintextSize int64
 	sealed        []byte
-	opened        []byte // the current segment's plaintext
-	pending       []byte // what of it is not yet read
+	opened        []byte
+	pending       []byte
 }
 
 // NewReader prepares to open the sealedSize-byte object in source. Nothing
@@ -39,7 +39,6 @@ func NewReader(source io.Reader, sealedSize int64, keys Keys, context []byte) (*
 	}, nil
 }
 
-// start reads the header and clears the keys once the ciphers hold them.
 func (reader *Reader) start() error {
 	headerBytes := make([]byte, HeaderSize)
 	if _, err := io.ReadFull(reader.source, headerBytes); err != nil {
