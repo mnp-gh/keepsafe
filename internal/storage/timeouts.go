@@ -6,19 +6,10 @@ import (
 	"time"
 )
 
-// How long a call to a Storage Backend may take before it is abandoned, so a
-// stalled connection can't hang Storing while it still looks connected
-// (#210). The caller retries as after any failure.
 const (
-	// objectFloor and objectRate time a Put or Get: a minute, plus the
-	// bytes at 256 KB/s (a 128 MB Chunk gets about 9.5 min).
-	objectFloor = time.Minute
-	objectRate  = 256 << 10
-	// listTimeout covers paging through a whole Store: Telegram lists 100
-	// objects per request, and Cleanup lists at every Unlock.
-	listTimeout = 15 * time.Minute
-	// callTimeout covers every other call; Delete adds deletePer100 for
-	// each 100 refs.
+	objectFloor  = time.Minute
+	objectRate   = 256 << 10
+	listTimeout  = 15 * time.Minute
 	callTimeout  = 2 * time.Minute
 	deletePer100 = time.Second
 )
@@ -105,7 +96,7 @@ func (timedStore) wrap(store Store, err error) (Store, error) {
 	if store == nil {
 		return nil, err
 	}
-	if hashing, ok := store.(Hashing); ok { // so the Mirror still sees it (#228)
+	if hashing, ok := store.(Hashing); ok {
 		return timedHashing{timedStore{store}, hashing}, err
 	}
 	return timedStore{store}, err

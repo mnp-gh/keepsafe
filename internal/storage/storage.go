@@ -35,11 +35,11 @@ type Throttled interface {
 }
 
 // Waits are the slow-downs a Throttled Backend has waited out since it
-// started.
+// started: Last is the latest wait asked for, and At when.
 type Waits struct {
 	Count int
-	Last  time.Duration // the latest wait asked for
-	At    time.Time     // when it was asked for
+	Last  time.Duration
+	At    time.Time
 }
 
 // ErrNotFound means an object is not in the Store, for example because it
@@ -55,10 +55,12 @@ var ErrStoreGone = errors.New("storage: Store gone")
 // request won't help.
 var ErrRefused = errors.New("storage: refused")
 
-// StoreInfo names a Store for Sharing.
+// StoreInfo names a Store for Sharing. ID is opaque and stable, even if the
+// Store is renamed; Title is visible to the Storage Backend and whoever owns
+// the Store.
 type StoreInfo struct {
-	ID    string // opaque and stable, even if the Store is renamed
-	Title string // visible to the Storage Backend and whoever owns the Store
+	ID    string
+	Title string
 }
 
 // Sharing is a Backend that makes and lists Stores for Compartments
@@ -79,10 +81,11 @@ type Sharing interface {
 	Drop(ctx context.Context, id string) error
 }
 
-// Object is one stored object.
+// Object is one stored object. Ref is where the backend keeps it, opaque to
+// everyone else; Name is as given to Put, and several objects may share one.
 type Object struct {
-	Ref     string // where the backend keeps it; opaque to everyone else
-	Name    string // as given to Put; several objects may share one
+	Ref     string
+	Name    string
 	Size    int64
 	Created time.Time
 }

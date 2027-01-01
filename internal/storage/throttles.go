@@ -51,7 +51,7 @@ func (throttles *Throttles) Watch(account string, store Store) Store {
 		}
 		return err
 	}}
-	if hashing, ok := store.(Hashing); ok { // so the Mirror still sees it (#228)
+	if hashing, ok := store.(Hashing); ok {
 		return watchedHashing{watched, hashing}
 	}
 	return watched

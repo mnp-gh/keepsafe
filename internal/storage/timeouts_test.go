@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-// deadlines records how long each call's context had left.
 type deadlines map[string]time.Duration
 
 func (d deadlines) note(ctx context.Context, call string) {
@@ -102,7 +101,7 @@ func TestEveryStoreCallHasItsDeadline(t *testing.T) {
 		"Store":  2 * time.Minute,
 		"Put":    ObjectTimeout(32 << 20),
 		"Get":    ObjectTimeout(128 << 20),
-		"Delete": 2*time.Minute + 3*time.Second, // 250 refs: three batches of 100
+		"Delete": 2*time.Minute + 3*time.Second,
 		"List":   15 * time.Minute,
 	} {
 		if got, ok := d[call]; !ok || !near(got, want) {
@@ -142,7 +141,7 @@ func TestSharingCallsHaveDeadlinesAndTimedStores(t *testing.T) {
 
 // A stalled call ends at its deadline with context.DeadlineExceeded.
 func TestAStalledCallEnds(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond) // stands in for the deadline
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	store := timedStore{stalling{}}
 	if _, err := store.Get(ctx, "r", 0, 1); err != context.DeadlineExceeded {
