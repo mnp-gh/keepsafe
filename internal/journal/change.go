@@ -28,7 +28,7 @@ const (
 	Reseal        Kind = "reseal"         // Version's Chunks sealed again in a newer format: every Version sharing them takes its wrapped key, Chunks and thumbnail (#266)
 	Thumbnail     Kind = "thumbnail"      // Version gets the thumbnail it was Stored without: every Version sharing its Chunks takes it (#339)
 	Protect       Kind = "scheme"         // how new files are kept on the Storage Accounts: Scheme says how (#362)
-	UseAccounts   Kind = "accounts"       // a Compartment keeps its files only on the Storage Accounts Accounts lists, or on every one when empty (#424)
+	UseAccounts   Kind = "accounts"       // as CompartmentAccounts, with Telegram too when Accounts lists any: how it was recorded before Telegram could be left out (#424, #543)
 	Keep          Kind = "keep"           // a folder's own choice for new files in it and below: Keep says which (#362)
 	OneCopyWhere  Kind = "one-copy-where" // where a folder's One copy files go, in it and below: Where says (#482)
 	Replace       Kind = "replace"        // a Chunk kept anew by the repair pass: every Version with it takes Chunk's Scheme and Places (#362)
@@ -43,6 +43,10 @@ const (
 	// No Name clears it.
 	CompartmentJournal Kind = "compartment-journal"
 	Limit              Kind = "limit" // Obsignet uses at most Bytes of the Storage Account Account, 0 for no limit (#443)
+	// CompartmentAccounts: a Compartment keeps its files only on the
+	// Storage Accounts Accounts lists, "" for Telegram, or on every one
+	// when empty (#543).
+	CompartmentAccounts Kind = "compartment-accounts"
 
 	// Only in a Compartment's Journal (ADR-0010):
 	Guest  Kind = "guest"  // lets Email into the Compartment
@@ -106,7 +110,7 @@ type Change struct {
 	Bytes int64 `json:"bytes,omitempty"`
 	// Draining is for DrainAccount.
 	Draining bool `json:"draining,omitempty"`
-	// Accounts is for UseAccounts and AccountOrder.
+	// Accounts is for UseAccounts, CompartmentAccounts and AccountOrder.
 	Accounts []string `json:"accounts,omitempty"`
 	// Email is for Guest and Handed.
 	Email string `json:"email,omitempty"`

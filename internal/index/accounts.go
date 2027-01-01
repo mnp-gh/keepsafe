@@ -106,10 +106,14 @@ func (index *Index) applyAccounts(change journal.Change) (bool, error) {
 		index.order = slices.Clone(change.Accounts)
 		return true, nil
 	}
-	if change.Kind == journal.UseAccounts {
+	if change.Kind == journal.UseAccounts || change.Kind == journal.CompartmentAccounts {
+		chosen := change.Accounts
+		if change.Kind == journal.UseAccounts && len(chosen) > 0 {
+			chosen = append(slices.Clone(chosen), "")
+		}
 		index.chosen = nil
-		if len(change.Accounts) > 0 {
-			index.chosen = slices.Compact(slices.Sorted(slices.Values(change.Accounts)))
+		if len(chosen) > 0 {
+			index.chosen = slices.Compact(slices.Sorted(slices.Values(chosen)))
 		}
 		return true, nil
 	}
