@@ -46,7 +46,7 @@ func TestReadsGoThroughTheCacheAndSurviveABadBlock(t *testing.T) {
 		t.Fatalf("cached %d Chunks", len(cached))
 	}
 
-	os.WriteFile(cached[0], []byte(strings.Repeat("x", 200)), 0o600) // a bad block
+	os.WriteFile(cached[0], []byte(strings.Repeat("x", 200)), 0o600)
 	if got := open(); got != "hello, cached world" {
 		t.Errorf("read after a bad block %q", got)
 	}

@@ -164,3 +164,4 @@ A Compartment limited to some accounts keeps its Journal on two of them, those w
 - **The S3 key ID is 20 characters,** like AWS's, because rclone's S3 server rejects very short ones.
 - **Secrets go to rclone plain.** `config/create` is called with `obscure`, so rclone obscures them as its config needs, and with `nonInteractive`, so it asks nothing back.
 - **The accounts added in the browser are sealed under keys of their own.** Their list's backend keys are derived with the name `accounts-added`, which no account's can be, since those are all `account/<id>`, so no account's keys open the list.
+- **Google sign-in asks for consent every time** (`prompt=consent`, with `access_type=offline`), because Google only gives a refresh token when consent is asked for, and the Gateway needs one to keep the account working after the access token expires.

@@ -13,10 +13,8 @@ import (
 	"obsignet/internal/placement"
 )
 
-// settingsBody is a space's settings, as read and as set. Setting leaves
-// out what is unchanged.
 type settingsBody struct {
-	Asking string `json:"asking,omitempty"` // journal.AskAlways or journal.AskOptional
+	Asking string `json:"asking,omitempty"`
 	// Scheme is how new files are kept on the Storage Accounts (#362).
 	Scheme *content.Scheme `json:"scheme,omitempty"`
 	// Offered are the schemes it may be set to: only with Storage Accounts,
@@ -92,10 +90,6 @@ func (vault *Vault) SetSettings(ctx context.Context, request Request) ([]byte, e
 	})
 }
 
-// offered are the schemes a space may be set to (#362): the coded ones the
-// accounts with room can hold, and for a Compartment One copy too. None
-// where new files don't go to Storage Accounts, such as a Compartment left
-// on Telegram.
 func (vault *Vault) offered(session opened) []content.Scheme {
 	if !session.files.Placing() {
 		return nil
@@ -168,13 +162,11 @@ func (vault *Vault) SetBackendDraining(ctx context.Context, request Request) ([]
 		if err := session.files.SetDraining(ctx, placement.Overflow, body.Draining); err != nil {
 			return nil, err
 		}
-		open.SetDrained(session.files.Drained()) // and the repair pass runs soon
+		open.SetDrained(session.files.Drained())
 		return nil, nil
 	})
 }
 
-// maxAccountName is the longest name a Storage Account can show as, in
-// characters (#457).
 const maxAccountName = 64
 
 // SetAccountName sets the name a Storage Account shows as, "" for its ID
@@ -223,7 +215,7 @@ func (vault *Vault) RemoveAccount(ctx context.Context, request Request, account 
 		case open == nil || !open.InConfig(account):
 			return nil, ErrNotFound
 		case !open.Listed(account):
-			return nil, nil // removed already
+			return nil, nil
 		}
 		for _, state := range open.States() {
 			if state.ID == account && state.Journal {

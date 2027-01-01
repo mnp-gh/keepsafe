@@ -17,19 +17,15 @@ import (
 )
 
 const (
-	// defaultPage and maxPage are how many Entries a listing page holds by
-	// default and at most.
 	defaultPage = 200
 	maxPage     = 1000
-	// root names the drive's root in URLs.
-	root = "root"
+	root        = "root"
 )
 
 // ErrRefused means a change doesn't fit the drive as it is, such as moving
 // a folder into itself or Purging what is not in the Trash.
 var ErrRefused = errors.New("vault: that change doesn't fit the drive")
 
-// listBody asks for one page of a listing.
 type listBody struct {
 	Cursor *files.Cursor `json:"cursor"`
 	Limit  int           `json:"limit"`
@@ -37,67 +33,59 @@ type listBody struct {
 
 type pageBody struct {
 	Entries []item        `json:"entries"`
-	Cursor  *files.Cursor `json:"cursor"` // null after the last page
+	Cursor  *files.Cursor `json:"cursor"`
 	// The listed folder's Totals, or the drive's for the root; absent for the Trash.
 	Size         *int64 `json:"size,omitempty"`
 	VersionsSize *int64 `json:"versions_size,omitempty"`
 }
 
-// item is one listed Entry. Size, Version and Modified are the newest
-// Version's, Staged or Stored.
 type item struct {
 	ID           journal.EntryID `json:"id"`
 	Name         string          `json:"name"`
 	Folder       bool            `json:"folder"`
-	State        string          `json:"state"` // "stored" or "staged"
+	State        string          `json:"state"`
 	Version      string          `json:"version,omitempty"`
-	Size         int64           `json:"size"`                    // a folder's: its files' newest Versions, the Trash left out
-	VersionsSize *int64          `json:"versions_size,omitempty"` // a folder's: every Version its files keep
+	Size         int64           `json:"size"`
+	VersionsSize *int64          `json:"versions_size,omitempty"`
 	Modified     time.Time       `json:"modified,omitzero"`
-	Mirror       bool            `json:"mirror"`                   // marked for the Mirror
-	OneCopy      bool            `json:"one_copy,omitempty"`       // a folder whose new files keep one copy (#362)
-	OneCopyWhere string          `json:"one_copy_where,omitempty"` // where its One copy files go, "" for the account with the most room (#482)
+	Mirror       bool            `json:"mirror"`
+	OneCopy      bool            `json:"one_copy,omitempty"`
+	OneCopyWhere string          `json:"one_copy_where,omitempty"`
 	Trashed      time.Time       `json:"trashed,omitzero"`
-	Protected    bool            `json:"protected"`          // the newest Version has a File Password
-	Thumbnail    bool            `json:"thumbnail"`          // the newest Version has a thumbnail
-	AddedBy      string          `json:"added_by,omitempty"` // the Guest who may change it; empty for the Owner
-	Cached       *float64        `json:"cached,omitempty"`   // how much of the newest Version opens without a download, 0 to 1; nil for folders
+	Protected    bool            `json:"protected"`
+	Thumbnail    bool            `json:"thumbnail"`
+	AddedBy      string          `json:"added_by,omitempty"`
+	Cached       *float64        `json:"cached,omitempty"`
 }
 
 type versionItem struct {
 	ID        string    `json:"id"`
 	Size      int64     `json:"size"`
-	Added     time.Time `json:"added"` // Staged or Stored
+	Added     time.Time `json:"added"`
 	State     string    `json:"state"`
 	Protected bool      `json:"protected"`
 }
 
 type nameBody struct {
 	Name    string `json:"name"`
-	OnClash string `json:"on_clash"` // "keep_both" or "skip"
+	OnClash string `json:"on_clash"`
 }
 
 type parentBody struct {
 	Parent  journal.EntryID `json:"parent"`
-	OnClash string          `json:"on_clash"` // "keep_both" or "skip"
+	OnClash string          `json:"on_clash"`
 }
 
-// entryBody answers a create, rename or move: the Entry and the name it
-// now has, or, if skipped, the Entry that has the name.
 type entryBody struct {
 	Entry   journal.EntryID `json:"entry"`
 	Name    string          `json:"name"`
 	Skipped bool            `json:"skipped,omitempty"`
 }
 
-// answer runs one Files API request: it checks the session, opens the
-// sealed body into in (unless in is nil), and seals what do returns. It
-// returns nil when do has nothing to say.
 func (vault *Vault) answer(request Request, in any, do func(*files.Files) (any, error)) ([]byte, error) {
 	return vault.respond(request, in, func(session opened) (any, error) { return do(session.files) })
 }
 
-// respond is answer for any request made in a session.
 func (vault *Vault) respond(request Request, in any, do func(opened) (any, error)) ([]byte, error) {
 	session, err := vault.open(request)
 	if err != nil {
@@ -123,7 +111,6 @@ func (vault *Vault) respond(request Request, in any, do func(opened) (any, error
 	return sealBody(session.secret, request, out)
 }
 
-// entryID reads an Entry ID from a URL, where "root" is the drive's root.
 func entryID(id string) journal.EntryID {
 	if id == root {
 		return ""
@@ -181,7 +168,7 @@ func (vault *Vault) listItem(f *files.Files, store cacheIDs, entry files.Entry) 
 		newest := entry.Staged[staged-1]
 		listed.State, listed.Version, listed.Size, listed.Modified = "staged", newest.ID, newest.Size, newest.Staged
 		listed.Protected, listed.Thumbnail = newest.Protected, newest.Thumbnail != nil
-		whole := 1.0 // read from the Gateway's disk
+		whole := 1.0
 		listed.Cached = &whole
 	} else if stored := len(entry.Versions); stored > 0 {
 		newest := entry.Versions[stored-1]
@@ -193,8 +180,6 @@ func (vault *Vault) listItem(f *files.Files, store cacheIDs, entry files.Entry) 
 	return listed
 }
 
-// cached is how much of a Stored Version's Chunks, in the Content Store with
-// ID store, the read cache holds: 0 to 1, and 1 with no Chunks to fetch.
 func (vault *Vault) cached(store cacheIDs, version content.Version) float64 {
 	var size, held int64
 	for _, chunk := range version.Chunks {
@@ -204,7 +189,7 @@ func (vault *Vault) cached(store cacheIDs, version content.Version) float64 {
 			for _, key := range store.keys(chunk) {
 				chunkHeld += vault.cache.Cached(key)
 			}
-			held += min(chunkHeld, chunk.Size) // the pieces read, or one copy
+			held += min(chunkHeld, chunk.Size)
 		}
 	}
 	if size == 0 {
@@ -213,7 +198,6 @@ func (vault *Vault) cached(store cacheIDs, version content.Version) float64 {
 	return float64(held) / float64(size)
 }
 
-// cacheStore is the ID the read cache knows session's Content Store by.
 func (vault *Vault) cacheStore(session opened) string {
 	if session.store != "" {
 		return session.store
@@ -225,22 +209,18 @@ func (vault *Vault) cacheStore(session opened) string {
 	return masterKey.ContentStoreName()
 }
 
-// cacheIDs are what the read cache knows a space's objects by: its Content
-// Store's ID, and its Stores' name on the accounts (#463).
 type cacheIDs struct{ store, accounts string }
 
-// keys are the read cache's keys for chunk's objects.
 func (ids cacheIDs) keys(chunk content.Chunk) []string {
 	return content.CacheKeys(chunk, ids.store, ids.accounts, cache.Key)
 }
 
-// cacheIDs are the session's space's, for the read cache.
 func (vault *Vault) cacheIDs(session opened) cacheIDs {
 	store := vault.cacheStore(session)
 	if session.pieces != "" {
 		return cacheIDs{store, session.pieces}
 	}
-	return cacheIDs{store, store} // the drive's Stores on the accounts share its Content Store's name
+	return cacheIDs{store, store}
 }
 
 // MakeFolder makes a folder in parent.
@@ -302,10 +282,6 @@ func (vault *Vault) Move(ctx context.Context, request Request, entry string) ([]
 	})
 }
 
-// place works out the name an Entry takes in parent: childName, cleaned,
-// unless another Entry than self has it. Then Keep Both picks a free
-// "name (2)" and Skip answers with the Entry that has it; anything else,
-// Replace included, is ErrConflict.
 func place(f *files.Files, parent journal.EntryID, childName string, folder bool, self journal.EntryID, onClash string) (string, *entryBody, error) {
 	cleaned, err := name.Clean(childName)
 	if err != nil {
@@ -334,19 +310,17 @@ func (vault *Vault) Delete(ctx context.Context, request Request, entry string) (
 	})
 }
 
-// entriesBody names the Entries of a bulk Delete or Restore.
 type entriesBody struct {
 	Entries []journal.EntryID `json:"entries"`
 }
 
-// failedBody answers a bulk Delete or Restore with the Entries it left alone.
 type failedBody struct {
 	Failed []failedEntry `json:"failed"`
 }
 
 type failedEntry struct {
 	Entry journal.EntryID `json:"entry"`
-	Error string          `json:"error"` // "not_found", "forbidden" or "refused"
+	Error string          `json:"error"`
 }
 
 // TrashEach moves many Entries to the Trash in one Journal append, each one
@@ -392,7 +366,6 @@ func (vault *Vault) each(request Request, do func(opened, []journal.EntryID) (ma
 	return sealed, len(answer.Failed) > 0, err
 }
 
-// leftAlone names why a bulk change left an Entry alone.
 func leftAlone(err error) string {
 	switch {
 	case errors.Is(err, files.ErrNotFound), errors.Is(err, staging.ErrNotFound), errors.Is(err, drive.ErrNotFound):
@@ -469,7 +442,7 @@ func (vault *Vault) RestoreVersion(ctx context.Context, request Request, entry, 
 // Owner's browser made from it (#339).
 func (vault *Vault) AddThumbnail(ctx context.Context, request Request, entry, version string) ([]byte, error) {
 	var body struct {
-		Thumbnail []byte `json:"thumbnail"` // a JPEG of at most content.MaxThumbnail
+		Thumbnail []byte `json:"thumbnail"`
 	}
 	return vault.respond(request, &body, func(session opened) (any, error) {
 		switch {
@@ -491,7 +464,6 @@ func (vault *Vault) AddThumbnail(ctx context.Context, request Request, entry, ve
 	})
 }
 
-// oneCopyBody turns One copy on or off for a folder (#362).
 type oneCopyBody struct {
 	OneCopy bool `json:"one_copy"`
 }
@@ -550,7 +522,7 @@ func (vault *Vault) Mirror(ctx context.Context, request Request, entry string, m
 		case session.by != "":
 			return nil, ErrForbidden
 		case session.compartment:
-			return nil, ErrRefused // Compartments are never Mirrored (ADR-0010)
+			return nil, ErrRefused
 		}
 		return nil, session.files.Mirror(ctx, journal.EntryID(entry), marked)
 	})

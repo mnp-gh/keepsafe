@@ -17,7 +17,6 @@ import (
 	"obsignet/internal/storage/storagetest"
 )
 
-// sealedIn lists the format of each object in store.
 func sealedIn(t *testing.T, store storage.Store) (formats []byte) {
 	t.Helper()
 	objects, err := store.List(t.Context())
@@ -48,7 +47,6 @@ func TestMigratedDriveIsResealed(t *testing.T) {
 	}
 	<-backend.opened
 
-	// A file, and another Version restored from it that shares its Chunks.
 	first := v.storeFile(t, "a", "first file")
 	restored := first.Restored()
 	if err := v.current().drive.Record(t.Context(), journal.Change{Kind: journal.Create, Entry: "b", Name: "b"}, journal.Change{Kind: journal.NewVersion, Entry: "b", Version: &restored}); err != nil {
@@ -123,7 +121,6 @@ func TestMigratedDriveIsResealed(t *testing.T) {
 	}
 }
 
-// storeIn saves text as entry's only Version in opened.
 func storeIn(t *testing.T, opened *drive.Drive, key keys.MasterKeys, entry journal.EntryID, text string) {
 	t.Helper()
 	version, err := contenttest.Store(context.Background(), opened.Content, key, strings.NewReader(text), int64(len(text)))

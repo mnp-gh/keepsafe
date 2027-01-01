@@ -1,39 +1,4 @@
 {
-  "commentLines": {
-    "internal/vault/accounts_test.go": 16,
-    "internal/vault/browsing.go": 7,
-    "internal/vault/cache_test.go": 1,
-    "internal/vault/compartments.go": 16,
-    "internal/vault/compartments_test.go": 8,
-    "internal/vault/copies.go": 4,
-    "internal/vault/copies_test.go": 2,
-    "internal/vault/entries.go": 48,
-    "internal/vault/entries_test.go": 2,
-    "internal/vault/files.go": 11,
-    "internal/vault/files_test.go": 7,
-    "internal/vault/google.go": 16,
-    "internal/vault/journalhome.go": 10,
-    "internal/vault/lock_test.go": 3,
-    "internal/vault/migrate.go": 5,
-    "internal/vault/migrate_test.go": 2,
-    "internal/vault/mirror_test.go": 3,
-    "internal/vault/naming_test.go": 4,
-    "internal/vault/passkey.go": 12,
-    "internal/vault/passkey_test.go": 2,
-    "internal/vault/reseal.go": 20,
-    "internal/vault/reseal_test.go": 3,
-    "internal/vault/secrettext.go": 5,
-    "internal/vault/secure_test.go": 9,
-    "internal/vault/securekey.go": 18,
-    "internal/vault/securekey_test.go": 5,
-    "internal/vault/settings.go": 11,
-    "internal/vault/thumbnails_test.go": 3,
-    "internal/vault/unlock.go": 10,
-    "internal/vault/uploads.go": 36,
-    "internal/vault/uploads_test.go": 9,
-    "internal/vault/vault.go": 61,
-    "internal/vault/vault_test.go": 22
-  },
   "complexity": {
     "internal/compartment.Find": 34,
     "internal/files.Files.layout": 40,
@@ -47,7 +12,7 @@
     "internal/accounts/accounts.go": 575,
     "internal/compartment/compartment.go": 790,
     "internal/index/index.go": 825,
-    "internal/vault/entries.go": 557
+    "internal/vault/entries.go": 529
   },
   "functionLines": {
     "cmd/obsignet-wasm.main": 88,

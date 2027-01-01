@@ -27,8 +27,8 @@ type sidecarForTest struct {
 	mu      sync.Mutex
 	starts  int
 	stopped int
-	stores  map[string]*storagetest.Named // by account+"/"+name, kept across Unlocks
-	notes   map[string]string             // Notes put, by account+"/"+name
+	stores  map[string]*storagetest.Named
+	notes   map[string]string
 }
 
 func (*sidecarForTest) ValidID(id string) bool {
@@ -107,7 +107,7 @@ func TestAccountsFollowUnlockAndLock(t *testing.T) {
 	}
 	eventually(t, "ready", func() bool { return v.Status().Index == "ready" })
 	eventually(t, "room read", func() bool {
-		states := v.Status().Accounts[1:] // after Telegram (#438)
+		states := v.Status().Accounts[1:]
 		return len(states) == 1 && states[0].State == "ok" && states[0].Room == 5<<30
 	})
 	v.mu.Lock()
@@ -128,8 +128,6 @@ func TestAccountsFollowUnlockAndLock(t *testing.T) {
 	}
 }
 
-// withTwoAccounts gives v two Journal Accounts, "ja" and "jb", on a backend
-// that can be connected to again, and returns how to Unlock it.
 func withTwoAccounts(t *testing.T, v *testVault) (unlock func()) {
 	backend := reopenedBackend{&storagetest.Backend{}, make(chan struct{}, 2)}
 	v.newBackend = func(keys.MasterKeys) storage.Backend { return backend }
@@ -202,7 +200,7 @@ func TestSettingTheScheme(t *testing.T) {
 	}
 	got := settings(o)
 	if got.Scheme == nil || *got.Scheme != placement.Default || len(got.Offered) != 6 || got.Places != 2 || !got.BackendPiece || got.Asking != "always" {
-		t.Fatalf("drive settings = %+v", got) // every scheme, over two accounts and Telegram (#465)
+		t.Fatalf("drive settings = %+v", got)
 	}
 	if err := set(o, content.Scheme{Data: 6, Parity: 2}); err != nil {
 		t.Errorf("6+2 over two accounts and Telegram, pieces doubled = %v", err)
@@ -268,8 +266,6 @@ func TestChoosingACompartmentsAccounts(t *testing.T) {
 	if got.Accounts == nil || !slices.Equal(*got.Accounts, []string{"jb"}) {
 		t.Errorf("after: %+v", got)
 	}
-	// Its Journal moved onto jb and Telegram (#424), and the next Unlock
-	// finds it there from the drive's pointer.
 	if on := v.space(id).JournalOn(); !slices.Equal(on, []string{"jb", ""}) {
 		t.Fatalf("its Journal is on %v", on)
 	}
@@ -361,7 +357,7 @@ func TestRemovingAnAccount(t *testing.T) {
 	if err := remove("plain"); err != nil {
 		t.Errorf("removing it again: %v", err)
 	}
-	states := v.Status().Accounts[1:] // after Telegram (#438)
+	states := v.Status().Accounts[1:]
 	if !states[2].Removed || states[0].Removed {
 		t.Errorf("states %+v", states)
 	}
@@ -379,7 +375,7 @@ func TestRemovingAnAccount(t *testing.T) {
 func TestAddingGoogleDrive(t *testing.T) {
 	var gotForm url.Values
 	google := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/about" { // which Google account (#452)
+		if r.URL.Path == "/about" {
 			if auth := r.Header.Get("Authorization"); auth != "Bearer at" && auth != "Bearer refreshed" {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
@@ -452,7 +448,7 @@ func TestAddingGoogleDrive(t *testing.T) {
 		t.Error("a state was used twice")
 	}
 	eventually(t, "the account ok", func() bool {
-		states := v.Status().Accounts[1:] // after Telegram (#438)
+		states := v.Status().Accounts[1:]
 		return len(states) == 1 && states[0].State == "ok" && states[0].Journal
 	})
 	v.mu.Lock()
@@ -466,8 +462,6 @@ func TestAddingGoogleDrive(t *testing.T) {
 		t.Errorf("the same ID again: %v", err)
 	}
 
-	// Which Google account it is: in the status, the drive's Journal, and a
-	// note in its folder (#452).
 	eventually(t, "its Google account known", func() bool { return v.Status().Accounts[1].Email == "me@example.com" })
 	sidecar.mu.Lock()
 	note := sidecar.notes["gdrive-1/obsignet-account.txt"]
@@ -497,7 +491,7 @@ func TestMovingSaysWhatIsLeft(t *testing.T) {
 	withTwoAccounts(t, v)()
 	v.mu.Lock()
 	on := slices.Clone(v.current().journalOn)
-	counting := v.current().moving() // shown, files still to count (#461)
+	counting := v.current().moving()
 	v.current().repaired = map[string]files.Report{"": {}}
 	gone := v.current().moving()
 	v.current().journalOn = nil
@@ -577,7 +571,7 @@ func TestLimitingTelegram(t *testing.T) {
 // accounts have been counted, so a part never passes for the whole (#461).
 func TestStorageFiguresWaitForEverySpace(t *testing.T) {
 	v := newVault(t)
-	withTwoAccounts(t, v)() // repair passes wait a minute: this test reports for them
+	withTwoAccounts(t, v)()
 	id := shareWith(t, v, "Album", "guest@example.com")
 	eventually(t, "the Compartment on the accounts", func() bool {
 		each := v.space(id)
@@ -631,7 +625,7 @@ func TestNamingAnAccount(t *testing.T) {
 	if got := named(); got["ja"] != "Photos drive" {
 		t.Errorf("after the next Unlock: %v", got)
 	}
-	b = v.browser(t) // Lock ended the old session
+	b = v.browser(t)
 	if err := name("ja", ""); err != nil {
 		t.Fatal(err)
 	}

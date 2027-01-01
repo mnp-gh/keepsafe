@@ -18,10 +18,6 @@ import (
 // next Unlock tries again.
 var ErrJournalStayed = errors.New("accounts saved, but the Compartment's Journal couldn't move onto them and stays where it was")
 
-// journalTarget is where a Compartment's Journal belongs given its chosen
-// accounts (#424): the two with the most room, or the only one chosen and
-// Telegram, "". It is nil when on, where the Journal is, is fine already:
-// two places, each of them chosen, Telegram only beside the one chosen.
 func journalTarget(rooms []placement.Account, chosen, on []string) ([]string, error) {
 	allowed := func(id string) bool { return chosen == nil || slices.Contains(chosen, id) }
 	fine := len(on) == 2
@@ -56,8 +52,6 @@ func journalTarget(rooms []placement.Account, chosen, on []string) ([]string, er
 	return nil, errors.New("too few of its chosen accounts have started and have room")
 }
 
-// placeJournal moves a Compartment's Journal onto its chosen accounts, as
-// journalTarget says, and records where in the drive's Journal (#424).
 func (vault *Vault) placeJournal(ctx context.Context, each *space) error {
 	vault.placingMu.Lock()
 	defer vault.placingMu.Unlock()
@@ -77,7 +71,6 @@ func (vault *Vault) placeJournal(ctx context.Context, each *space) error {
 	})
 }
 
-// spaceOf is the open Compartment whose files are these, or nil.
 func (vault *Vault) spaceOf(of *files.Files) *space {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
@@ -89,8 +82,6 @@ func (vault *Vault) spaceOf(of *files.Files) *space {
 	return nil
 }
 
-// placeJournals places each Compartment's Journal in the background of an
-// Unlock, taking up a move that failed before (#424).
 func (vault *Vault) placeJournals(ctx context.Context, spaces []*space) {
 	for _, each := range spaces {
 		if err := vault.placeJournal(ctx, each); err != nil && ctx.Err() == nil {
@@ -99,5 +90,4 @@ func (vault *Vault) placeJournals(ctx context.Context, spaces []*space) {
 	}
 }
 
-// journalStayed is ErrJournalStayed, saying why.
 func journalStayed(err error) error { return fmt.Errorf("%w: %v", ErrJournalStayed, err) }

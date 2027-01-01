@@ -8,21 +8,16 @@ import (
 	"obsignet/internal/keys"
 )
 
-// confirmWords is how many words of phrase B the Owner types back before it
-// takes effect.
 const confirmWords = 3
 
 // ErrNoKeyB means there is no new Master Key B to confirm, or the drive
 // already has one.
 var ErrNoKeyB = errors.New("vault: no Master Key B waiting to be confirmed")
 
-// keyBBody is a new phrase B, shown once.
 type keyBBody struct {
 	Phrase string `json:"phrase"`
 }
 
-// confirmKeyBBody is the words of phrase B the Owner typed back, by position
-// from 1.
 type confirmKeyBBody struct {
 	Words map[int]string `json:"words"`
 }

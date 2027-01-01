@@ -13,7 +13,6 @@ import (
 	"obsignet/internal/storage/storagetest"
 )
 
-// mirrored lists the names in one of the Mirror's Stores.
 func mirrored(t *testing.T, store *storagetest.Store) []string {
 	listed, _ := store.List(t.Context())
 	var names []string
@@ -95,7 +94,7 @@ func TestAMirrorAheadOfTheDriveIsLeftAlone(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	put(toJournal, "s-00000000000000000042") // the lost Storage Account's Journal
+	put(toJournal, "s-00000000000000000042")
 	put(toContent, "chunk")
 	v.newBackend = func(keys.MasterKeys) storage.Backend { return fake }
 	v.newMirror = func(keys.MasterKeys) storage.Backend { return mirror }
@@ -123,7 +122,7 @@ func TestAMirrorOfAnotherDriveIsLeftAloneOnceTheJournalCatchesUp(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	put(toJournal, "r-00000000000000000001") // the lost Storage Account's Journal
+	put(toJournal, "r-00000000000000000001")
 	put(toContent, "chunk")
 	v.newBackend = func(keys.MasterKeys) storage.Backend { return fake }
 	v.newMirror = func(keys.MasterKeys) storage.Backend { return mirror }

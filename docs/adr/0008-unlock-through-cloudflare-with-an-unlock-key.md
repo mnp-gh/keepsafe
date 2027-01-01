@@ -30,3 +30,7 @@ We chose this so the Owner can Unlock from any browser after a restart, not only
 - **Two Unlock Keys on a two-root drive (ADR-0016):** today's `unlock-key` is A, and `unlock-key-b` is made at `obsignet init` or the first Unlock after phrase B is added. Both are unsealed, since a Locked Gateway must use them. `GET /unlock-key` serves A's public key, then B's, and one fingerprint over both is pinned.
 - **The browser runs an export-only HPKE exchange with each Unlock Key.** It seals both Recovery Phrases with seal format 2: the AES-256-GCM layer under A's export (`keepsafe/v3/recovery-phrases/aes`, SHAKE256 KDF since #309), the XChaCha20-Poly1305 layer under B's. Once Unlock Key B exists, a single-key handoff is refused.
 - `obsignet unlock-key rotate` replaces both together.
+
+## Notes (#418)
+
+- **Wrong guesses back off per caller.** After each one the caller waits 1 s, then 2 s, 4 s and so on, up to 15 minutes. A phrase that can't be recovered (unwrapped, opened or parsed) counts as a wrong guess, just like a wrong phrase, so a malformed request gains an attacker nothing. Typing phrase C shares the same wait.
