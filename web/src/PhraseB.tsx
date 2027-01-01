@@ -30,7 +30,7 @@ export function PhraseBSection({ session }: { session: Session }) {
   async function start() {
     setBusy(true);
     try {
-      setPhrase((await session.call<{ phrase: string }>("POST", "/key-b"))!.phrase);
+      setPhrase((await session.call<{ phrase: string }>("POST", "/key-b")).phrase);
       setStep({ name: "show" });
     } catch (err) {
       notice({ text: explain(err) });
@@ -82,7 +82,7 @@ export function PhraseBSection({ session }: { session: Session }) {
           phrase={phrase}
           onDone={() => finish("Phrase B added. Unlocking now takes both phrases; your passkey holds both.")}
           onSkip={() =>
-            session.call("DELETE", "/unlock-passkey").then(
+            session.send("DELETE", "/unlock-passkey").then(
               () => finish("Phrase B added. Passkey Unlock is off until you set it up again."),
               () => finish("Phrase B added. Your passkey no longer Unlocks; set it up again below."),
             )
@@ -141,7 +141,7 @@ export function CheckPhrase(props: {
     setBusy(true);
     setError("");
     try {
-      await props.session.call("POST", `/key-${id}/confirm`, { words });
+      await props.session.send("POST", `/key-${id}/confirm`, { words });
       props.onConfirmed();
     } catch (err) {
       setError(err instanceof GatewayError && err.status === 422 ? `A word doesn't match. Check what you wrote down, or go back to see phrase ${props.letter} again.` : explain(err));

@@ -2,7 +2,7 @@
 // it has one, and the File Passwords entered this session. They live in
 // this module's memory only, never in browser storage, and go with the tab.
 import { PROTECT_HEADER_SIZE, overheadOf, plaintextSize, protectedRange, type Source } from "./crypto/obsignet";
-import type { Protection, Session } from "./gateway";
+import type { FileEntry, Protection, Session } from "./gateway";
 
 /** A protected file's first sealed segment, in either suite: 64 KiB and at most 96 bytes. */
 const FIRST_SEGMENT_MAX = (64 << 10) + 96;
@@ -15,6 +15,11 @@ export interface Stored {
   entry: string;
   version: string;
   size: number;
+}
+
+/** A file's newest Version as it is stored. */
+export function storedOf(entry: FileEntry): Stored {
+  return { entry: entry.id, version: entry.version, size: entry.size };
 }
 
 /** Reads [start, end) of a Version as stored, in as many requests as it takes. */

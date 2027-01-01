@@ -80,6 +80,15 @@ describe("Session", () => {
     expect(fake.calls).toEqual(["POST /session", "POST /entries/root/children", "POST /session", "POST /entries/root/children"]);
   });
 
+  it("answers call with the opened body and send with nothing, and fails a call that gets no body", async () => {
+    gateway((method, path) => (path === "/entries/e1/versions" ? { versions: [{ id: "v1" }] } : null));
+    const session = newSession();
+    await session.open();
+    expect(await session.call("GET", "/entries/e1/versions")).toEqual({ versions: [{ id: "v1" }] });
+    expect(await session.send("POST", "/entries/e1/purge")).toBeUndefined();
+    await expect(session.call("POST", "/entries/e1/purge")).rejects.toThrow("POST /entries/e1/purge answered with no body");
+  });
+
   it("scopes calls to a Compartment while sharing one session", async () => {
     const fake = gateway(() => ({ entries: [], cursor: null }));
     const session = newSession();

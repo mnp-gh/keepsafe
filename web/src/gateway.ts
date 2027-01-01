@@ -194,12 +194,10 @@ export async function unlockPasskey(): Promise<PasskeyRecord | null> {
 }
 
 // The Files API's shapes (internal/vault/entries.go, uploads.go).
-export interface Entry {
+interface EntryFields {
   id: string;
   name: string;
-  folder: boolean;
   state: "stored" | "staged";
-  version?: string;
   size: number; // a folder's: its files' newest Versions, the Trash left out
   versions_size?: number; // a folder's: every Version its files keep
   modified?: string;
@@ -213,6 +211,18 @@ export interface Entry {
   thumbnail: boolean; // the newest Version has a thumbnail
   added_by?: string; // the Guest who may change it; absent for the Owner
 }
+/** An Entry that is a file: it always has a newest Version, Stored or staged. */
+export interface FileEntry extends EntryFields {
+  folder: false;
+  version: string;
+}
+/** An Entry that is a folder: it has no Versions of its own. */
+export interface FolderEntry extends EntryFields {
+  folder: true;
+  version?: undefined;
+  thumbnail: false;
+}
+export type Entry = FileEntry | FolderEntry;
 // Compartments (internal/vault/compartments.go, ADR-0010).
 export interface Guest {
   email: string;
@@ -354,7 +364,7 @@ export class Session {
     this.shared.handingOff ??= (async () => {
       const { crypto, identity } = this.basics;
       const { sent, secret } = await crypto.newSecureHandoff(this.transportKey, identity);
-      await this.in(undefined, false).call("POST", "/secure/keys", { handoff: toBase64(sent) });
+      await this.in(undefined, false).send("POST", "/secure/keys", { handoff: toBase64(sent) });
       this.shared.secureSecret = secret;
     })().finally(() => (this.shared.handingOff = undefined));
     return this.shared.handingOff;
@@ -396,7 +406,7 @@ export class Session {
     const { crypto, identity } = this.basics;
     const { handoff, keys } = await crypto.newPhraseCHandoff(this.transportKey, identity);
     try {
-      const { phrase } = (await this.call<{ phrase: string }>("POST", "/key-c", { handoff: toBase64(handoff) }))!;
+      const { phrase } = await this.call<{ phrase: string }>("POST", "/key-c", { handoff: toBase64(handoff) });
       return await crypto.openPhraseC(keys, identity, fromBase64(phrase));
     } finally {
       keys.fill(0);
@@ -406,7 +416,7 @@ export class Session {
   /** Opens the secure Compartments with phrase C as typed. */
   async openSecure(phrase: string): Promise<void> {
     const { crypto, identity } = this.basics;
-    await this.call("POST", "/secure/open", { phrase: toBase64(await crypto.wrapPhraseC(this.transportKey, normalizePhrase(phrase), identity)) });
+    await this.send("POST", "/secure/open", { phrase: toBase64(await crypto.wrapPhraseC(this.transportKey, normalizePhrase(phrase), identity)) });
   }
 
   /** Logs out: ends this session; the Gateway stays Unlocked. */
@@ -424,7 +434,7 @@ export class Session {
    * secure view runs the secure handoff first, and again if the Gateway
    * forgot it (428, after a Close).
    */
-  private async send(request: () => Promise<Response>): Promise<Response> {
+  private async retrying(request: () => Promise<Response>): Promise<Response> {
     if (this.secure && !this.shared.secureSecret.length) await this.secureHandoff();
     let response = await request();
     if (response.status === 401) {
@@ -438,12 +448,23 @@ export class Session {
     return check(response);
   }
 
-  /** A Files API call: the body sealed for this request, the answer opened. */
-  async call<T>(method: string, route: string, body?: unknown): Promise<T | null> {
+  /** A Files API call whose route answers with a body: the body sealed for this request, the answer opened. */
+  async call<T>(method: string, route: string, body?: unknown): Promise<T> {
+    const answer = await this.exchange(method, route, body);
+    if (answer === null) throw new Error(`${method} ${route} answered with no body`);
+    return answer as T;
+  }
+
+  /** A Files API call whose route answers with no body, such as a 204. */
+  async send(method: string, route: string, body?: unknown): Promise<void> {
+    await this.exchange(method, route, body);
+  }
+
+  private async exchange(method: string, route: string, body?: unknown): Promise<unknown> {
     const { crypto } = this.basics;
     const path = this.prefix + route;
     let requestID = "";
-    const response = await this.send(async () => {
+    const response = await this.retrying(async () => {
       requestID = crypto.newRequestID();
       const plaintext = new TextEncoder().encode(body === undefined ? "" : JSON.stringify(body));
       return fetch(path, {
@@ -459,13 +480,13 @@ export class Session {
 
   /** Gives a Stored Version without a thumbnail this one, a base64 JPEG; the Owner's only (#339). */
   async addThumbnail(entry: string, version: string, jpeg: string): Promise<void> {
-    await this.call("PUT", `/entries/${entry}/versions/${version}/thumbnail`, { thumbnail: jpeg });
+    await this.send("PUT", `/entries/${entry}/versions/${version}/thumbnail`, { thumbnail: jpeg });
   }
 
   /** A Version's thumbnail, as a JPEG. */
   async thumbnail(entry: string, version: string): Promise<Uint8Array<ArrayBuffer>> {
     const path = `${this.prefix}/entries/${entry}/versions/${version}/thumbnail`;
-    const sealed = new Uint8Array(await (await this.send(() => fetch(path, { headers: this.headers() }))).arrayBuffer());
+    const sealed = new Uint8Array(await (await this.retrying(() => fetch(path, { headers: this.headers() }))).arrayBuffer());
     return await this.basics.crypto.openDownload(this.secret, path, version, 0, sealed);
   }
 
@@ -479,7 +500,7 @@ export class Session {
     const listed: Listed = { entries: [] };
     let cursor: Cursor | null = null;
     do {
-      const page: Page = (await this.call<Page>("POST", path, { cursor, limit: 1000 }))!;
+      const page: Page = await this.call<Page>("POST", path, { cursor, limit: 1000 });
       listed.entries.push(...page.entries);
       listed.size ??= page.size;
       listed.versions_size ??= page.versions_size;
@@ -504,13 +525,13 @@ export class Session {
     signal?: AbortSignal, // cancels it: a half-sent upload is deleted at once (#325)
   ): Promise<Created> {
     if (signal?.aborted) throw new Cancelled();
-    const created = (await this.call<Created>("POST", "/uploads", create))!;
+    const created = await this.call<Created>("POST", "/uploads", create);
     if (!created.upload) return created;
     const path = `${this.prefix}/uploads/${created.upload}`;
     let offset = 0;
     for (let failures = 0; ; ) {
       if (signal?.aborted) {
-        await this.send(() => fetch(path, { method: "DELETE", headers: this.headers() })).catch(() => {}); // else it expires in 24 hours
+        await this.retrying(() => fetch(path, { method: "DELETE", headers: this.headers() })).catch(() => {}); // else it expires in 24 hours
         throw new Cancelled();
       }
       try {
@@ -519,7 +540,7 @@ export class Session {
           : this.basics.crypto.sealUploadParts(this.secret, created.upload, file, offset);
         for await (const part of parts) {
           if (signal?.aborted) throw new Cancelled();
-          const response = await this.send(() =>
+          const response = await this.retrying(() =>
             fetch(path, { method: "PATCH", headers: this.headers({ "Upload-Offset": String(part.offset) }), body: part.sealed, signal }),
           );
           offset = Number(response.headers.get("Upload-Offset"));
@@ -537,7 +558,7 @@ export class Session {
           onProgress(offset, true);
           await sleep(ROOM_WAIT, signal);
         } else if ((err instanceof GatewayError && err.status !== 409 && err.status < 500) || ++failures > 3) throw err;
-        offset = Number((await this.send(() => fetch(path, { method: "HEAD", headers: this.headers() }))).headers.get("Upload-Offset"));
+        offset = Number((await this.retrying(() => fetch(path, { method: "HEAD", headers: this.headers() }))).headers.get("Upload-Offset"));
       }
     }
   }
@@ -550,7 +571,7 @@ export class Session {
   async read(entry: string, version: string, start: number, end?: number): Promise<{ data: Uint8Array<ArrayBuffer>; size: number }> {
     const path = `${this.prefix}/entries/${entry}/versions/${version}`;
     const range = end === undefined ? `bytes=${start}-` : `bytes=${start}-${end - 1}`;
-    const response = await this.send(() => fetch(path, { headers: this.headers({ Range: range }) }));
+    const response = await this.retrying(() => fetch(path, { headers: this.headers({ Range: range }) }));
     const size = Number(response.headers.get("X-Obsignet-Range")?.split("/")[1] ?? 0);
     const sealed = new Uint8Array(await response.arrayBuffer());
     return { data: await this.basics.crypto.openDownload(this.secret, path, version, start, sealed), size };
@@ -578,7 +599,7 @@ export async function compartments(session: Session): Promise<Compartment[]> {
     if (!(err instanceof GatewayError && err.status === 423)) throw err;
     answer = await list(false); // they closed meanwhile
   }
-  const listed = answer!.compartments;
+  const listed = answer.compartments;
   session.knowSecure(listed);
   return listed;
 }
@@ -629,7 +650,7 @@ export function folderMaker(session: Session): (parent: string, path: string[]) 
         (async () => {
           const listed = await session.list(`/entries/${parent || "root"}/children`);
           const there = listed.find((entry) => entry.folder && entry.name.normalize("NFC") === name.normalize("NFC"));
-          return there?.id ?? (await session.call<{ entry: string }>("POST", `/entries/${parent || "root"}/folders`, { name, on_clash: "" }))!.entry;
+          return there?.id ?? (await session.call<{ entry: string }>("POST", `/entries/${parent || "root"}/folders`, { name, on_clash: "" })).entry;
         })(),
       );
     return made.get(key)!;
@@ -658,14 +679,14 @@ export interface Scheme {
 /** A space's protection: as set, and what it may be set to; none offered without Storage Accounts. */
 /** A space's protection; for a Compartment on the Storage Accounts, also the only accounts it keeps files on, empty for every one (#424). */
 export async function protection(session: Session): Promise<{ scheme: Scheme; offered: Scheme[]; accounts?: string[]; places: number; backend_piece: boolean }> {
-  const got = (await session.call<{ scheme: Scheme; offered?: Scheme[]; accounts?: string[]; places?: number; backend_piece?: boolean }>("POST", "/settings"))!;
+  const got = await session.call<{ scheme: Scheme; offered?: Scheme[]; accounts?: string[]; places?: number; backend_piece?: boolean }>("POST", "/settings");
   return { scheme: got.scheme, offered: got.offered ?? [], accounts: got.accounts, places: got.places ?? 0, backend_piece: !!got.backend_piece };
 }
 
-export const setScheme = (session: Session, to: Scheme) => session.call("PUT", "/settings", { scheme: to });
+export const setScheme = (session: Session, to: Scheme) => session.send("PUT", "/settings", { scheme: to });
 
 /** Limits a Compartment to these accounts; none for every one (#424). */
-export const setAccounts = (session: Session, accounts: string[]) => session.call("PUT", "/settings", { accounts });
+export const setAccounts = (session: Session, accounts: string[]) => session.send("PUT", "/settings", { accounts });
 
 export const sameScheme = (a: Scheme, b: Scheme) => (a.data ?? 0) === (b.data ?? 0) && (a.parity ?? 0) === (b.parity ?? 0) && (a.copies ?? 0) === (b.copies ?? 0);
 
@@ -713,10 +734,10 @@ export const spaceUse = (scheme: Scheme) =>
   scheme.copies ? "1× the space" : `${((scheme.data! + scheme.parity!) / scheme.data!).toLocaleString(undefined, { maximumFractionDigits: 2 })}× the space`;
 
 export async function asking(session: Session): Promise<Asking> {
-  return (await session.call<{ asking: Asking }>("POST", "/settings"))!.asking;
+  return (await session.call<{ asking: Asking }>("POST", "/settings")).asking;
 }
 
-export const setAsking = (session: Session, to: Asking) => session.call("PUT", "/settings", { asking: to });
+export const setAsking = (session: Session, to: Asking) => session.send("PUT", "/settings", { asking: to });
 
 /** What one account holds of a file or folder (#470). */
 export type Holding = { bytes: number; pieces?: number; copies?: number };

@@ -145,7 +145,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
   const remove = (account: Account) =>
     session
       .in()
-      .call("POST", `/accounts/${account.id}/remove`)
+      .send("POST", `/accounts/${account.id}/remove`)
       .then(() => notice({ text: `${account.id} removed` }), (err) => notice({ text: explain(err) }))
       .finally(() => client.invalidateQueries({ queryKey: ["status"] }));
   const scheme: Scheme = data?.scheme ?? { data: 4, parity: 2 };
@@ -332,7 +332,7 @@ function AddGoogleSheet({ session, taken, onClose }: { session: Session; taken: 
       .in()
       .call<{ url: string }>("POST", "/accounts/google", { id, redirect: `${location.origin}/oauth/google` })
       .then(
-        (answer) => location.assign(answer!.url),
+        (answer) => location.assign(answer.url),
         (err) => {
           setSending(false);
           const status = (err as { status?: number }).status;
@@ -428,7 +428,7 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
   const drain = (on: boolean) =>
     session
       .in()
-      .call("PUT", "/backend/draining", { draining: on })
+      .send("PUT", "/backend/draining", { draining: on })
       .then(() => {
         notice({ text: on ? `${name} is draining: nothing new goes there` : `${name} takes new pieces again` });
         client.invalidateQueries({ queryKey: ["status"] });
@@ -439,7 +439,7 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
     setError("");
     session
       .in()
-      .call("PUT", telegram ? "/backend/limit" : `/accounts/${account.id}/limit`, { bytes })
+      .send("PUT", telegram ? "/backend/limit" : `/accounts/${account.id}/limit`, { bytes })
       .then(
         () => {
           notice({ text: bytes ? `${name}: Obsignet uses at most ${size(bytes)}` : `${name}: no limit` });
@@ -583,7 +583,7 @@ function RenameAccount({ session, account, onClose }: { session: Session; accoun
     setError("");
     session
       .in()
-      .call("PUT", account.id === "" ? "/backend/name" : `/accounts/${account.id}/name`, { name: to })
+      .send("PUT", account.id === "" ? "/backend/name" : `/accounts/${account.id}/name`, { name: to })
       .then(
         () => {
           notice({ text: to ? `${id} is now ${to}` : `${id} shows as its ID again` });

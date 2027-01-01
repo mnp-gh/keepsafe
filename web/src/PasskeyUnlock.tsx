@@ -86,7 +86,7 @@ export function PasskeySection({ session }: { session: Session }) {
   const on = !!record.data;
 
   function remove() {
-    return session.call("DELETE", "/unlock-passkey").then(
+    return session.send("DELETE", "/unlock-passkey").then(
       () => (client.invalidateQueries({ queryKey: ["passkey"] }), notice({ text: "Passkey removed. Unlock with your Recovery Phrase from now on." })),
       (err) => notice({ text: explain(err) }),
     );
