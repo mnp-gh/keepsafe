@@ -35,8 +35,6 @@
     "internal/passkey/passkey.go": 1,
     "internal/protect/protect.go": 7,
     "internal/protect/protect_test.go": 3,
-    "internal/session/session.go": 12,
-    "internal/session/session_test.go": 7,
     "internal/staging/staging.go": 30,
     "internal/staging/staging_test.go": 1,
     "internal/storage/rclone/accounts.go": 2,
