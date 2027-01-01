@@ -3,6 +3,7 @@ package storage_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -61,6 +62,35 @@ func TestBothPutWaitsForBoth(t *testing.T) {
 	defer cancel()
 	if _, err := both.Put(ctx, "r-2", bytes.NewReader([]byte("two")), 3); err == nil {
 		t.Fatal("Put counted with one account down")
+	}
+}
+
+type meetingStore struct {
+	*storagetest.Named
+	here, other chan struct{}
+}
+
+func (store meetingStore) List(ctx context.Context) ([]storage.Object, error) {
+	close(store.here)
+	select {
+	case <-store.other:
+	case <-time.After(time.Second):
+		return nil, errors.New("listed alone")
+	}
+	return store.Named.List(ctx)
+}
+
+// Both Lists run at once: the Journal lists before every record, so one
+// after the other would add the slower account's List to every Change (#577).
+func TestBothListsBothAtOnce(t *testing.T) {
+	inA, inB := make(chan struct{}), make(chan struct{})
+	a := meetingStore{&storagetest.Named{}, inA, inB}
+	b := meetingStore{&storagetest.Named{}, inB, inA}
+	put(t, a.Named, "r-1", "one")
+	put(t, b.Named, "r-2", "two")
+	listed, err := storage.Both(a, b).List(t.Context())
+	if err != nil || len(listed) != 2 {
+		t.Fatalf("listed %v, %v", listed, err)
 	}
 }
 

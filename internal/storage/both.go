@@ -70,10 +70,18 @@ func (both *BothStores) Delete(ctx context.Context, refs ...string) error {
 	return errors.Join(both.A.Delete(ctx, refs...), both.B.Delete(ctx, refs...))
 }
 
-// List lists both and merges them by name, or lists the one that answers.
+// List lists both at once and merges them by name, or lists the one that
+// answers.
 func (both *BothStores) List(ctx context.Context) ([]Object, error) {
+	var b []Object
+	var errB error
+	listedB := make(chan struct{})
+	go func() {
+		defer close(listedB)
+		b, errB = both.B.List(ctx)
+	}()
 	a, errA := both.A.List(ctx)
-	b, errB := both.B.List(ctx)
+	<-listedB
 	switch {
 	case errA != nil && errB != nil:
 		return nil, errors.Join(errA, errB)
