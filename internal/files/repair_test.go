@@ -401,7 +401,7 @@ func TestRepairDrainsTelegram(t *testing.T) {
 	p, stores := withAccounts(f)
 	stores["g"] = &storagetest.Named{}
 	p.rooms = append(p.rooms, placement.Account{ID: "g", Room: 5 << 30})
-	p.order = []string{placement.Overflow}
+	p.order = []string{placement.Overflow, "a", "b", "c", "d", "e", "f", "g"}
 	text := randomText(3 << 20)
 	id := f.newFile(t, "", "big.bin", text)
 	f.storeAll(t)

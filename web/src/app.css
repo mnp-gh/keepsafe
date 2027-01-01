@@ -1136,6 +1136,22 @@ button.account-row {
   place-items: center;
   color: var(--ink);
 }
+.icon-button[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.28;
+}
+/* An account in the order: its name and room, then up and down (#543). */
+.order-row {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-block: 6px;
+  padding-right: 4px;
+}
+.order-row .sheet-text {
+  flex: 1;
+}
 .picker {
   min-height: 160px;
 }

@@ -1,7 +1,7 @@
 // The Shared tab: Compartments (ADR-0010), each opened like a folder, and
 // the sheets that share, hand over and Shred one.
 import { Fragment, useState } from "react";
-import { GatewayError, sameScheme, schemeName, spaceUse, spread, survivesNow, namesOf, survives, type Compartment, type Scheme, type Session } from "./gateway";
+import { GatewayError, sameScheme, schemeName, spaceUse, spread, survivesNow, namesOf, placeable, survives, type Compartment, type Scheme, type Session } from "./gateway";
 import {
   useAddGuest,
   useAllCompartments,
@@ -240,7 +240,7 @@ function AccountsSheet({ session, spaceKey, title, onClose }: { session: Session
   const gateway = useStatus();
   const set = useSetAccounts(session, spaceKey);
   const notice = useNotice();
-  const all = (gateway.data?.accounts ?? []).filter((account) => !account.removed).map((account) => account.id);
+  const all = (gateway.data?.accounts ?? []).filter(placeable).map((account) => account.id);
   const names = namesOf(gateway.data?.accounts);
   const [picked, setPicked] = useState<string[] | null>(null);
   const chosen = picked ?? (data?.accounts?.length ? data.accounts : all);

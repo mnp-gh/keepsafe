@@ -259,6 +259,9 @@ func TestChoosingACompartmentsAccounts(t *testing.T) {
 	if err := set(c, []string{"nowhere"}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("an unknown account = %v", err)
 	}
+	if err := set(c, []string{placement.Overflow}); !errors.Is(err, ErrBadRequest) {
+		t.Errorf("only Telegram, which can't hold its Journal = %v", err)
+	}
 	if err := set(c, []string{"jb", placement.Overflow}); err != nil {
 		t.Fatal(err)
 	}

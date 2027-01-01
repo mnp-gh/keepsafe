@@ -172,8 +172,8 @@ func TestStartRefreshAndLock(t *testing.T) {
 	if rooms := open.Rooms(); len(rooms) != 3 || rooms[0].ID != "b2-free" || rooms[1].ID != "gdrive" || rooms[2].ID != placement.Overflow {
 		t.Errorf("Rooms, most room first and Telegram last: %+v", rooms)
 	}
-	open.SetOrder([]string{placement.Overflow, "gdrive"})
-	if rooms := open.Rooms(); len(rooms) != 3 || rooms[0].ID != placement.Overflow || rooms[1].ID != "gdrive" || rooms[2].ID != "b2-free" {
+	open.SetOrder([]string{"gdrive", placement.Overflow})
+	if rooms := open.Rooms(); len(rooms) != 3 || rooms[0].ID != "gdrive" || rooms[1].ID != "b2-free" || rooms[2].ID != placement.Overflow {
 		t.Errorf("Rooms in the drive's order: %+v", rooms)
 	}
 	values, _ := runner.Secrets.Read("gdrive", key.BackendKeys(BackendName("gdrive")))

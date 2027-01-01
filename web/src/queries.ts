@@ -17,6 +17,7 @@ import {
   renameCompartment,
   restoreEntry,
   restoreVersion,
+  setAccountOrder,
   setAccounts,
   setAsking,
   setDraining,
@@ -235,6 +236,12 @@ export function useSetDraining(session: Session) {
 export function useSetLimit(session: Session, account: string) {
   const client = useQueryClient();
   return useMutation({ mutationFn: (bytes: number) => setLimit(session.in(), account, bytes), onSuccess: () => void refreshStatus(client) });
+}
+
+/** Sets the drive's account order; the status is fetched again after. */
+export function useSetAccountOrder(session: Session) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (accounts: string[]) => setAccountOrder(session.in(), accounts), onSuccess: () => void refreshStatus(client) });
 }
 
 /** Renames an account; the status is fetched again after. */

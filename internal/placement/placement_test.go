@@ -71,7 +71,9 @@ func TestChoose(t *testing.T) {
 }
 
 // Until the Owner orders them, accounts go most room first and Unlimited
-// last; an order puts the accounts it names first, in it (#543).
+// last; an order puts the accounts it names in it, a quota account it
+// doesn't name just above its first Unlimited one, and an Unlimited one
+// it doesn't name last (#543).
 func TestOrdered(t *testing.T) {
 	ids := func(accounts []Account) []string {
 		var ids []string
@@ -84,8 +86,15 @@ func TestOrdered(t *testing.T) {
 	if got := ids(Ordered(accounts, nil)); !slices.Equal(got, []string{"b", "c", "a", ""}) {
 		t.Errorf("no order: %q", got)
 	}
-	if got := ids(Ordered(accounts, []string{"", "a", "gone"})); !slices.Equal(got, []string{"", "a", "b", "c"}) {
+	if got := ids(Ordered(accounts, []string{"a", "", "gone"})); !slices.Equal(got, []string{"a", "b", "c", ""}) {
 		t.Errorf("ordered: %q", got)
+	}
+	if got := ids(Ordered(accounts, []string{"", "a"})); !slices.Equal(got, []string{"b", "c", "", "a"}) {
+		t.Errorf("Telegram ordered first: %q", got)
+	}
+	late := append(slices.Clone(accounts), Account{ID: "telegram-2", Room: Unlimited})
+	if got := ids(Ordered(late, []string{"a", "", "b", "c"})); !slices.Equal(got, []string{"a", "", "b", "c", "telegram-2"}) {
+		t.Errorf("a new unlimited account: %q", got)
 	}
 }
 

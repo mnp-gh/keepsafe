@@ -399,7 +399,7 @@ func (index *Index) applyEntries(change journal.Change, at time.Time, changed ma
 		if !entry.Folder {
 			return errors.New("only a folder chooses where One copy files go")
 		}
-		if change.Where != "" && change.Where != journal.WhereSpread && (!strings.HasPrefix(change.Where, journal.WhereAccount) || change.Where == journal.WhereAccount) {
+		if change.Where != "" && change.Where != journal.WhereSpread && !strings.HasPrefix(change.Where, journal.WhereAccount) {
 			return errors.New("unknown place for One copy files")
 		}
 		entry.Where = change.Where

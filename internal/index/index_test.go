@@ -592,6 +592,9 @@ func TestOneCopyWhereFollowsItsFolder(t *testing.T) {
 	if got := index.OneCopyWhere("sub"); got != "spread" {
 		t.Errorf("sub's own: %q", got)
 	}
+	if err := apply(journal.Change{Kind: journal.OneCopyWhere, Entry: "sub", Where: journal.WhereAccount}); err != nil || index.OneCopyWhere("sub") != journal.WhereAccount {
+		t.Errorf("Telegram chosen: %v", err)
+	}
 	if err := apply(journal.Change{Kind: journal.OneCopyWhere, Entry: "sub", Where: "somewhere"}); err == nil {
 		t.Error("an unknown place was taken")
 	}

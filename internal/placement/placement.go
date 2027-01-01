@@ -81,24 +81,29 @@ func (plan Plan) Uses(sizes []int64) map[string]int64 {
 // small enough to add up without overflowing.
 const Unlimited int64 = 1 << 50
 
-// Ordered are accounts in order, by ID, highest first (#543); those it
-// doesn't name follow, most room first and Unlimited last, as all do until
-// the Owner orders them.
+// Ordered are accounts in order, by ID, highest first (#543). Those it
+// doesn't name, most room first, go just above the first Unlimited one it
+// names, or last when Unlimited themselves: as all do until the Owner
+// orders them.
 func Ordered(accounts []Account, order []string) []Account {
-	accounts = slices.Clone(accounts)
-	rank := func(account Account) int {
-		if at := slices.Index(order, account.ID); at >= 0 {
-			return at
+	var named, quota, unlimited []Account
+	for _, account := range accounts {
+		switch {
+		case slices.Contains(order, account.ID):
+			named = append(named, account)
+		case account.Room >= Unlimited:
+			unlimited = append(unlimited, account)
+		default:
+			quota = append(quota, account)
 		}
-		if account.Room >= Unlimited {
-			return len(order) + 1
-		}
-		return len(order)
 	}
-	slices.SortStableFunc(accounts, func(a, b Account) int {
-		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(b.Room, a.Room))
-	})
-	return accounts
+	slices.SortStableFunc(named, func(a, b Account) int { return cmp.Compare(slices.Index(order, a.ID), slices.Index(order, b.ID)) })
+	slices.SortStableFunc(quota, func(a, b Account) int { return cmp.Compare(b.Room, a.Room) })
+	at := slices.IndexFunc(named, func(account Account) bool { return account.Room >= Unlimited })
+	if at < 0 {
+		at = len(named)
+	}
+	return slices.Concat(named[:at], quota, named[at:], unlimited)
 }
 
 // ErrNoRoom means no account can take the Version.

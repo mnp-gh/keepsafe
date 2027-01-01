@@ -1,10 +1,10 @@
 // The More tab: the Gateway's state, the File Passwords set this session, the
 // pinned fingerprints, Log out and, for the Owner, Lock.
 import { useState } from "react";
-import { accountLabel, namesOf, sameGoogle, schemeName, survives, survivesNow, type Account, type Moving, type Scheme, type Session } from "./gateway";
+import { accountLabel, movedBy, namesOf, placeable, sameGoogle, schemeName, survives, survivesNow, type Account, type Moving, type Scheme, type Session } from "./gateway";
 import { KeptPasswords, type Kept } from "./Password";
 import { Barred, ProtectionSheet, useAskingToggle } from "./Shared";
-import { useAddGoogle, useProtection, useRemoveAccount, useRenameAccount, useSetDraining, useSetLimit, useStatus } from "./queries";
+import { useAddGoogle, useProtection, useRemoveAccount, useRenameAccount, useSetAccountOrder, useSetDraining, useSetLimit, useStatus } from "./queries";
 import { pinned } from "./pins";
 import { Confirm, Fingerprint, Icon, Sheet, explain, useNotice } from "./ui";
 import { PasskeySection } from "./PasskeyUnlock";
@@ -135,6 +135,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
   const { data } = useProtection(session.in(), "drive");
   const [choosing, setChoosing] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [ordering, setOrdering] = useState(false);
   const [limiting, setLimiting] = useState<Account | null>(null);
   const [removing, setRemoving] = useState<"list" | Account | null>(null);
   const removal = useRemoveAccount(session);
@@ -267,6 +268,11 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
           </button>
         )}
         {removable.length > 0 && (
+          <button className="button wide" onClick={() => setOrdering(true)}>
+            Order accounts
+          </button>
+        )}
+        {removable.length > 0 && (
           <button className="button wide" onClick={() => setRemoving("list")}>
             Remove an account
           </button>
@@ -304,9 +310,55 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
         />
       )}
       {limiting && <LimitSheet session={session} account={limiting} onClose={() => setLimiting(null)} />}
+      {ordering && <OrderSheet session={session} accounts={accounts.filter(placeable)} onClose={() => setOrdering(false)} />}
       {adding && <AddGoogleSheet session={session} taken={accounts.map((account) => account.id)} onClose={() => setAdding(false)} />}
       {choosing && <ProtectionSheet session={session.in()} spaceKey="drive" title="Protection for the drive" space="the drive" onClose={() => setChoosing(false)} />}
     </>
+  );
+}
+
+function OrderSheet({ session, accounts, onClose }: { session: Session; accounts: Account[]; onClose: () => void }) {
+  const [ids, setIds] = useState(() => accounts.map((account) => account.id));
+  const saving = useSetAccountOrder(session);
+  const notice = useNotice();
+  const busy = saving.isPending || saving.isSuccess;
+  const byId = new Map(accounts.map((account) => [account.id, account]));
+  const save = () =>
+    saving.mutateAsync(ids).then(
+      () => (notice({ text: "Order saved. New files follow it." }), onClose()),
+      (err) => notice({ text: explain(err) }),
+    );
+  return (
+    <Sheet title="Order accounts" onClose={onClose}>
+      <p className="sheet-body quiet">New files go to the highest accounts that have room, one piece each. Files already stored stay where they are.</p>
+      <ol className="sheet-list" aria-label="Accounts, highest first">
+        {ids.flatMap((id) => byId.get(id) ?? []).map((account, i) => {
+          const name = accountLabel(account);
+          return (
+            <li key={account.id} className="sheet-item order-row">
+              <span className="sheet-text">
+                {name}
+                <span className="sheet-reason">{account.room >= 2 ** 50 ? "Unlimited" : `${size(account.room)} free`}</span>
+              </span>
+              <button className="icon-button" aria-label={`Move ${name} up`} aria-disabled={busy || i === 0} onClick={() => !busy && setIds(movedBy(ids, i, -1))}>
+                <Icon name="up" size={20} />
+              </button>
+              <button className="icon-button" aria-label={`Move ${name} down`} aria-disabled={busy || i === ids.length - 1} onClick={() => !busy && setIds(movedBy(ids, i, 1))}>
+                <Icon name="down" size={20} />
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      <div className="sheet-actions">
+        <button className="button" onClick={onClose}>
+          Cancel
+        </button>
+        <button className="button primary" disabled={busy} aria-busy={busy} onClick={save}>
+          {busy ? "Saving…" : "Save"}
+        </button>
+      </div>
+    </Sheet>
   );
 }
 
