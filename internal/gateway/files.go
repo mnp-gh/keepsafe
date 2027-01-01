@@ -145,7 +145,7 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		status = http.StatusNotFound
 	case errors.Is(err, vault.ErrBadRequest), errors.Is(err, vault.ErrInvalidName), errors.Is(err, vault.ErrMalformedPhrase), errors.Is(err, vault.ErrAccountID):
 		status = http.StatusBadRequest
-	case errors.Is(err, vault.ErrConflict), errors.Is(err, vault.ErrOffset), errors.Is(err, vault.ErrRefused), errors.Is(err, vault.ErrOwned), errors.Is(err, vault.ErrOnAccounts), errors.Is(err, vault.ErrJournalAccount), errors.Is(err, vault.ErrAccountTaken), errors.Is(err, vault.ErrNoKeyB), errors.Is(err, vault.ErrNoKeyC), errors.Is(err, vault.ErrNeedsKeyB):
+	case errors.Is(err, vault.ErrConflict), errors.Is(err, vault.ErrOffset), errors.Is(err, vault.ErrRefused), errors.Is(err, vault.ErrOwned), errors.Is(err, vault.ErrOnAccounts), errors.Is(err, vault.ErrJournalAccount), errors.Is(err, vault.ErrJournalStayed), errors.Is(err, vault.ErrAccountTaken), errors.Is(err, vault.ErrNoKeyB), errors.Is(err, vault.ErrNoKeyC), errors.Is(err, vault.ErrNeedsKeyB):
 		status = http.StatusConflict
 	case errors.Is(err, vault.ErrHandRefused), errors.Is(err, vault.ErrWrongPhrase):
 		status = http.StatusUnprocessableEntity

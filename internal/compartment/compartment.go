@@ -82,6 +82,8 @@ type Closed struct {
 	contentInfo, journalInfo   storage.StoreInfo
 	contentStore, journalStore storage.Store
 	pieces                     content.AccountStores // its Stores on the accounts, if it is there
+	journalOn                  []string              // the accounts its Journal is on, with "" for Telegram, if it is on the accounts
+	telegramJournal            string                // the Telegram Store keeping its Journal beside one account (#424)
 	oldJournal                 string                // the Telegram Journal Store it moved from
 	resume                     string                // the Pieces of a move cut short, to take up
 }
@@ -105,6 +107,9 @@ type Local struct {
 	// Accounts, if set, are the Owner's Storage Accounts (#361): new
 	// Compartments are made there, and Telegram ones moved there.
 	Accounts Accounts
+	// Homes are where Compartments' Journals moved for their chosen
+	// accounts, as the drive's Journal says (#424): Find opens those there.
+	Homes map[string]index.Home
 }
 
 // Compartment is an opened Compartment.
@@ -122,6 +127,14 @@ type Compartment struct {
 	state     *state
 	failed    chan struct{} // signalled on any Store error
 	closed    Closed        // what Close gives back, for a secure Compartment
+	journalMu sync.Mutex    // guards journal, stores and closed's Journal fields, which MoveJournal changes
+}
+
+// journalStore is its Journal Store as it is now.
+func (compartment *Compartment) journalStore() storage.Store {
+	compartment.journalMu.Lock()
+	defer compartment.journalMu.Unlock()
+	return compartment.journal
 }
 
 // Secure says it is sealed under Master Key C too.
@@ -156,7 +169,8 @@ func (compartment *Compartment) Rename(ctx context.Context, key keys.MasterKeys,
 	}
 	compartment.nameMu.Lock()
 	defer compartment.nameMu.Unlock()
-	objects, err := compartment.journal.List(ctx)
+	journalStore := compartment.journalStore()
+	objects, err := journalStore.List(ctx)
 	if err != nil {
 		return err
 	}
@@ -166,7 +180,7 @@ func (compartment *Compartment) Rename(ctx context.Context, key keys.MasterKeys,
 			old = append(old, object.Ref)
 		}
 	}
-	if err := put(ctx, compartment.journal, key.CompartmentNameKeys(), nameName, nameContext(compartment.ID), []byte(newName)); err != nil {
+	if err := put(ctx, journalStore, key.CompartmentNameKeys(), nameName, nameContext(compartment.ID), []byte(newName)); err != nil {
 		return err
 	}
 	compartment.name = newName
@@ -174,12 +188,14 @@ func (compartment *Compartment) Rename(ctx context.Context, key keys.MasterKeys,
 	if len(old) == 0 {
 		return nil
 	}
-	return compartment.journal.Delete(ctx, old...)
+	return journalStore.Delete(ctx, old...)
 }
 
 // Stores are its Content Store and Journal Store, with their titles as
 // they were when it was opened.
 func (compartment *Compartment) Stores() (content, journal storage.StoreInfo) {
+	compartment.journalMu.Lock()
+	defer compartment.journalMu.Unlock()
 	return compartment.stores[0], compartment.stores[1]
 }
 
@@ -201,8 +217,10 @@ func Create(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, l
 	var journalInfo storage.StoreInfo
 	var journalStore storage.Store
 	var pieces content.AccountStores
+	var journalOn []string
 	if both := onJournalAccounts(local.Accounts, title+AccountsJournalSuffix); both != nil && both.Reachable(ctx) == nil {
 		h.Pieces, journalInfo, journalStore = title, storage.StoreInfo{Title: title + AccountsJournalSuffix}, both
+		journalOn = journalAccountIDs(local.Accounts)
 		pieces = local.Accounts.Stores(title)
 	} else if journalInfo, journalStore, err = sharing.Create(ctx, title+JournalSuffix); err != nil {
 		return nil, err // the Content Store has no header, so it is never mistaken for a Compartment
@@ -218,7 +236,7 @@ func Create(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, l
 	if err := put(ctx, journalStore, key.CompartmentHeaderKeys(), headerName, headerContext, plaintext); err != nil {
 		return nil, err
 	}
-	return open(ctx, key, local, Closed{ID: h.ID, header: h, contentInfo: contentInfo, journalInfo: journalInfo, contentStore: contentStore, journalStore: journalStore, pieces: pieces}, name)
+	return open(ctx, key, local, Closed{ID: h.ID, header: h, contentInfo: contentInfo, journalInfo: journalInfo, contentStore: contentStore, journalStore: journalStore, pieces: pieces, journalOn: journalOn}, name)
 }
 
 // put seals plaintext under sealKeys and stores it as object.
@@ -266,6 +284,16 @@ func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, loc
 			movedFrom[h.ID] = info.ID
 			continue // opened from the accounts, below
 		}
+		if h.Pieces != "" {
+			// The Telegram side of a Journal kept beside one account (#424),
+			// opened below; or one a move left behind.
+			if home, ok := local.Homes[h.ID]; ok && home.Telegram != info.ID {
+				if err := empty(ctx, sharing, info.ID); err != nil {
+					log.Printf("Compartment %s: deleting a Journal it moved from: %v", h.ID, err)
+				}
+			}
+			continue
+		}
 		var resume string
 		if copied, ok := onAccounts[h.ID]; ok {
 			resume = copied.header.Pieces // a move cut short: taken up again
@@ -295,13 +323,25 @@ func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, loc
 		}
 		log.Printf("Compartment %q: %v", info.Title, err)
 	}
+	for _, id := range slices.Sorted(maps.Keys(local.Homes)) {
+		home := local.Homes[id]
+		opened, secure, err := openHome(ctx, sharing, key, local, home, byID, movedFrom[id])
+		switch {
+		case err != nil:
+			log.Printf("Compartment %q: %v", home.Name, err)
+		case opened != nil:
+			found = append(found, opened)
+		case secure != nil:
+			closed = append(closed, *secure)
+		}
+	}
 	for _, id := range slices.Sorted(maps.Keys(onAccounts)) {
 		copied := onAccounts[id]
 		h := copied.header
 		contentStore, err := sharing.Open(ctx, h.Content)
 		if err == nil {
 			on := Closed{ID: h.ID, header: h, contentInfo: byID[h.Content], journalInfo: copied.journalInfo, contentStore: contentStore,
-				journalStore: copied.journalStore, pieces: local.Accounts.Stores(h.Pieces), oldJournal: movedFrom[h.ID]}
+				journalStore: copied.journalStore, pieces: local.Accounts.Stores(h.Pieces), oldJournal: movedFrom[h.ID], journalOn: journalAccountIDs(local.Accounts)}
 			if h.Secure {
 				closed = append(closed, on)
 				continue
@@ -447,7 +487,8 @@ func open(ctx context.Context, key keys.MasterKeys, local Local, closed Closed, 
 // key seals (#266): the new ones are put first, then the old ones deleted,
 // so the Compartment is always found with its name.
 func (compartment *Compartment) ResealHeader(ctx context.Context, key keys.MasterKeys) error {
-	objects, err := compartment.journal.List(ctx)
+	journalStore := compartment.journalStore()
+	objects, err := journalStore.List(ctx)
 	if err != nil {
 		return err
 	}
@@ -457,7 +498,7 @@ func (compartment *Compartment) ResealHeader(ctx context.Context, key keys.Maste
 		if object.Name != headerName && object.Name != nameName {
 			continue
 		}
-		first, err := compartment.journal.Get(ctx, object.Ref, 0, 1)
+		first, err := journalStore.Get(ctx, object.Ref, 0, 1)
 		if err != nil {
 			return err
 		}
@@ -470,7 +511,7 @@ func (compartment *Compartment) ResealHeader(ctx context.Context, key keys.Maste
 		return nil
 	}
 	if hasName {
-		if err := put(ctx, compartment.journal, key.CompartmentNameKeys(), nameName, nameContext(compartment.ID), []byte(compartment.sealedName())); err != nil {
+		if err := put(ctx, journalStore, key.CompartmentNameKeys(), nameName, nameContext(compartment.ID), []byte(compartment.sealedName())); err != nil {
 			return err
 		}
 	}
@@ -478,10 +519,10 @@ func (compartment *Compartment) ResealHeader(ctx context.Context, key keys.Maste
 	if err != nil {
 		return err
 	}
-	if err := put(ctx, compartment.journal, key.CompartmentHeaderKeys(), headerName, headerContext, plaintext); err != nil {
+	if err := put(ctx, journalStore, key.CompartmentHeaderKeys(), headerName, headerContext, plaintext); err != nil {
 		return err
 	}
-	return compartment.journal.Delete(ctx, replaced(old, headerName, nameName)...)
+	return journalStore.Delete(ctx, replaced(old, headerName, nameName)...)
 }
 
 // replaced leaves out of refs to delete those that are an object's own
@@ -526,8 +567,16 @@ func (compartment *Compartment) Shred(ctx context.Context, sharing storage.Shari
 		}
 		return orphaned(ctx, sharing, dir, compartment.ID, compartment.content)
 	}
-	if err := deleteAll(ctx, compartment.closed.journalStore); err != nil {
+	compartment.journalMu.Lock()
+	journalStore, telegramJournal := compartment.closed.journalStore, compartment.closed.telegramJournal
+	compartment.journalMu.Unlock()
+	if err := deleteAll(ctx, journalStore); err != nil {
 		return err
+	}
+	if telegramJournal != "" {
+		if err := empty(ctx, sharing, telegramJournal); err != nil {
+			return err
+		}
 	}
 	if old := compartment.closed.oldJournal; old != "" {
 		if err := empty(ctx, sharing, old); err != nil {

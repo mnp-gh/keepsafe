@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"maps"
 	"slices"
@@ -92,6 +93,13 @@ func findOnAccounts(ctx context.Context, key keys.MasterKeys, local Local) map[s
 		switch {
 		case err != nil:
 			log.Printf("Compartment %q: %v", name, err)
+		case ok && local.Homes[h.ID].Name == name:
+			// Its home (#424), opened from the drive's pointer.
+		case ok && local.Homes[h.ID].Name != "":
+			// Moved for its chosen accounts (#424): this is what it left.
+			if err := deleteAll(ctx, both); err != nil {
+				log.Printf("Compartment %s: deleting a Journal it moved from: %v", h.ID, err)
+			}
 		case ok && h.Pieces == pieces:
 			found[h.ID] = copied{h, named, storage.StoreInfo{Title: name}, both}
 		}
@@ -156,6 +164,155 @@ func moveIfDue(ctx context.Context, key keys.MasterKeys, local Local, closed *Cl
 	closed.header, closed.journalStore, closed.resume = moved, both, ""
 	closed.journalInfo = storage.StoreInfo{Title: pieces + AccountsJournalSuffix}
 	closed.pieces = local.Accounts.Stores(pieces)
+	closed.journalOn = journalAccountIDs(local.Accounts)
+}
+
+// homeStore is the Store a Compartment's Journal is kept in at home: on
+// both its accounts, or on its account and its Telegram Store (#424).
+func homeStore(ctx context.Context, sharing storage.Sharing, accounts Accounts, home index.Home) (storage.Store, error) {
+	var sides []storage.Store
+	for _, id := range home.Accounts {
+		var store storage.Store
+		if accounts != nil {
+			store = accounts.Stores(home.Name).Store(id)
+		}
+		if store == nil {
+			return nil, fmt.Errorf("its Journal is on %s, which hasn't started", id)
+		}
+		sides = append(sides, store)
+	}
+	if home.Telegram != "" {
+		store, err := sharing.Open(ctx, home.Telegram)
+		if err != nil {
+			return nil, err
+		}
+		sides = append(sides, storage.ByName(store))
+	}
+	if len(sides) != 2 {
+		return nil, fmt.Errorf("its Journal is in %d places, not 2", len(sides))
+	}
+	return storage.Both(sides[0], sides[1]), nil
+}
+
+// on is where home keeps a Journal, with "" for Telegram.
+func on(home index.Home) []string {
+	if home.Telegram != "" {
+		return append(slices.Clone(home.Accounts), "")
+	}
+	return slices.Clone(home.Accounts)
+}
+
+// openHome opens a Compartment from where the drive's Journal says its own
+// is (#424), or returns it Closed if it is secure.
+func openHome(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, local Local, home index.Home, byID map[string]storage.StoreInfo, oldJournal string) (*Compartment, *Closed, error) {
+	journalStore, err := homeStore(ctx, sharing, local.Accounts, home)
+	if err != nil {
+		return nil, nil, err
+	}
+	h, named, ok, err := readHeader(ctx, journalStore, key)
+	if err == nil && !ok {
+		err = errors.New("its Journal has no header")
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	contentStore, err := sharing.Open(ctx, h.Content)
+	if err != nil {
+		return nil, nil, err
+	}
+	on := Closed{ID: h.ID, header: h, contentInfo: byID[h.Content], journalInfo: storage.StoreInfo{Title: home.Name}, contentStore: contentStore,
+		journalStore: journalStore, pieces: local.Accounts.Stores(h.Pieces), oldJournal: oldJournal, journalOn: on(home), telegramJournal: home.Telegram}
+	if h.Secure {
+		return nil, &on, nil
+	}
+	if named.err != nil {
+		return nil, nil, named.err
+	}
+	name := named.name
+	if !named.found {
+		name = byID[h.Content].Title // made before ADR-0015
+	}
+	opened, err := open(ctx, key, local, on, name)
+	return opened, nil, err
+}
+
+// JournalOn are the accounts its Journal is on, with "" for Telegram, or
+// nil if it isn't on the accounts.
+func (compartment *Compartment) JournalOn() []string {
+	compartment.journalMu.Lock()
+	defer compartment.journalMu.Unlock()
+	return slices.Clone(compartment.closed.journalOn)
+}
+
+// MoveJournal moves the Compartment's Journal, with its header and name, to
+// to: two accounts, or one and "" for a new Telegram Store (#424). The
+// Journal is copied and checked while nothing is written to it, point
+// records its new home in the drive's Journal, and only then is the old one
+// deleted. A failure leaves it where it was.
+func (compartment *Compartment) MoveJournal(ctx context.Context, sharing storage.Sharing, accounts Accounts, to []string, point func(context.Context, index.Home) error) error {
+	if !compartment.OnAccounts() {
+		return errors.New("compartment: not on the Storage Accounts")
+	}
+	token := make([]byte, 4)
+	rand.Read(token)
+	home := index.Home{Name: compartment.closed.header.Pieces + "-" + hex.EncodeToString(token) + AccountsJournalSuffix}
+	for _, id := range to {
+		if id != "" {
+			home.Accounts = append(home.Accounts, id)
+		}
+	}
+	if slices.Contains(to, "") {
+		if sharing == nil {
+			return errors.New("compartment: no Telegram to keep a Journal on")
+		}
+		info, _, err := sharing.Create(ctx, home.Name)
+		if err != nil {
+			return err
+		}
+		home.Telegram = info.ID
+	}
+	store, err := homeStore(ctx, sharing, accounts, home)
+	if err == nil {
+		err = compartment.Drive.Journal.Move(ctx, watched{store, compartment.failed}, journal.Moving{
+			Accounts: on(home),
+			NewState: func() journal.State { return &state{index: index.New()} },
+			Switch:   func(ctx context.Context) error { return point(ctx, home) },
+		})
+	}
+	if err != nil {
+		var left []error // what was copied, which nothing points to
+		if store != nil {
+			left = append(left, deleteAll(ctx, store))
+		}
+		if home.Telegram != "" {
+			left = append(left, empty(ctx, sharing, home.Telegram))
+		}
+		if err := errors.Join(left...); err != nil {
+			log.Printf("Compartment %s: deleting a Journal copy a move left: %v", compartment.ID, err)
+		}
+		return err
+	}
+	compartment.journalMu.Lock()
+	old, oldTelegram := compartment.closed.journalStore, compartment.closed.telegramJournal
+	compartment.journal = watched{store, compartment.failed}
+	compartment.stores[1] = storage.StoreInfo{Title: home.Name}
+	compartment.closed.journalStore, compartment.closed.journalInfo = store, storage.StoreInfo{Title: home.Name}
+	compartment.closed.journalOn, compartment.closed.telegramJournal = on(home), home.Telegram
+	compartment.journalMu.Unlock()
+	where := home.Accounts
+	if home.Telegram != "" {
+		where = append(slices.Clone(where), "Telegram")
+	}
+	log.Printf("Compartment %s: its Journal moved to %s", compartment.ID, strings.Join(where, " and "))
+	if err := deleteAll(ctx, old); err != nil {
+		log.Printf("Compartment %s: deleting the Journal it moved from: %v", compartment.ID, err)
+	}
+	if oldTelegram != "" {
+		if err := empty(ctx, sharing, oldTelegram); err != nil {
+			log.Printf("Compartment %s: deleting the Journal it moved from: %v", compartment.ID, err)
+		}
+	}
+	return nil
 }
 
 func putHeader(ctx context.Context, store storage.Store, key keys.MasterKeys, h header) error {

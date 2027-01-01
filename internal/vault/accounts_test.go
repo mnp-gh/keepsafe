@@ -237,7 +237,8 @@ func TestSettingTheScheme(t *testing.T) {
 // be, and an unknown account is refused.
 func TestChoosingACompartmentsAccounts(t *testing.T) {
 	v := newVault(t)
-	withTwoAccounts(t, v)()
+	unlock := withTwoAccounts(t, v)
+	unlock()
 	o := v.browser(t)
 	id := shareWith(t, v, "Album", "guest@example.com")
 	c := v.browser(t)
@@ -269,8 +270,23 @@ func TestChoosingACompartmentsAccounts(t *testing.T) {
 	if got.Accounts == nil || !slices.Equal(*got.Accounts, []string{"jb"}) {
 		t.Errorf("after: %+v", got)
 	}
+	// Its Journal moved onto jb and Telegram (#424), and the next Unlock
+	// finds it there from the drive's pointer.
+	if on := v.space(id).JournalOn(); !slices.Equal(on, []string{"jb", ""}) {
+		t.Fatalf("its Journal is on %v", on)
+	}
+	v.Lock()
+	unlock()
+	if v.space(id) == nil || !slices.Equal(v.space(id).JournalOn(), []string{"jb", ""}) {
+		t.Fatal("not found where its Journal moved")
+	}
+	c = v.browser(t)
+	c.in = id
 	if err := set(c, []string{}); err != nil || len(*settings(c).Accounts) != 0 {
 		t.Errorf("every account again: %v", err)
+	}
+	if on := v.space(id).JournalOn(); len(on) != 2 || slices.Contains(on, "") {
+		t.Errorf("with every account its Journal is on %v", on)
 	}
 }
 

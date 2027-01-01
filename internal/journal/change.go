@@ -33,7 +33,12 @@ const (
 	Replace       Kind = "replace"        // a Chunk kept anew by the repair pass: every Version with it takes Chunk's Scheme and Places (#362)
 	RemoveAccount Kind = "remove-account" // the Storage Account Account is gone for good, though config.json may still list it (#363)
 	AccountEmail  Kind = "account-email"  // the Storage Account Account is the Google account Email (#452)
-	Limit         Kind = "limit"          // Obsignet uses at most Bytes of the Storage Account Account, 0 for no limit (#443)
+	// CompartmentJournal, in the drive's Journal, says where Compartment
+	// Compartment's Journal is (#424): the Journal Store Name on Accounts,
+	// and on the Telegram Store Store when it is kept on one account only.
+	// No Name clears it.
+	CompartmentJournal Kind = "compartment-journal"
+	Limit              Kind = "limit" // Obsignet uses at most Bytes of the Storage Account Account, 0 for no limit (#443)
 
 	// Only in a Compartment's Journal (ADR-0010):
 	Guest  Kind = "guest"  // lets Email into the Compartment
@@ -80,6 +85,8 @@ type Change struct {
 	Email     string           `json:"email,omitempty"`      // Guest, Handed
 	Store     string           `json:"store,omitempty"`      // Handed: the Store's ID
 	To        string           `json:"to,omitempty"`         // Handed
+	// Compartment is the Compartment a CompartmentJournal Change is about.
+	Compartment string `json:"compartment,omitempty"`
 	// Totals are the new Totals of every folder the Change altered, by ID,
 	// with "" for the root (ADR-0012).
 	Totals map[EntryID]Totals `json:"totals,omitempty"`

@@ -68,6 +68,11 @@ func (vault *Vault) SetSettings(ctx context.Context, request Request) ([]byte, e
 			if err := session.files.SetChosen(ctx, *body.Accounts); err != nil {
 				return nil, err
 			}
+			if each := vault.spaceOf(session.files); each != nil {
+				if err := vault.placeJournal(ctx, each); err != nil {
+					return nil, journalStayed(err)
+				}
+			}
 		}
 		if body.Scheme != nil && *body.Scheme != session.files.Scheme() {
 			return nil, session.files.SetScheme(ctx, *body.Scheme)
