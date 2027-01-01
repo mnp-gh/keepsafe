@@ -735,3 +735,40 @@ func TestMirroredCompartmentsSurviveASnapshot(t *testing.T) {
 		t.Errorf("mirrored %v", got)
 	}
 }
+
+// A Compartment's One copy files go as it chose where no folder did (#573).
+func TestOneCopyFilesFollowTheCompartment(t *testing.T) {
+	index := New()
+	apply := func(changes ...journal.Change) error {
+		return index.Apply(journal.Record{Time: time.Now(), Changes: changes})
+	}
+	if err := apply(
+		journal.Change{Kind: journal.Create, Entry: "top", Name: "Top", Folder: true},
+		journal.Change{Kind: journal.CompartmentAccounts, Accounts: []string{"p1"}, Where: journal.WhereSpread},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, spread := index.OneCopyWhere(""); !spread {
+		t.Error("the Compartment itself: not spread")
+	}
+	if accounts, spread := index.OneCopyWhere("top"); accounts != nil || !spread {
+		t.Errorf("a folder that didn't choose: %v %v", accounts, spread)
+	}
+	snapshot, err := index.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := New()
+	if err := restored.Restore(snapshot); err != nil || !restored.ChosenSpread() {
+		t.Errorf("across a Snapshot: %v", err)
+	}
+	if err := apply(journal.Change{Kind: journal.OneCopyAccounts, Entry: "top", Where: journal.WhereOrder}); err != nil {
+		t.Fatal(err)
+	}
+	if _, spread := index.OneCopyWhere("top"); spread {
+		t.Error("a folder that chose the order: spread")
+	}
+	if err := apply(journal.Change{Kind: journal.CompartmentAccounts, Where: "somewhere"}); err == nil {
+		t.Error("an unknown way was taken")
+	}
+}

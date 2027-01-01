@@ -58,6 +58,15 @@ func (index *Index) Chosen() []string {
 	return slices.Clone(index.chosen)
 }
 
+// ChosenSpread says whether a Compartment's One copy files, where no
+// folder chose, go to the account holding the least rather than the
+// highest in the account order (#573).
+func (index *Index) ChosenSpread() bool {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	return index.chosenSpread
+}
+
 // Order is the drive's account order, highest first, Telegram's as "", or
 // nil until the Owner orders them (#543).
 func (index *Index) Order() []string {
@@ -129,17 +138,24 @@ func (index *Index) applyAccounts(change journal.Change) (bool, error) {
 		return true, nil
 	}
 	if change.Kind == journal.UseAccounts || change.Kind == journal.CompartmentAccounts {
-		chosen := change.Accounts
-		if change.Kind == journal.UseAccounts && len(chosen) > 0 {
-			chosen = append(slices.Clone(chosen), "")
-		}
-		index.chosen = nil
-		if len(chosen) > 0 {
-			index.chosen = slices.Compact(slices.Sorted(slices.Values(chosen)))
-		}
-		return true, nil
+		return true, index.applyChosen(change)
 	}
 	return index.applyLimits(change)
+}
+
+func (index *Index) applyChosen(change journal.Change) error {
+	chosen := change.Accounts
+	if change.Kind == journal.UseAccounts && len(chosen) > 0 {
+		chosen = append(slices.Clone(chosen), "")
+	}
+	if change.Where != "" && change.Where != journal.WhereOrder && change.Where != journal.WhereSpread {
+		return errors.New("unknown way of sending One copy files")
+	}
+	index.chosen, index.chosenSpread = nil, change.Where == journal.WhereSpread
+	if len(chosen) > 0 {
+		index.chosen = slices.Compact(slices.Sorted(slices.Values(chosen)))
+	}
+	return nil
 }
 
 func (index *Index) applyLimits(change journal.Change) (bool, error) {

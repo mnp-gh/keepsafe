@@ -124,7 +124,7 @@ export function useSetScheme(session: Session, space: string) {
 export function useSetAccounts(session: Session, space: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (accounts: string[]) => setAccounts(session, accounts),
+    mutationFn: ({ accounts, where }: { accounts: string[]; where?: OneCopyRule }) => setAccounts(session, accounts, where),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: keys.protection(space) });
       void refreshStatus(client);
@@ -338,7 +338,7 @@ export function useSetNeverCold(session: Session, entry: Entry) {
   return useMutation({ mutationFn: (on: boolean) => setNeverCold(session, entry.id, on), onSuccess: () => void refreshAll(client) });
 }
 
-/** Where a folder's One copy files go; everything is fetched again after. */
+/** Where a folder's new files go; everything is fetched again after. */
 export function useSetOneCopyWhere(session: Session, entry: Entry) {
   const client = useQueryClient();
   return useMutation({ mutationFn: ({ accounts, where }: { accounts: string[]; where: OneCopyRule }) => setOneCopyWhere(session, entry.id, accounts, where), onSuccess: () => void refreshAll(client) });

@@ -162,9 +162,9 @@ func (vault *Vault) listItem(f *files.Files, store cacheIDs, entry files.Entry) 
 	if entry.Folder {
 		listed.Size, listed.VersionsSize = entry.Totals.Size, &entry.Totals.VersionsSize
 		listed.OneCopy, listed.NeverCold = f.OneCopy(entry.ID), f.ColdMonths() > 0 && f.NeverCold(entry.ID)
+		var spread bool
+		listed.OneCopyOn, spread = f.OneCopyWhere(entry.ID)
 		if listed.OneCopy {
-			var spread bool
-			listed.OneCopyOn, spread = f.OneCopyWhere(entry.ID)
 			listed.OneCopyWhere = oneCopyRule(spread)
 		}
 	}

@@ -4,8 +4,7 @@
     "internal/files.Files.layout": 34,
     "internal/index.Index.applyEntries": 48,
     "internal/mirror.Reconcile": 22,
-    "internal/vault.Vault.CreateUpload": 25,
-    "internal/vault.Vault.SetSettings": 21
+    "internal/vault.Vault.CreateUpload": 25
   },
   "fileLines": {
     "internal/accounts/accounts.go": 521,

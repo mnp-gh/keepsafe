@@ -29,23 +29,27 @@ func (entry *Entry) sendOneCopy(change journal.Change) error {
 	return nil
 }
 
-// OneCopyWhere is where One copy files in folder id go (#482, #550), as
-// the nearest folder from it upward that chose says: the only accounts
-// they go to while those have room, Telegram's as "", or nil for every
-// one; and whether to the one holding the least rather than the highest
-// in the account order.
+// OneCopyWhere is where new files in folder id go (#482, #550, #573), as
+// the nearest folder from it upward that chose says: the accounts they go
+// to first while those have room, Telegram's as "", or nil for every one;
+// and whether One copy files go to the one holding the least rather than
+// the highest in the account order. Where no folder chose, One copy files
+// go as the Compartment chose.
 func (index *Index) OneCopyWhere(id journal.EntryID) (accounts []string, spread bool) {
 	index.mu.RLock()
 	defer index.mu.RUnlock()
 	chooser := index.entries[id]
 	if chooser == nil {
-		return nil, false
+		return nil, index.chosenSpread
 	}
 	if chooser.Where == "" {
 		index.ancestors(chooser, func(ancestor *Entry) bool {
 			chooser = ancestor
 			return ancestor.Where == ""
 		})
+	}
+	if chooser.Where == "" {
+		return nil, index.chosenSpread
 	}
 	if account, ok := strings.CutPrefix(chooser.Where, journal.WhereAccount); ok {
 		return []string{account}, false

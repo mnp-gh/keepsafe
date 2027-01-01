@@ -310,6 +310,27 @@ func TestChoosingACompartmentsAccounts(t *testing.T) {
 	if on := v.space(id).JournalOn(); len(on) != 2 || slices.Contains(on, "") {
 		t.Errorf("with every account its Journal is on %v", on)
 	}
+	rule := func(where string) error {
+		return c.call(t, "PUT", "/settings", map[string]any{"where": where}, func(r Request) ([]byte, error) { return v.SetSettings(t.Context(), r) }, nil)
+	}
+	if settings(c).Where != journal.WhereOrder {
+		t.Errorf("the rule at first: %q", settings(c).Where)
+	}
+	if err := rule("somewhere"); !errors.Is(err, ErrBadRequest) {
+		t.Errorf("an unknown rule = %v", err)
+	}
+	if err := set(c, []string{"jb", placement.Overflow}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rule(journal.WhereSpread); err != nil {
+		t.Fatal(err)
+	}
+	if got := settings(c); got.Where != journal.WhereSpread || !slices.Equal(*got.Accounts, []string{placement.Overflow, "jb"}) {
+		t.Errorf("after spreading: %+v", got)
+	}
+	if err := set(c, []string{}); err != nil || settings(c).Where != journal.WhereSpread {
+		t.Errorf("accounts changed the rule: %v", err)
+	}
 }
 
 // The Owner keeps one copy of new files in a folder (#362), shown in the
@@ -354,12 +375,18 @@ func TestFoldersKeepOneCopy(t *testing.T) {
 	if listed := o.listed(t, id); listed.OneCopyWhere != journal.WhereSpread || !slices.Equal(listed.OneCopyOn, []string{placement.Overflow, "jb"}) {
 		t.Errorf("after ticking: %+v", listed)
 	}
+	coded := o.mkdir(t, "root", "Docs")
+	body := map[string]any{"accounts": []string{"jb"}, "where": journal.WhereOrder}
+	err := o.call(t, "PUT", "/entries/"+coded+"/one-copy-where", body, func(r Request) ([]byte, error) { return v.SetOneCopyWhere(t.Context(), r, coded) }, nil)
+	if !errors.Is(err, ErrRefused) {
+		t.Errorf("fewer ticked than a coded folder's pieces = %v", err)
+	}
 
 	album := shareWith(t, v, "Album", "guest@example.com")
 	g := v.browserAs(t, "guest@example.com")
 	g.in = album
 	inside := g.mkdir(t, "root", "Theirs")
-	err := g.call(t, "PUT", "/entries/"+inside+"/one-copy", map[string]any{"one_copy": true}, func(r Request) ([]byte, error) { return v.SetOneCopy(t.Context(), r, inside) }, nil)
+	err = g.call(t, "PUT", "/entries/"+inside+"/one-copy", map[string]any{"one_copy": true}, func(r Request) ([]byte, error) { return v.SetOneCopy(t.Context(), r, inside) }, nil)
 	if !errors.Is(err, ErrForbidden) {
 		t.Errorf("a Guest's change = %v", err)
 	}

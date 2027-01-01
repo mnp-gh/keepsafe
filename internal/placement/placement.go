@@ -157,6 +157,14 @@ func OneCopyOn(sizes []int64, accounts []Account, ticked []string, spread bool, 
 	return copies(append(chosen, ids...), 1)
 }
 
+// Preferring are accounts with the ticked ones first, each part in its
+// order: a folder's choice of where its coded files go (#573).
+func Preferring(accounts []Account, ticked []string) []Account {
+	first := slices.DeleteFunc(slices.Clone(accounts), func(account Account) bool { return !slices.Contains(ticked, account.ID) })
+	rest := slices.DeleteFunc(slices.Clone(accounts), func(account Account) bool { return slices.Contains(ticked, account.ID) })
+	return append(first, rest...)
+}
+
 func copies(ids []string, most int) (Plan, error) {
 	ids = ids[:min(len(ids), most)]
 	if len(ids) == 0 {
