@@ -88,6 +88,12 @@ func (key MasterKey) JournalStoreName() string { return key.storeName(journalLab
 func (key MasterKey) MirrorContentStoreName() string { return key.storeName(mirrorContentLabel) }
 func (key MasterKey) MirrorJournalStoreName() string { return key.storeName(mirrorJournalLabel) }
 
+// CompartmentMirrorStoreNames name the Mirror's two Stores for Compartment
+// id, from its ID (#546).
+func (key MasterKey) CompartmentMirrorStoreNames(id string) (content, journal string) {
+	return key.storeName(mirrorContentLabel + "/" + id), key.storeName(mirrorJournalLabel + "/" + id)
+}
+
 func (key MasterKey) storeName(label string) string {
 	return hex.EncodeToString(key.derive(label)[:8])
 }

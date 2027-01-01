@@ -131,6 +131,9 @@ func (f *fakeEntries) SetSettings(context.Context, vault.Request) ([]byte, error
 func (f *fakeEntries) RenameCompartment(_ context.Context, _ vault.Request, id string) ([]byte, error) {
 	return f.did("RenameCompartment", id)
 }
+func (f *fakeEntries) MirrorCompartment(_ context.Context, _ vault.Request, id string, marked bool) ([]byte, error) {
+	return f.did("MirrorCompartment", id, marked)
+}
 func (f *fakeEntries) ShredCompartment(_ context.Context, _ vault.Request, id string) ([]byte, error) {
 	return f.did("ShredCompartment", id)
 }
@@ -173,6 +176,8 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"POST /copies":                        "Copy",
 		"DELETE /compartments/c":              "ShredCompartment c",
 		"POST /compartments/c/rename":         "RenameCompartment c",
+		"PUT /compartments/c/mirror":          "MirrorCompartment ctrue",
+		"DELETE /compartments/c/mirror":       "MirrorCompartment cfalse",
 		"POST /settings":                      "Settings",
 		"PUT /settings":                       "SetSettings",
 		"PUT /compartments/c/settings":        "SetSettings",

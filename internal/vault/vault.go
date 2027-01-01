@@ -90,23 +90,24 @@ type Vault struct {
 }
 
 type unlocked struct {
-	disconnect func()
-	connection string
-	backendAs  index.Login
-	throttled  storage.Throttled
-	drive      *drive.Drive
-	files      *files.Files
-	uploads    *upload.Table
-	index      string
-	building   Progress
-	mirror     string
-	archived   *Archived
-	accounts   *accounts.Open
-	repaired   map[string]files.Report
-	opening    bool
-	openErr    error
-	journalOn  []string
-	resealing  string
+	disconnect     func()
+	connection     string
+	backendAs      index.Login
+	throttled      storage.Throttled
+	drive          *drive.Drive
+	files          *files.Files
+	uploads        *upload.Table
+	index          string
+	building       Progress
+	mirror         string
+	archived       *Archived
+	mirrorShredded map[string]bool
+	accounts       *accounts.Open
+	repaired       map[string]files.Report
+	opening        bool
+	openErr        error
+	journalOn      []string
+	resealing      string
 
 	period       context.Context
 	sharing      storage.Sharing

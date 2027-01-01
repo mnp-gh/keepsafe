@@ -249,6 +249,8 @@ export interface Compartment {
   closed?: boolean;
   /** On the Storage Accounts (#361): its Journal Store is on both Journal Accounts. */
   on_accounts?: boolean;
+  /** Mirrored whole (#546); the Owner's only. */
+  mirrored?: boolean;
 }
 /** One of a Compartment's Stores as the Storage Backend names it. */
 export interface StoreInfo {

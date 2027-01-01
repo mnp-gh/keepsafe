@@ -143,7 +143,7 @@ func (vault *Vault) startMirror(ctx context.Context, key keys.MasterKeys, opened
 		}
 	}
 	if vault.newMirror != nil {
-		go vault.keepMirror(ctx, vault.newMirror(key), key.ContentStoreName(), key.JournalStoreName(), opened, journalHome, toBucket)
+		go vault.keepMirror(ctx, vault.newMirror(key), key, opened, journalHome, toBucket)
 	}
 	if open != nil {
 		go vault.keepArchiveMirror(ctx, open, backend, key, opened, journalHome, toArchive)
@@ -258,6 +258,7 @@ func (vault *Vault) openSpace(ctx context.Context, opened *compartment.Compartme
 	vault.closeAtLock(ctx, opened.Staging.Close)
 	ctx, stop := context.WithCancel(ctx)
 	context.AfterFunc(ctx, opened.Staging.Close)
+	opened.Drive.Recorded = vault.wakeMirror
 	each := &space{Compartment: opened, files: files.New(opened.Drive, opened.Staging), uploads: upload.New(), stop: stop}
 	each.files.Source = vault.source
 	vault.mu.Lock()

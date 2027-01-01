@@ -180,5 +180,5 @@ func (index *Index) applyLimits(change journal.Change) (bool, error) {
 		index.mirrorArchive = change.Archive
 		return true, nil
 	}
-	return false, nil
+	return index.applyCompartmentMirror(change)
 }

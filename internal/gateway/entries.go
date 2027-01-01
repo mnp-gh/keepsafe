@@ -42,6 +42,7 @@ type Compartments interface {
 	Copy(ctx context.Context, request vault.Request) ([]byte, error)
 	ShredCompartment(ctx context.Context, request vault.Request, id string) ([]byte, error)
 	RenameCompartment(ctx context.Context, request vault.Request, id string) ([]byte, error)
+	MirrorCompartment(ctx context.Context, request vault.Request, id string, marked bool) ([]byte, error)
 }
 
 func compartmentRoutes(owner, guests func(string, http.HandlerFunc), v Compartments) {
@@ -59,6 +60,12 @@ func compartmentRoutes(owner, guests func(string, http.HandlerFunc), v Compartme
 	}))
 	owner("POST /compartments/{id}/rename", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.RenameCompartment(r.Context(), q, r.PathValue("id"))
+	}))
+	owner("PUT /compartments/{id}/mirror", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.MirrorCompartment(r.Context(), q, r.PathValue("id"), true)
+	}))
+	owner("DELETE /compartments/{id}/mirror", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.MirrorCompartment(r.Context(), q, r.PathValue("id"), false)
 	}))
 	owner("POST /copies", sealedWith(http.StatusAccepted, func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.Copy(r.Context(), q)

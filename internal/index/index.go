@@ -83,6 +83,7 @@ type Index struct {
 	drained       []string
 	archive       *string
 	mirrorArchive bool
+	compartments  map[string]bool
 	chosen        []string
 	order         []string
 	homes         map[string]Home
@@ -463,15 +464,6 @@ func (index *Index) inTrash(entry *Entry) bool {
 		return !trashed
 	})
 	return trashed
-}
-
-func (index *Index) mirrored(entry *Entry) bool {
-	marked := entry.Mirrored
-	index.ancestors(entry, func(ancestor *Entry) bool {
-		marked = marked || ancestor.Mirrored
-		return !marked
-	})
-	return marked
 }
 
 // KeptAs is what new files in folder id are kept as (#362): the choice of

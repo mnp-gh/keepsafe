@@ -194,6 +194,9 @@ func TestStoreNames(t *testing.T) {
 	if names := map[string]bool{content: true, journal: true, key.MirrorContentStoreName(): true, key.MirrorJournalStoreName(): true}; len(names) != 4 || len(content) != 16 {
 		t.Errorf("names %q and %q", content, journal)
 	}
+	if a, b := key.CompartmentMirrorStoreNames("x"); a == b || a == content || a == key.MirrorContentStoreName() {
+		t.Errorf("a Compartment's Mirror Stores %q and %q", a, b)
+	}
 	if content != key.ContentStoreName() {
 		t.Error("name is not stable")
 	}
