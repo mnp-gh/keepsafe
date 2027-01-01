@@ -45,15 +45,23 @@ var manifestContext = seal.Context("staging-manifest")
 
 // Version is one Staged Version and what Storing records it as.
 type Version struct {
-	content.Version                 // its Chunks get a Ref as they are uploaded
-	Entry           journal.EntryID `json:"entry"`
-	New             bool            `json:"new,omitempty"`      // Storing it creates the Entry
-	Parent          journal.EntryID `json:"parent,omitempty"`   // New only
-	Name            string          `json:"name,omitempty"`     // New only
-	Starting        string          `json:"starting,omitempty"` // the Version the save started from
-	Staged          time.Time       `json:"staged"`             // when it was committed
-	By              string          `json:"by,omitempty"`       // the Guest saving it; empty for the Owner
-	Copy            *Copy           `json:"copy,omitempty"`     // set if it is a copy of Stored content
+	// Version's Chunks get a Ref as they are uploaded.
+	content.Version
+	Entry journal.EntryID `json:"entry"`
+	// New says Storing it creates the Entry.
+	New bool `json:"new,omitempty"`
+	// Parent is set for New only.
+	Parent journal.EntryID `json:"parent,omitempty"`
+	// Name is set for New only.
+	Name string `json:"name,omitempty"`
+	// Starting is the Version the save started from.
+	Starting string `json:"starting,omitempty"`
+	// Staged is when it was committed.
+	Staged time.Time `json:"staged"`
+	// By is the Guest saving it; empty for the Owner.
+	By string `json:"by,omitempty"`
+	// Copy is set if it is a copy of Stored content.
+	Copy *Copy `json:"copy,omitempty"`
 	// Plan and ThumbnailPlan say where its objects go among the Storage
 	// Accounts, chosen once before the first is uploaded so all of them
 	// land on the same accounts, even across a restart (#359).
@@ -65,9 +73,12 @@ type Version struct {
 // nothing of it is on disk, and Storing copies the sealed objects as they
 // are.
 type Copy struct {
-	From      string   `json:"from"`                // the Compartment it comes from; empty for the drive
-	Chunks    []string `json:"chunks"`              // the source refs, in order
-	Thumbnail string   `json:"thumbnail,omitempty"` // the source ref of its thumbnail
+	// From is the Compartment it comes from; empty for the drive.
+	From string `json:"from"`
+	// Chunks are the source refs, in order.
+	Chunks []string `json:"chunks"`
+	// Thumbnail is the source ref of its thumbnail.
+	Thumbnail string `json:"thumbnail,omitempty"`
 	// Sources and ThumbnailSource are the source objects whole, so a copy
 	// of a Chunk on Storage Accounts finds its pieces (#356). Copies made
 	// before them have only the refs above.
@@ -91,7 +102,7 @@ func (copied *Copy) Source(number int) content.Chunk {
 
 func (version Version) sealedSize() int64 {
 	if version.Copy != nil {
-		return 0 // nothing on disk
+		return 0
 	}
 	var size int64
 	for _, chunk := range version.Objects() {
@@ -107,9 +118,9 @@ type Staging struct {
 	ready chan struct{}
 
 	mu       sync.Mutex
-	key      seal.Keys // the staging keys; zero once closed
-	versions []Version // the Staging Manifest, oldest first
-	reserved int64     // sealed bytes of every Staged Version and every upload in progress
+	key      seal.Keys
+	versions []Version
+	reserved int64
 }
 
 // Open reads the Staging Manifest in dir, creating dir if needed, and
@@ -140,7 +151,7 @@ func Open(dir string, cap int64, key keys.MasterKeys) (*Staging, error) {
 		return nil, err
 	}
 	for _, file := range found {
-		if !staged[file.Name()] { // an upload the last Unlocked period never committed
+		if !staged[file.Name()] {
 			if err := os.RemoveAll(filepath.Join(dir, file.Name())); err != nil {
 				return nil, err
 			}
@@ -163,8 +174,8 @@ func (staging *Staging) Close() {
 
 // Usage is how full Staging is (#342).
 type Usage struct {
-	Versions int   // Staged, not Stored yet
-	Bytes    int64 // sealed bytes held: the Staged Versions and uploads in progress
+	Versions int
+	Bytes    int64
 	Cap      int64
 }
 
@@ -247,7 +258,6 @@ func (staging *Staging) Uploaded(versionID string, number int, stored content.Ch
 	})
 }
 
-// storedAs is chunk with where stored says it went.
 func storedAs(chunk, stored content.Chunk) content.Chunk {
 	chunk.Ref, chunk.Scheme, chunk.Places, chunk.SHA256 = stored.Ref, stored.Scheme, stored.Places, stored.SHA256
 	return chunk
@@ -315,7 +325,6 @@ func (staging *Staging) Remove(versionID string) error {
 	return staging.deleteContent(removed...)
 }
 
-// deleteContent deletes the Versions' content and releases their space.
 func (staging *Staging) deleteContent(versions ...Version) error {
 	var failed []error
 	for _, version := range versions {
@@ -331,8 +340,6 @@ func (staging *Staging) release(size int64) {
 	staging.reserved -= size
 }
 
-// edit changes a copy of the Staging Manifest and saves it; only once it is
-// saved does it replace the one in memory.
 func (staging *Staging) edit(change func([]Version) ([]Version, error)) error {
 	staging.mu.Lock()
 	defer staging.mu.Unlock()
@@ -386,7 +393,7 @@ func (staging *Staging) Begin(masterKey keys.MasterKeys, version Version, size i
 	}
 	staging.mu.Unlock()
 	if err != nil {
-		writer.Close() // wipes the Data Key
+		writer.Close()
 		return nil, err
 	}
 	if len(thumbnail) > 0 {
@@ -427,7 +434,7 @@ func (upload *Upload) Write(plaintext []byte) (int, error) { return upload.write
 func (upload *Upload) Commit() error {
 	err := upload.writer.Close()
 	if err == nil {
-		upload.version.Version = upload.writer.Version() // now with its hash
+		upload.version.Version = upload.writer.Version()
 		upload.version.Protected = upload.protected
 		upload.version.Staged = time.Now()
 		err = upload.staging.edit(func(versions []Version) ([]Version, error) {
@@ -435,12 +442,12 @@ func (upload *Upload) Commit() error {
 		})
 	}
 	if err != nil {
-		_ = upload.staging.deleteContent(upload.version) // if this fails, the next Open removes it
+		_ = upload.staging.deleteContent(upload.version)
 		return err
 	}
 	select {
 	case upload.staging.ready <- struct{}{}:
-	default: // already signalled
+	default:
 	}
 	return nil
 }
@@ -462,10 +469,9 @@ func (staging *Staging) AddCopy(version Version) error {
 // Abort discards the upload.
 func (upload *Upload) Abort() {
 	upload.writer.Close()
-	_ = upload.staging.deleteContent(upload.version) // if this fails, the next Open removes it
+	_ = upload.staging.deleteContent(upload.version)
 }
 
-// create opens the file a Chunk is sealed into.
 func (upload *Upload) create(number int) (io.WriteCloser, error) {
 	return upload.createFile(strconv.Itoa(number))
 }
@@ -478,8 +484,6 @@ func (upload *Upload) createFile(name string) (io.WriteCloser, error) {
 	return syncedFile{file}, nil
 }
 
-// syncedFile reaches the disk before it closes, so a committed Version
-// survives a crash.
 type syncedFile struct{ *os.File }
 
 func (file syncedFile) Close() error {
