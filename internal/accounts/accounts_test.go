@@ -13,18 +13,19 @@ import (
 	"obsignet/internal/config"
 	"obsignet/internal/keys"
 	"obsignet/internal/storage"
-	"obsignet/internal/storage/rclone"
 	"obsignet/internal/storage/storagetest"
 )
 
 type fakeSidecar struct {
 	fail    error
 	left    map[string]error // what the pool says it left out
-	started []rclone.Account
+	started []Account
 	pool    *fakePool
 }
 
-func (sidecar *fakeSidecar) Start(_ context.Context, accounts []rclone.Account) (Pool, error) {
+func (*fakeSidecar) ValidID(id string) bool { return id == strings.ToLower(id) }
+
+func (sidecar *fakeSidecar) Start(_ context.Context, accounts []Account) (Pool, error) {
 	if sidecar.fail != nil {
 		return nil, sidecar.fail
 	}
@@ -36,7 +37,7 @@ func (sidecar *fakeSidecar) Start(_ context.Context, accounts []rclone.Account) 
 type fakePool struct {
 	mu      sync.Mutex
 	touched map[string]int // puts to ActivityStore, by account
-	added   []rclone.Account
+	added   []Account
 	left    map[string]error
 	stores  map[string]*storagetest.Store
 	room    map[string]int64
@@ -80,7 +81,7 @@ func (pool *fakePool) Note(context.Context, string, string, []byte) error {
 	return nil
 }
 
-func (pool *fakePool) Add(_ context.Context, account rclone.Account) error {
+func (pool *fakePool) Add(_ context.Context, account Account) error {
 	pool.mu.Lock()
 	defer pool.mu.Unlock()
 	pool.added = append(pool.added, account)
@@ -130,11 +131,11 @@ func runner(t *testing.T, key keys.MasterKeys) (*Runner, *fakeSidecar) {
 			{ID: "b2-free", Type: "b2", Secrets: []string{"account", "key"}, SizeGB: 10},
 			{ID: "never-logged-in", Type: "b2", Secrets: []string{"key"}, Journal: true},
 		},
-		Secrets: rclone.Secrets{DataDir: t.TempDir()},
+		Secrets: Secrets{DataDir: t.TempDir()},
 		Sidecar: sidecar,
 	}
 	login := func(id string, names []string, values ...string) {
-		if err := runner.Secrets.Login(id, names, key.BackendKeys(rclone.BackendName(id)), io.Discard, answers(values...)); err != nil {
+		if err := runner.Secrets.Login(id, names, key.BackendKeys(BackendName(id)), io.Discard, answers(values...)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -170,7 +171,7 @@ func TestStartRefreshAndLock(t *testing.T) {
 	if rooms := open.Rooms(); len(rooms) != 2 || rooms[0].ID != "gdrive" || rooms[1].Room != 10<<30 {
 		t.Errorf("Rooms %+v", rooms)
 	}
-	values, _ := runner.Secrets.Read("gdrive", key.BackendKeys(rclone.BackendName("gdrive")))
+	values, _ := runner.Secrets.Read("gdrive", key.BackendKeys(BackendName("gdrive")))
 	if values["token"] != `{"access_token":"new"}` || values["scope"] != "" {
 		t.Errorf("sealed again: %v", values)
 	}
@@ -247,7 +248,7 @@ func TestDrainingAndTouch(t *testing.T) {
 func TestAddedAccountsStartAndStay(t *testing.T) {
 	key := keys.NewMasterKeys()
 	sidecar := &fakeSidecar{}
-	runner := &Runner{Secrets: rclone.Secrets{DataDir: t.TempDir()}, Sidecar: sidecar}
+	runner := &Runner{Secrets: Secrets{DataDir: t.TempDir()}, Sidecar: sidecar}
 	open := runner.Start(t.Context(), key)
 	if open.Any() || len(open.Stores("content").All()) != 0 {
 		t.Fatal("accounts before any was added")
@@ -301,10 +302,10 @@ func TestAddedAccountsStartAndStay(t *testing.T) {
 // this Unlock out as failing, so nothing on it counts as lost (#436).
 func TestAnAccountLeftOutFails(t *testing.T) {
 	key := keys.NewMasterKeys()
-	secrets := rclone.Secrets{DataDir: t.TempDir()}
+	secrets := Secrets{DataDir: t.TempDir()}
 	listed := []config.Account{{ID: "gdrive-1", Type: "drive", Secrets: []string{"token"}, Journal: true}, {ID: "gdrive-2", Type: "drive", Secrets: []string{"token"}, Journal: true}}
 	for _, account := range listed {
-		if err := secrets.Login(account.ID, account.Secrets, key.BackendKeys(rclone.BackendName(account.ID)), io.Discard, func() (string, error) { return "t", nil }); err != nil {
+		if err := secrets.Login(account.ID, account.Secrets, key.BackendKeys(BackendName(account.ID)), io.Discard, func() (string, error) { return "t", nil }); err != nil {
 			t.Fatal(err)
 		}
 	}

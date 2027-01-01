@@ -24,6 +24,7 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 
+	"obsignet/internal/accounts"
 	"obsignet/internal/storage"
 	"obsignet/internal/storage/s3"
 )
@@ -38,19 +39,11 @@ type Sidecar struct {
 	Client   *http.Client // nil for http.DefaultClient
 }
 
-// Account is one Storage Account: an rclone backend type and its options,
-// secrets included, as `rclone config create` takes them.
-type Account struct {
-	ID      string
-	Type    string
-	Options map[string]string
-}
-
 // An account ID names its bucket, so it follows S3's bucket-name rules.
 var validID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
 
 // ValidID says whether id can name an account.
-func ValidID(id string) bool { return validID.MatchString(id) }
+func (Sidecar) ValidID(id string) bool { return validID.MatchString(id) }
 
 const (
 	poolRemote    = "pool"  // the combine remote served over S3
@@ -90,11 +83,19 @@ func (pool *Pool) Left() map[string]error { return pool.left }
 // Start gives the sidecar these accounts and serves them over S3. Whatever
 // the sidecar still held, from a Gateway that stopped without Locking, is
 // cleared first.
-func (sidecar Sidecar) Start(ctx context.Context, accounts []Account) (*Pool, error) {
-	if len(accounts) == 0 {
+func (sidecar Sidecar) Start(ctx context.Context, listed []accounts.Account) (accounts.Pool, error) {
+	pool, err := sidecar.start(ctx, listed)
+	if err != nil {
+		return nil, err
+	}
+	return pool, nil
+}
+
+func (sidecar Sidecar) start(ctx context.Context, listed []accounts.Account) (*Pool, error) {
+	if len(listed) == 0 {
 		return nil, errors.New("rclone: no accounts")
 	}
-	for _, account := range accounts {
+	for _, account := range listed {
 		if !validID.MatchString(account.ID) {
 			return nil, fmt.Errorf("rclone: account ID %q: use 3 to 63 lowercase letters, digits and hyphens", account.ID)
 		}
@@ -109,7 +110,7 @@ func (sidecar Sidecar) Start(ctx context.Context, accounts []Account) (*Pool, er
 			_ = pool.Stop(context.WithoutCancel(ctx)) // the next Start clears whatever is left
 		}
 	}()
-	for _, account := range accounts {
+	for _, account := range listed {
 		if err := sidecar.call(ctx, "config/create", createRequest(accountPrefix+account.ID, account.Type, account.Options), nil); err != nil {
 			return nil, fmt.Errorf("rclone: account %s: %w", account.ID, err)
 		}
@@ -223,7 +224,7 @@ func (pool *Pool) Options(ctx context.Context, account string) (map[string]strin
 // intoFolder moves a drive-like account's Stores from its root into
 // Folder (#436), each a server-side move, and checks none is left behind.
 // It is a no-op once they are all there, and for bucket services.
-func (pool *Pool) intoFolder(ctx context.Context, account Account) error {
+func (pool *Pool) intoFolder(ctx context.Context, account accounts.Account) error {
 	if !folderTypes[account.Type] {
 		return nil
 	}
@@ -299,7 +300,7 @@ func (pool *Pool) serve(ctx context.Context) error {
 // Add gives the sidecar one more account while it serves (#431): its
 // remote joins the combined one, and the S3 server restarts on it under the
 // same key, so the Stores already made go on working.
-func (pool *Pool) Add(ctx context.Context, account Account) error {
+func (pool *Pool) Add(ctx context.Context, account accounts.Account) error {
 	pool.mu.Lock()
 	defer pool.mu.Unlock()
 	if !validID.MatchString(account.ID) || slices.Contains(pool.accounts, account.ID) {

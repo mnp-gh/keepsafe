@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"obsignet/internal/accounts"
 	"os"
 	"slices"
 	"strings"
@@ -71,14 +72,14 @@ func sidecar(t *testing.T, rc *fakeRC) Sidecar {
 	return Sidecar{RC: server.URL, S3: "rclone:8080", User: "obsignet", Password: "pw"}
 }
 
-var accounts = []Account{
+var testAccounts = []accounts.Account{
 	{ID: "gdrive", Type: "drive", Options: map[string]string{"token": "t"}},
 	{ID: "b2-free", Type: "b2", Options: map[string]string{"account": "a", "key": "k"}},
 }
 
 func TestStartThenStop(t *testing.T) {
 	rc := &fakeRC{remotes: []string{"left-over"}}
-	pool, err := sidecar(t, rc).Start(t.Context(), accounts)
+	pool, err := sidecar(t, rc).start(t.Context(), testAccounts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +117,7 @@ func TestStartThenStop(t *testing.T) {
 	}
 
 	// A fresh key at each Unlock.
-	again, _ := sidecar(t, &fakeRC{}).Start(t.Context(), accounts)
+	again, _ := sidecar(t, &fakeRC{}).start(t.Context(), testAccounts)
 	if again.client.EndpointURL() == nil || keyID == "" {
 		t.Fatal("no client")
 	}
@@ -124,8 +125,8 @@ func TestStartThenStop(t *testing.T) {
 
 func TestStartRefusesBadAccounts(t *testing.T) {
 	rc := &fakeRC{}
-	for _, bad := range [][]Account{nil, {{ID: "Drive", Type: "drive"}}, {{ID: "a", Type: "drive"}}, {{ID: "pool_1", Type: "drive"}}} {
-		if _, err := sidecar(t, rc).Start(t.Context(), bad); err == nil {
+	for _, bad := range [][]accounts.Account{nil, {{ID: "Drive", Type: "drive"}}, {{ID: "a", Type: "drive"}}, {{ID: "pool_1", Type: "drive"}}} {
+		if _, err := sidecar(t, rc).start(t.Context(), bad); err == nil {
 			t.Errorf("Start(%v) succeeded", bad)
 		}
 	}
@@ -138,7 +139,7 @@ func TestStartRefusesBadAccounts(t *testing.T) {
 func TestAFailedStartCleansUp(t *testing.T) {
 	for _, fail := range []string{"config/create:acct-b2-free", "serve/start"} {
 		rc := &fakeRC{fail: fail}
-		_, err := sidecar(t, rc).Start(t.Context(), accounts)
+		_, err := sidecar(t, rc).start(t.Context(), testAccounts)
 		if err == nil || !strings.Contains(err.Error(), "it broke") {
 			t.Errorf("%s: err = %v", fail, err)
 		}
@@ -151,7 +152,7 @@ func TestAFailedStartCleansUp(t *testing.T) {
 func TestAWrongPasswordFails(t *testing.T) {
 	side := sidecar(t, &fakeRC{})
 	side.Password = "wrong"
-	if _, err := side.Start(t.Context(), accounts); err == nil || !strings.Contains(err.Error(), "401") {
+	if _, err := side.start(t.Context(), testAccounts); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -170,7 +171,7 @@ func TestWithTheRealSidecar(t *testing.T) {
 	}
 	ctx := context.Background()
 	side := Sidecar{RC: rcURL, S3: s3Addr, User: "obsignet", Password: "pw"}
-	pool, err := side.Start(ctx, []Account{{ID: "one", Type: "memory"}, {ID: "two", Type: "memory"}})
+	pool, err := side.start(ctx, []accounts.Account{{ID: "one", Type: "memory"}, {ID: "two", Type: "memory"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +213,7 @@ func TestWithTheRealSidecar(t *testing.T) {
 
 	// An account added while serving (#431) is served at once, and the
 	// Stores made before go on working under the same key.
-	if err := pool.Add(ctx, Account{ID: "three", Type: "memory"}); err != nil {
+	if err := pool.Add(ctx, accounts.Account{ID: "three", Type: "memory"}); err != nil {
 		t.Fatal(err)
 	}
 	three := pool.Store("three", "drive-content")
@@ -226,13 +227,13 @@ func TestWithTheRealSidecar(t *testing.T) {
 		t.Errorf("an earlier Store after Add: %v", err)
 	}
 	three.Delete(ctx, "piece-3")
-	if err := pool.Add(ctx, Account{ID: "three", Type: "memory"}); err == nil {
+	if err := pool.Add(ctx, accounts.Account{ID: "three", Type: "memory"}); err == nil {
 		t.Error("added the same account twice")
 	}
 
 	// A second Start, as after a Gateway that stopped without Locking,
 	// replaces the first: its key no longer works.
-	second, err := side.Start(ctx, []Account{{ID: "one", Type: "memory"}})
+	second, err := side.start(ctx, []accounts.Account{{ID: "one", Type: "memory"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,10 +259,10 @@ func TestStoresMoveIntoTheFolderWithTheRealSidecar(t *testing.T) {
 	}
 	ctx := context.Background()
 	side := Sidecar{RC: rcURL, S3: s3Addr, User: "obsignet", Password: "pw"}
-	account := []Account{{ID: "moving", Type: "memory"}}
+	account := []accounts.Account{{ID: "moving", Type: "memory"}}
 	data := []byte("a sealed piece")
 
-	before, err := side.Start(ctx, account) // memory isn't drive-like: Stores at the root, as before #436
+	before, err := side.start(ctx, account) // memory isn't drive-like: Stores at the root, as before #436
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +275,7 @@ func TestStoresMoveIntoTheFolderWithTheRealSidecar(t *testing.T) {
 
 	folderTypes["memory"] = true
 	defer delete(folderTypes, "memory")
-	after, err := side.Start(ctx, account)
+	after, err := side.start(ctx, account)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +308,7 @@ func TestStoresMoveIntoTheFolderWithTheRealSidecar(t *testing.T) {
 // out, with why, and the rest start (#436).
 func TestAnAccountThatCantMoveIsLeftOut(t *testing.T) {
 	rc := &fakeRC{fail: "operations/list"}
-	pool, err := sidecar(t, rc).Start(t.Context(), accounts)
+	pool, err := sidecar(t, rc).start(t.Context(), testAccounts)
 	if err != nil {
 		t.Fatal(err)
 	}

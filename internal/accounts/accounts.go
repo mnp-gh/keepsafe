@@ -1,6 +1,6 @@
 // Package accounts runs the Storage Accounts for one Unlocked period
-// (ADR-0017, #359): it opens their sealed secrets, gives them to the rclone
-// sidecar, keeps their free room up to date, seals again the tokens rclone
+// (ADR-0017, #359): it opens their sealed secrets, gives them to the
+// sidecar, keeps their free room up to date, seals again the tokens it
 // refreshes, and drops them all at Lock. An account that fails shows as
 // failing and is left out; it never stops the drive from opening.
 package accounts
@@ -22,7 +22,6 @@ import (
 	"obsignet/internal/placement"
 	"obsignet/internal/seal"
 	"obsignet/internal/storage"
-	"obsignet/internal/storage/rclone"
 )
 
 // TouchEvery is how often each account gets a small object written and
@@ -37,18 +36,27 @@ const ActivityStore = "activity"
 // are sealed.
 const RefreshEvery = 5 * time.Minute
 
-// Sidecar is what of rclone.Sidecar a Runner needs, so tests can stand in.
-type Sidecar interface {
-	Start(ctx context.Context, accounts []rclone.Account) (Pool, error)
+// Account is one Storage Account as the Sidecar starts it: its secrets
+// are already among its Options.
+type Account struct {
+	ID      string
+	Type    string
+	Options map[string]string
 }
 
-// Pool is what of rclone.Pool an Open needs.
+// Sidecar serves the Storage Accounts for one Unlocked period.
+type Sidecar interface {
+	Start(ctx context.Context, accounts []Account) (Pool, error)
+	ValidID(id string) bool
+}
+
+// Pool is the Storage Accounts a Sidecar serves.
 type Pool interface {
 	Store(account, name string) storage.Store
 	Room(ctx context.Context, account string, size int64, journal bool) (int64, error)
 	Options(ctx context.Context, account string) (map[string]string, error)
 	Names(ctx context.Context, account string) ([]string, error)
-	Add(ctx context.Context, account rclone.Account) error
+	Add(ctx context.Context, account Account) error
 	// Left are the accounts Start left out, with why: their Stores couldn't
 	// all move into the Obsignet folder (#436).
 	Left() map[string]error
@@ -58,28 +66,11 @@ type Pool interface {
 	Stop(ctx context.Context) error
 }
 
-// RcloneSidecar is the real sidecar as a Sidecar.
-type RcloneSidecar struct{ rclone.Sidecar }
-
-func (sidecar RcloneSidecar) Start(ctx context.Context, accounts []rclone.Account) (Pool, error) {
-	return sidecar.Sidecar.Start(ctx, accounts)
-}
-
 // Runner starts the accounts at each Unlock.
 type Runner struct {
 	Listed  []config.Account
-	Secrets rclone.Secrets
+	Secrets Secrets
 	Sidecar Sidecar
-}
-
-// New is a Runner for the accounts listed in cfg, reaching the sidecar
-// with its rc password.
-func New(cfg config.Config, password string) *Runner {
-	return &Runner{
-		Listed:  cfg.Accounts,
-		Secrets: rclone.Secrets{DataDir: cfg.DataDir},
-		Sidecar: RcloneSidecar{rclone.Sidecar{RC: cfg.Rclone.RC, S3: cfg.Rclone.S3, User: "obsignet", Password: password}},
-	}
 }
 
 // State is one account as /status shows it.
@@ -213,11 +204,11 @@ func (runner *Runner) Start(ctx context.Context, key keys.MasterKeys) *Open {
 		}
 		open.listed = append(open.listed, account)
 	}
-	var accounts []rclone.Account
+	var accounts []Account
 	var started []config.Account
 	for _, listed := range open.listed {
 		state := State{ID: listed.ID, Journal: listed.Journal, Draining: listed.Draining, State: "starting"}
-		backendKeys := key.BackendKeys(rclone.BackendName(listed.ID))
+		backendKeys := key.BackendKeys(BackendName(listed.ID))
 		secrets, err := runner.Secrets.Read(listed.ID, backendKeys)
 		if err != nil {
 			state.State = "error: " + err.Error()
@@ -227,7 +218,7 @@ func (runner *Runner) Start(ctx context.Context, key keys.MasterKeys) *Open {
 				options = map[string]string{}
 			}
 			maps.Copy(options, secrets)
-			accounts = append(accounts, rclone.Account{ID: listed.ID, Type: listed.Type, Options: options})
+			accounts = append(accounts, Account{ID: listed.ID, Type: listed.Type, Options: options})
 			started = append(started, listed)
 			open.keys[listed.ID] = backendKeys
 		}
@@ -293,7 +284,7 @@ func (open *Open) Google() []string {
 }
 
 // Secrets are a started account's secrets, as sealed on the Gateway: a
-// refreshed token as rclone last kept it.
+// refreshed token as the sidecar last kept it.
 func (open *Open) Secrets(id string) (map[string]string, error) {
 	return open.runner.Secrets.Read(id, open.backendKeys(id))
 }
@@ -389,7 +380,7 @@ func (open *Open) JournalNames(ctx context.Context) ([]string, error) {
 }
 
 // Refresh reads each started account's free room, and seals again any
-// secret rclone now holds differently, such as a refreshed OAuth token.
+// secret the sidecar now holds differently, such as a refreshed OAuth token.
 func (open *Open) Refresh(ctx context.Context) {
 	pool, started := open.running()
 	for _, account := range started {

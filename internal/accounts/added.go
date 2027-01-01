@@ -14,7 +14,6 @@ import (
 	"obsignet/internal/config"
 	"obsignet/internal/keys"
 	"obsignet/internal/seal"
-	"obsignet/internal/storage/rclone"
 )
 
 // addedFile is the accounts added in the browser (#431), sealed in the data
@@ -67,7 +66,7 @@ var ErrBadID = errors.New("accounts: use 3 to 63 lowercase letters, digits and h
 
 // Free says whether id can name a new account.
 func (open *Open) Free(id string) error {
-	if !rclone.ValidID(id) {
+	if !open.runner.Sidecar.ValidID(id) {
 		return ErrBadID
 	}
 	if _, ok := open.find(id); ok {
@@ -97,7 +96,7 @@ func (open *Open) Add(ctx context.Context, key keys.MasterKeys, account config.A
 	open.mu.Unlock()
 	account.Journal = journals < 2
 
-	backendKeys := key.BackendKeys(rclone.BackendName(account.ID))
+	backendKeys := key.BackendKeys(BackendName(account.ID))
 	if err := open.runner.Secrets.Save(account.ID, backendKeys, secrets); err != nil {
 		return err
 	}
@@ -114,10 +113,10 @@ func (open *Open) Add(ctx context.Context, key keys.MasterKeys, account config.A
 		options = map[string]string{}
 	}
 	maps.Copy(options, secrets)
-	starting := rclone.Account{ID: account.ID, Type: account.Type, Options: options}
+	starting := Account{ID: account.ID, Type: account.Type, Options: options}
 	pool, _ := open.running()
 	if pool == nil {
-		pool, err = open.runner.Sidecar.Start(ctx, []rclone.Account{starting})
+		pool, err = open.runner.Sidecar.Start(ctx, []Account{starting})
 	} else {
 		err = pool.Add(ctx, starting)
 	}

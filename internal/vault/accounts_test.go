@@ -20,7 +20,6 @@ import (
 	"obsignet/internal/keys"
 	"obsignet/internal/placement"
 	"obsignet/internal/storage"
-	"obsignet/internal/storage/rclone"
 	"obsignet/internal/storage/storagetest"
 )
 
@@ -32,7 +31,11 @@ type sidecarForTest struct {
 	notes   map[string]string             // Notes put, by account+"/"+name
 }
 
-func (s *sidecarForTest) Start(context.Context, []rclone.Account) (accounts.Pool, error) {
+func (*sidecarForTest) ValidID(id string) bool {
+	return id == strings.ToLower(id) && !strings.Contains(id, " ")
+}
+
+func (s *sidecarForTest) Start(context.Context, []accounts.Account) (accounts.Pool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.starts++
@@ -57,7 +60,7 @@ func (p poolForTest) Room(context.Context, string, int64, bool) (int64, error) {
 	return 5 << 30, nil
 }
 func (p poolForTest) Options(context.Context, string) (map[string]string, error) { return nil, nil }
-func (p poolForTest) Add(context.Context, rclone.Account) error                  { return nil }
+func (p poolForTest) Add(context.Context, accounts.Account) error                { return nil }
 func (p poolForTest) Left() map[string]error                                     { return nil }
 func (p poolForTest) Note(_ context.Context, account, name string, text []byte) error {
 	p.sidecar.mu.Lock()
@@ -93,9 +96,9 @@ func TestAccountsFollowUnlockAndLock(t *testing.T) {
 	fake := newFakeBackend()
 	v.newBackend = func(keys.MasterKeys) storage.Backend { return fake }
 	sidecar := &sidecarForTest{}
-	secrets := rclone.Secrets{DataDir: t.TempDir()}
+	secrets := accounts.Secrets{DataDir: t.TempDir()}
 	v.accountsRunner = &accounts.Runner{Listed: []config.Account{{ID: "gdrive", Type: "drive", Secrets: []string{"token"}, Journal: true}}, Secrets: secrets, Sidecar: sidecar}
-	if err := secrets.Login("gdrive", []string{"token"}, v.master.BackendKeys(rclone.BackendName("gdrive")), io.Discard, func() (string, error) { return "t", nil }); err != nil {
+	if err := secrets.Login("gdrive", []string{"token"}, v.master.BackendKeys(accounts.BackendName("gdrive")), io.Discard, func() (string, error) { return "t", nil }); err != nil {
 		t.Fatal(err)
 	}
 
@@ -130,13 +133,13 @@ func TestAccountsFollowUnlockAndLock(t *testing.T) {
 func withTwoAccounts(t *testing.T, v *testVault) (unlock func()) {
 	backend := reopenedBackend{&storagetest.Backend{}, make(chan struct{}, 2)}
 	v.newBackend = func(keys.MasterKeys) storage.Backend { return backend }
-	secrets := rclone.Secrets{DataDir: t.TempDir()}
+	secrets := accounts.Secrets{DataDir: t.TempDir()}
 	listed := []config.Account{
 		{ID: "ja", Type: "drive", Secrets: []string{"token"}, Journal: true},
 		{ID: "jb", Type: "b2", Secrets: []string{"key"}, Journal: true},
 	}
 	for _, account := range listed {
-		if err := secrets.Login(account.ID, account.Secrets, v.master.BackendKeys(rclone.BackendName(account.ID)), io.Discard, func() (string, error) { return "t", nil }); err != nil {
+		if err := secrets.Login(account.ID, account.Secrets, v.master.BackendKeys(accounts.BackendName(account.ID)), io.Discard, func() (string, error) { return "t", nil }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -337,7 +340,7 @@ func TestRemovingAnAccount(t *testing.T) {
 	unlock := withTwoAccounts(t, v)
 	runner := v.accountsRunner
 	runner.Listed = append(runner.Listed, config.Account{ID: "plain", Type: "koofr", Secrets: []string{"password"}})
-	if err := runner.Secrets.Login("plain", []string{"password"}, v.master.BackendKeys(rclone.BackendName("plain")), io.Discard, func() (string, error) { return "p", nil }); err != nil {
+	if err := runner.Secrets.Login("plain", []string{"password"}, v.master.BackendKeys(accounts.BackendName("plain")), io.Discard, func() (string, error) { return "p", nil }); err != nil {
 		t.Fatal(err)
 	}
 	unlock()
@@ -401,7 +404,7 @@ func TestAddingGoogleDrive(t *testing.T) {
 	backend := &storagetest.Backend{}
 	v.newBackend = func(keys.MasterKeys) storage.Backend { return backend }
 	sidecar := &sidecarForTest{}
-	v.accountsRunner = &accounts.Runner{Secrets: rclone.Secrets{DataDir: t.TempDir()}, Sidecar: sidecar}
+	v.accountsRunner = &accounts.Runner{Secrets: accounts.Secrets{DataDir: t.TempDir()}, Sidecar: sidecar}
 	v.google = &GoogleClient{ID: "cid", Secret: "csecret", AuthURL: "https://google.test/auth", TokenURL: google.URL, AboutURL: google.URL + "/about"}
 	if err := v.unlock(v.master.RecoveryPhrases(), "a"); err != nil {
 		t.Fatal(err)
