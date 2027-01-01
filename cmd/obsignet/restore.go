@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 
+	"obsignet/internal/accounts"
 	"obsignet/internal/config"
 	"obsignet/internal/keys"
 	"obsignet/internal/mirror"
@@ -11,65 +14,127 @@ import (
 )
 
 func restore(cfg config.Config) error {
-	newBackend, err := newStorage(cfg)
-	if err != nil {
-		return err
-	}
 	newMirrorBackend, err := newMirror(cfg)
 	if err != nil {
 		return err
+	}
+	return restoreOnto(cfg, mirror.Onto{Bucket: true}, newMirrorBackend, func(ctx context.Context, _ *accounts.Open, mirrored storage.Backend, contentName, journalName string) (storage.Store, storage.Store, error) {
+		return bothStores(ctx, mirrored, contentName, journalName)
+	})
+}
+
+type mirrorStores func(ctx context.Context, open *accounts.Open, mirrored storage.Backend, contentName, journalName string) (storage.Store, storage.Store, error)
+
+func restoreOnto(cfg config.Config, onto mirror.Onto, newMirrorBackend func(keys.MasterKeys) (storage.Backend, error), stores mirrorStores) error {
+	var newBackend func(keys.MasterKeys) (storage.Backend, error)
+	if removed, _ := backendRemoval(cfg); !removed() {
+		var err error
+		if newBackend, err = newStorage(cfg); err != nil {
+			return err
+		}
+	}
+	router, err := newSidecars(cfg, "obsignet", os.Getenv("RCLONE_RC_PASS"))
+	if err != nil {
+		return err
+	}
+	if router.Others == nil && len(cfg.Accounts) > 0 {
+		return errors.New("config lists accounts, but RCLONE_RC_PASS isn't set: see docs/setup.md")
 	}
 	key, err := askRecoveryPhrase(cfg)
 	if err != nil {
 		return err
 	}
-	backend, err := newBackend(key)
-	if err != nil {
-		return err
-	}
-	mirrored, err := newMirrorBackend(key)
-	if err != nil {
-		return err
-	}
-	backend, mirrored = storage.WithTimeouts(backend), storage.WithTimeouts(mirrored)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	ran := false
-	var restoreErr error
-	err = backend.Run(ctx, func(string, string) {
-		err := mirrored.Run(ctx, func(string, string) {
-			ran = true
-			restoreErr = restoreStores(ctx, key, backend, mirrored)
-			cancel()
-		})
-		if !ran {
-			restoreErr = fmt.Errorf("the Mirror: %w", err)
-			cancel()
+	onto.NeedsC = func(key keys.MasterKeys) (keys.MasterKeys, error) { return askPhraseC(cfg, key) }
+	var backends []storage.Backend
+	var mirrored storage.Backend
+	for _, each := range []struct {
+		make func(keys.MasterKeys) (storage.Backend, error)
+		into *storage.Backend
+	}{{newBackend, &onto.Backend}, {newMirrorBackend, &mirrored}} {
+		if each.make == nil {
+			continue
 		}
-	})
-	if !ran && restoreErr == nil {
-		return err
-	}
-	return restoreErr
-}
-
-func restoreStores(ctx context.Context, key keys.MasterKeys, backend, mirrored storage.Backend) error {
-	var stores [4]storage.Store
-	for i, open := range []struct {
-		backend storage.Backend
-		name    string
-	}{{mirrored, key.ContentStoreName()}, {mirrored, key.JournalStoreName()}, {backend, key.ContentStoreName()}, {backend, key.JournalStoreName()}} {
-		var err error
-		if stores[i], err = open.backend.Store(ctx, open.name); err != nil {
+		made, err := each.make(key)
+		if err != nil {
 			return err
 		}
+		*each.into = storage.WithTimeouts(made)
+		backends = append(backends, *each.into)
 	}
-	fmt.Println("Restoring from the Mirror...")
-	damaged, err := mirror.Restore(ctx, key, stores[0], stores[1], mirror.Whole(stores[2]), stores[3])
-	if err != nil {
+	if mirrored == nil {
+		mirrored = onto.Backend
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	onto.Accounts = (&accounts.Runner{Listed: cfg.Accounts, Secrets: accounts.Secrets{DataDir: cfg.DataDir}, Sidecar: router}).Start(ctx, key)
+	onto.Stores = func(ctx context.Context, contentName, journalName string) (storage.Store, storage.Store, error) {
+		return stores(ctx, onto.Accounts, mirrored, contentName, journalName)
+	}
+	stopped := make(chan struct{})
+	go func() {
+		onto.Accounts.Run(ctx)
+		close(stopped)
+	}()
+	defer func() {
+		cancel()
+		<-stopped
+	}()
+	return whileConnected(ctx, backends, func() error {
+		onto.Accounts.Refresh(ctx)
+		fmt.Println("Restoring from the Mirror...")
+		restored, err := onto.Restore(ctx, key)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Restored, with %d Mirrored Compartments. %d Versions outside Mirrored Folders are damaged; start the Gateway and Unlock.\n", restored.Compartments, restored.Damaged)
+		return nil
+	})
+}
+
+func whileConnected(ctx context.Context, backends []storage.Backend, do func() error) error {
+	if len(backends) == 0 {
+		return do()
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ran := false
+	var doErr error
+	err := backends[0].Run(ctx, func(string, string) {
+		ran = true
+		doErr = whileConnected(ctx, backends[1:], do)
+		cancel()
+	})
+	if !ran {
 		return err
 	}
-	fmt.Printf("Restored. %d Versions outside Mirrored Folders are damaged; start the Gateway and Unlock.\n", damaged)
-	return nil
+	return doErr
+}
+
+func bothStores(ctx context.Context, backend storage.Backend, contentName, journalName string) (storage.Store, storage.Store, error) {
+	if backend == nil {
+		return nil, nil, errors.New("config has no Storage Backend section")
+	}
+	fromContent, err := backend.Store(ctx, contentName)
+	if err != nil {
+		return nil, nil, err
+	}
+	fromJournal, err := backend.Store(ctx, journalName)
+	return fromContent, fromJournal, err
+}
+
+func askPhraseC(cfg config.Config, key keys.MasterKeys) (keys.MasterKeys, error) {
+	fmt.Println("A Mirrored Compartment is secure.")
+	phrase, err := typeSecrets("Recovery Phrase C1", "Recovery Phrase C2")
+	if err != nil {
+		return key, err
+	}
+	defer clear(phrase)
+	c, err := keys.ParseRecoveryPhraseC(phrase)
+	if err != nil {
+		return key, err
+	}
+	checks, err := readKeyChecks(cfg)
+	if err == nil {
+		err = keys.VerifyKeyCheckC(c, checks.C)
+	}
+	return key.WithC(c), err
 }

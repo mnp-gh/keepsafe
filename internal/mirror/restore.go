@@ -1,7 +1,6 @@
 package mirror
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -10,7 +9,7 @@ import (
 	"obsignet/internal/content"
 	"obsignet/internal/index"
 	"obsignet/internal/journal"
-	"obsignet/internal/keys"
+	"obsignet/internal/seal"
 	"obsignet/internal/storage"
 )
 
@@ -24,6 +23,17 @@ type Target interface {
 	Put(ctx context.Context, chunk content.Chunk, sealed []byte) (content.Chunk, error)
 }
 
+// Rebuilt makes the empty Index a Journal is replayed into, and the State
+// replaying it: the Index itself for the drive, or one keeping more beside
+// it, such as a Compartment's Guests.
+type Rebuilt func() (*index.Index, journal.State)
+
+// DriveState is the drive's Rebuilt: its Index alone.
+func DriveState() (*index.Index, journal.State) {
+	built := index.New()
+	return built, built
+}
+
 // Restore moves the drive from the Mirror into a new Storage Backend
 // (ADR-0011): it rebuilds the Index from the Mirror's Journal, puts the
 // Chunks the Mirror holds into the Target made from that Index, and starts the
@@ -31,8 +41,8 @@ type Target interface {
 // continuing the same chain. It returns how many Versions are left damaged,
 // their Chunks having been only in the lost Storage Backend. Run again after
 // a failure, it reuses the Chunks already put.
-func Restore(ctx context.Context, key keys.MasterKeys, fromContent, fromJournal storage.Store, to func(*index.Index) (Target, error), toJournal storage.Store) (damaged int, err error) {
-	if existing, err := toJournal.List(ctx); err != nil || len(existing) > 0 {
+func Restore(ctx context.Context, journalKeys seal.Keys, rebuilt Rebuilt, fromContent, fromJournal storage.Store, to func(*index.Index) (Target, error), toJournal storage.Store) (damaged int, err error) {
+	if existing, err := toJournal.List(ctx); err != nil || journal.Newest(existing) > 0 {
 		return 0, cmp.Or(err, errors.New("mirror: the new Storage Backend already holds a Journal"))
 	}
 	listed, err := fromJournal.List(ctx)
@@ -42,8 +52,8 @@ func Restore(ctx context.Context, key keys.MasterKeys, fromContent, fromJournal 
 	if journal.Newest(listed) == 0 {
 		return 0, errors.New("mirror: the Mirror holds no Journal")
 	}
-	state := index.New()
-	opened, err := journal.Open(ctx, readOnly{fromJournal}, key.JournalKeys(), state)
+	state, replayed := rebuilt()
+	opened, err := journal.Open(ctx, readOnly{fromJournal}, journalKeys, replayed)
 	if err != nil {
 		return 0, err
 	}
@@ -88,29 +98,6 @@ func Restore(ctx context.Context, key keys.MasterKeys, fromContent, fromJournal 
 		return chunk
 	})
 	return damaged, opened.SnapshotTo(ctx, toJournal)
-}
-
-// Whole puts every Chunk whole into one Store, as the drive's own Content
-// Store keeps them.
-func Whole(store storage.Store) func(*index.Index) (Target, error) {
-	return func(*index.Index) (Target, error) { return whole{store}, nil }
-}
-
-type whole struct{ store storage.Store }
-
-func (to whole) Have(ctx context.Context) (map[string]content.Chunk, error) {
-	refs, err := byName(ctx, to.store)
-	have := map[string]content.Chunk{}
-	for id, ref := range refs {
-		have[id] = content.Chunk{ID: id, Ref: ref}
-	}
-	return have, err
-}
-
-func (to whole) Put(ctx context.Context, chunk content.Chunk, sealed []byte) (content.Chunk, error) {
-	ref, err := to.store.Put(ctx, chunk.ID, bytes.NewReader(sealed), chunk.Size)
-	chunk.Ref, chunk.Scheme, chunk.Places = ref, nil, nil
-	return chunk, err
 }
 
 func byName(ctx context.Context, store storage.Store) (map[string]string, error) {

@@ -191,15 +191,21 @@ Telegram accounts run without rclone, and need a `"telegram": {"proxy": "127.0.0
 
 ## Restore from the Mirror
 
-If the Storage Account is banned or lost, the Mirror (ADR-0011) still holds the Journal and every Mirrored Folder. With the Gateway stopped:
+If Storage Accounts are banned or lost, the Mirror (ADR-0011) still holds the Journals, every Mirrored Folder and every Mirrored Compartment. With the Gateway stopped:
 
-1. Create a new Storage Account and log it in: `obsignet login /path/to/config.json`. The Stores it gets have the same names, derived from Recovery Phrase A.
-2. Run `obsignet restore /path/to/config.json`. It asks for the Recovery Phrases, rebuilds the Index from the Mirror's Journal, uploads the Mirror's Chunks to the new account, and starts its Journal with a Snapshot recording where they are now. It refuses if the new account already holds a Journal. If it stops part-way, run it again: Chunks already uploaded are reused.
-3. Start the Gateway and Unlock. Files outside Mirrored Folders show as damaged, since their Chunks were only in the lost account. The Mirror then follows the new Journal.
+1. Add new accounts to `config.json` in place of the lost ones and log each in (`obsignet login account <id> /path/to/config.json`, and `obsignet login` for Telegram). Stores get the same names, derived from Recovery Phrase A.
+2. With `RCLONE_RC_PASS` set, run `obsignet restore /path/to/config.json` when the Mirror is the bucket. Run `obsignet restore account <id> /path/to/config.json` when it is on the archive account (#546), with `telegram` as the id when that is Telegram. The command:
+   - starts the accounts in `config.json` itself and asks for the Recovery Phrases, and for phrase C only if a secure Compartment is Mirrored;
+   - rebuilds the Index from the Mirror's Journal;
+   - puts each Mirrored Chunk whole, as One copy, on the highest account in the drive's order with room, Telegram included;
+   - starts the Journal there with a Snapshot recording where the Chunks are now. The Journal goes through Telegram to the two Journal Accounts when both start, and stays on Telegram otherwise; without Telegram it needs both.
+3. Start the Gateway and Unlock. Files outside Mirrored Folders show as damaged, since their Chunks were only on the lost accounts. Repair codes the restored files as their folders want, and the Mirror then follows the new Journal.
 
-Until you restore, a Gateway Unlocked on the new account sees an empty drive, and leaves the Mirror untouched rather than emptying it to match.
+Restoring from the archive account keeps Archive folders' files where they are on it (#547). Each Mirrored Compartment comes back with its files, Guests and name. It gets new Stores: on its chosen accounts that survived, or every account when none did, and with its Journal on the Journal Accounts. Restoring Compartments needs Telegram, which holds their Content Stores.
 
-When the Mirror goes to the archive account (#546), restore from it instead, with the Gateway stopped and `RCLONE_RC_PASS` set: `obsignet restore account <id> /path/to/config.json`, or `obsignet restore account telegram …` when the archive account is Telegram. It starts the accounts in `config.json` itself and asks for the Recovery Phrases. Then it puts each Mirrored Chunk whole, as One copy, on the highest account in the drive's order with room, Telegram included. It writes the Journal to Telegram and moves it on to the two Journal Accounts when both start. It refuses if Telegram or a Journal Account already holds a Journal. After the next Unlock, repair codes the files as their folders want.
+The command refuses if a Journal Account, or Telegram, already holds a Journal. The one exception is a Telegram Journal Store holding only the old record that the Journal moved to the Journal Accounts: that is emptied and replaced. If it stops before writing the drive's Journal, run it again: Chunks already put are reused.
+
+Until you restore, a Gateway Unlocked on the new accounts sees an empty drive, and leaves the Mirror untouched rather than emptying it to match.
 
 ## Unlock and Lock
 

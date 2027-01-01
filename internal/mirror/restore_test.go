@@ -53,7 +53,9 @@ func TestRestoreIntoANewStorageAccount(t *testing.T) {
 	}
 
 	restore := func() (int, error) {
-		return Restore(ctx, key, mirror.Named(contentName), mirror.Named(journalName), Whole(fresh.Named(contentName)), fresh.Named(journalName))
+		return Restore(ctx, key.JournalKeys(), DriveState, mirror.Named(contentName), mirror.Named(journalName), func(*index.Index) (Target, error) {
+			return OneCopy([]placement.Account{{ID: placement.Overflow, Room: placement.Unlimited}}, func(string) storage.Store { return fresh.Named(contentName) }), nil
+		}, fresh.Named(journalName))
 	}
 	damaged, err := restore()
 	if err != nil || damaged != 1 {
@@ -122,7 +124,7 @@ func TestRestoreOntoTheAccounts(t *testing.T) {
 	to := func(*index.Index) (Target, error) {
 		return OneCopy(rooms, func(id string) storage.Store { return stores[id] }), nil
 	}
-	if damaged, err := Restore(ctx, key, mirror.Named(contentName), mirror.Named(journalName), to, fresh.Named(journalName)); err != nil || damaged != 0 {
+	if damaged, err := Restore(ctx, key.JournalKeys(), DriveState, mirror.Named(contentName), mirror.Named(journalName), to, fresh.Named(journalName)); err != nil || damaged != 0 {
 		t.Fatalf("damaged %d, %v", damaged, err)
 	}
 	journalStore, _ := fresh.Store(ctx, journalName)
