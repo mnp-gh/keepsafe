@@ -184,7 +184,7 @@
   },
   "interfaceMethods": {
     "internal/gateway.Entries": 25,
-    "internal/gateway.Locking": 23
+    "internal/gateway.Locking": 16
   },
   "internalImports": {
     "cmd/obsignet": 19,
