@@ -92,3 +92,11 @@ The 128 session slots are no longer one shared pool where anyone's new session c
 - **Two export-only HPKE exchanges per session**, one with each pair. Nothing random is sent. The Session Secret is the two exports, 64 bytes: transit AES-256-GCM keys come from A's half (`keepsafe/v3/session-secret/aes`), XChaCha20-Poly1305 keys from B's (`/xchacha`). Since #309 both exchanges use the SHAKE256 KDF and per-object keys come from HKDF-SHA3-512, so no SHA-256 stands under a session's traffic. A third export from each seals a short confirmation, so the Gateway refuses a handoff made with other keys or for another identity. Breaking one cipher, or stealing one private key, opens no recorded session.
 - **A two-root Gateway refuses single-key handoffs.** A drive not yet migrated keeps its derived pair and the single exchange.
 - Every browser re-pins once after migration, as after `obsignet unlock-key rotate`.
+
+## Notes (#418)
+
+- **Content Security Policy.** The web app's files allow only the app's own scripts (and its WebAssembly), so no other script runs beside the Session Secret. They allow `blob:` images and media because thumbnails and camera captures are made by the page itself from decrypted bytes. Every other response gets `default-src 'none'`: nothing the API returns should ever run or be framed. `Permissions-Policy` allows the microphone as well as the camera, because the camera records sound.
+- **App caching.** Vite names the files under `/assets/` by their content, so they never change and are cached for a year as immutable. Every other app file is checked on each load, so a new build is picked up.
+- **Unknown errors are `502`.** A Vault error the Gateway doesn't know came from the Storage Backend or an account, so it answers `502 Bad Gateway`.
+- **`POST /copies` answers `202`**, because the copy is Stored in the background.
+- **No write timeout.** The HTTP server limits how long headers and bodies take to arrive and how long an idle connection stays open (#210), but sets no write timeout, so a slow download isn't cut off.

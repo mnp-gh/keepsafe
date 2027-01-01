@@ -7,14 +7,8 @@ import (
 	"time"
 )
 
-// shutdownGrace is how long Serve waits for requests in flight once ctx
-// ends, inside the container's stop_grace_period of 30 s (#197).
 const shutdownGrace = 25 * time.Second
 
-// The server's timeouts (#210): a request's headers must arrive within
-// readHeaderTimeout and its whole body, such as one Upload Part, within
-// readTimeout; an idle keep-alive connection closes after idleTimeout.
-// There is no write timeout, so a slow download isn't cut off.
 const (
 	readHeaderTimeout = 10 * time.Second
 	readTimeout       = 5 * time.Minute

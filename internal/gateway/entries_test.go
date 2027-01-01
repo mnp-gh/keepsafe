@@ -10,13 +10,11 @@ import (
 	"obsignet/internal/vault"
 )
 
-// fakeEntries records each Files API call as "Method args..." and answers
-// with answer and err.
 type fakeEntries struct {
 	calls   []string
 	answer  []byte
 	err     error
-	partial bool // TrashEach and RestoreEach left some Entries alone
+	partial bool
 }
 
 func (f *fakeEntries) did(call string, args ...any) ([]byte, error) {

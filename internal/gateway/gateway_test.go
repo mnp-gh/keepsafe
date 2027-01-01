@@ -27,20 +27,18 @@ import (
 
 const owner = "owner@example.com"
 
-// app stands in for the built web app.
 var app = fstest.MapFS{
 	"index.html":       {Data: []byte("<!doctype html>")},
 	"assets/app-1a.js": {Data: []byte("app")},
 	"obsignet.wasm":    {Data: []byte("wasm")},
 }
 
-// fakeVault answers with whatever a test sets, and records what it was asked.
 type fakeVault struct {
 	status    vault.Status
 	unlockErr error
-	unlocked  []string // "wrapped <identity> <caller>" or "plain <phrase> <caller>"
+	unlocked  []string
 	locks     int
-	cancelled string // the upload CancelUpload was given
+	cancelled string
 
 	sessionID  string
 	sessionErr error
@@ -54,19 +52,19 @@ type fakeVault struct {
 
 	created   vault.Created
 	uploadErr error
-	request   vault.Request // the last sealed-body request
+	request   vault.Request
 	offset    int64
 
-	google     map[string]string // what FinishGoogle answers, by state; anything else fails
-	passkey    []byte            // the stored record, nil for none
-	passkeyErr error             // what changing it answers
+	google     map[string]string
+	passkey    []byte
+	passkeyErr error
 
-	keyBErr error          // what adding Master Key B answers
-	words   map[int]string // the words of phrase B confirmed
+	keyBErr error
+	words   map[int]string
 
-	keyCErr   error  // what Master Key C and opening the secure Compartments answer
-	openedC   string // the plain phrase C and caller last opened with
-	closedC   int    // how often the secure Compartments were closed
+	keyCErr   error
+	openedC   string
+	closedC   int
 	keyCCalls []string
 }
 
@@ -167,10 +165,8 @@ func (f *fakeVault) UploadPart(request vault.Request, uploadID string, offset in
 	return offset + sealedSize, f.uploadErr
 }
 
-// guest is the fake's only Guest.
 const guest = "guest@example.com"
 
-// serve sends request through RequireLogin as the Owner, from 100.64.0.1.
 func serve(handler http.Handler, request *http.Request) *httptest.ResponseRecorder {
 	return serveAs(owner, handler, request)
 }
@@ -515,7 +511,7 @@ func TestEndToEnd(t *testing.T) {
 		KeyChecks:  keys.SealKeyChecks(key),
 		UnlockKeys: func() ([]hpke.PrivateKey, error) { return unlockKeys, nil },
 		TwoRootKeys: func(keys.MasterKeys) ([]byte, error) {
-			unlockKeyB, _ := keys.NewUnlockKey() // made at the first Unlock, as on disk
+			unlockKeyB, _ := keys.NewUnlockKey()
 			unlockKeys = append(unlockKeys[:1], unlockKeyB)
 			return append(bytes.Clone(a), b...), nil
 		},

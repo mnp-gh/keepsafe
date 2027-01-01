@@ -93,15 +93,11 @@ func Handler(v Vault, app fs.FS) http.Handler {
 	owner("POST /unlock", locking.unlock)
 	owner("GET /unlock-key", locking.unlockPublicKey)
 	owner("POST /lock", noContent(v.Lock))
-	// The passkey-sealed Recovery Phrase (ADR-0013): read while Locked,
-	// changed only from an Unlocked session.
 	owner("GET /unlock-passkey", locking.unlockPasskey)
 	owner("PUT /unlock-passkey", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.SetUnlockPasskey(q) }))
 	owner("DELETE /unlock-passkey", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.RemoveUnlockPasskey(q) }))
-	// Master Key B for a drive not yet migrated (#265).
 	owner("POST /key-b", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.NewKeyB(q) }))
 	owner("POST /key-b/confirm", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.ConfirmKeyB(q) }))
-	// Master Key C and the secure Compartments it opens (#299).
 	owner("POST /key-c", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.NewKeyC(q) }))
 	owner("POST /key-c/confirm", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.ConfirmKeyC(q) }))
 	owner("POST /secure/open", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.OpenSecure(q) }))
@@ -121,8 +117,6 @@ func Handler(v Vault, app fs.FS) http.Handler {
 		entryRoutes(handle, v)
 	}
 	fileRoutes(owner)
-	// The same routes inside a Compartment; the Vault checks the caller is
-	// one of its Guests, and what a Guest may change.
 	fileRoutes(func(pattern string, handler http.HandlerFunc) {
 		method, path, _ := strings.Cut(pattern, " ")
 		guests(method+" /compartments/{id}"+path, handler)
@@ -132,7 +126,6 @@ func Handler(v Vault, app fs.FS) http.Handler {
 	return mux
 }
 
-// onlyOwner lets only the Owner reach next; anyone else gets 403.
 func onlyOwner(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !auth.IsOwner(r) {
@@ -143,8 +136,6 @@ func onlyOwner(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// onlyGuests lets the Owner and the Guests of any Compartment reach next;
-// anyone else gets 403. While Locked nobody is a Guest.
 func onlyGuests(v Compartments, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !auth.IsOwner(r) && !v.IsGuest(auth.Verified(r).Email) {
@@ -155,10 +146,6 @@ func onlyGuests(v Compartments, next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// identity answers the caller's verified Access email, which the browser
-// binds when it wraps the Session Secret or the Recovery Phrase, and their
-// role: "owner", "guest", or "none" for anyone else, as is everyone but the
-// Owner while Locked.
 func identity(v Compartments) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		email, role := auth.Verified(r).Email, "none"
@@ -174,13 +161,8 @@ func identity(v Compartments) http.HandlerFunc {
 	}
 }
 
-// appCSP keeps any script but the app's own from running beside the Session
-// Secret. blob: images and media are thumbnails and camera captures the page
-// made itself from decrypted bytes.
 const appCSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
-// apiCSP is for every other response: nothing the API returns should ever
-// run or be framed.
 const apiCSP = "default-src 'none'; frame-ancestors 'none'"
 
 // WithHeaders sets the security headers on every response, the app's
@@ -192,7 +174,6 @@ func WithHeaders(next http.Handler) http.Handler {
 		header.Set("Content-Security-Policy", apiCSP)
 		header.Set("X-Content-Type-Options", "nosniff")
 		header.Set("Referrer-Policy", "no-referrer")
-		// The camera records sound too; nothing else is used.
 		header.Set("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), midi=(), display-capture=()")
 		header.Set("Cross-Origin-Opener-Policy", "same-origin")
 		header.Set("Cross-Origin-Resource-Policy", "same-origin")
@@ -200,9 +181,6 @@ func WithHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// appFiles serves a GET for a file in app, Locked or not, and passes
-// anything else to next. Vite names /assets/ files by their content, so
-// they never change; every other file is checked on each load.
 func appFiles(app fs.FS, next http.HandlerFunc) http.HandlerFunc {
 	files := http.FileServerFS(app)
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -248,8 +226,6 @@ type lockingHandlers struct{ vault Locking }
 
 type controlHandlers struct{ vault Control }
 
-// status answers the Gateway's state; only the Owner also sees the Storage
-// Backend, Index and Mirror, which name accounts and carry raw errors (#202).
 func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 	status := h.vault.Status()
 	state := map[string]any{"state": "unlocked", "phrases": status.Phrases}
@@ -278,19 +254,19 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 					each["removed"] = true
 				}
 				if account.Email != "" {
-					each["email"] = account.Email // which Google account it is (#452)
+					each["email"] = account.Email
 				}
 				if account.Name != "" {
-					each["name"] = account.Name // (#457)
+					each["name"] = account.Name
 				}
 				if account.Limit > 0 {
-					each["limit"] = account.Limit // room is already cut to it (#443)
+					each["limit"] = account.Limit
 				}
 				if status.Held != nil {
-					each["used"] = status.Held[account.ID] // what Obsignet keeps there (#439)
+					each["used"] = status.Held[account.ID]
 				}
 				if waits, ok := status.Waits[account.ID]; ok && waits.Count > 0 {
-					each["waits"] = map[string]any{"count": waits.Count, "last_seconds": int(waits.Last.Seconds()), "at": waits.At.UnixMilli()} // slow-downs asked for (#474)
+					each["waits"] = map[string]any{"count": waits.Count, "last_seconds": int(waits.Last.Seconds()), "at": waits.At.UnixMilli()}
 				}
 				if account.Draining {
 					each["draining"] = true
@@ -302,7 +278,7 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 			}
 			state["accounts"], state["protected_room"] = listed, status.ProtectedRoom
 			if status.Held != nil {
-				state["files_bytes"] = status.Bytes // the files before coding, beside what the accounts hold
+				state["files_bytes"] = status.Bytes
 			}
 		}
 		if status.AddGoogle {
@@ -313,21 +289,19 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 			if moving.Files > 0 {
 				each["files"] = map[string]int{"moved": moving.FilesMoved, "total": moving.Files}
 			}
-			state["moving"] = each // what is still to move onto the accounts (#445)
+			state["moving"] = each
 		}
 		if status.LessProtected != nil {
 			state["less_protected"] = *status.LessProtected
 		}
 		if status.Counting {
-			state["counting"] = true // the repair passes' figures still to come (#461)
+			state["counting"] = true
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(state)
 }
 
-// unlock takes the Recovery Phrase wrapped to the Unlock Key, the only form
-// it accepts through the reverse proxy (ADR-0008).
 func (h lockingHandlers) unlock(w http.ResponseWriter, r *http.Request) {
 	wrapped, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
 	if err != nil {
@@ -337,8 +311,6 @@ func (h lockingHandlers) unlock(w http.ResponseWriter, r *http.Request) {
 	unlocked(w, r, h.vault.UnlockWrapped(wrapped, auth.Verified(r).Email, caller(r)))
 }
 
-// localUnlock takes the Recovery Phrase as plain text, from `obsignet unlock`
-// over the control socket, which never passes through the reverse proxy.
 func (h controlHandlers) localUnlock(w http.ResponseWriter, r *http.Request) {
 	phrase, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
 	if err != nil {
@@ -349,7 +321,6 @@ func (h controlHandlers) localUnlock(w http.ResponseWriter, r *http.Request) {
 	clear(phrase)
 }
 
-// unlocked answers an Unlock attempt.
 func unlocked(w http.ResponseWriter, r *http.Request, err error) {
 	if err != nil {
 		fail(w, r, err)
@@ -358,7 +329,6 @@ func unlocked(w http.ResponseWriter, r *http.Request, err error) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// caller names who is guessing, for the Vault's backoff.
 func caller(r *http.Request) string {
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
 	return host
@@ -371,8 +341,6 @@ func noContent(do func()) http.HandlerFunc {
 	}
 }
 
-// newKeyB answers a new phrase B as plain text, for `obsignet migrate` over
-// the control socket.
 func (h controlHandlers) newKeyB(w http.ResponseWriter, r *http.Request) {
 	phrase, err := h.vault.NewKeyBLocal()
 	if err != nil {
@@ -383,14 +351,10 @@ func (h controlHandlers) newKeyB(w http.ResponseWriter, r *http.Request) {
 	io.WriteString(w, phrase)
 }
 
-// confirmKeyB takes the words of phrase B typed back at `obsignet migrate`,
-// as JSON by position.
 func (h controlHandlers) confirmKeyB(w http.ResponseWriter, r *http.Request) {
 	h.confirmWords(w, r, h.vault.ConfirmKeyBLocal)
 }
 
-// newKeyC answers a new phrase C, C1 and C2 one per line, as plain text,
-// for `obsignet key-c` over the control socket.
 func (h controlHandlers) newKeyC(w http.ResponseWriter, r *http.Request) {
 	phrase, err := h.vault.NewKeyCLocal()
 	if err != nil {
@@ -401,12 +365,10 @@ func (h controlHandlers) newKeyC(w http.ResponseWriter, r *http.Request) {
 	io.WriteString(w, phrase)
 }
 
-// confirmKeyC takes the words of phrase C typed back at `obsignet key-c`.
 func (h controlHandlers) confirmKeyC(w http.ResponseWriter, r *http.Request) {
 	h.confirmWords(w, r, h.vault.ConfirmKeyCLocal)
 }
 
-// confirmWords reads words typed back, as JSON by position, for confirm.
 func (h controlHandlers) confirmWords(w http.ResponseWriter, r *http.Request, confirm func(map[int]string) error) {
 	var words map[int]string
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&words); err != nil {
@@ -420,7 +382,6 @@ func (h controlHandlers) confirmWords(w http.ResponseWriter, r *http.Request, co
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// openSecure takes phrase C as plain text, from `obsignet open-secure`.
 func (h controlHandlers) openSecure(w http.ResponseWriter, r *http.Request) {
 	phrase, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
 	if err != nil {
@@ -436,7 +397,6 @@ func (h controlHandlers) openSecure(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// unlockPublicKey serves the Unlock Key's public half, raw.
 func (h lockingHandlers) unlockPublicKey(w http.ResponseWriter, r *http.Request) {
 	key, err := h.vault.UnlockPublicKey()
 	if err != nil {
@@ -447,7 +407,6 @@ func (h lockingHandlers) unlockPublicKey(w http.ResponseWriter, r *http.Request)
 	w.Write(key)
 }
 
-// unlockPasskey serves the passkey-sealed Recovery Phrase, or 404.
 func (h lockingHandlers) unlockPasskey(w http.ResponseWriter, r *http.Request) {
 	record, err := h.vault.UnlockPasskey()
 	if err != nil {
@@ -459,7 +418,6 @@ func (h lockingHandlers) unlockPasskey(w http.ResponseWriter, r *http.Request) {
 	w.Write(record)
 }
 
-// transportKey serves the transport public key, raw.
 func transportKey(publicKey func() ([]byte, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key, err := publicKey()
@@ -480,9 +438,6 @@ func (h lockingHandlers) notFound(w http.ResponseWriter, r *http.Request) {
 	http.NotFound(w, r)
 }
 
-// google is where Google sends the browser back after signing in to add a
-// Google Drive account (#431). It adds it, then sends the browser on to the
-// app, which says how it went.
 func (h lockingHandlers) google(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	var outcome string
