@@ -30,9 +30,12 @@ type Entry struct {
 	// Keep is a folder's own journal.KeepOneCopy or journal.KeepCoded; empty
 	// follows its folder.
 	Keep string `json:"keep,omitempty"`
-	// Archiving is its own journal.ArchiveOn or journal.ArchiveOff (#547);
-	// empty follows its folder.
+	// Archiving is a folder's own journal.ArchiveOn or journal.ArchiveOff
+	// (#547); empty follows its folder.
 	Archiving string `json:"archiving,omitempty"`
+	// ArchivedUntil is when a file was left archived as Archive was turned
+	// off around it: its Versions added by then stay archived (#547).
+	ArchivedUntil time.Time `json:"archived_until,omitzero"`
 	// Where is a folder's own choice of where One copy files go (#482,
 	// #550), over Accounts; empty follows its folder.
 	Where string `json:"where,omitempty"`
@@ -198,7 +201,7 @@ func (index *Index) Apply(record journal.Record) error {
 
 func (index *Index) apply(change journal.Change, at time.Time, changed map[journal.EntryID]journal.Totals) error {
 	if change.Kind == journal.Archiving {
-		return index.applyArchiving(change)
+		return index.applyArchiving(change, at)
 	}
 	if err := index.applyEntries(change, at, changed); err != nil {
 		return err
@@ -396,29 +399,6 @@ func (index *Index) replace(with *content.Chunk) error {
 	}
 	if !found {
 		return errors.New("no such Chunk")
-	}
-	return nil
-}
-
-func (index *Index) addThumbnail(with *content.Version) error {
-	if with == nil || with.Thumbnail == nil {
-		return errors.New("no thumbnail")
-	}
-	found := false
-	for _, entry := range index.entries {
-		versions := slices.Clone(entry.Versions)
-		matched := false
-		for i := range versions {
-			if versions[i].SealedID() == with.SealedID() {
-				versions[i].Thumbnail, matched = with.Thumbnail, true
-			}
-		}
-		if matched {
-			entry.Versions, found = versions, true
-		}
-	}
-	if !found {
-		return errors.New("no such Version")
 	}
 	return nil
 }

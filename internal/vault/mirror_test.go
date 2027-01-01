@@ -187,7 +187,7 @@ func TestMirrorOnTheArchiveAccount(t *testing.T) {
 	eventually(t, "the Mirror on the archive account", func() bool {
 		status := v.Status()
 		return len(mirrored(t, toContent)) == len(version.Objects()) && len(mirrored(t, toJournal)) > 0 &&
-			status.Mirror == "up to date" && status.MirrorArchive && status.Archived != nil && status.Archived.Files == 1 && status.Archived.Bytes > 0
+			status.Mirror == "up to date" && status.MirrorArchive && status.Mirrored != nil && status.Mirrored.Files == 1 && status.Mirrored.Bytes > 0
 	})
 	if err := archive(nil); !errors.Is(err, ErrRefused) {
 		t.Errorf("clearing the archive the Mirror goes to: %v", err)
@@ -198,5 +198,5 @@ func TestMirrorOnTheArchiveAccount(t *testing.T) {
 	if err := archive(nil); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the Mirror off again", func() bool { status := v.Status(); return status.Mirror == "off" && status.Archived == nil })
+	eventually(t, "the Mirror off again", func() bool { status := v.Status(); return status.Mirror == "off" && status.Mirrored == nil })
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"time"
 
 	"obsignet/internal/content"
@@ -34,7 +35,7 @@ func (vault *Vault) keepMirror(ctx context.Context, backend storage.Backend, key
 					target := func(ctx context.Context, contentName, journalName string) (storage.Store, storage.Store, error) {
 						return bucketStores(ctx, backend, contentName, journalName)
 					}
-					_, behind, err := vault.mirrorAll(connected, key, [2]string{key.ContentStoreName(), key.JournalStoreName()}, target, opened, journal)
+					_, behind, err := vault.mirrorAll(connected, key, [2]string{key.ContentStoreName(), key.JournalStoreName()}, target, opened, journal, nil)
 					vault.setMirrored(connected, behind, err)
 					select {
 					case <-connected.Done():
@@ -81,6 +82,21 @@ func bucketStores(ctx context.Context, backend storage.Backend, contentName, jou
 	}
 	toJournal, err := backend.Store(ctx, journalName)
 	return toContent, toJournal, err
+}
+
+func mirroring(versions []content.Version, leave func(content.Chunk) bool) []content.Version {
+	if leave == nil {
+		return versions
+	}
+	kept := make([]content.Version, 0, len(versions))
+	for _, version := range versions {
+		version.Chunks = slices.DeleteFunc(slices.Clone(version.Chunks), leave)
+		if version.Thumbnail != nil && leave(*version.Thumbnail) {
+			version.Thumbnail = nil
+		}
+		kept = append(kept, version)
+	}
+	return kept
 }
 
 func reconcile(ctx context.Context, toContent, toJournal storage.Store, from content.Stores, versions []content.Version, journalStore storage.Store) (int, error) {

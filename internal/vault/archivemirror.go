@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"obsignet/internal/accounts"
+	"obsignet/internal/content"
 	"obsignet/internal/drive"
 	"obsignet/internal/keys"
 	"obsignet/internal/placement"
@@ -48,7 +49,10 @@ func (vault *Vault) mirrorToArchive(ctx context.Context, open *accounts.Open, ba
 	target := func(ctx context.Context, contentName, journalName string) (storage.Store, storage.Store, error) {
 		return archiveStores(ctx, open, backend, id, contentName, journalName)
 	}
-	archived, behind, err := vault.mirrorAll(ctx, key, [2]string{key.MirrorContentStoreName(), key.MirrorJournalStoreName()}, target, opened, journalStore)
+	onArchive := func(chunk content.Chunk) bool {
+		return chunk.Placed() && len(chunk.Places) == 1 && chunk.Places[0].Account == id
+	}
+	archived, behind, err := vault.mirrorAll(ctx, key, [2]string{key.MirrorContentStoreName(), key.MirrorJournalStoreName()}, target, opened, journalStore, onArchive)
 	if err != nil {
 		return nil, behind, err
 	}
@@ -70,6 +74,6 @@ func (vault *Vault) setArchived(ctx context.Context, archived *Archived) {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
 	if ctx.Err() == nil {
-		vault.current().archived = archived
+		vault.current().mirrored = archived
 	}
 }

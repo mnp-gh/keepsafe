@@ -18,10 +18,12 @@ func TestArchivedFollowsTheNearestChoice(t *testing.T) {
 		{Kind: journal.Create, Entry: "kept", Parent: "photos", Name: "kept", Folder: true},
 		{Kind: journal.Create, Entry: "a", Parent: "raw", Name: "a"},
 		{Kind: journal.Create, Entry: "b", Parent: "kept", Name: "b"},
-		{Kind: journal.Create, Entry: "c", Parent: "photos", Name: "c"},
+		{Kind: journal.Create, Entry: "out", Parent: "photos", Name: "out", Folder: true},
+		{Kind: journal.Create, Entry: "c", Parent: "out", Name: "c"},
 		{Kind: journal.Archiving, Entry: "photos", Archiving: journal.ArchiveOn},
 		{Kind: journal.Archiving, Entry: "kept", Archiving: journal.ArchiveOn},
-		{Kind: journal.Archiving, Entry: "c", Archiving: journal.ArchiveOff},
+		{Kind: journal.Archiving, Entry: "out", Archiving: journal.ArchiveOff},
+		{Kind: journal.Archiving, Entry: "c", Archiving: journal.ArchiveOn},
 	}
 	if err := built.Apply(journal.Record{Time: time.Now(), Changes: changes}); err != nil {
 		t.Fatal(err)
@@ -38,6 +40,9 @@ func TestArchivedFollowsTheNearestChoice(t *testing.T) {
 	}
 	if got := restored.ArchivedBy("photos"); !slices.Equal(got, []journal.EntryID{"a"}) {
 		t.Errorf("archived by photos: %v", got)
+	}
+	if left, _ := restored.Entry("c"); left.ArchivedUntil.IsZero() || left.Archiving != "" {
+		t.Errorf("a file left archived: %+v", left)
 	}
 	if err := built.Apply(journal.Record{Time: time.Now(), Changes: []journal.Change{{Kind: journal.Archiving, Entry: "photos", Archiving: "maybe"}}}); err == nil {
 		t.Error("an unknown choice was applied")

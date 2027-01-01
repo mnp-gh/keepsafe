@@ -3,19 +3,25 @@ package index
 import (
 	"errors"
 	"slices"
+	"time"
 
 	"obsignet/internal/journal"
 )
 
-func (index *Index) applyArchiving(change journal.Change) error {
+func (index *Index) applyArchiving(change journal.Change, at time.Time) error {
 	entry := index.entries[change.Entry]
 	switch {
 	case entry == nil:
 		return errors.New("no such Entry")
 	case change.Archiving != "" && change.Archiving != journal.ArchiveOn && change.Archiving != journal.ArchiveOff:
 		return errors.New("unknown choice for archiving")
+	case !entry.Folder && change.Archiving == journal.ArchiveOn:
+		entry.ArchivedUntil = at
+	case !entry.Folder:
+		entry.ArchivedUntil = time.Time{}
+	default:
+		entry.Archiving = change.Archiving
 	}
-	entry.Archiving = change.Archiving
 	return nil
 }
 

@@ -78,7 +78,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
       </dl>
 
       {owner && ((gateway.data?.accounts?.length ?? 0) > 0 || (gateway.data?.add_types?.length ?? 0) > 0) && (
-        <AccountsSection session={session} accounts={gateway.data!.accounts ?? []} moving={!!gateway.data?.moving} archived={gateway.data?.archived} mirrorArchive={!!gateway.data?.mirror_archive} protectedRoom={gateway.data!.protected_room ?? 0} lessProtected={gateway.data!.less_protected} counting={!!gateway.data!.counting} filesBytes={gateway.data!.files_bytes} addTypes={gateway.data!.add_types ?? []} />
+        <AccountsSection session={session} accounts={gateway.data!.accounts ?? []} moving={!!gateway.data?.moving} archived={gateway.data?.archived} mirrored={gateway.data?.mirrored} mirrorArchive={!!gateway.data?.mirror_archive} protectedRoom={gateway.data!.protected_room ?? 0} lessProtected={gateway.data!.less_protected} counting={!!gateway.data!.counting} filesBytes={gateway.data!.files_bytes} addTypes={gateway.data!.add_types ?? []} />
       )}
       {gateway.data?.moving && <MovingSection moving={gateway.data.moving} counting={!!gateway.data.counting} names={namesOf(gateway.data.accounts)} />}
 
@@ -159,8 +159,23 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
   );
 }
 
+type Held = { files: number; bytes: number };
+
+function HeldRow({ label, held }: { label: string; held: Held }) {
+  return (
+    <div className="facts-row">
+      <dt>{label}</dt>
+      <dd>
+        <span className="figure">
+          {held.files.toLocaleString()} {held.files === 1 ? "file" : "files"}, {size(held.bytes)}
+        </span>
+      </dd>
+    </div>
+  );
+}
+
 /** The Storage Accounts (#359): the drive's protection (#362) and the room left under it, then each account's room or why it is left out. */
-function AccountsSection({ session, accounts, moving, archived, mirrorArchive, protectedRoom, lessProtected, counting, filesBytes, addTypes }: { session: Session; accounts: Account[]; moving: boolean; archived?: { files: number; bytes: number }; mirrorArchive: boolean; protectedRoom: number; lessProtected?: number; counting: boolean; filesBytes?: number; addTypes: string[] }) {
+function AccountsSection({ session, accounts, moving, archived, mirrored, mirrorArchive, protectedRoom, lessProtected, counting, filesBytes, addTypes }: { session: Session; accounts: Account[]; moving: boolean; archived?: Held; mirrored?: Held; mirrorArchive: boolean; protectedRoom: number; lessProtected?: number; counting: boolean; filesBytes?: number; addTypes: string[] }) {
   const { data } = useProtection(session.in(), "drive");
   const [choosing, setChoosing] = useState(false);
   const [adding, setAdding] = useState<"choose" | "drive" | "koofr" | "telegram" | null>(null);
@@ -201,16 +216,8 @@ function AccountsSection({ session, accounts, moving, archived, mirrorArchive, p
               </dd>
             </div>
           )}
-          {archive && archived && (
-            <div className="facts-row">
-              <dt>Archived on {accountLabel(archive)}</dt>
-              <dd>
-                <span className="figure">
-                  {archived.files.toLocaleString()} {archived.files === 1 ? "file" : "files"}, {size(archived.bytes)}
-                </span>
-              </dd>
-            </div>
-          )}
+          {archive && archived && <HeldRow label={`Archived on ${accountLabel(archive)}`} held={archived} />}
+          {archive && mirrored && <HeldRow label={`Mirror on ${accountLabel(archive)}`} held={mirrored} />}
           {counting && (
             <div className="facts-row">
               <dt>Stored</dt>
