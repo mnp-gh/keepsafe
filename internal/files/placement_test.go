@@ -12,7 +12,6 @@ import (
 	"obsignet/internal/content"
 	"obsignet/internal/journal"
 	"obsignet/internal/placement"
-	"obsignet/internal/storage"
 	"obsignet/internal/storage/storagetest"
 )
 
@@ -38,14 +37,14 @@ func (p *fakePlacement) Use(account string, bytes int64) {
 }
 
 // withAccounts gives f six empty Storage Accounts with room.
-func withAccounts(f *testFiles) (*fakePlacement, map[string]storage.Store) {
-	stores := map[string]storage.Store{}
+func withAccounts(f *testFiles) (*fakePlacement, storagetest.Fixed) {
+	stores := storagetest.Fixed{}
 	p := &fakePlacement{used: map[string]int64{}}
 	for _, id := range []string{"a", "b", "c", "d", "e", "f"} {
-		stores[id] = &storagetest.Store{}
+		stores[id] = &storagetest.Named{}
 		p.rooms = append(p.rooms, placement.Account{ID: id, Room: 5 << 30})
 	}
-	f.drive.Content.Accounts = storagetest.Fixed(stores)
+	f.drive.Content.Accounts = stores
 	f.Placement = p
 	return p, stores
 }
@@ -95,7 +94,7 @@ func TestStoringPlacesVersionsOnTheAccounts(t *testing.T) {
 	}
 }
 
-type refusing struct{ *storagetest.Store }
+type refusing struct{ *storagetest.Named }
 
 func (refusing) Put(context.Context, string, io.Reader, int64) (string, error) {
 	return "", errors.New("account suspended")
@@ -106,7 +105,7 @@ func (refusing) Put(context.Context, string, io.Reader, int64) (string, error) {
 func TestAFailedPlacementIsChosenAgain(t *testing.T) {
 	f := newFiles(t)
 	p, stores := withAccounts(f)
-	stores["c"] = refusing{&storagetest.Store{}}
+	stores["c"] = refusing{&storagetest.Named{}}
 	id := f.newFile(t, "", "big.bin", randomText(2<<20))
 	version := f.staging.Versions()[0]
 	if err := f.store(t.Context(), version); err == nil {

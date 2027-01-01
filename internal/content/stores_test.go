@@ -52,7 +52,8 @@ func TestStoredAndLocations(t *testing.T) {
 
 func put(t *testing.T, store storage.Store, data []byte) string {
 	t.Helper()
-	ref, err := store.Put(t.Context(), "o", bytes.NewReader(data), int64(len(data)))
+	sum := sha256.Sum256(data)
+	ref, err := store.Put(t.Context(), hex.EncodeToString(sum[:]), bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +61,7 @@ func put(t *testing.T, store storage.Store, data []byte) string {
 }
 
 func TestGetChunkFromCopies(t *testing.T) {
-	home, a, b := &storagetest.Store{}, &storagetest.Store{}, &storagetest.Store{}
+	home, a, b := &storagetest.Store{}, &storagetest.Named{}, &storagetest.Named{}
 	stores := Stores{Store: home, Accounts: storagetest.Fixed{"a": a, "b": b}}
 	data := []byte("a whole sealed chunk")
 
@@ -97,7 +98,7 @@ func TestGetChunkFromDataPieces(t *testing.T) {
 	stores := Stores{Accounts: storagetest.Fixed{}}
 	for i := range 6 {
 		account := string(rune('a' + i))
-		store := &storagetest.Store{}
+		store := &storagetest.Named{}
 		stores.Accounts.(storagetest.Fixed)[account] = store
 		piece := make([]byte, pieceSize) // parity pieces' contents don't matter to reads
 		if i < 4 {
@@ -147,7 +148,7 @@ func codedAs(t *testing.T, sealed []byte, scheme Scheme) (Chunk, Stores) {
 			t.Fatalf("piece %d is %d bytes, want %d", i, len(piece), chunk.PieceSize())
 		}
 		account := string(rune('a' + i))
-		store := &storagetest.Store{}
+		store := &storagetest.Named{}
 		stores.Accounts.(storagetest.Fixed)[account] = store
 		sum := sha256.Sum256(piece)
 		chunk.Places = append(chunk.Places, Place{Account: account, Ref: put(t, store, piece), SHA256: hex.EncodeToString(sum[:])})
@@ -183,7 +184,7 @@ func TestGetChunkRebuildsFromParity(t *testing.T) {
 
 	// A piece that reads but has rotted is passed over like a lost one.
 	chunk, stores = codedChunk(t, sealed)
-	rotten := stores.Accounts.(storagetest.Fixed)["c"].(*storagetest.Store)
+	rotten := stores.Accounts.(storagetest.Fixed)["c"].(*storagetest.Named)
 	data := rotten.Data(chunk.Places[2].Ref)
 	data[5] ^= 1
 	delete(stores.Accounts.(storagetest.Fixed), "a") // forces a rebuild, which must skip c
@@ -210,7 +211,7 @@ func TestNarrowSchemesRebuild(t *testing.T) {
 }
 
 func TestDeleteAtEachAccount(t *testing.T) {
-	home, a := &storagetest.Store{}, &storagetest.Store{}
+	home, a := &storagetest.Store{}, &storagetest.Named{}
 	stores := Stores{Store: home, Accounts: storagetest.Fixed{"a": a}}
 	h, a1, a2 := put(t, home, []byte("h")), put(t, a, []byte("1")), put(t, a, []byte("2"))
 	if err := stores.DeleteAt(t.Context(), Place{Ref: h}, Place{Account: "a", Ref: a1}); err != nil {
@@ -229,7 +230,7 @@ func TestDeleteAtEachAccount(t *testing.T) {
 func TestCleanupAcrossAccounts(t *testing.T) {
 	ctx := context.Background()
 	old := time.Now().Add(-2 * OrphanAge)
-	home, a, b := &storagetest.Store{Now: func() time.Time { return old }}, &storagetest.Store{Now: func() time.Time { return old }}, &storagetest.Store{Now: func() time.Time { return old }}
+	home, a, b := &storagetest.Store{Now: func() time.Time { return old }}, &storagetest.Named{}, &storagetest.Named{}
 	stores := Stores{Store: home, Accounts: storagetest.Fixed{"a": a, "b": b}}
 	orphanA := put(t, a, []byte("orphan"))
 	copies := Chunk{Scheme: &Scheme{Copies: 2}, Places: []Place{{Account: "a", Ref: put(t, a, []byte("c"))}, {Account: "b", Ref: "lost"}}}
@@ -283,7 +284,7 @@ func (store shortReader) Put(ctx context.Context, name string, data io.Reader, s
 }
 
 func TestABadCopyIsPassedOver(t *testing.T) {
-	a, b := &storagetest.Store{}, &storagetest.Store{}
+	a, b := &storagetest.Named{}, &storagetest.Named{}
 	stores := Stores{Accounts: storagetest.Fixed{"a": a, "b": b}}
 	data := []byte("the sealed chunk")
 	sum := sha256.Sum256(data)
@@ -308,7 +309,7 @@ func TestABadCopyIsPassedOver(t *testing.T) {
 	}
 }
 
-type unlistable struct{ *storagetest.Store }
+type unlistable struct{ *storagetest.Named }
 
 func (unlistable) List(context.Context) ([]storage.Object, error) {
 	return nil, errors.New("account down")
@@ -319,7 +320,7 @@ func (unlistable) List(context.Context) ([]storage.Object, error) {
 func TestCleanupPastAnAccountItCantList(t *testing.T) {
 	old := time.Now().Add(-2 * OrphanAge)
 	stamp := func() time.Time { return old }
-	home, a, down := &storagetest.Store{Now: stamp}, &storagetest.Store{Now: stamp}, &storagetest.Store{Now: stamp}
+	home, a, down := &storagetest.Store{Now: stamp}, &storagetest.Named{}, &storagetest.Named{}
 	stores := Stores{Store: home, Accounts: storagetest.Fixed{"a": a, "down": unlistable{down}}}
 	there := put(t, down, []byte("piece"))
 	copies := Chunk{Scheme: &Scheme{Copies: 1}, Places: []Place{{Account: "down", Ref: there}}}
@@ -333,7 +334,7 @@ func TestCleanupPastAnAccountItCantList(t *testing.T) {
 	}
 }
 
-type failingPut struct{ *storagetest.Store }
+type failingPut struct{ *storagetest.Named }
 
 func (failingPut) Put(context.Context, string, io.Reader, int64) (string, error) {
 	return "", errors.New("quota exceeded")
@@ -345,7 +346,7 @@ func TestPutPlaced(t *testing.T) {
 	home := &storagetest.Store{}
 	stores := Stores{Store: home, Accounts: storagetest.Fixed{}}
 	for _, id := range []string{"a", "b", "c", "d", "e"} {
-		stores.Accounts.(storagetest.Fixed)[id] = &storagetest.Store{}
+		stores.Accounts.(storagetest.Fixed)[id] = &storagetest.Named{}
 	}
 	temp := t.TempDir()
 	readBack := func(what string, chunk Chunk) {
@@ -365,7 +366,7 @@ func TestPutPlaced(t *testing.T) {
 	readBack("coded", coded)
 	delete(stores.Accounts.(storagetest.Fixed), "a") // two pieces gone: still readable
 	readBack("coded, a lost", coded)
-	stores.Accounts.(storagetest.Fixed)["a"] = &storagetest.Store{}
+	stores.Accounts.(storagetest.Fixed)["a"] = &storagetest.Named{}
 	if entries, _ := os.ReadDir(temp); len(entries) != 0 {
 		t.Errorf("left %d parity files behind", len(entries))
 	}
@@ -386,7 +387,7 @@ func TestPutPlaced(t *testing.T) {
 	readBack("whole", whole)
 
 	// One account refusing undoes the rest.
-	stores.Accounts.(storagetest.Fixed)["e"] = failingPut{&storagetest.Store{}}
+	stores.Accounts.(storagetest.Fixed)["e"] = failingPut{&storagetest.Named{}}
 	failed := Chunk{ID: "c4", Size: int64(len(sealed))}
 	count := func(id string) int {
 		listed, _ := stores.Accounts.(storagetest.Fixed)[id].List(t.Context())

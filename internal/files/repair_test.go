@@ -53,7 +53,7 @@ func TestRepairRebuildsLostPieces(t *testing.T) {
 	}
 
 	p.delisted = map[string]bool{"d": true}
-	stores["g"] = &storagetest.Store{}
+	stores["g"] = &storagetest.Named{}
 	p.rooms = append(p.rooms, placement.Account{ID: "g", Room: 5 << 30})
 	f.repair(t, 0)
 	after := f.chunk(t, id)
@@ -129,7 +129,7 @@ func TestRepairRecodesOverflow(t *testing.T) {
 	}
 }
 
-type unlistable struct{ *storagetest.Store }
+type unlistable struct{ *storagetest.Named }
 
 func (unlistable) List(context.Context) ([]storage.Object, error) {
 	return nil, errors.New("account suspended")
@@ -142,7 +142,7 @@ func TestRepairWaitsForAFailingAccount(t *testing.T) {
 	id := f.newFile(t, "", "big.bin", randomText(3<<20))
 	f.storeAll(t)
 	before := f.chunk(t, id)
-	stores["b"] = unlistable{stores["b"].(*storagetest.Store)}
+	stores["b"] = unlistable{stores["b"].(*storagetest.Named)}
 	f.repair(t, 0)
 	if after := f.chunk(t, id); after.Places[1] != before.Places[1] {
 		t.Errorf("moved off a failing account: %+v", after.Places[1])
@@ -154,7 +154,7 @@ func TestRepairWaitsForAFailingAccount(t *testing.T) {
 func TestRepairDrainsAnAccount(t *testing.T) {
 	f := newFiles(t)
 	p, stores := withAccounts(f)
-	stores["g"] = &storagetest.Store{}
+	stores["g"] = &storagetest.Named{}
 	p.rooms = append(p.rooms, placement.Account{ID: "g", Room: 5 << 30})
 	text := randomText(3 << 20)
 	id := f.newFile(t, "", "big.bin", text)
@@ -204,10 +204,10 @@ func TestRepairMovesOldFilesInBatches(t *testing.T) {
 	}
 }
 
-type corrupting struct{ *storagetest.Store }
+type corrupting struct{ *storagetest.Named }
 
 func (c corrupting) Get(ctx context.Context, ref string, offset, length int64) ([]byte, error) {
-	data, err := c.Store.Get(ctx, ref, offset, length)
+	data, err := c.Named.Get(ctx, ref, offset, length)
 	if len(data) > 0 {
 		data[0] ^= 1
 	}
@@ -221,7 +221,7 @@ func TestRepairKeepsAnOldChunkWhoseNewPiecesFail(t *testing.T) {
 	id := f.newFile(t, "", "old.bin", randomText(2<<20))
 	f.storeAll(t)
 	_, stores := withAccounts(f)
-	stores["a"] = corrupting{stores["a"].(*storagetest.Store)}
+	stores["a"] = corrupting{stores["a"].(*storagetest.Named)}
 	before := f.chunk(t, id)
 	if report, err := f.Repair(t.Context()); err != nil || report.Moved != 0 || report.Old != 1 {
 		t.Fatalf("Repair: %+v, %v", report, err)
@@ -255,7 +255,7 @@ func TestRepairCountsOldFilesOnTelegram(t *testing.T) {
 func TestRepairKeepsASpaceOnItsChosenAccounts(t *testing.T) {
 	f := newFiles(t)
 	p, stores := withAccounts(f)
-	stores["g"] = &storagetest.Store{}
+	stores["g"] = &storagetest.Named{}
 	p.rooms = append(p.rooms, placement.Account{ID: "g", Room: 5 << 30})
 	id := f.newFile(t, "", "big.bin", randomText(3<<20))
 	f.storeAll(t)
@@ -399,7 +399,7 @@ func TestRepairRecordsTheRestOfABadBatch(t *testing.T) {
 func TestRepairDrainsTelegram(t *testing.T) {
 	f := newFiles(t)
 	p, stores := withAccounts(f)
-	stores["g"] = &storagetest.Store{}
+	stores["g"] = &storagetest.Named{}
 	p.rooms = append(p.rooms, placement.Account{ID: "g", Room: 5 << 30})
 	text := randomText(3 << 20)
 	id := f.newFile(t, "", "big.bin", text)
