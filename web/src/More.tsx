@@ -424,6 +424,16 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
   const telegram = account.id === "";
   const name = accountLabel(account);
   const [renaming, setRenaming] = useState(false);
+  const [draining, setDraining] = useState(false);
+  const drain = (on: boolean) =>
+    session
+      .in()
+      .call("PUT", "/telegram/draining", { draining: on })
+      .then(() => {
+        notice({ text: on ? `${name} is draining: nothing new goes there` : `${name} takes new pieces again` });
+        client.invalidateQueries({ queryKey: ["status"] });
+        onClose();
+      });
   const send = (bytes: number) => {
     setSending(true);
     setError("");
@@ -446,6 +456,17 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
     send(Math.round(n * 2 ** 30));
   };
   if (renaming) return <RenameAccount session={session} account={account} onClose={onClose} />;
+  if (draining)
+    return (
+      <Confirm
+        title={`Drain ${name}?`}
+        body={`${name} takes nothing new, and the repair pass moves what Obsignet keeps there${account.used ? ` (${size(account.used)})` : ""} onto your other accounts, a batch at a time. It stays connected: Compartments handed to a Keeper, and a Compartment's Journal kept on Telegram, stay there.`}
+        action="Drain"
+        working="Draining…"
+        onConfirm={() => drain(true).catch((err) => notice({ text: explain(err) }))}
+        onClose={() => setDraining(false)}
+      />
+    );
   return (
     <Sheet title={name} onClose={onClose}>
       {(account.name || account.email) && (
@@ -459,6 +480,18 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
           <Icon name="rename" />
           Rename
         </button>
+        {telegram &&
+          (account.draining ? (
+            <button className="sheet-item" onClick={() => drain(false).catch((err) => setError(explain(err)))}>
+              <Icon name="upload" />
+              Stop draining
+            </button>
+          ) : (
+            <button className="sheet-item" onClick={() => setDraining(true)}>
+              <Icon name="download" />
+              Drain {name}
+            </button>
+          ))}
       </div>
       <form className="name-form" onSubmit={save}>
         <label htmlFor="account-limit">Use at most (GB)</label>

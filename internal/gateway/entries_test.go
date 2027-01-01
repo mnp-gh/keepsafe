@@ -75,6 +75,10 @@ func (f *fakeEntries) SetAccountName(_ context.Context, _ vault.Request, account
 	return f.did("SetAccountName", account)
 }
 
+func (f *fakeEntries) SetTelegramDraining(_ context.Context, _ vault.Request) ([]byte, error) {
+	return f.did("SetTelegramDraining")
+}
+
 func (f *fakeEntries) SetLimit(_ context.Context, _ vault.Request, account string) ([]byte, error) {
 	return f.did("SetLimit", account)
 }
@@ -136,6 +140,7 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"PUT /accounts/old/limit":             "SetLimit old",
 		"PUT /accounts/old/name":              "SetAccountName old",
 		"PUT /telegram/name":                  "SetAccountName",
+		"PUT /telegram/draining":              "SetTelegramDraining",
 		"PUT /telegram/limit":                 "SetLimit",
 		"POST /accounts/google":               "StartGoogle",
 		"POST /compartments":                  "CreateCompartment",

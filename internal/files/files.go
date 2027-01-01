@@ -1077,6 +1077,15 @@ func (files *Files) SetEmail(ctx context.Context, account, email string) error {
 	return files.drive.Record(ctx, journal.Change{Kind: journal.AccountEmail, Account: account, Email: email})
 }
 
+// SetDraining records whether a Storage Account, "" for Telegram, is
+// draining (#438).
+func (files *Files) SetDraining(ctx context.Context, account string, draining bool) error {
+	return files.drive.Record(ctx, journal.Change{Kind: journal.DrainAccount, Account: account, Draining: draining})
+}
+
+// Drained are the Storage Accounts draining from the drive (#438).
+func (files *Files) Drained() []string { return files.drive.Index.Drained() }
+
 // SetName records the name a Storage Account shows as, "" for its ID
 // again (#457).
 func (files *Files) SetName(ctx context.Context, account, name string) error {

@@ -111,6 +111,7 @@ type Open struct {
 	limits  map[string]int64 // the most Obsignet uses of each account with a limit (#443)
 
 	throttles storage.Throttles // each account's slow-downs this Unlocked period (#474)
+	drained   []string          // accounts draining from the drive's Journal, Telegram's as "" (#438)
 	used      map[string]int64  // what Obsignet keeps on each, as the repair pass last counted, plus what was put since
 }
 
@@ -135,6 +136,18 @@ func (open *Open) SetLimits(limits map[string]int64) {
 	open.limits = maps.Clone(limits)
 }
 
+// SetDrained notes the accounts the drive's Journal has draining, Telegram's
+// as "" (#438).
+func (open *Open) SetDrained(drained []string) {
+	open.mu.Lock()
+	defer open.mu.Unlock()
+	if !slices.Equal(open.drained, drained) && open.changed != nil {
+		close(open.changed) // the repair pass runs soon, to move what a draining account holds
+		open.changed = make(chan struct{})
+	}
+	open.drained = slices.Clone(drained)
+}
+
 // SetUsed notes what Obsignet keeps on each account, as the repair pass
 // counted it (#443).
 func (open *Open) SetUsed(used map[string]int64) {
@@ -149,6 +162,9 @@ func (open *Open) SetUsed(used map[string]int64) {
 func (open *Open) Telegram() bool {
 	open.mu.Lock()
 	defer open.mu.Unlock()
+	if slices.Contains(open.drained, placement.Overflow) {
+		return false // draining: it takes nothing new (#438)
+	}
 	limit, ok := open.limits[placement.Overflow]
 	return !ok || open.used[placement.Overflow] < limit
 }
@@ -478,8 +494,15 @@ func (open *Open) find(id string) (config.Account, bool) {
 	return open.listed[at], true
 }
 
-// Draining says whether account is marked draining in the config.
+// Draining says whether account is marked draining in the config, or, as
+// for Telegram, in the drive's Journal (#438).
 func (open *Open) Draining(account string) bool {
+	open.mu.Lock()
+	drained := slices.Contains(open.drained, account)
+	open.mu.Unlock()
+	if drained {
+		return true
+	}
 	listed, ok := open.find(account)
 	return ok && listed.Draining
 }

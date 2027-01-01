@@ -393,3 +393,32 @@ func TestRepairRecordsTheRestOfABadBatch(t *testing.T) {
 		t.Error("the file still there wasn't recorded")
 	}
 }
+
+// Draining Telegram moves its pieces onto the accounts, and it takes no
+// new ones (#438).
+func TestRepairDrainsTelegram(t *testing.T) {
+	f := newFiles(t)
+	p, stores := withAccounts(f)
+	stores["g"] = &storagetest.Store{}
+	p.rooms = append(p.rooms, placement.Account{ID: "g", Room: 5 << 30})
+	text := randomText(3 << 20)
+	id := f.newFile(t, "", "big.bin", text)
+	f.storeAll(t)
+	if !slices.ContainsFunc(f.chunk(t, id).Places, func(place content.Place) bool { return place.Account == placement.Overflow }) {
+		t.Fatal("Telegram holds no piece to drain")
+	}
+	p.draining = map[string]bool{placement.Overflow: true}
+	p.full = true // draining, it takes nothing new
+	report, err := f.Repair(t.Context())
+	if err != nil || report.Held[placement.Overflow] != 0 {
+		t.Fatalf("Repair: %+v, %v", report, err)
+	}
+	for _, place := range f.chunk(t, id).Places {
+		if place.Account == placement.Overflow {
+			t.Error("a piece is still on Telegram")
+		}
+	}
+	if f.read(t, id) != text {
+		t.Error("the file reads back different")
+	}
+}
