@@ -24,8 +24,6 @@ import (
 	"obsignet/internal/vault"
 )
 
-// browser is the web app's side of one session, speaking HTTP to a Handler
-// over the real Vault.
 type browser struct {
 	t       *testing.T
 	handler http.Handler
@@ -43,7 +41,6 @@ func (b *browser) request(method, path string, body []byte, header map[string]st
 	return serve(b.handler, request)
 }
 
-// sealed sends body sealed for this session and opens the answer into out.
 func (b *browser) sealed(method, path string, body any, want int, out any) {
 	b.t.Helper()
 	b.calls++
@@ -80,8 +77,6 @@ func TestEndToEndUploadStoredDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Background work may still be finishing after Lock; a leftover temp
-	// directory is no failure.
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	real := vault.New(vault.Config{
 		KeyChecks:  keys.SealKeyChecks(key),
@@ -100,7 +95,6 @@ func TestEndToEndUploadStoredDownload(t *testing.T) {
 	t.Cleanup(real.Lock)
 	handler := Handler(real, app)
 
-	// Unlock, as the web app does: the phrases wrapped to the Unlock Key.
 	wrapped, err := transport.WrapRecoveryPhrases(do(real, "GET", "/unlock-key", "").Body.Bytes(), key.RecoveryPhrases(), owner)
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +104,6 @@ func TestEndToEndUploadStoredDownload(t *testing.T) {
 	}
 	waitFor(t, "the Index", func() bool { return strings.Contains(do(real, "GET", "/status", "").Body.String(), `"index":"ready"`) })
 
-	// Open a session.
 	wrappedSecret, secret, err := transport.NewHandoff(do(real, "GET", "/transport-key", "").Body.Bytes(), owner)
 	if err != nil {
 		t.Fatal(err)
@@ -121,8 +114,6 @@ func TestEndToEndUploadStoredDownload(t *testing.T) {
 	}
 	browse := &browser{t: t, handler: handler, session: rec.Body.String(), secret: secret}
 
-	// Upload in two Parts. The first ends mid-segment, so Parts and sealed
-	// segments don't line up.
 	data := make([]byte, 3*seal.SegmentSize+1000)
 	rand.Read(data)
 	copy(data[5000:], "a marker no Store may hold in the clear")
@@ -143,7 +134,6 @@ func TestEndToEndUploadStoredDownload(t *testing.T) {
 		}
 	}
 
-	// Wait until the listing says Stored.
 	var version string
 	waitFor(t, "Stored", func() bool {
 		var page struct {
@@ -162,7 +152,6 @@ func TestEndToEndUploadStoredDownload(t *testing.T) {
 		return false
 	})
 
-	// Nothing Stored holds the file in the clear.
 	scanned := 0
 	for _, name := range backend.Names() {
 		store := backend.Named(name)
@@ -178,8 +167,6 @@ func TestEndToEndUploadStoredDownload(t *testing.T) {
 		t.Fatal("nothing was Stored")
 	}
 
-	// Download ranges across a sealed segment's edge, across the Parts'
-	// edge, the tail, and the whole file, and open each with the session.
 	path := "/entries/" + created.Entry + "/versions/" + version
 	size := int64(len(data))
 	for _, r := range [][2]int64{

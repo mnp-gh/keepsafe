@@ -30,8 +30,6 @@ var statuses = []struct {
 	{http.StatusGone, []error{vault.ErrContentMissing}},
 }
 
-// statusOf is the status for a Vault error: 502 for any it doesn't know,
-// which come from the Storage Backend or an account.
 func statusOf(err error) int {
 	for _, entry := range statuses {
 		for _, known := range entry.errs {
@@ -43,9 +41,6 @@ func statusOf(err error) int {
 	return http.StatusBadGateway
 }
 
-// fail answers r with the status for a Vault error. A 5xx is logged, and
-// only the Owner and the control socket see its text: backend errors can
-// name accounts and buckets (#202).
 func fail(w http.ResponseWriter, r *http.Request, err error) {
 	status := statusOf(err)
 	var tooMany *vault.TooManyAttempts

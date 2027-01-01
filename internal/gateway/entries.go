@@ -49,8 +49,6 @@ type Compartments interface {
 	RenameCompartment(ctx context.Context, request vault.Request, id string) ([]byte, error)
 }
 
-// compartmentRoutes adds the Compartment routes: listing through guests,
-// the rest through owner. URLs carry only Compartment IDs.
 func compartmentRoutes(owner, guests func(string, http.HandlerFunc), v Compartments) {
 	owner("POST /compartments", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.CreateCompartment(r.Context(), q)
@@ -67,14 +65,11 @@ func compartmentRoutes(owner, guests func(string, http.HandlerFunc), v Compartme
 	owner("POST /compartments/{id}/rename", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.RenameCompartment(r.Context(), q, r.PathValue("id"))
 	}))
-	// A copy is Stored in the background, so it answers 202.
 	owner("POST /copies", sealedWith(http.StatusAccepted, func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.Copy(r.Context(), q)
 	}))
 }
 
-// entryRoutes adds the Files API, one route per operation. URLs carry only
-// Entry and Version IDs; "root" is the drive's root.
 func entryRoutes(handle func(string, http.HandlerFunc), v Entries) {
 	route := func(pattern string, do func(r *http.Request, request vault.Request) ([]byte, error)) {
 		handle(pattern, sealed(do))
@@ -94,7 +89,6 @@ func entryRoutes(handle func(string, http.HandlerFunc), v Entries) {
 	route("DELETE /entries/{entry}", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.Delete(r.Context(), q, r.PathValue("entry"))
 	})
-	// Bulk Delete and Restore answer 207 when they left some Entries alone (#287).
 	bulk := func(pattern string, do func(context.Context, vault.Request) ([]byte, bool, error)) {
 		handle(pattern, func(w http.ResponseWriter, r *http.Request) {
 			request, ok := sealedRequest(w, r, maxBody)
@@ -168,10 +162,10 @@ func entryRoutes(handle func(string, http.HandlerFunc), v Entries) {
 		return v.SetBackendDraining(r.Context(), q)
 	})
 	route("PUT /backend/name", func(r *http.Request, q vault.Request) ([]byte, error) {
-		return v.SetAccountName(r.Context(), q, "") // Telegram's, account "" (#457)
+		return v.SetAccountName(r.Context(), q, "")
 	})
 	route("PUT /backend/limit", func(r *http.Request, q vault.Request) ([]byte, error) {
-		return v.SetLimit(r.Context(), q, "") // Telegram's, account "" (#451)
+		return v.SetLimit(r.Context(), q, "")
 	})
 	route("POST /settings", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.Settings(q)
@@ -181,13 +175,10 @@ func entryRoutes(handle func(string, http.HandlerFunc), v Entries) {
 	})
 }
 
-// sealed serves a request whose body and answer are sealed: 200 with the
-// sealed answer, or 204 when there is none.
 func sealed(do func(r *http.Request, request vault.Request) ([]byte, error)) http.HandlerFunc {
 	return sealedWith(http.StatusOK, do)
 }
 
-// sealedWith is sealed answering status instead of 200.
 func sealedWith(status int, do func(r *http.Request, request vault.Request) ([]byte, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		request, ok := sealedRequest(w, r, maxBody)

@@ -126,7 +126,7 @@ func TestMaxPartTakesTheBiggestProtectedPart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		secret := make([]byte, 64) // a Session Secret, or in a secure Compartment a secure transport secret (#310)
+		secret := make([]byte, 64)
 		if suite == seal.SuiteKeccak {
 			secret = make([]byte, transport.SecureSecretSize)
 		}
