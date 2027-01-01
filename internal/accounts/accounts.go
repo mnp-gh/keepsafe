@@ -122,9 +122,8 @@ func (open *Open) SetOrder(order []string) {
 func (open *Open) SetDrained(drained []string) {
 	open.mu.Lock()
 	defer open.mu.Unlock()
-	if !slices.Equal(open.drained, drained) && open.changed != nil {
-		close(open.changed)
-		open.changed = make(chan struct{})
+	if !slices.Equal(open.drained, drained) {
+		open.wake()
 	}
 	open.drained = slices.Clone(drained)
 }
@@ -449,13 +448,9 @@ func (open *Open) Rooms() []placement.Account {
 	open.mu.Lock()
 	defer open.mu.Unlock()
 	var rooms []placement.Account
-	if room := open.withinLimit(placement.Overflow, placement.Unlimited); room > 0 && !slices.Contains(open.drained, placement.Overflow) && !slices.Contains(open.removed, placement.Overflow) && !open.archived(placement.Overflow) {
-		rooms = append(rooms, placement.Account{ID: placement.Overflow, Room: room})
-	}
-	for _, account := range open.started {
-		state := open.states[account.ID]
-		if room := open.withinLimit(account.ID, state.Room); state.State == "ok" && room > 0 && !account.Draining && !state.Removed && !open.archived(account.ID) {
-			rooms = append(rooms, placement.Account{ID: account.ID, Room: room})
+	for _, id := range open.startedIDs() {
+		if room := open.roomOf(id); room > 0 && !open.archived(id) {
+			rooms = append(rooms, placement.Account{ID: id, Room: room})
 		}
 	}
 	return placement.Ordered(rooms, open.order)

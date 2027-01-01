@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"obsignet/internal/accounts"
+	"obsignet/internal/journal"
 	"obsignet/internal/placement"
 )
 
@@ -66,5 +67,33 @@ func (vault *Vault) SetMirrorTarget(ctx context.Context, request Request) ([]byt
 			return nil, nil
 		}
 		return nil, session.files.SetMirrorTarget(ctx, body.Archive)
+	})
+}
+
+// SetArchived makes a folder's files, in it and below, archived or not
+// (#547), for the Owner, in the drive once it has an archive account.
+// Turning it off with leave_archived keeps the files archived now where
+// they are; without it they move back onto the other accounts.
+func (vault *Vault) SetArchived(ctx context.Context, request Request, entry string) ([]byte, error) {
+	var body struct {
+		Archive bool `json:"archive"`
+		Leave   bool `json:"leave_archived"`
+	}
+	return vault.respond(request, &body, func(session opened) (any, error) {
+		vault.mu.Lock()
+		open := vault.current().accounts
+		vault.mu.Unlock()
+		_, chosen := session.files.Archive()
+		switch {
+		case session.by != "":
+			return nil, ErrForbidden
+		case session.compartment || !chosen || open == nil:
+			return nil, ErrRefused
+		}
+		if err := session.files.SetArchived(ctx, journal.EntryID(entry), body.Archive, body.Leave); err != nil {
+			return nil, err
+		}
+		open.Nudge()
+		return nil, nil
 	})
 }

@@ -38,27 +38,10 @@ func (files *Files) pass(ctx context.Context, list bool) (Report, error) {
 	if !files.Placing() {
 		return Report{}, nil
 	}
-	var listed []content.Listed
-	if list {
-		var err error
-		if listed, err = files.drive.Content.ListAll(ctx); err != nil {
-			return Report{}, err
-		}
+	seen, err := files.listed(ctx, list)
+	if err != nil {
+		return Report{}, err
 	}
-	seen := seen{stored: map[content.Place]bool{}, answered: map[string]bool{}, delisted: func(account string) bool {
-		return account != placement.Overflow && !files.Placement.Listed(account)
-	}, draining: files.draining}
-	for _, each := range listed {
-		if each.Err != nil {
-			log.Printf("Repair: %v; its pieces count as there until it can be listed", each.Err)
-			continue
-		}
-		seen.answered[each.Account] = true
-		for _, object := range each.Objects {
-			seen.stored[content.Place{Account: each.Account, Ref: object.Ref}] = true
-		}
-	}
-
 	if files.Counted != nil {
 		files.Counted(files.count(seen))
 	}
@@ -69,13 +52,15 @@ func (files *Files) pass(ctx context.Context, list bool) (Report, error) {
 		batch = nil
 	}
 	defer func() { flush(context.WithoutCancel(ctx)) }()
-	chunks, targets := files.chunksAndSchemes()
+	chunks, targets, archive := files.chunksAndSchemes()
 	var moving int64
+	archived := 0
 	for _, chunk := range chunks {
 		if ctx.Err() != nil {
 			return Report{}, ctx.Err()
 		}
-		if old(chunk) {
+		toArchive := archive[chunk.ID] && !files.archived(chunk)
+		if old(chunk) || toArchive {
 			if moving >= moveBatch {
 				continue
 			}
@@ -86,9 +71,12 @@ func (files *Files) pass(ctx context.Context, list bool) (Report, error) {
 				return Report{}, err
 			}
 		}
-		done, err := files.repairChunk(ctx, chunk, targets[chunk.ID], seen)
+		done, err := files.repairChunk(ctx, chunk, targets[chunk.ID], archive[chunk.ID], seen)
 		if err != nil {
 			log.Printf("Repair: Chunk %s: %v", chunk.ID, err)
+		}
+		if done != nil && toArchive {
+			archived++
 		}
 		if done != nil {
 			if batch = append(batch, *done); len(batch) >= replaceBatch {
@@ -99,16 +87,43 @@ func (files *Files) pass(ctx context.Context, list bool) (Report, error) {
 	flush(ctx)
 
 	report := files.count(seen)
-	report.Moved = movedOld
+	report.Moved, report.Archived = movedOld, archived
 	return report, nil
+}
+
+func (files *Files) listed(ctx context.Context, list bool) (seen, error) {
+	var listed []content.Listed
+	if list {
+		var err error
+		if listed, err = files.drive.Content.ListAll(ctx); err != nil {
+			return seen{}, err
+		}
+	}
+	found := seen{stored: map[content.Place]bool{}, answered: map[string]bool{}, delisted: func(account string) bool {
+		return account != placement.Overflow && !files.Placement.Listed(account)
+	}, draining: files.draining}
+	for _, each := range listed {
+		if each.Err != nil {
+			log.Printf("Repair: %v; its pieces count as there until it can be listed", each.Err)
+			continue
+		}
+		found.answered[each.Account] = true
+		for _, object := range each.Objects {
+			found.stored[content.Place{Account: each.Account, Ref: object.Ref}] = true
+		}
+	}
+	return found, nil
 }
 
 func (files *Files) count(seen seen) Report {
 	report := Report{Held: map[string]int64{}}
 	for _, entry := range files.drive.Index.Entries() {
-		target := files.schemeIn(entry.Parent)
+		target, archive := files.schemeIn(entry.Parent), files.Archived(entry.ID)
 		for _, version := range entry.Versions {
-			if slices.ContainsFunc(version.Chunks, func(chunk content.Chunk) bool { return seen.lessProtected(chunk, target) }) {
+			switch {
+			case archive && slices.ContainsFunc(version.Chunks, func(chunk content.Chunk) bool { return chunk.Stored() && !files.archived(chunk) }):
+				report.Archiving++
+			case !archive && slices.ContainsFunc(version.Chunks, func(chunk content.Chunk) bool { return seen.lessProtected(chunk, target) }):
 				report.LessProtected++
 			}
 			if slices.ContainsFunc(version.Chunks, content.Chunk.Stored) {
@@ -119,7 +134,7 @@ func (files *Files) count(seen seen) Report {
 			}
 		}
 	}
-	chunks, _ := files.chunksAndSchemes()
+	chunks, _, _ := files.chunksAndSchemes()
 	for _, chunk := range chunks {
 		if chunk.Stored() {
 			report.Bytes += chunk.Size
@@ -155,6 +170,11 @@ type Report struct {
 	Versions, Old int
 	// Moved is how many old Chunks this pass moved onto the accounts.
 	Moved int
+	// Archiving is how many Versions of archived files are not yet wholly
+	// on the archive account; Archived how many Chunks this pass moved
+	// there, a batch at a time (#547). Archived files never count as less
+	// protected.
+	Archiving, Archived int
 	// Held is how many bytes of pieces and copies each account holds,
 	// Telegram's old whole Chunks too.
 	Held map[string]int64
@@ -201,13 +221,13 @@ func (seen seen) lessProtected(chunk content.Chunk, target content.Scheme) bool 
 	return unspread || fallback(chunk, target)
 }
 
-func (files *Files) chunksAndSchemes() ([]content.Chunk, map[string]content.Scheme) {
+func (files *Files) chunksAndSchemes() ([]content.Chunk, map[string]content.Scheme, map[string]bool) {
 	entries := files.drive.Index.Entries()
 	slices.SortFunc(entries, func(a, b index.Entry) int { return cmp.Compare(a.ID, b.ID) })
 	var chunks []content.Chunk
-	targets := map[string]content.Scheme{}
+	targets, archive := map[string]content.Scheme{}, map[string]bool{}
 	for _, entry := range entries {
-		target := files.schemeIn(entry.Parent)
+		target, archived := files.schemeIn(entry.Parent), files.Archived(entry.ID)
 		for _, version := range entry.Versions {
 			for _, chunk := range version.Chunks {
 				before, known := targets[chunk.ID]
@@ -217,14 +237,15 @@ func (files *Files) chunksAndSchemes() ([]content.Chunk, map[string]content.Sche
 				if !known || before == placement.OneCopy {
 					targets[chunk.ID] = target
 				}
+				archive[chunk.ID] = archived && (!known || archive[chunk.ID])
 			}
 		}
 	}
-	return chunks, targets
+	return chunks, targets, archive
 }
 
-func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, target content.Scheme, seen seen) (*putAnew, error) {
-	scheme, targets, from, ok := files.layout(chunk, target, seen)
+func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, target content.Scheme, archive bool, seen seen) (*putAnew, error) {
+	scheme, targets, from, ok := files.placeAnew(chunk, target, archive, seen)
 	if !ok {
 		return nil, nil
 	}

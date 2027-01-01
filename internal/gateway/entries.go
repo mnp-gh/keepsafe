@@ -25,11 +25,30 @@ type Entries interface {
 	RestoreVersion(ctx context.Context, request vault.Request, entry, version string) ([]byte, error)
 	AddThumbnail(ctx context.Context, request vault.Request, entry, version string) ([]byte, error)
 	Mirror(ctx context.Context, request vault.Request, entry string, marked bool) ([]byte, error)
-	SetOneCopy(ctx context.Context, request vault.Request, entry string) ([]byte, error)
-	SetOneCopyWhere(ctx context.Context, request vault.Request, entry string) ([]byte, error)
 	Stored(request vault.Request, entry string) ([]byte, error)
 	Settings(request vault.Request) ([]byte, error)
 	SetSettings(ctx context.Context, request vault.Request) ([]byte, error)
+}
+
+// Folders is what the routes choosing where a folder's files go need:
+// One copy (#362, #550) and Archive (#547). Every body, both ways, is
+// sealed for its request.
+type Folders interface {
+	SetOneCopy(ctx context.Context, request vault.Request, entry string) ([]byte, error)
+	SetOneCopyWhere(ctx context.Context, request vault.Request, entry string) ([]byte, error)
+	SetArchived(ctx context.Context, request vault.Request, entry string) ([]byte, error)
+}
+
+func folderRoutes(handle func(string, http.HandlerFunc), v Folders) {
+	handle("PUT /entries/{entry}/one-copy-where", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.SetOneCopyWhere(r.Context(), q, r.PathValue("entry"))
+	}))
+	handle("PUT /entries/{entry}/one-copy", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.SetOneCopy(r.Context(), q, r.PathValue("entry"))
+	}))
+	handle("PUT /entries/{entry}/archive", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.SetArchived(r.Context(), q, r.PathValue("entry"))
+	}))
 }
 
 // Compartments is what the Compartment routes need (ADR-0010).
@@ -141,12 +160,6 @@ func entryRoutes(handle func(string, http.HandlerFunc), v Entries) {
 	})
 	route("POST /entries/{entry}/stored", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.Stored(q, r.PathValue("entry"))
-	})
-	route("PUT /entries/{entry}/one-copy-where", func(r *http.Request, q vault.Request) ([]byte, error) {
-		return v.SetOneCopyWhere(r.Context(), q, r.PathValue("entry"))
-	})
-	route("PUT /entries/{entry}/one-copy", func(r *http.Request, q vault.Request) ([]byte, error) {
-		return v.SetOneCopy(r.Context(), q, r.PathValue("entry"))
 	})
 	route("POST /settings", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.Settings(q)

@@ -30,6 +30,9 @@ type Entry struct {
 	// Keep is a folder's own journal.KeepOneCopy or journal.KeepCoded; empty
 	// follows its folder.
 	Keep string `json:"keep,omitempty"`
+	// Archiving is its own journal.ArchiveOn or journal.ArchiveOff (#547);
+	// empty follows its folder.
+	Archiving string `json:"archiving,omitempty"`
 	// Where is a folder's own choice of where One copy files go (#482,
 	// #550), over Accounts; empty follows its folder.
 	Where string `json:"where,omitempty"`
@@ -194,6 +197,9 @@ func (index *Index) Apply(record journal.Record) error {
 }
 
 func (index *Index) apply(change journal.Change, at time.Time, changed map[journal.EntryID]journal.Totals) error {
+	if change.Kind == journal.Archiving {
+		return index.applyArchiving(change)
+	}
 	if err := index.applyEntries(change, at, changed); err != nil {
 		return err
 	}
@@ -464,26 +470,6 @@ func (index *Index) inTrash(entry *Entry) bool {
 		return !trashed
 	})
 	return trashed
-}
-
-// KeptAs is what new files in folder id are kept as (#362): the choice of
-// the nearest folder from it upward that made one, or "" if none did, for
-// the drive's or Compartment's scheme. "" for the root, too.
-func (index *Index) KeptAs(id journal.EntryID) string {
-	index.mu.RLock()
-	defer index.mu.RUnlock()
-	entry := index.entries[id]
-	if entry == nil {
-		return ""
-	}
-	kept := entry.Keep
-	index.ancestors(entry, func(ancestor *Entry) bool {
-		if kept == "" {
-			kept = ancestor.Keep
-		}
-		return kept == ""
-	})
-	return kept
 }
 
 // Entry returns a copy of one Entry.

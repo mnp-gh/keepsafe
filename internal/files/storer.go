@@ -241,7 +241,13 @@ func (s storer) plan(version staging.Version) (staging.Version, error) {
 		sizes = append(sizes, chunk.Size)
 	}
 	scheme := files.schemeFor(version)
+	archived := files.archivedFor(version)
 	choose := func(sizes []int64) (placement.Plan, error) {
+		if archived {
+			if plan, err := files.onArchive(sizes); err == nil {
+				return plan, nil
+			}
+		}
 		if scheme == placement.OneCopy {
 			ticked, spread := files.OneCopyWhere(files.folderFor(version))
 			return placement.OneCopyOn(sizes, rooms, ticked, spread, files.Placement.Used())

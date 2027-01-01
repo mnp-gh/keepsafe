@@ -66,6 +66,11 @@ const (
 	// nothing of it.
 	MirrorCompartment   Kind = "mirror-compartment"
 	UnmirrorCompartment Kind = "unmirror-compartment"
+	// Archiving is a folder's own choice, Archiving ArchiveOn or
+	// ArchiveOff, whether its files, in it and below, go to the archive
+	// account; empty follows its folder. A file has its own ArchiveOn when
+	// Archive was turned off around it and it was left archived (#547).
+	Archiving Kind = "archiving"
 
 	// Only in a Compartment's Journal (ADR-0010):
 	Guest  Kind = "guest"  // lets Email into the Compartment
@@ -91,6 +96,12 @@ const (
 	WhereSpread  = "spread"   // the account holding the least
 	WhereAccount = "account:" // then an account ID: that one while it has room
 	KeepCoded    = "coded"    // by the scheme, inside a folder that keeps one copy
+)
+
+// What an Archiving Change chooses (#547).
+const (
+	ArchiveOn  = "on"  // archived, on the archive account
+	ArchiveOff = "off" // not archived, inside a folder that is
 )
 
 // Change is one alteration to the drive. Its JSON form is part of the stored
@@ -120,6 +131,8 @@ type Change struct {
 	Scheme *content.Scheme `json:"scheme,omitempty"`
 	// Keep is for Keep: KeepOneCopy, KeepCoded, or empty to follow its folder.
 	Keep string `json:"keep,omitempty"`
+	// Archiving is for Archiving: ArchiveOn, ArchiveOff, or empty to follow its folder.
+	Archiving string `json:"archiving,omitempty"`
 	// Where is for OneCopyAccounts: WhereOrder or WhereSpread; and for OneCopyWhere.
 	Where string `json:"where,omitempty"`
 	// Chunk is for Replace.

@@ -79,6 +79,7 @@ type Vault interface {
 	Uploads
 	Entries
 	SignIns
+	Folders
 	Accounts
 	Compartments
 }
@@ -118,6 +119,7 @@ func Handler(v Vault, app fs.FS) http.Handler {
 		handle("DELETE /uploads/{upload}", uploads.cancel)
 		entryRoutes(handle, v)
 		signInRoutes(handle, v)
+		folderRoutes(handle, v)
 		accountRoutes(handle, v)
 	}
 	fileRoutes(owner)

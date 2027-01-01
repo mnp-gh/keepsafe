@@ -52,3 +52,23 @@ func (index *Index) OneCopyWhere(id journal.EntryID) (accounts []string, spread 
 	}
 	return slices.Clone(chooser.Accounts), chooser.Where == journal.WhereSpread
 }
+
+// KeptAs is what new files in folder id are kept as (#362): the choice of
+// the nearest folder from it upward that made one, or "" if none did, for
+// the drive's or Compartment's scheme. "" for the root, too.
+func (index *Index) KeptAs(id journal.EntryID) string {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	entry := index.entries[id]
+	if entry == nil {
+		return ""
+	}
+	kept := entry.Keep
+	index.ancestors(entry, func(ancestor *Entry) bool {
+		if kept == "" {
+			kept = ancestor.Keep
+		}
+		return kept == ""
+	})
+	return kept
+}
