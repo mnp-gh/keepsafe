@@ -30,8 +30,6 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
         <dd>{gateway.data ? (gateway.data.state === "locked" ? "Locked" : "Unlocked") : waiting}</dd>
         {owner && (
           <>
-            <dt>Storage</dt>
-            <dd>{gateway.data?.storage ?? waiting}</dd>
             <dt>Index</dt>
             <dd>{gateway.data?.index ?? waiting}</dd>
             {!archive && (
@@ -63,7 +61,10 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
             {gateway.data?.staging && (
               <>
                 <dt>Staging</dt>
-                <dd>{staged(gateway.data.staging)}</dd>
+                <dd>
+                  {staged(gateway.data.staging)}
+                  {gateway.data.staging.files > 0 && allFull(gateway.data.accounts ?? []) && <span className="quiet"> · every account is full, so they wait here</span>}
+                </dd>
               </>
             )}
             {gateway.data?.reseal && (
@@ -876,6 +877,11 @@ function staged({ files, bytes, cap }: { files: number; bytes: number; cap: numb
   const gb = (n: number) => (n / 2 ** 30).toLocaleString(undefined, { maximumFractionDigits: 1 });
   const what = files === 0 ? "Uploads arriving" : `${files.toLocaleString()} ${files === 1 ? "file" : "files"} waiting`; // bytes held only by uploads in progress
   return `${what}, ${gb(bytes)} of ${gb(cap)} GB`;
+}
+
+function allFull(accounts: Account[]): boolean {
+  const taking = accounts.filter((account) => placeable(account) && !account.draining && account.state === "ok");
+  return taking.length > 0 && taking.every((account) => account.room === 0);
 }
 
 /** An account's slow-downs since Unlock, in words (#474). */

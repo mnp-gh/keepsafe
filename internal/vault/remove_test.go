@@ -69,3 +69,28 @@ func TestRemovingTelegram(t *testing.T) {
 		t.Errorf("removing it again: %v", err)
 	}
 }
+
+// A drive can start without Telegram, on its two Journal Accounts alone,
+// and keeps what it holds across Unlocks (#545).
+func TestADriveWithoutTelegram(t *testing.T) {
+	v := newVault(t)
+	unlock := withTwoAccounts(t, v)
+	v.newBackend = func(keys.MasterKeys) storage.Backend {
+		t.Error("Telegram connected on a drive without it")
+		return &storagetest.Backend{}
+	}
+	v.backendRemoved = func() bool { return true }
+	unlock()
+	v.browser(t).mkdir(t, "root", "Photos")
+	if id, err := v.browser(t).makeCompartment(t, "Album", false); err != nil || id == "" {
+		t.Fatalf("a Compartment: %q, %v", id, err)
+	}
+	v.Lock()
+	unlock()
+	if page := v.browser(t).list(t, "root", nil, 10); len(page.Entries) != 1 {
+		t.Errorf("after the next Unlock: %+v", page.Entries)
+	}
+	if got := v.browser(t).compartments(t); len(got) != 1 {
+		t.Errorf("Compartments after the next Unlock: %+v", got)
+	}
+}

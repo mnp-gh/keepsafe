@@ -25,9 +25,12 @@ import (
 )
 
 func serve(cfg config.Config) error {
-	newBackend, err := newStorage(cfg)
-	if err != nil {
-		return err
+	var newBackend func(keys.MasterKeys) (storage.Backend, error)
+	if len(cfg.Storage) > 0 {
+		var err error
+		if newBackend, err = newStorage(cfg); err != nil {
+			return err
+		}
 	}
 	var newMirrorBackend func(keys.MasterKeys) storage.Backend
 	if len(cfg.Mirror) > 0 {

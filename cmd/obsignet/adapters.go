@@ -35,6 +35,8 @@ func newIdentity(cfg config.Auth) (auth.Identity, error) {
 func newStorage(cfg config.Config) (func(keys.MasterKeys) (storage.Backend, error), error) {
 	name, section := cfg.Storage.Only()
 	switch name {
+	case "":
+		return nil, errors.New("config: no storage section")
 	case "telegram":
 		settings, err := telegram.Configure(cfg.DataDir, section)
 		if err != nil {
@@ -46,8 +48,8 @@ func newStorage(cfg config.Config) (func(keys.MasterKeys) (storage.Backend, erro
 }
 
 func backendRemoval(cfg config.Config) (removed func() bool, remove func() error) {
-	if name, _ := cfg.Storage.Only(); name != "telegram" {
-		return nil, nil
+	if len(cfg.Storage) == 0 {
+		return func() bool { return true }, nil
 	}
 	return func() bool { return telegram.Removed(cfg.DataDir) }, func() error { return telegram.Remove(cfg.DataDir) }
 }

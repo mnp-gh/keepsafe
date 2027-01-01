@@ -22,7 +22,8 @@ type Config struct {
 	// Auth says who the Owner is and which identity provider vouches for
 	// each request.
 	Auth Auth `json:"auth"`
-	// Storage says which Storage Backend holds the drive.
+	// Storage optionally says which Storage Backend holds the drive: a
+	// drive without one keeps everything on the Storage Accounts (#545).
 	Storage Providers `json:"storage"`
 	// Mirror optionally names the backend holding the Mirror (ADR-0011),
 	// the same way, for example "mirror": {"r2": {...}}.
@@ -165,8 +166,8 @@ func (cfg Config) validate() error {
 		return errors.New("config: auth.owner is required")
 	case len(cfg.Auth.Providers) != 1:
 		return fmt.Errorf("config: auth needs exactly one identity provider section, found %d", len(cfg.Auth.Providers))
-	case len(cfg.Storage) != 1:
-		return fmt.Errorf("config: storage needs exactly one Storage Backend section, found %d", len(cfg.Storage))
+	case len(cfg.Storage) > 1:
+		return fmt.Errorf("config: storage holds at most one Storage Backend section, found %d", len(cfg.Storage))
 	case len(cfg.Mirror) > 1:
 		return fmt.Errorf("config: mirror holds at most one backend section, found %d", len(cfg.Mirror))
 	case cfg.StagingCapGB < 0:
