@@ -35,3 +35,7 @@ We chose this so a Guest who wants it has an exit that doesn't depend on the Own
 - The Keeper's Shred from Telegram exists only on Telegram, departing from [ADR-0009](./0009-storage-backend-is-a-neutral-object-store.md); the Gateway side stays neutral and only sees Stores vanish. Telegram learns that the Keeper's account is linked to the Storage Account's channels.
 - Telegram may keep deleted messages server-side, so a Shred guarantees only that what's left is unreadable without the Recovery Phrase and the deleted Journal, not that it is erased.
 - "One Owner, the only person who signs in" no longer holds: `auth` admits Guests as well as the Owner.
+
+## Notes (#418)
+
+- **A Compartment on the Storage Accounts is never cleaned up as Shredded while Locked.** Its note on the Gateway's disk names no Journal Store, since only the Owner can Shred it, from the web app while Unlocked, and that Shred deletes everything itself.

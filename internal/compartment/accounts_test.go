@@ -20,10 +20,9 @@ import (
 	"obsignet/internal/storage/storagetest"
 )
 
-// accountsForTest are two Journal Accounts, "ja" and "jb", and "p1".
 type accountsForTest struct {
 	mu     sync.Mutex
-	stores map[string]*storagetest.Named // by account+"/"+name
+	stores map[string]*storagetest.Named
 }
 
 func (accounts *accountsForTest) store(account, name string) *storagetest.Named {
@@ -91,7 +90,6 @@ func TestCreateOnAccounts(t *testing.T) {
 		t.Fatalf("Journal Accounts hold %v and %v", a.Names(), b.Names())
 	}
 
-	// Renaming puts "n" again under the same name: it must not then delete it.
 	if err := created.Rename(ctx, key, "Wedding 2027"); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +141,7 @@ func TestTelegramCompartmentMoves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{handed.content, handed.journalID} { // handed over before Keepers were removed (#485)
+	for _, id := range []string{handed.content, handed.journalID} {
 		if err := backend.Hand(ctx, id, "@guest", []byte("2fa")); err != nil {
 			t.Fatal(err)
 		}
@@ -155,7 +153,7 @@ func TestTelegramCompartmentMoves(t *testing.T) {
 
 	here, _ := withAccounts(t)
 	here.Dir = before.Dir
-	for pass := range 2 { // the first moves it, the second finds it moved
+	for pass := range 2 {
 		found, _, err := Find(ctx, backend, key, here)
 		if err != nil {
 			t.Fatal(err)
@@ -262,7 +260,7 @@ func TestJournalMovesToItsChosenAccounts(t *testing.T) {
 	if a := accounts.store("ja", first.Title); len(a.Names()) != 0 {
 		t.Fatalf("the Journal it left holds %v", a.Names())
 	}
-	if err := created.AddGuest(ctx, "after@example.com"); err != nil { // written to its new home
+	if err := created.AddGuest(ctx, "after@example.com"); err != nil {
 		t.Fatal(err)
 	}
 	if err := created.Rename(ctx, key, "Wedding 2027"); err != nil {

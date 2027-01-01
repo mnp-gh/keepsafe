@@ -13,9 +13,11 @@ import (
 // Guest is someone a Compartment is shared with. Its JSON form is part of
 // the Snapshot format.
 type Guest struct {
-	Email     string   `json:"email"`
-	BackendID string   `json:"backend_id,omitempty"` // whom the Stores were handed to, once any were
-	Handed    []string `json:"handed,omitempty"`     // the IDs of the Stores handed to them
+	Email string `json:"email"`
+	// BackendID is whom the Stores were handed to, once any were.
+	BackendID string `json:"backend_id,omitempty"`
+	// Handed is the IDs of the Stores handed to them.
+	Handed []string `json:"handed,omitempty"`
 }
 
 // UnmarshalJSON also reads BackendID as Journals wrote it before, as "telegram".
@@ -37,8 +39,6 @@ func (guest *Guest) UnmarshalJSON(raw []byte) error {
 
 func (guest Guest) handed(id string) bool { return slices.Contains(guest.Handed, id) }
 
-// state is what a Compartment's Journal rebuilds: its Index, and its Guests.
-// It implements journal.State.
 type state struct {
 	index *index.Index
 
@@ -46,7 +46,6 @@ type state struct {
 	guests []Guest
 }
 
-// snapshot is the Snapshot format of a Compartment's Journal.
 type snapshot struct {
 	Index  json.RawMessage `json:"index"`
 	Guests []Guest         `json:"guests"`
@@ -96,7 +95,6 @@ func (s *state) Apply(record journal.Record) error {
 	return s.index.Apply(journal.Record{Time: record.Time, Changes: rest})
 }
 
-// at returns email's Guest, adding them if needed. Callers hold mu.
 func (s *state) at(email string) *Guest {
 	for i := range s.guests {
 		if strings.EqualFold(s.guests[i].Email, email) {
@@ -116,7 +114,6 @@ func (s *state) find(email string) (Guest, bool) {
 	return Guest{}, false
 }
 
-// handedAny says whether any of its Stores was handed to a Guest.
 func (s *state) handedAny() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

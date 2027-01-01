@@ -47,7 +47,7 @@ func TestSecureCompartmentIsClosedWithoutC(t *testing.T) {
 		sealed, _ := created.journal.Get(ctx, object.Ref, 0, 2)
 		want := uint8(seal.SuiteKeccak)
 		if object.Name == headerName {
-			want = seal.SuiteAESGCMXChaCha // found without C
+			want = seal.SuiteAESGCMXChaCha
 		}
 		if sealed[1] != want {
 			t.Errorf("%q sealed in suite %d, want %d", object.Name, sealed[1], want)

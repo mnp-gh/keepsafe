@@ -50,11 +50,12 @@ const (
 	JournalSuffix = " · Journal"
 )
 
-// header is the plaintext of "h". Its JSON form is part of the stored format.
 type header struct {
-	ID      string `json:"id"`
-	Content string `json:"content"`          // the Content Store's ID
-	Secure  bool   `json:"secure,omitempty"` // sealed in suite 2, under Master Key C too
+	ID string `json:"id"`
+	// Content is the Content Store's ID.
+	Content string `json:"content"`
+	// Secure says it is sealed in suite 2, under Master Key C too.
+	Secure bool `json:"secure,omitempty"`
 	// Pieces, on the Storage Accounts (#361), names its Stores there: its
 	// pieces on every account, and its Journal Store, Pieces+".journal",
 	// on both Journal Accounts. Its Content Store stays on Telegram, for
@@ -76,11 +77,11 @@ type Closed struct {
 	header                     header
 	contentInfo, journalInfo   storage.StoreInfo
 	contentStore, journalStore storage.Store
-	pieces                     content.AccountStores // its Stores on the accounts, if it is there
-	journalOn                  []string              // the accounts its Journal is on, with "" for Telegram, if it is on the accounts
-	backendJournal             string                // the Storage Backend's Store keeping its Journal beside one account (#424)
-	oldJournal                 string                // the Telegram Journal Store it moved from
-	resume                     string                // the Pieces of a move cut short, to take up
+	pieces                     content.AccountStores
+	journalOn                  []string
+	backendJournal             string
+	oldJournal                 string
+	resume                     string
 }
 
 var headerContext = seal.Context("compartment-header")
@@ -114,18 +115,17 @@ type Compartment struct {
 	Staging *staging.Staging
 
 	nameMu    sync.RWMutex
-	name      string // sealed in "n", or a Compartment made before ADR-0015's title
-	content   string // Store IDs
+	name      string
+	content   string
 	journalID string
-	stores    [2]storage.StoreInfo // Content, Journal, titles as at opening
-	journal   storage.Store        // its Journal Store, which also holds "h" and "n"
+	stores    [2]storage.StoreInfo
+	journal   storage.Store
 	state     *state
-	failed    chan struct{} // signalled on any Store error
-	closed    Closed        // what Close gives back, for a secure Compartment
-	journalMu sync.Mutex    // guards journal, stores and closed's Journal fields, which MoveJournal changes
+	failed    chan struct{}
+	closed    Closed
+	journalMu sync.Mutex
 }
 
-// journalStore is its Journal Store as it is now.
 func (compartment *Compartment) journalStore() storage.Store {
 	compartment.journalMu.Lock()
 	defer compartment.journalMu.Unlock()
@@ -218,13 +218,12 @@ func Create(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, l
 		journalOn = journalAccountIDs(local.Accounts)
 		pieces = local.Accounts.Stores(title)
 	} else if journalInfo, journalStore, err = sharing.Create(ctx, title+JournalSuffix); err != nil {
-		return nil, err // the Content Store has no header, so it is never mistaken for a Compartment
+		return nil, err
 	}
 	plaintext, err := json.Marshal(h)
 	if err != nil {
 		return nil, err
 	}
-	// The name goes first, so a header is never found without it.
 	if err := put(ctx, journalStore, key.CompartmentNameKeys(), nameName, nameContext(h.ID), []byte(name)); err != nil {
 		return nil, err
 	}
@@ -234,7 +233,6 @@ func Create(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, l
 	return open(ctx, key, local, Closed{ID: h.ID, header: h, contentInfo: contentInfo, journalInfo: journalInfo, contentStore: contentStore, journalStore: journalStore, pieces: pieces, journalOn: journalOn}, name)
 }
 
-// put seals plaintext under sealKeys and stores it as object.
 func put(ctx context.Context, store storage.Store, sealKeys seal.Keys, object string, context, plaintext []byte) error {
 	sealed, err := seal.Seal(sealKeys, keys.Epoch, context, plaintext)
 	if err != nil {
@@ -283,7 +281,7 @@ func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, loc
 	inParallel(len(infos), headersAtOnce, func(i int) {
 		info := infos[i]
 		if info.Title == key.ContentStoreName() || info.Title == key.JournalStoreName() || skip[info.ID] || titles[info.Title+JournalSuffix] {
-			return // the drive's, or a Compartment's Content Store, which has no header
+			return
 		}
 		store, err := sharing.Open(ctx, info.ID)
 		if err != nil {
@@ -299,26 +297,23 @@ func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, loc
 		}
 	}
 
-	// What each Compartment opens from, worked out in order; then opened.
 	type opening struct {
 		label string
 		open  func() (*Compartment, *Closed, error)
 	}
 	var openings []opening
-	movedFrom := map[string]string{} // Telegram Journal Store IDs, by Compartment ID
+	movedFrom := map[string]string{}
 	for i, info := range infos {
 		each := reads[i]
 		h, named := each.h, each.named
 		if !each.ok {
-			continue // a Content Store, or not Obsignet's
+			continue
 		}
 		if h.Moved {
 			movedFrom[h.ID] = info.ID
-			continue // opened from the accounts, below
+			continue
 		}
 		if h.Pieces != "" {
-			// The Telegram side of a Journal kept beside one account (#424),
-			// opened below; or one a move left behind.
 			if home, ok := local.Homes[h.ID]; ok && home.Store != info.ID {
 				if err := empty(ctx, sharing, info.ID); err != nil {
 					log.Printf("Compartment %s: deleting a Journal it moved from: %v", h.ID, err)
@@ -328,7 +323,7 @@ func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, loc
 		}
 		var resume string
 		if copied, ok := onAccounts[h.ID]; ok {
-			resume = copied.header.Pieces // a move cut short: taken up again
+			resume = copied.header.Pieces
 			delete(onAccounts, h.ID)
 		}
 		openings = append(openings, opening{info.Title, func() (*Compartment, *Closed, error) {
@@ -345,7 +340,7 @@ func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, loc
 			}
 			moveIfDue(ctx, key, local, &onBackend)
 			if !named.found {
-				named.name = byID[h.Content].Title // made before ADR-0015
+				named.name = byID[h.Content].Title
 			}
 			opened, err := open(ctx, key, local, onBackend, named.name)
 			return opened, nil, err
@@ -375,7 +370,7 @@ func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, loc
 			}
 			name := copied.named.name
 			if !copied.named.found {
-				name = byID[h.Content].Title // made before ADR-0015
+				name = byID[h.Content].Title
 			}
 			opened, err := open(ctx, key, local, on, name)
 			return opened, nil, err
@@ -408,14 +403,11 @@ func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, loc
 	return found, closed, nil
 }
 
-// headersAtOnce and openAtOnce are how many Stores Find reads a header
-// from, and how many Compartments it opens, at a time (#459).
 const (
 	headersAtOnce = 8
 	openAtOnce    = 4
 )
 
-// inParallel calls do for 0 to n-1, at most atOnce at a time.
 func inParallel(n, atOnce int, do func(i int)) {
 	slots := make(chan struct{}, atOnce)
 	var running sync.WaitGroup
@@ -446,16 +438,12 @@ func OpenClosed(ctx context.Context, key keys.MasterKeys, local Local, closed Cl
 	return open(ctx, key, local, closed, named.name)
 }
 
-// sealedName is a Compartment's "n": not found in one made before
-// ADR-0015, and an error if it is there but won't open.
 type sealedName struct {
 	name  string
 	found bool
 	err   error
 }
 
-// readHeader finds and opens a Store's header, if it has one that opens
-// under this Master Key, and the name beside it.
 func readHeader(ctx context.Context, store storage.Store, key keys.MasterKeys) (header, sealedName, bool, error) {
 	objects, err := store.List(ctx)
 	if err != nil {
@@ -474,21 +462,19 @@ func readHeader(ctx context.Context, store storage.Store, key keys.MasterKeys) (
 		plaintext, err := seal.OpenBytes(key.CompartmentHeaderKeys(), headerContext, sealed)
 		var opened header
 		if err == nil && json.Unmarshal(plaintext, &opened) == nil && (!found || opened.Moved) {
-			h, found = opened, true // after a move cut short before the old one was deleted, Moved wins
+			h, found = opened, true
 		}
 	}
 	if !found {
 		return header{}, sealedName{}, false, nil
 	}
 	if h.Secure {
-		return h, sealedName{}, true, nil // its name waits for C
+		return h, sealedName{}, true, nil
 	}
 	named, err := readName(ctx, store, key, h)
 	return h, named, err == nil, err
 }
 
-// readName opens the name beside header h, under the name keys: the
-// header's, and C's too for a secure Compartment.
 func readName(ctx context.Context, store storage.Store, key keys.MasterKeys, h header) (sealedName, error) {
 	objects, err := store.List(ctx)
 	if err != nil {
@@ -505,7 +491,6 @@ func readName(ctx context.Context, store storage.Store, key keys.MasterKeys, h h
 			return sealedName{}, err
 		}
 		plaintext, err := seal.OpenBytes(key.CompartmentNameKeys(), nameContext(h.ID), sealed)
-		// After a rename that broke off before deleting the old one, the newest wins (#291).
 		switch {
 		case err == nil && (named.err != nil || !named.found || object.Created.After(newest)):
 			named, newest = sealedName{name: string(plaintext), found: true}, object.Created
@@ -538,7 +523,7 @@ func open(ctx context.Context, key keys.MasterKeys, local Local, closed Closed, 
 	s := &state{index: built}
 	pieces := closed.pieces
 	if local.Cache != nil && pieces != nil {
-		pieces = content.CachedAccounts(pieces, h.Pieces, local.Cache) // (#463)
+		pieces = content.CachedAccounts(pieces, h.Pieces, local.Cache)
 	}
 	opened, err := drive.OpenStores(ctx, content.Stores{Store: contentStore, Accounts: pieces}, journalStore, key.CompartmentJournalKeys(h.ID), built, s, stagedVersions)
 	if err == nil {
@@ -594,9 +579,6 @@ func (compartment *Compartment) ResealHeader(ctx context.Context, key keys.Maste
 	return journalStore.Delete(ctx, replaced(old, headerName, nameName)...)
 }
 
-// replaced leaves out of refs to delete those that are an object's own
-// name: on a Store that refs objects by name, as the Storage Accounts do,
-// putting it again replaced it, and deleting the ref would delete the new one.
 func replaced(refs []string, names ...string) []string {
 	return slices.DeleteFunc(refs, func(ref string) bool { return slices.Contains(names, ref) })
 }
@@ -664,8 +646,6 @@ func (compartment *Compartment) Shred(ctx context.Context, sharing storage.Shari
 	return orphaned(ctx, sharing, dir, compartment.ID, compartment.content)
 }
 
-// orphaned deletes the Content Store of Shredded Compartment id, then its
-// directory in dir.
 func orphaned(ctx context.Context, sharing storage.Sharing, dir, id, content string) error {
 	if err := empty(ctx, sharing, content); err != nil {
 		return err
@@ -673,8 +653,6 @@ func orphaned(ctx context.Context, sharing storage.Sharing, dir, id, content str
 	return os.RemoveAll(filepath.Join(dir, id))
 }
 
-// empty drops a Store if this account still owns it, and otherwise deletes
-// every object in it. One already gone is fine.
 func empty(ctx context.Context, sharing storage.Sharing, id string) error {
 	err := sharing.Drop(ctx, id)
 	if !errors.Is(err, storage.ErrRefused) {
@@ -724,10 +702,10 @@ func Vanished(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys,
 			continue
 		}
 		if noted.Journal == "" {
-			continue // on the Storage Accounts, which only the Owner can Shred
+			continue
 		}
 		if _, err := sharing.Open(ctx, noted.Journal); !errors.Is(err, storage.ErrStoreGone) {
-			continue // not Shredded: it failed to open, which Find has logged
+			continue
 		}
 		log.Printf("Compartment %s was Shredded while Locked; deleting what is left", id)
 		failed = append(failed, orphaned(ctx, sharing, local.Dir, id, noted.Content))
@@ -735,7 +713,6 @@ func Vanished(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys,
 	return errors.Join(failed...)
 }
 
-// note is the plaintext of a Compartment's local note.
 type note struct {
 	Journal string `json:"journal"`
 	Content string `json:"content"`
@@ -761,7 +738,6 @@ func readNote(dir string, key keys.MasterKeys, id string) (note, error) {
 	return n, json.Unmarshal(plaintext, &n)
 }
 
-// watched signals failed on any error from its Store but a missing object.
 type watched struct {
 	storage.Store
 	failed chan struct{}
