@@ -42,13 +42,12 @@ func (pool *Pool) Room(ctx context.Context, account string, size int64, journal 
 	return max(free, 0), nil
 }
 
-// used adds up everything in the account's bucket.
 func (pool *Pool) used(ctx context.Context, account string) (int64, error) {
 	var used int64
 	var failed error
 	for object := range pool.client.ListObjects(ctx, account, minio.ListObjectsOptions{Recursive: true}) {
 		if object.Err != nil {
-			failed = errors.Join(failed, object.Err) // keep draining, as minio-go requires
+			failed = errors.Join(failed, object.Err)
 			continue
 		}
 		used += object.Size

@@ -159,3 +159,7 @@ A Compartment limited to some accounts keeps its Journal on two of them, those w
 - **Rebuilding reads whole pieces into memory.** A read that has to decode holds a Chunk's data pieces whole (128 MB's worth) in memory. That is accepted while losing an account is rare and the repair pass (#362) soon moves its pieces.
 - **A short read records no hash.** A Chunk's SHA-256 is recorded only when the store read every byte of it, since a store that read less can't vouch for the rest.
 - **A repair pass records what it put, even when it stops early.** Its Replace Changes are recorded in batches (#479), and the last batch is recorded even when the pass is cancelled or fails, so pieces already put are not left unreferenced. If a batch can't be recorded whole, say because a file went meanwhile, each Change is recorded alone, and the pieces put for any that fails are deleted. Whatever a failed delete leaves, Cleanup removes once it is a day old.
+- **Account IDs follow S3's bucket-name rules,** since each names its bucket on the sidecar's S3 server: 3 to 63 lower-case letters, digits and hyphens, starting and ending with a letter or digit.
+- **Account remotes are named `acct-<id>`,** so none can clash with the `combine` remote, `pool`.
+- **The S3 key ID is 20 characters,** like AWS's, because rclone's S3 server rejects very short ones.
+- **Secrets go to rclone plain.** `config/create` is called with `obscure`, so rclone obscures them as its config needs, and with `nonInteractive`, so it asks nothing back.
