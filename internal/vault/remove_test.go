@@ -81,6 +81,9 @@ func TestADriveWithoutTelegram(t *testing.T) {
 	}
 	v.backendRemoved = func() bool { return true }
 	unlock()
+	if state := telegramState(v); state.ID != "" || state.State != "" || telegramTakes(v) {
+		t.Errorf("Telegram listed on a drive without it: %+v, takes pieces %v", state, telegramTakes(v))
+	}
 	v.browser(t).mkdir(t, "root", "Photos")
 	if id, err := v.browser(t).makeCompartment(t, "Album", false); err != nil || id == "" {
 		t.Fatalf("a Compartment: %q, %v", id, err)
