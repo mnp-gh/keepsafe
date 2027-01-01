@@ -102,6 +102,8 @@ export interface Status {
   protected_room?: number;
   /** Versions, drive and Compartments, the repair pass last left less protected than their scheme (#362); absent until it has run. */
   less_protected?: number;
+  /** What the files, drive and Compartments, take before coding, as the repair pass last counted; beside the accounts' `used`, which includes parity. */
+  files_bytes?: number;
   /** Whether a Google Drive account can be added from the browser (#431). */
   add_google?: boolean;
   /** What is still to move onto the Storage Accounts (#445); absent once everything is there. */

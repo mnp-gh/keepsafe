@@ -229,6 +229,9 @@ type Status struct {
 	// Held is how many bytes each account holds, drive and Compartments,
 	// as the repair pass last counted: what is left on a draining one (#363).
 	Held map[string]int64
+	// Bytes is how many bytes the files, drive and Compartments, take
+	// before coding, as the repair pass last counted.
+	Bytes int64
 	// Moving is what is not on the Storage Accounts yet (#445); nil when
 	// everything is, or without accounts.
 	Moving *Moving
@@ -283,6 +286,7 @@ func (vault *Vault) Status() Status {
 			for account, bytes := range report.Held {
 				status.Held[account] += bytes
 			}
+			status.Bytes += report.Bytes
 		}
 		status.LessProtected = &total
 	}

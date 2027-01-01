@@ -286,6 +286,9 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 				listed = append(listed, each)
 			}
 			state["accounts"], state["protected_room"] = listed, status.ProtectedRoom
+			if status.Held != nil {
+				state["files_bytes"] = status.Bytes // the files before coding, beside what the accounts hold
+			}
 		}
 		if status.AddGoogle {
 			state["add_google"] = true

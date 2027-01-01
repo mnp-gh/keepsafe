@@ -83,6 +83,12 @@ func (files *Files) Repair(ctx context.Context) (Report, error) {
 	}
 	chunks, _ = files.chunksAndSchemes()
 	for _, chunk := range chunks {
+		if chunk.Stored() {
+			report.Bytes += chunk.Size
+		}
+		if old(chunk) {
+			report.Held[placement.Overflow] += chunk.Size // whole on Telegram, still to move (#445)
+		}
 		if !chunk.Placed() {
 			continue
 		}
@@ -116,8 +122,12 @@ type Report struct {
 	Versions, Old int
 	// Moved is how many old Chunks this pass moved onto the accounts.
 	Moved int
-	// Held is how many bytes of pieces and copies each account holds.
+	// Held is how many bytes of pieces and copies each account holds,
+	// Telegram's old whole Chunks too.
 	Held map[string]int64
+	// Bytes is how many bytes the Stored Chunks are, before coding: what
+	// the files take.
+	Bytes int64
 }
 
 // seen is what one listing of the accounts says.
