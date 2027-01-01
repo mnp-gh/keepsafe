@@ -166,7 +166,7 @@ func (vault *Vault) startMirror(ctx context.Context, key keys.MasterKeys, opened
 
 func (vault *Vault) placeOnAccounts(ctx context.Context, open *accounts.Open, opened *drive.Drive, withStaging *files.Files) {
 	withStaging.Placement = open
-	open.SetRemoved(opened.Index.Removed())
+	vault.setRemoved(open, opened.Index.Removed())
 	open.SetLimits(opened.Index.Limits())
 	open.SetDrained(opened.Index.Drained())
 	open.SetArchive(opened.Index.Archive())

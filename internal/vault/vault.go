@@ -346,8 +346,12 @@ func (vault *Vault) Status() Status {
 		if u.files != nil {
 			scheme = u.files.Scheme()
 		}
-		status.Accounts = append([]accounts.State{u.backendState()}, u.accounts.States()...)
-		status.Accounts[0].Email = u.backendAs.Login
+		backend := u.backendState()
+		backend.Email = u.backendAs.Login
+		status.Accounts = u.accounts.States()
+		if !u.withoutBackend || u.files != nil && slices.Contains(u.files.Removed(), placement.Overflow) {
+			status.Accounts = append([]accounts.State{backend}, status.Accounts...)
+		}
 		status.Accounts = u.named(status.Accounts)
 		status.ProtectedRoom = u.accounts.ProtectedRoom(scheme)
 	}
