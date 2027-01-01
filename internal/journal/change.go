@@ -31,6 +31,7 @@ const (
 	Keep          Kind = "keep"           // a folder's own choice for new files in it and below: Keep says which (#362)
 	Replace       Kind = "replace"        // a Chunk kept anew by the repair pass: every Version with it takes Chunk's Scheme and Places (#362)
 	RemoveAccount Kind = "remove-account" // the Storage Account Account is gone for good, though config.json may still list it (#363)
+	AccountEmail  Kind = "account-email"  // the Storage Account Account is the Google account Email (#452)
 	Limit         Kind = "limit"          // Obsignet uses at most Bytes of the Storage Account Account, 0 for no limit (#443)
 
 	// Only in a Compartment's Journal (ADR-0010):

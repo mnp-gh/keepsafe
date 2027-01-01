@@ -76,6 +76,9 @@ func (store touching) Put(ctx context.Context, name string, data io.Reader, size
 
 func (pool *fakePool) Names(context.Context, string) ([]string, error) { return nil, nil }
 func (pool *fakePool) Left() map[string]error                          { return pool.left }
+func (pool *fakePool) Note(context.Context, string, string, []byte) error {
+	return nil
+}
 
 func (pool *fakePool) Add(_ context.Context, account rclone.Account) error {
 	pool.mu.Lock()

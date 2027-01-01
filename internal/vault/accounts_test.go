@@ -29,6 +29,7 @@ type sidecarForTest struct {
 	starts  int
 	stopped int
 	stores  map[string]*storagetest.Named // by account+"/"+name, kept across Unlocks
+	notes   map[string]string             // Notes put, by account+"/"+name
 }
 
 func (s *sidecarForTest) Start(context.Context, []rclone.Account) (accounts.Pool, error) {
@@ -58,6 +59,15 @@ func (p poolForTest) Room(context.Context, string, int64, bool) (int64, error) {
 func (p poolForTest) Options(context.Context, string) (map[string]string, error) { return nil, nil }
 func (p poolForTest) Add(context.Context, rclone.Account) error                  { return nil }
 func (p poolForTest) Left() map[string]error                                     { return nil }
+func (p poolForTest) Note(_ context.Context, account, name string, text []byte) error {
+	p.sidecar.mu.Lock()
+	defer p.sidecar.mu.Unlock()
+	if p.sidecar.notes == nil {
+		p.sidecar.notes = map[string]string{}
+	}
+	p.sidecar.notes[account+"/"+name] = string(text)
+	return nil
+}
 func (p poolForTest) Names(_ context.Context, account string) ([]string, error) {
 	p.sidecar.mu.Lock()
 	defer p.sidecar.mu.Unlock()
@@ -313,7 +323,19 @@ func TestRemovingAnAccount(t *testing.T) {
 func TestAddingGoogleDrive(t *testing.T) {
 	var gotForm url.Values
 	google := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/about" { // which Google account (#452)
+			if auth := r.Header.Get("Authorization"); auth != "Bearer at" && auth != "Bearer refreshed" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.Write([]byte(`{"user":{"emailAddress":"me@example.com"}}`))
+			return
+		}
 		r.ParseForm()
+		if r.PostForm.Get("grant_type") == "refresh_token" && r.PostForm.Get("refresh_token") == "rt" {
+			w.Write([]byte(`{"access_token":"refreshed","expires_in":3600}`))
+			return
+		}
 		gotForm = r.PostForm
 		if r.PostForm.Get("code") != "good" {
 			w.WriteHeader(http.StatusBadRequest)
@@ -326,8 +348,9 @@ func TestAddingGoogleDrive(t *testing.T) {
 	v := newVault(t)
 	backend := &storagetest.Backend{}
 	v.newBackend = func(keys.MasterKeys) storage.Backend { return backend }
-	v.accountsRunner = &accounts.Runner{Secrets: rclone.Secrets{DataDir: t.TempDir()}, Sidecar: &sidecarForTest{}}
-	v.google = &GoogleClient{ID: "cid", Secret: "csecret", AuthURL: "https://google.test/auth", TokenURL: google.URL}
+	sidecar := &sidecarForTest{}
+	v.accountsRunner = &accounts.Runner{Secrets: rclone.Secrets{DataDir: t.TempDir()}, Sidecar: sidecar}
+	v.google = &GoogleClient{ID: "cid", Secret: "csecret", AuthURL: "https://google.test/auth", TokenURL: google.URL, AboutURL: google.URL + "/about"}
 	if err := v.unlock(v.master.RecoveryPhrases(), "a"); err != nil {
 		t.Fatal(err)
 	}
@@ -385,6 +408,19 @@ func TestAddingGoogleDrive(t *testing.T) {
 	}
 	if _, err := start("gdrive-1", "https://gw.example/oauth/google"); !errors.Is(err, ErrAccountTaken) {
 		t.Errorf("the same ID again: %v", err)
+	}
+
+	// Which Google account it is: in the status, the drive's Journal, and a
+	// note in its folder (#452).
+	eventually(t, "its Google account known", func() bool { return v.Status().Accounts[1].Email == "me@example.com" })
+	sidecar.mu.Lock()
+	note := sidecar.notes["gdrive-1/obsignet-account.txt"]
+	sidecar.mu.Unlock()
+	if !strings.Contains(note, "obsignet-account: gdrive-1") || !strings.Contains(note, "me@example.com") {
+		t.Errorf("the note %q", note)
+	}
+	if email, err := v.googleEmail(t.Context(), `{"access_token":"old","refresh_token":"rt","expiry":"1970-01-02T00:00:00Z"}`); err != nil || email != "me@example.com" {
+		t.Errorf("an expired token: %q, %v", email, err)
 	}
 }
 

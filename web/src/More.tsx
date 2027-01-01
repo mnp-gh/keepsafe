@@ -217,12 +217,18 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, file
                 {account.removed || account.id === "" ? (
                   <div className="account-row">
                     <span>{name}</span>
-                    <span>{facts}</span>
+                    <span>
+                      {facts}
+                      {account.email && <span className="account-email">{breakAfterAt(account.email)}</span>}
+                    </span>
                   </div>
                 ) : (
                   <button className="account-row" onClick={() => setLimiting(account)} aria-label={`${name}: set how much Obsignet may use`}>
                     <span>{name}</span>
-                    <span>{facts}</span>
+                    <span>
+                      {facts}
+                      {account.email && <span className="account-email">{breakAfterAt(account.email)}</span>}
+                    </span>
                     <Icon name="chevron" size={20} />
                   </button>
                 )}
@@ -411,6 +417,7 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
   };
   return (
     <Sheet title={account.id} onClose={onClose}>
+      {account.email && <p className="sheet-body quiet">The Google account {account.email}</p>}
       <form className="name-form" onSubmit={save}>
         <label htmlFor="account-limit">Use at most (GB)</label>
         <input id="account-limit" inputMode="decimal" value={gb} onChange={(event) => (setGb(event.target.value), setError(""))} autoFocus autoComplete="off" placeholder="No limit" aria-describedby="account-limit-note account-limit-error" />
@@ -438,6 +445,20 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
         </div>
       </form>
     </Sheet>
+  );
+}
+
+/** An email that may wrap only after its @, never inside the name or domain (#452). */
+function breakAfterAt(email: string) {
+  const at = email.indexOf("@");
+  return at < 0 ? (
+    email
+  ) : (
+    <>
+      {email.slice(0, at + 1)}
+      <wbr />
+      {email.slice(at + 1)}
+    </>
   );
 }
 
