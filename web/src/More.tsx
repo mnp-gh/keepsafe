@@ -4,7 +4,7 @@ import { useState } from "react";
 import { accountLabel, GatewayError, movedBy, namesOf, placeable, sameLogin, schemeName, serviceOf, survives, survivesNow, type Account, type Scheme, type Session, type Status as GatewayStatus } from "./gateway";
 import { KeptPasswords, type Kept } from "./Password";
 import { Barred, ProtectionSheet, useAskingToggle } from "./Shared";
-import { useAddGoogle, useAddKoofr, useProtection, useRemoveAccount, useRemoveBackend, useRenameAccount, useSetAccountOrder, useSetArchive, useSetColdTier, useSetDraining, useSetMirrorTarget, useSetLimit, useRetryAccount, useStatus, useCompartments } from "./queries";
+import { useAddGoogle, useAddKoofr, useChangeAccountPassword, useProtection, useRemoveAccount, useRemoveBackend, useRenameAccount, useSetAccountOrder, useSetArchive, useSetColdTier, useSetDraining, useSetMirrorTarget, useSetLimit, useRetryAccount, useStatus, useCompartments } from "./queries";
 import { pinned } from "./pins";
 import { Confirm, Fingerprint, Icon, Sheet, explain, formatStorage as size, useNotice } from "./ui";
 import { PasskeySection } from "./PasskeyUnlock";
@@ -829,6 +829,7 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
   const telegram = account.id === "";
   const name = accountLabel(account);
   const [renaming, setRenaming] = useState(false);
+  const [changing, setChanging] = useState(false);
   const [draining, setDraining] = useState(false);
   const drain = (on: boolean) =>
     drainer.mutateAsync(on).then(() => {
@@ -852,6 +853,7 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
     send(Math.round(n * 2 ** 30));
   };
   if (renaming) return <RenameAccount session={session} account={account} onClose={onClose} />;
+  if (changing) return <ChangePassword session={session} account={account} onClose={onClose} />;
   if (draining)
     return (
       <Confirm
@@ -876,6 +878,12 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
           <Icon name="rename" />
           Rename
         </button>
+        {account.type === "koofr" && (
+          <button className="sheet-item" onClick={() => setChanging(true)}>
+            <Icon name="lock" />
+            Change app password
+          </button>
+        )}
         {account.draining ? (
             <button className="sheet-item" aria-busy={drainer.isPending} onClick={() => drainer.isPending || drain(false).catch((err) => setError(explain(err)))}>
               <Icon name="upload" />
@@ -975,6 +983,59 @@ function slowDowns({ count, last_seconds, at }: { count: number; last_seconds: n
  * Renames an account (#457): only what it shows as. Its ID stays, and an
  * empty name shows the ID again.
  */
+function ChangePassword({ session, account, onClose }: { session: Session; account: Account; onClose: () => void }) {
+  const notice = useNotice();
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const changing = useChangeAccountPassword(session, account.id);
+  const sending = changing.isPending || changing.isSuccess;
+  const name = accountLabel(account);
+  const change = (event: React.FormEvent) => {
+    event.preventDefault();
+    setError("");
+    changing.mutateAsync(password).then(
+      () => {
+        notice({ text: `${name} signs in with its new app password` });
+        onClose();
+      },
+      (err) => {
+        const status = err instanceof GatewayError ? err.status : 0;
+        setError(
+          status === 422
+            ? "Koofr didn't accept this app password. Check it, or make a new one. Nothing was saved."
+            : status === 429
+              ? "Koofr says it was tried too often. Try again later. Nothing was saved."
+              : explain(err),
+        );
+      },
+    );
+  };
+  return (
+    <Sheet title={`Change app password for ${name}`} onClose={onClose}>
+      <form className="name-form" onSubmit={change}>
+        <label htmlFor="koofr-new-password">New app password</label>
+        <input id="koofr-new-password" type="password" value={password} onChange={(event) => (setPassword(event.target.value), setError(""))} autoFocus autoComplete="new-password" aria-describedby="koofr-new-password-note koofr-new-password-error" />
+        <p id="koofr-new-password-note" className="quiet">
+          Make an app password in Koofr under Preferences → Password → App passwords{account.email ? ` for ${account.email}` : ""}.
+        </p>
+        {error && (
+          <p id="koofr-new-password-error" className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="sheet-actions">
+          <button type="button" className="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="button primary" disabled={sending || !password} aria-busy={sending}>
+            {sending ? "Checking…" : "Check and save"}
+          </button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
 function RenameAccount({ session, account, onClose }: { session: Session; account: Account; onClose: () => void }) {
   const notice = useNotice();
   const id = account.id || "Telegram";

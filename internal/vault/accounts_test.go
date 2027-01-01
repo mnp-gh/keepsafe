@@ -3,6 +3,7 @@ package vault
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -39,7 +40,10 @@ func (*sidecarForTest) ValidID(id string) bool {
 }
 
 func (*sidecarForTest) Check(_ context.Context, account accounts.Account) error {
-	if account.Options["password"] != "app" {
+	switch password := account.Options["password"]; {
+	case password == "busy":
+		return fmt.Errorf("rclone: operations/about: 429 Too Many Requests: %w", accounts.ErrTooManyTries)
+	case !strings.HasPrefix(password, "app"):
 		return errors.New("rclone: operations/about: 401 Unauthorized")
 	}
 	return nil
@@ -76,6 +80,7 @@ func (p poolForTest) Room(_ context.Context, account string, _ int64, _ bool) (i
 }
 func (p poolForTest) Options(context.Context, string) (map[string]string, error) { return nil, nil }
 func (p poolForTest) Add(context.Context, accounts.Account) error                { return nil }
+func (p poolForTest) Renew(context.Context, accounts.Account) error              { return nil }
 func (p poolForTest) DeleteAll(_ context.Context, account string) error {
 	p.sidecar.mu.Lock()
 	defer p.sidecar.mu.Unlock()

@@ -100,6 +100,9 @@ func (f *fakeEntries) SetDraining(_ context.Context, _ vault.Request, account st
 func (f *fakeEntries) RetryAccount(_ context.Context, _ vault.Request, account string) ([]byte, error) {
 	return f.did("RetryAccount", account)
 }
+func (f *fakeEntries) ChangeAccountPassword(_ context.Context, _ vault.Request, account string) ([]byte, error) {
+	return f.did("ChangeAccountPassword", account)
+}
 func (f *fakeEntries) SetArchive(_ context.Context, _ vault.Request) ([]byte, error) {
 	return f.did("SetArchive")
 }
@@ -189,6 +192,7 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"PUT /backend/draining":               "SetDraining",
 		"PUT /accounts/old/draining":          "SetDraining old",
 		"POST /accounts/old/retry":            "RetryAccount old",
+		"PUT /accounts/old/password":          "ChangeAccountPassword old",
 		"POST /backend/remove":                "RemoveBackend",
 		"PUT /archive":                        "SetArchive",
 		"PUT /mirror-target":                  "SetMirrorTarget",
@@ -232,7 +236,7 @@ func TestSealedAnswersAndRefusals(t *testing.T) {
 	if rec := serve(Handler(v, app), uploadRequest("POST", "/entries/e/move", "", nil)); rec.Code != http.StatusConflict {
 		t.Errorf("refused move = %d", rec.Code)
 	}
-	for err, want := range map[error]int{vault.ErrAccountLogin: http.StatusUnprocessableEntity, vault.ErrSameLogin: http.StatusConflict} {
+	for err, want := range map[error]int{vault.ErrAccountLogin: http.StatusUnprocessableEntity, vault.ErrSameLogin: http.StatusConflict, vault.ErrAccountTooManyTries: http.StatusTooManyRequests} {
 		v = &fakeVault{fakeEntries: fakeEntries{err: err}}
 		if rec := serve(Handler(v, app), uploadRequest("POST", "/accounts/t/code", "", nil)); rec.Code != want {
 			t.Errorf("%v = %d", err, rec.Code)

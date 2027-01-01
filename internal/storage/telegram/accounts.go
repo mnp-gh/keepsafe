@@ -259,6 +259,12 @@ func (pool *accountPool) Add(ctx context.Context, account accounts.Account) erro
 	return nil
 }
 
+// Renew implements accounts.Pool: a Telegram account has no password to
+// change.
+func (pool *accountPool) Renew(context.Context, accounts.Account) error {
+	return errors.ErrUnsupported
+}
+
 func (pool *accountPool) Left() map[string]error {
 	pool.mu.Lock()
 	defer pool.mu.Unlock()

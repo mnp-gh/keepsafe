@@ -366,6 +366,25 @@ func (pool *Pool) Add(ctx context.Context, account accounts.Account) error {
 	if err := pool.combine(ctx); err != nil {
 		return err
 	}
+	return pool.restart(ctx)
+}
+
+// Renew gives a started account new secrets while the sidecar serves
+// (#601): its remote is made again with them, and the S3 server restarts
+// under the same key, so nothing goes on using the old ones.
+func (pool *Pool) Renew(ctx context.Context, account accounts.Account) error {
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	if !slices.Contains(pool.accounts, account.ID) {
+		return fmt.Errorf("rclone: account %s isn't started", account.ID)
+	}
+	if err := pool.create(ctx, account); err != nil {
+		return fmt.Errorf("rclone: account %s: %w", account.ID, err)
+	}
+	return pool.restart(ctx)
+}
+
+func (pool *Pool) restart(ctx context.Context) error {
 	if err := pool.sidecar.call(ctx, "serve/stop", map[string]string{"id": pool.serveID}, nil); err != nil {
 		return err
 	}

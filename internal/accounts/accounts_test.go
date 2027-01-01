@@ -18,18 +18,19 @@ import (
 )
 
 type fakeSidecar struct {
-	fail    error
-	left    map[string]error
-	started []Account
-	checked []Account
-	pool    *fakePool
+	fail     error
+	left     map[string]error
+	started  []Account
+	checked  []Account
+	checkErr error
+	pool     *fakePool
 }
 
 func (*fakeSidecar) ValidID(id string) bool { return id == strings.ToLower(id) }
 
 func (sidecar *fakeSidecar) Check(_ context.Context, account Account) error {
 	sidecar.checked = append(sidecar.checked, account)
-	return nil
+	return sidecar.checkErr
 }
 
 func (sidecar *fakeSidecar) Start(_ context.Context, accounts []Account) (Pool, error) {
@@ -45,6 +46,7 @@ type fakePool struct {
 	mu      sync.Mutex
 	touched map[string]int
 	added   []Account
+	renewed []Account
 	addErr  error
 	left    map[string]error
 	stores  map[string]*storagetest.Store
@@ -102,6 +104,13 @@ func (pool *fakePool) Add(_ context.Context, account Account) error {
 	defer pool.mu.Unlock()
 	pool.added = append(pool.added, account)
 	return pool.addErr
+}
+
+func (pool *fakePool) Renew(_ context.Context, account Account) error {
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	pool.renewed = append(pool.renewed, account)
+	return nil
 }
 
 func (pool *fakePool) Room(_ context.Context, account string, size int64, journal bool) (int64, error) {
