@@ -249,8 +249,8 @@ type Moving struct {
 	FilesMoved, Files int
 }
 
-// Progress is the step rebuilding the Index is on: "snapshot", "journal",
-// "files" or "compartments". Done of Total counts the Journal records
+// Progress is the step rebuilding the Index is on: "snapshot", "journal"
+// or "compartments". Done of Total counts the Journal records
 // replayed; Total is 0 for the other steps, which can't be counted.
 type Progress struct {
 	Step        string
@@ -498,12 +498,7 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 		vault.cache.Keep(referenced)
 	}
 	state := "ready"
-	for _, version := range opened.Damaged {
-		log.Printf("Index: Version %s is damaged: a Chunk is missing from the Storage Backend", version.ID)
-	}
-	if len(opened.Damaged) > 0 {
-		state = fmt.Sprintf("ready, %d damaged Versions", len(opened.Damaged))
-	}
+	go vault.check(ctx, opened)
 	if vault.newMirror != nil {
 		wake := make(chan struct{}, 1)
 		opened.Recorded = func() {
@@ -574,6 +569,11 @@ func (vault *Vault) openSpace(ctx context.Context, opened *compartment.Compartme
 		go vault.keepRepaired(ctx, opened.ID, each.files, vault.accounts.Changed)
 	}
 	vault.mu.Unlock()
+	go func() {
+		if err := opened.Drive.Check(ctx); err != nil && ctx.Err() == nil { // in the background, as the drive's (#455)
+			log.Printf("Compartment %s: checking stored files: %v", opened.ID, err)
+		}
+	}()
 	go vault.tidyDaily(ctx, opened.Drive)
 	go each.files.Run(ctx)
 	go each.uploads.Run(ctx)
@@ -902,6 +902,26 @@ func (vault *Vault) reporting(ctx context.Context, step string) context.Context 
 			vault.building = building
 		}
 	})
+}
+
+// check runs the drive's Check after Unlock, in the background (#455), and
+// then says in the Index's state how many Versions are damaged.
+func (vault *Vault) check(ctx context.Context, opened *drive.Drive) {
+	if err := opened.Check(ctx); err != nil {
+		if ctx.Err() == nil {
+			log.Printf("Index: checking stored files: %v", err)
+		}
+		return
+	}
+	damaged := opened.Damaged()
+	for _, version := range damaged {
+		log.Printf("Index: Version %s is damaged: a Chunk is missing from the Storage Backend", version.ID)
+	}
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	if len(damaged) > 0 && vault.drive == opened {
+		vault.index = fmt.Sprintf("ready, %d damaged Versions", len(damaged))
+	}
 }
 
 func (vault *Vault) setDrive(ctx context.Context, state string, opened *drive.Drive, withStaging *files.Files, uploads *upload.Table) {

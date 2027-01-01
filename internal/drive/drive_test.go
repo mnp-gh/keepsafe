@@ -89,8 +89,8 @@ func TestIndexRebuildsOnAnEmptyDisk(t *testing.T) {
 			t.Errorf("Version %s unreadable after rebuild: %v", version.ID, err)
 		}
 	}
-	if len(rebuilt.Damaged) != 0 {
-		t.Errorf("damaged %v", rebuilt.Damaged)
+	if err := rebuilt.Check(ctx); err != nil || len(rebuilt.Damaged()) != 0 {
+		t.Errorf("damaged %v, %v", rebuilt.Damaged(), err)
 	}
 }
 
@@ -163,8 +163,11 @@ func TestOpenKeepsChunksAStagedVersionUploaded(t *testing.T) {
 
 	version := content.Version{ID: "v", Chunks: []content.Chunk{{ID: "staged", Ref: staged}, {ID: "not uploaded yet"}}}
 	drive, err := Open(ctx, backend, key, []content.Version{version})
-	if err != nil || len(drive.Damaged) != 0 {
-		t.Fatalf("Open: damaged %v, %v", drive.Damaged, err)
+	if err == nil {
+		err = drive.Check(ctx)
+	}
+	if err != nil || len(drive.Damaged()) != 0 {
+		t.Fatalf("Open: damaged %v, %v", drive.Damaged(), err)
 	}
 	if contentStore.Data(staged) == nil || contentStore.Data(orphan) != nil {
 		t.Errorf("staged kept: %v, orphan deleted: %v", contentStore.Data(staged) != nil, contentStore.Data(orphan) == nil)

@@ -2,10 +2,13 @@ package content
 
 import (
 	"bytes"
+	"context"
+	"sync"
 	"testing"
 	"time"
 
 	"obsignet/internal/keys"
+	"obsignet/internal/storage"
 	"obsignet/internal/storage/storagetest"
 )
 
@@ -67,5 +70,42 @@ func TestCleanupKeepsChunksOnlyARestoredVersionUses(t *testing.T) {
 	}
 	if contentStore.Data(original.Chunks[0].Ref) == nil {
 		t.Error("deleted a Chunk a restored Version shares")
+	}
+}
+
+// meeting is a Store whose List returns only once every other meeting
+// Store is listing too: it hangs unless they are listed at the same time.
+type meeting struct {
+	*storagetest.Store
+	arrived *sync.WaitGroup
+}
+
+func (m meeting) List(ctx context.Context) ([]storage.Object, error) {
+	m.arrived.Done()
+	m.arrived.Wait()
+	return m.Store.List(ctx)
+}
+
+// The drive's own Store and every account are listed at once (#455).
+func TestListAllListsEveryStoreAtOnce(t *testing.T) {
+	var arrived sync.WaitGroup
+	arrived.Add(4)
+	stores := Stores{Store: meeting{&storagetest.Store{}, &arrived}, Accounts: Fixed{
+		"a": meeting{&storagetest.Store{}, &arrived},
+		"b": meeting{&storagetest.Store{}, &arrived},
+		"c": meeting{&storagetest.Store{}, &arrived},
+	}}
+	done := make(chan []Listed, 1)
+	go func() {
+		listed, _ := stores.ListAll(context.Background())
+		done <- listed
+	}()
+	select {
+	case listed := <-done:
+		if len(listed) != 4 {
+			t.Errorf("listed %d", len(listed))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("listed one after another")
 	}
 }

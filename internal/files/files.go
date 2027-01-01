@@ -559,7 +559,7 @@ func (files *Files) open(ctx context.Context, version staging.Version, number in
 // plaintext as version.
 func (files *Files) duplicate(version content.Version) (content.Version, bool) {
 	for _, stored := range files.drive.Index.Versions() {
-		if version.Same(stored) && !slices.ContainsFunc(files.drive.Damaged, func(damaged content.Version) bool { return damaged.ID == stored.ID }) {
+		if version.Same(stored) && !slices.ContainsFunc(files.drive.Damaged(), func(damaged content.Version) bool { return damaged.ID == stored.ID }) {
 			return stored, true
 		}
 	}

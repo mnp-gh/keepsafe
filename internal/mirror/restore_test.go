@@ -59,8 +59,8 @@ func TestRestoreIntoANewStorageAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(restored.Damaged) != 1 || len(restored.Index.Entries()) != 3 {
-		t.Errorf("restored %d Entries, %d damaged", len(restored.Index.Entries()), len(restored.Damaged))
+	if err := restored.Check(ctx); err != nil || len(restored.Damaged()) != 1 || len(restored.Index.Entries()) != 3 {
+		t.Errorf("restored %d Entries, %d damaged, %v", len(restored.Index.Entries()), len(restored.Damaged()), err)
 	}
 	entry, _ := restored.Index.Entry("a")
 	version := entry.Versions[0].Version

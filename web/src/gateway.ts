@@ -141,7 +141,7 @@ export interface Account {
 /** A step of rebuilding the Index; done of total counts only during "journal". */
 export interface Building {
   /** "moving" only at the Unlock that moves the Journal to the Journal Accounts (#360). */
-  step: "moving" | "snapshot" | "journal" | "files" | "compartments";
+  step: "moving" | "snapshot" | "journal" | "compartments";
   done: number;
   total: number;
 }

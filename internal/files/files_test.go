@@ -421,9 +421,15 @@ func TestADuplicateFoundAfterARestartDeletesWhatItUploaded(t *testing.T) {
 func TestDamagedVersionsAreNotSharedWith(t *testing.T) {
 	f := newFiles(t)
 	contentStore := f.backend.Named(f.key.ContentStoreName())
-	first := f.newFile(t, "", "a.txt", "same bytes")
+	f.newFile(t, "", "a.txt", "same bytes")
 	f.storeAll(t)
-	f.drive.Damaged = []content.Version{f.newest(t, first)}
+	objectsNow, _ := contentStore.List(t.Context())
+	for _, object := range objectsNow {
+		contentStore.Delete(t.Context(), object.Ref) // its Chunk lost
+	}
+	if err := f.drive.Check(t.Context()); err != nil || len(f.drive.Damaged()) != 1 {
+		t.Fatalf("Check: %d damaged, %v", len(f.drive.Damaged()), err)
+	}
 	objects := count(contentStore)
 
 	f.newFile(t, "", "b.txt", "same bytes")

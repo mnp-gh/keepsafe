@@ -198,20 +198,27 @@ type Listed struct {
 // account that can't be listed is returned with its Err, so one failing
 // account doesn't stop the rest; the drive's own Store failing does.
 func (stores Stores) ListAll(ctx context.Context) ([]Listed, error) {
+	var accounts map[string]storage.Store
+	if stores.Accounts != nil {
+		accounts = stores.Accounts.All()
+	}
+	listed := make(chan Listed, len(accounts))
+	for account, store := range accounts { // all at once, the drive's own too, not one after another (#455)
+		go func() {
+			objects, err := store.List(ctx)
+			if err != nil {
+				err = fmt.Errorf("content: listing Storage Account %q: %w", account, err)
+			}
+			listed <- Listed{Account: account, Objects: objects, Err: err}
+		}()
+	}
 	objects, err := stores.List(ctx)
+	all := []Listed{{Objects: objects}}
+	for range accounts {
+		all = append(all, <-listed)
+	}
 	if err != nil {
 		return nil, err
-	}
-	all := []Listed{{Objects: objects}}
-	if stores.Accounts == nil {
-		return all, nil
-	}
-	for account, store := range stores.Accounts.All() {
-		objects, err := store.List(ctx)
-		if err != nil {
-			err = fmt.Errorf("content: listing Storage Account %q: %w", account, err)
-		}
-		all = append(all, Listed{Account: account, Objects: objects, Err: err})
 	}
 	return all, nil
 }
