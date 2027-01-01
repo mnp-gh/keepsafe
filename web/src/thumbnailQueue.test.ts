@@ -1,5 +1,6 @@
+import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
-import { Skipped, keeper, queue } from "./thumbnailQueue";
+import { Skipped, THUMBNAILS_KEPT, keeper, queue, thumbnailsOf } from "./thumbnailQueue";
 
 describe("thumbnail loading", () => {
   it("runs at most n at once and skips one no longer wanted by its turn", async () => {
@@ -32,6 +33,24 @@ describe("thumbnail loading", () => {
     kept.keep(["thumbnail", "c"], "blob:c");
     expect(forgotten).toEqual(["b"]);
     expect(revoke).toHaveBeenCalledWith("blob:b");
+    revoke.mockRestore();
+  });
+
+  it("keeps each session's thumbnails apart, by its query client", () => {
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const before = new QueryClient();
+    const after = new QueryClient();
+    expect(thumbnailsOf(before)).toBe(thumbnailsOf(before));
+    thumbnailsOf(before).made.add("v1");
+    thumbnailsOf(before).unmakeable.add("v2");
+    expect(thumbnailsOf(after).made.size).toBe(0);
+    expect(thumbnailsOf(after).unmakeable.size).toBe(0);
+
+    before.setQueryData(["thumbnail", "e0"], "blob:0");
+    after.setQueryData(["thumbnail", "e0"], "blob:0");
+    for (let i = 0; i <= THUMBNAILS_KEPT; i++) thumbnailsOf(before).kept.keep(["thumbnail", `e${i}`], `blob:${i}`);
+    expect(before.getQueryData(["thumbnail", "e0"])).toBeUndefined();
+    expect(after.getQueryData(["thumbnail", "e0"])).toBe("blob:0");
     revoke.mockRestore();
   });
 });

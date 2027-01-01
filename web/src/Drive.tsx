@@ -13,7 +13,7 @@ import { Player, imageURL } from "./Player";
 import { Barred, NewCompartment, SharedList, sameEmail, useCompartments, useProtection } from "./Shared";
 import { plaintext, protect, unlockFile, type Stored } from "./protection";
 import { makeThumbnail, mediaType, thumbnailURL, videoThumbnail } from "./thumbnails";
-import { Skipped, THUMBNAILS_AT_ONCE, THUMBNAILS_KEPT, keeper, queue } from "./thumbnailQueue";
+import { Skipped, THUMBNAILS_AT_ONCE, queue, thumbnailsOf, type Thumbnails } from "./thumbnailQueue";
 import { Confirm, Header, Icon, Notices, Seal, Sheet, explain, formatDate, formatSize, useNotice, type IconName } from "./ui";
 import { useWakeLock } from "./wakeLock";
 import { useRowWindow } from "./rowWindow";
@@ -1057,11 +1057,12 @@ function facts(entry: Entry): string {
 }
 
 function Row({ entry, session, selected, onOpen, actions }: { entry: Entry; session: Session; selected?: boolean; onOpen: () => void; actions?: React.ReactNode }) {
+  const client = useQueryClient();
   return (
     <li className="row" aria-selected={selected}>
       <button className="row-main" onClick={onOpen} aria-pressed={selected}>
         {selected !== undefined && <span className="tick">{selected && <Icon name="check" size={18} />}</span>}
-        {entry.thumbnail || fillable(session, entry) ? <Thumbnail session={session} entry={entry} /> : <Icon name={entry.folder ? "folder" : "file"} />}
+        {entry.thumbnail || fillable(session, entry, thumbnailsOf(client)) ? <Thumbnail session={session} entry={entry} /> : <Icon name={entry.folder ? "folder" : "file"} />}
         <span className="row-text">
           <span className="row-name">{entry.name}</span>
           <span className="row-meta">
@@ -1082,7 +1083,6 @@ function Row({ entry, session, selected, onOpen, actions }: { entry: Entry; sess
 }
 
 const thumbnails = queue(THUMBNAILS_AT_ONCE);
-let keptThumbnails: ReturnType<typeof keeper> | undefined;
 
 // Photos and videos Stored without a thumbnail get one from the Owner's
 // browser when their row comes near (#339): it reads the file, a video only
@@ -1090,11 +1090,9 @@ let keptThumbnails: ReturnType<typeof keeper> | undefined;
 const making = queue(2);
 const MAKE_FRAME_WAIT_MS = 20_000; // the video's first ranges may come from Telegram
 const MAKE_IMAGE_MAX = 64 << 20; // larger photos are left with the icon
-const made = new Set<string>(); // Versions given one this session: fetched like any other now
-const unmakeable = new Set<string>(); // Versions the browser couldn't draw: not tried again this session
 
 /** Whether this browser should make the row's missing thumbnail. */
-function fillable(session: Session, entry: Entry): boolean {
+function fillable(session: Session, entry: Entry, { unmakeable }: Thumbnails): boolean {
   const type = mediaType(entry.name);
   return (
     session.role === "owner" &&
@@ -1110,7 +1108,7 @@ function fillable(session: Session, entry: Entry): boolean {
 }
 
 /** Makes entry's thumbnail, sends it to the Gateway and returns it as a JPEG. */
-async function makeMissing(session: Session, entry: Entry): Promise<Uint8Array<ArrayBuffer>> {
+async function makeMissing(session: Session, entry: Entry, { made, unmakeable }: Thumbnails): Promise<Uint8Array<ArrayBuffer>> {
   const version = entry.version!;
   const type = mediaType(entry.name)!;
   const source = plaintext(session, { entry: entry.id, version, size: entry.size });
@@ -1144,6 +1142,7 @@ async function makeMissing(session: Session, entry: Entry): Promise<Uint8Array<A
  */
 function Thumbnail({ session, entry }: { session: Session; entry: Entry }) {
   const client = useQueryClient();
+  const mine = thumbnailsOf(client);
   const spot = useRef<HTMLSpanElement>(null);
   const near = useRef(false);
   const [wanted, setWanted] = useState(false);
@@ -1157,8 +1156,8 @@ function Thumbnail({ session, entry }: { session: Session; entry: Entry }) {
     queryKey: key,
     queryFn: async () => {
       try {
-        const missing = !entry.thumbnail && !made.has(entry.version!);
-        const jpeg = missing ? await making(() => makeMissing(session, entry), () => near.current) : await thumbnails(() => session.thumbnail(entry.id, entry.version!), () => near.current);
+        const missing = !entry.thumbnail && !mine.made.has(entry.version!);
+        const jpeg = missing ? await making(() => makeMissing(session, entry, mine), () => near.current) : await thumbnails(() => session.thumbnail(entry.id, entry.version!), () => near.current);
         return thumbnailURL(jpeg);
       } catch (err) {
         if (err instanceof Skipped) setWanted(false); // scrolled away before its turn: fetched when it comes near again
@@ -1171,8 +1170,7 @@ function Thumbnail({ session, entry }: { session: Session; entry: Entry }) {
   });
   useEffect(() => {
     if (!thumbnail.data) return;
-    keptThumbnails ??= keeper(THUMBNAILS_KEPT, (old) => client.removeQueries({ queryKey: old, exact: true }));
-    keptThumbnails.keep(key, thumbnail.data);
+    mine.kept.keep(key, thumbnail.data);
   }, [thumbnail.data]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <span ref={spot} className="thumb-spot">

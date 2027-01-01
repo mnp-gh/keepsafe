@@ -1,6 +1,7 @@
 // How a folder's thumbnails load (#216): only for rows near the screen, a few
 // at a time, and only the most recent few hundred are kept, so a folder of
 // thousands of photos neither floods the Gateway nor fills a phone's memory.
+import type { QueryClient } from "@tanstack/react-query";
 
 /** Fetches at once; a row that has left by its turn is skipped. */
 export const THUMBNAILS_AT_ONCE = 6;
@@ -50,4 +51,22 @@ export function keeper(max: number, forget: (key: readonly unknown[]) => void) {
       }
     },
   };
+}
+
+/** One session's thumbnails: those kept, and the Versions this browser gave one or couldn't. */
+export type Thumbnails = { kept: ReturnType<typeof keeper>; made: Set<string>; unmakeable: Set<string> };
+
+const sessions = new WeakMap<QueryClient, Thumbnails>();
+
+/**
+ * The thumbnails of the session whose queries client holds. Each Unlock
+ * makes a new client, so a Lock, a sign-out or another session starts empty.
+ */
+export function thumbnailsOf(client: QueryClient): Thumbnails {
+  let thumbnails = sessions.get(client);
+  if (!thumbnails) {
+    thumbnails = { kept: keeper(THUMBNAILS_KEPT, (old) => client.removeQueries({ queryKey: old, exact: true })), made: new Set(), unmakeable: new Set() };
+    sessions.set(client, thumbnails);
+  }
+  return thumbnails;
 }

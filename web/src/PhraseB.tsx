@@ -64,7 +64,17 @@ export function PhraseBSection({ session }: { session: Session }) {
       </div>
       {phrase && step.name === "show" && <ShowSheet phrase={phrase} onNext={() => setStep({ name: "check", positions: pickPositions() })} onClose={() => setPhrase(undefined)} />}
       {phrase && step.name === "check" && (
-        <CheckSheet session={session} positions={step.positions} onAdded={added} onBack={() => setStep({ name: "show" })} onClose={() => setPhrase(undefined)} />
+        <CheckPhrase
+          session={session}
+          letter="B"
+          positions={step.positions}
+          label={(position) => `Word ${position}`}
+          action="Add phrase B"
+          busyAction="Adding…"
+          onConfirmed={added}
+          onBack={() => setStep({ name: "show" })}
+          onClose={() => setPhrase(undefined)}
+        />
       )}
       {phrase && step.name === "passkey" && (
         <PasskeySheet
@@ -108,48 +118,59 @@ function ShowSheet({ phrase, onNext, onClose }: { phrase: string; onNext: () => 
   );
 }
 
-/** Three words of phrase B typed back; phrase B takes effect when they match. */
-function CheckSheet(props: { session: Session; positions: number[]; onAdded: () => void; onBack: () => void; onClose: () => void }) {
+/** Three words of phrase B or C typed back; the phrase takes effect when they match. */
+export function CheckPhrase(props: {
+  session: Session;
+  letter: "B" | "C";
+  positions: number[];
+  label: (position: number) => string;
+  action: string;
+  busyAction: string;
+  onConfirmed: () => void;
+  onBack: () => void;
+  onClose: () => void;
+}) {
   const [words, setWords] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const filled = props.positions.every((position) => words[position]?.trim());
+  const id = props.letter.toLowerCase();
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError("");
     try {
-      await props.session.call("POST", "/key-b/confirm", { words });
-      props.onAdded();
+      await props.session.call("POST", `/key-${id}/confirm`, { words });
+      props.onConfirmed();
     } catch (err) {
-      setError(err instanceof GatewayError && err.status === 422 ? "A word doesn't match. Check what you wrote down, or go back to see phrase B again." : explain(err));
+      setError(err instanceof GatewayError && err.status === 422 ? `A word doesn't match. Check what you wrote down, or go back to see phrase ${props.letter} again.` : explain(err));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Sheet title="Check phrase B" onClose={props.onClose}>
+    <Sheet title={`Check phrase ${props.letter}`} onClose={props.onClose}>
       <form className="name-form" onSubmit={submit}>
         <p className="quiet">Type these words from what you wrote down.</p>
         {props.positions.map((position) => (
           <div className="field" key={position}>
-            <label htmlFor={`word-${position}`}>Word {position}</label>
+            <label htmlFor={`word-${id}-${position}`}>{props.label(position)}</label>
             <input
-              id={`word-${position}`}
+              id={`word-${id}-${position}`}
               value={words[position] ?? ""}
               onChange={(event) => setWords({ ...words, [position]: event.target.value })}
               autoComplete="off"
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
-              aria-describedby={error ? "phrase-b-error" : undefined}
+              aria-describedby={error ? `phrase-${id}-error` : undefined}
             />
           </div>
         ))}
         {error && (
-          <p id="phrase-b-error" className="error" role="alert">
+          <p id={`phrase-${id}-error`} className="error" role="alert">
             {error}
           </p>
         )}
@@ -158,7 +179,7 @@ function CheckSheet(props: { session: Session; positions: number[]; onAdded: () 
             Back
           </button>
           <button className="button primary" disabled={busy || !filled}>
-            {busy ? "Adding…" : "Add phrase B"}
+            {busy ? props.busyAction : props.action}
           </button>
         </div>
       </form>

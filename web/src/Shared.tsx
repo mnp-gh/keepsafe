@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { GatewayError, asking, compartments, protection, sameScheme, schemeName, setAccounts, setAsking, setScheme, spaceUse, spread, survivesNow, namesOf, status, survives, type Compartment, type Scheme, type Session } from "./gateway";
-import { MakePhraseC, OpenSecure } from "./Secure";
+import { MakePhraseC, OpenSecure, phraseCFirst } from "./Secure";
 import { Confirm, Icon, Sheet, explain, formatSize, useNotice, type IconName } from "./ui";
 
 /** Names are compared as the Gateway compares file names: NFC, case-folded. */
@@ -564,7 +564,7 @@ export function NewCompartment({ session, onClose }: { session: Session; onClose
   const [name, setName] = useState("");
   const [always, setAlways] = useState(true);
   const [secure, setSecure] = useState(false);
-  const [needs, setNeeds] = useState<"make" | "open">(); // phrase C, before a secure one is made
+  const [needs, setNeeds] = useState<Promise<string> | "open">(); // phrase C, before a secure one is made
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const client = useQueryClient();
@@ -573,8 +573,8 @@ export function NewCompartment({ session, onClose }: { session: Session; onClose
 
   async function make(event?: React.FormEvent) {
     event?.preventDefault();
-    if (secure && !gateway.data?.secure) return setNeeds("make");
-    if (secure && gateway.data?.secure === "closed") return setNeeds("open");
+    const first = secure ? phraseCFirst(session, gateway.data?.secure) : undefined;
+    if (first) return setNeeds(first);
     setNeeds(undefined);
     setBusy(true);
     setError("");
@@ -607,8 +607,8 @@ export function NewCompartment({ session, onClose }: { session: Session; onClose
       setBusy(false);
     }
   };
-  if (needs === "make") return <MakePhraseC session={session} onMade={ready} onClose={() => setNeeds(undefined)} />;
   if (needs === "open") return <OpenSecure session={session} onOpened={ready} onClose={() => setNeeds(undefined)} />;
+  if (needs) return <MakePhraseC session={session} making={needs} onMade={ready} onClose={() => setNeeds(undefined)} />;
 
   return (
     <Sheet title="New Compartment" onClose={onClose}>
