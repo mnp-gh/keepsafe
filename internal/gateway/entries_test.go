@@ -125,6 +125,7 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"PUT /entries/e/one-copy":             "SetOneCopy e",
 		"POST /accounts/old/remove":           "RemoveAccount old",
 		"PUT /accounts/old/limit":             "SetLimit old",
+		"PUT /telegram/limit":                 "SetLimit",
 		"POST /accounts/google":               "StartGoogle",
 		"POST /compartments":                  "CreateCompartment",
 		"POST /compartments/list":             "ListCompartments",

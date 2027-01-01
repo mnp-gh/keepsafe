@@ -19,7 +19,10 @@ type fakePlacement struct {
 	used     map[string]int64
 	delisted map[string]bool
 	draining map[string]bool
+	full     bool // Telegram at its limit
 }
+
+func (p *fakePlacement) Telegram() bool { return !p.full }
 
 func (p *fakePlacement) Draining(account string) bool { return p.draining[account] }
 func (p *fakePlacement) Any() bool                    { return true }

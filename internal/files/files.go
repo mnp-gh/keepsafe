@@ -84,6 +84,9 @@ type Placement interface {
 	// Any says whether any account is listed and not removed: with none,
 	// files are kept as before accounts (#431).
 	Any() bool
+	// Telegram says whether Telegram may take new objects: it has no
+	// limit, or is under it. At its limit it takes nothing (#451).
+	Telegram() bool
 }
 
 // Placing says whether new files go to the Storage Accounts.
@@ -474,13 +477,13 @@ func (files *Files) plan(version staging.Version) (staging.Version, error) {
 		sizes = append(sizes, chunk.Size)
 	}
 	scheme := files.schemeFor(version)
-	chunks, err := placement.Choose(sizes, rooms, true, scheme)
+	chunks, err := placement.Choose(sizes, rooms, files.Placement.Telegram(), scheme)
 	if err != nil {
 		return version, err
 	}
 	var thumbnail *placement.Plan
 	if version.Thumbnail != nil {
-		plan, err := placement.Choose([]int64{version.Thumbnail.Size}, rooms, true, scheme)
+		plan, err := placement.Choose([]int64{version.Thumbnail.Size}, rooms, files.Placement.Telegram(), scheme)
 		if err != nil {
 			return version, err
 		}
@@ -494,9 +497,7 @@ func (files *Files) plan(version staging.Version) (staging.Version, error) {
 
 func (files *Files) use(plan placement.Plan, sizes []int64) {
 	for account, bytes := range plan.Uses(sizes) {
-		if account != placement.Overflow {
-			files.Placement.Use(account, bytes)
-		}
+		files.Placement.Use(account, bytes) // Telegram's too, against its limit (#451)
 	}
 }
 

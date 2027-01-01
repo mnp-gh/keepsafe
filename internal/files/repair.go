@@ -238,9 +238,7 @@ func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, target
 	var put []content.Place
 	for i, place := range replaced.Locations() {
 		if from[i] < 0 {
-			if place.Account != placement.Overflow {
-				files.Placement.Use(place.Account, size)
-			}
+			files.Placement.Use(place.Account, size) // Telegram's too, against its limit (#451)
 			seen.stored[place] = true
 			if !referenced[place] {
 				put = append(put, place)
@@ -271,7 +269,7 @@ func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen
 	isFallback := fallback(chunk, target)
 
 	if old(chunk) {
-		if plan, err := placement.Choose([]int64{chunk.Size}, rooms, true, target); err == nil && achieves(plan, target, chunk.Size) {
+		if plan, err := placement.Choose([]int64{chunk.Size}, rooms, files.Placement.Telegram(), target); err == nil && achieves(plan, target, chunk.Size) {
 			from = make([]int, len(plan.Accounts))
 			for i := range from {
 				from[i] = -1
@@ -281,7 +279,7 @@ func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen
 		return
 	}
 	if isFallback && target.Data > 0 && (chunk.Size >= placement.SmallFile || chunk.Scheme.Copies == 1) {
-		if plan, err := placement.Choose([]int64{chunk.Size}, rooms, true, target); err == nil && achieves(plan, target, chunk.Size) {
+		if plan, err := placement.Choose([]int64{chunk.Size}, rooms, files.Placement.Telegram(), target); err == nil && achieves(plan, target, chunk.Size) {
 			from = make([]int, len(plan.Accounts))
 			for i := range from {
 				from[i] = -1

@@ -326,8 +326,8 @@ func (index *Index) applyEntries(change journal.Change, at time.Time, changed ma
 		return nil
 	}
 	if change.Kind == journal.Limit {
-		if change.Account == "" || change.Bytes < 0 {
-			return errors.New("no account, or a limit below 0")
+		if change.Bytes < 0 { // Account "" is Telegram's (#451)
+			return errors.New("a limit below 0")
 		}
 		limits := maps.Clone(index.limits)
 		if limits == nil {

@@ -270,7 +270,7 @@ func (vault *Vault) Status() Status {
 			scheme = vault.files.Scheme()
 		}
 		// Telegram first, an account with unlimited room (#438).
-		telegram := accounts.State{ID: placement.Overflow, Room: placement.Unlimited, State: "ok"}
+		telegram := accounts.State{ID: placement.Overflow, Room: vault.accounts.TelegramRoom(), Limit: vault.accounts.TelegramLimit(), State: "ok"}
 		if !strings.HasPrefix(vault.connection, "connected") {
 			telegram.State = "error: " + vault.connection
 		}
