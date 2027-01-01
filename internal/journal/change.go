@@ -75,26 +75,44 @@ const (
 // folder is also in the Trash, or Purging a folder, is one Change per Entry,
 // and a Keep Both name is written out. Replay never has to work anything out.
 type Change struct {
-	Kind      Kind             `json:"kind"`
-	Entry     EntryID          `json:"entry"`
-	Parent    EntryID          `json:"parent,omitempty"`     // Create, Move; empty is the drive's root
-	Name      string           `json:"name,omitempty"`       // Create, Rename, Restore
-	Folder    bool             `json:"folder,omitempty"`     // Create
-	Version   *content.Version `json:"version,omitempty"`    // NewVersion, Reseal, Thumbnail
-	VersionID string           `json:"version_id,omitempty"` // Expire
-	By        string           `json:"by,omitempty"`         // Create, NewVersion: the Guest who added it; empty for the Owner
-	Asking    string           `json:"asking,omitempty"`     // Ask: AskAlways or AskOptional
-	Scheme    *content.Scheme  `json:"scheme,omitempty"`     // Protect
-	Keep      string           `json:"keep,omitempty"`       // Keep: KeepOneCopy, KeepCoded, or empty to follow its folder
-	Where     string           `json:"where,omitempty"`      // OneCopyWhere: WhereSpread, WhereAccount and an ID, or empty to follow its folder
-	Chunk     *content.Chunk   `json:"chunk,omitempty"`      // Replace
-	Account   string           `json:"account,omitempty"`    // RemoveAccount, Limit
-	Bytes     int64            `json:"bytes,omitempty"`      // Limit
-	Draining  bool             `json:"draining,omitempty"`   // DrainAccount
-	Accounts  []string         `json:"accounts,omitempty"`   // UseAccounts
-	Email     string           `json:"email,omitempty"`      // Guest, Handed
-	Store     string           `json:"store,omitempty"`      // Handed: the Store's ID
-	To        string           `json:"to,omitempty"`         // Handed
+	Kind  Kind    `json:"kind"`
+	Entry EntryID `json:"entry"`
+	// Parent is for Create and Move; empty is the drive's root.
+	Parent EntryID `json:"parent,omitempty"`
+	// Name is for Create, Rename and Restore.
+	Name string `json:"name,omitempty"`
+	// Folder is for Create.
+	Folder bool `json:"folder,omitempty"`
+	// Version is for NewVersion, Reseal and Thumbnail.
+	Version *content.Version `json:"version,omitempty"`
+	// VersionID is for Expire.
+	VersionID string `json:"version_id,omitempty"`
+	// By is for Create and NewVersion: the Guest who added it; empty for the Owner.
+	By string `json:"by,omitempty"`
+	// Asking is for Ask: AskAlways or AskOptional.
+	Asking string `json:"asking,omitempty"`
+	// Scheme is for Protect.
+	Scheme *content.Scheme `json:"scheme,omitempty"`
+	// Keep is for Keep: KeepOneCopy, KeepCoded, or empty to follow its folder.
+	Keep string `json:"keep,omitempty"`
+	// Where is for OneCopyWhere: WhereSpread, WhereAccount and an ID, or empty to follow its folder.
+	Where string `json:"where,omitempty"`
+	// Chunk is for Replace.
+	Chunk *content.Chunk `json:"chunk,omitempty"`
+	// Account is for RemoveAccount and Limit.
+	Account string `json:"account,omitempty"`
+	// Bytes is for Limit.
+	Bytes int64 `json:"bytes,omitempty"`
+	// Draining is for DrainAccount.
+	Draining bool `json:"draining,omitempty"`
+	// Accounts is for UseAccounts.
+	Accounts []string `json:"accounts,omitempty"`
+	// Email is for Guest and Handed.
+	Email string `json:"email,omitempty"`
+	// Store is for Handed: the Store's ID.
+	Store string `json:"store,omitempty"`
+	// To is for Handed.
+	To string `json:"to,omitempty"`
 	// Compartment is the Compartment a CompartmentJournal Change is about.
 	Compartment string `json:"compartment,omitempty"`
 	// Totals are the new Totals of every folder the Change altered, by ID,

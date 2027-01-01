@@ -18,10 +18,6 @@ import (
 // Accounts (#360): its last record says so, and nothing more is written there.
 var ErrMoved = errors.New("journal: the Journal has moved to the Journal Accounts")
 
-// movedContext binds the record that ends a moved Journal to its place.
-// Being unlike recordContext, it is also what stops an older Gateway, which
-// can't open it and so refuses the Journal as altered, instead of carrying on
-// where no one reads.
 func movedContext(sequence uint64) []byte {
 	return seal.Context("journal-moved", binary.BigEndian.AppendUint64(nil, sequence))
 }
@@ -48,7 +44,7 @@ func MovedTo(ctx context.Context, store storage.Store, key seal.Keys) ([]string,
 	}
 	plaintext, err := seal.OpenBytes(key, movedContext(last.sequence), sealed)
 	if err != nil {
-		return nil, nil // an ordinary record
+		return nil, nil
 	}
 	var record moved
 	if err := json.Unmarshal(plaintext, &record); err != nil {
@@ -57,13 +53,15 @@ func MovedTo(ctx context.Context, store storage.Store, key seal.Keys) ([]string,
 	return record.To, nil
 }
 
-// errMismatch means the copy didn't rebuild the same State.
 var errMismatch = errors.New("journal: the copied Journal rebuilds a different State")
 
 // Moving is how MoveTo moves a Journal.
 type Moving struct {
-	Accounts []string     // the copy's home, named in the record that ends the original
-	NewState func() State // an empty State to rebuild, twice
+	// Accounts are the copy's home, named in the record that ends the
+	// original.
+	Accounts []string
+	// NewState makes an empty State to rebuild, twice.
+	NewState func() State
 	// Allow, if set, may refuse the move given the State rebuilt from the
 	// original, before anything is copied.
 	Allow func(State) error
@@ -143,7 +141,6 @@ func (journal *Journal) Move(ctx context.Context, to storage.Store, moving Movin
 	return nil
 }
 
-// readOnly keeps Open from writing a Snapshot into a Journal being moved.
 type readOnly struct{ storage.Store }
 
 var errReadOnly = errors.New("journal: read-only while moving")

@@ -33,3 +33,8 @@ The drive lives in two private Telegram channels owned by the Storage Account: a
 - A Snapshot carries the whole Index, including old Versions and Trash, so trimming loses no state the drive still uses, only the record of how it got there.
 - Swapping out Telegram later means a migration that records new locations for every Chunk.
 - Each file is at least one message; small files are not packed together, which keeps purge simple.
+
+## Notes (#418)
+
+- **A record that fails to apply is skipped on replay.** A record is stored even when State rejects one of its Changes, so on replay that failure is logged and replay carries on past it: applying it failed the same way when it was first written, so the rebuilt State matches the one the Gateway had.
+- **A failed Snapshot is only logged.** The records are already safe, and the next write tries the Snapshot again.

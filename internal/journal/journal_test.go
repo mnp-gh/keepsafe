@@ -22,7 +22,6 @@ import (
 
 var ctx = context.Background()
 
-// entries is a State that just lists the Entries Created so far.
 type entries struct{ IDs []EntryID }
 
 func (state *entries) Restore(snapshot []byte) error { return json.Unmarshal(snapshot, state) }
@@ -61,7 +60,6 @@ func newJournal(t *testing.T) *testJournal {
 	return journal
 }
 
-// reopen replays the same Store from scratch, as the next Unlock would.
 func (journal *testJournal) reopen(t *testing.T) (*testJournal, error) {
 	t.Helper()
 	return open(t, journal.objects, journal.key)
@@ -78,7 +76,6 @@ func (journal *testJournal) create(t *testing.T, ids ...EntryID) {
 	}
 }
 
-// names lists the Store's objects by name, in order, with the ref of each.
 func (journal *testJournal) names() (names []string, refs map[string]string) {
 	objects, _ := journal.objects.List(ctx)
 	refs = map[string]string{}
@@ -101,7 +98,7 @@ func TestReplayRebuildsState(t *testing.T) {
 	if want := []EntryID{"a", "b", "c"}; !slices.Equal(replayed.state.IDs, want) {
 		t.Errorf("replayed %v, want %v", replayed.state.IDs, want)
 	}
-	replayed.create(t, "d") // and the chain carries on
+	replayed.create(t, "d")
 	if again, err := replayed.reopen(t); err != nil || len(again.state.IDs) != 4 {
 		t.Errorf("after another append: %v, %v", again.state.IDs, err)
 	}
@@ -190,9 +187,9 @@ func TestSnapshotsTrim(t *testing.T) {
 	}
 
 	journal.create(t, "before")
-	journal.create(t, many...) // record 2, then Snapshot 2
+	journal.create(t, many...)
 	journal.create(t, "after")
-	journal.create(t, many...) // record 4, then Snapshot 4, which trims everything Snapshot 2 covers
+	journal.create(t, many...)
 
 	names, _ := journal.names()
 	if want := []string{snapshotName(2), recordName(3), recordName(4), snapshotName(4)}; !slices.Equal(names, want) {
@@ -206,11 +203,11 @@ func TestSnapshotsTrim(t *testing.T) {
 
 func TestDamagedSnapshotFallsBackToTheOneBefore(t *testing.T) {
 	journal := newJournal(t)
-	journal.create(t, make([]EntryID, SnapshotChanges)...) // Snapshot 1
+	journal.create(t, make([]EntryID, SnapshotChanges)...)
 	journal.create(t, "after the first Snapshot")
 	_, refs := journal.names()
 	newer := journal.objects.Data(refs[snapshotName(1)])
-	journal.objects.Put(ctx, snapshotName(2), bytes.NewReader(newer[:len(newer)-1]), int64(len(newer)-1)) // damaged
+	journal.objects.Put(ctx, snapshotName(2), bytes.NewReader(newer[:len(newer)-1]), int64(len(newer)-1))
 
 	replayed, err := journal.reopen(t)
 	if err != nil || len(replayed.state.IDs) != SnapshotChanges+1 || replayed.snapshotAt != 1 {
@@ -291,7 +288,6 @@ func TestOpenReportsProgress(t *testing.T) {
 	}
 }
 
-// slowGets makes each Get take a moment, and counts the most in flight.
 type slowGets struct {
 	storage.Store
 	reading, most atomic.Int32
