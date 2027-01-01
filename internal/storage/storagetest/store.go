@@ -20,8 +20,8 @@ type Store struct {
 	Now func() time.Time
 
 	mu        sync.Mutex
-	gone      bool     // its Backend removed it
-	objects   []object // oldest first
+	gone      bool
+	objects   []object
 	lastRef   int
 	bytesRead int64
 }

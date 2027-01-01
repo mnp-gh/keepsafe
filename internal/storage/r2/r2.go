@@ -58,7 +58,7 @@ type Backend struct {
 	key      seal.Keys
 
 	mu     sync.Mutex
-	client *minio.Client // set while Run is connected
+	client *minio.Client
 }
 
 var (
@@ -72,7 +72,6 @@ func (settings Settings) New(credentialKey seal.Keys) (*Backend, error) {
 	return &Backend{settings: settings, key: credentialKey}, nil
 }
 
-// accessKey is what `obsignet login mirror` seals on disk.
 type accessKey struct {
 	ID     string `json:"id"`
 	Secret string `json:"secret"`

@@ -105,12 +105,11 @@ func TestLoginThenStore(t *testing.T) {
 	}
 }
 
-// fakeBucket answers the path-style S3 calls the adapter makes, for one bucket.
 type fakeBucket struct {
 	name    string
 	mu      sync.Mutex
 	objects map[string][]byte
-	hashes  map[string]string // x-amz-meta-sha256
+	hashes  map[string]string
 }
 
 func (bucket *fakeBucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -192,8 +191,6 @@ func (bucket *fakeBucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// unchunk strips the aws-chunked framing minio-go uses when signing a
-// streamed upload over plain HTTP: "<hex size>;chunk-signature=...\r\n<data>\r\n".
 func unchunk(body []byte) []byte {
 	var data []byte
 	for len(body) > 0 {

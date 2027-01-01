@@ -27,7 +27,7 @@ We chose this so that adding room needs only a new free account, not new code. I
 - **Drive-like accounts keep everything under one `Obsignet` folder** at their root (#436), the `combine` remote's upstream for them being `acct-<id>:Obsignet`. Stores kept at the root before move into it at Start with rclone's `sync/move` (server-side), and an account with any left behind is left out of that Unlock as failing.
 - **An account added while Unlocked** (#431, Google Drive from the browser): the Gateway creates its remote, recreates the `combine` remote with it, clears rclone's remote cache, and restarts the S3 server under the same key, so the Stores already open keep working. Such accounts are listed in a sealed file in `data_dir`, not in the Journal, because the Journal is on the accounts and their logins are needed first.
 - **Refreshed tokens:** rclone refreshes OAuth access tokens in memory, and the Gateway reads them back with `config/get` and seals them again.
-- **The Gateway speaks S3 to the sidecar.** An account is a bucket; a Store is a key prefix, its derived name, as for the Mirror in [ADR-0011](./0011-the-mirror-is-reconciled-from-the-drive.md); a ref is the object's key. Telegram keeps its own adapter.
+- **The Gateway speaks S3 to the sidecar.** An account is a bucket; a Store is a key prefix, its derived name, as for the Mirror in [ADR-0011](./0011-the-mirror-is-reconciled-from-the-drive.md); a ref is the object's key. Telegram keeps its own adapter. A listing is read to its end even after an error, as minio-go requires of its listing channel.
 
 ### Coding and placement
 

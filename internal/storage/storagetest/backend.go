@@ -16,7 +16,7 @@ type Backend struct {
 	Password string
 
 	mu     sync.Mutex
-	stores []*held // in creation order
+	stores []*held
 	lastID int
 }
 
@@ -25,7 +25,7 @@ var _ storage.Sharing = (*Backend)(nil)
 type held struct {
 	info  storage.StoreInfo
 	store *Store
-	owner string // "" until Hand
+	owner string
 }
 
 func (backend *Backend) Run(ctx context.Context, connected func(account string)) error {
