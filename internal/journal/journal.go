@@ -53,21 +53,15 @@ var (
 	ErrSecondWriter = errors.New("journal: another writer has appended to the Journal; Lock and Unlock again")
 )
 
-// recordName and snapshotName name objects in the Journal Store. The
-// sequence number is padded so that names sort in order.
 func recordName(sequence uint64) string   { return fmt.Sprintf("r-%020d", sequence) }
 func snapshotName(sequence uint64) string { return fmt.Sprintf("s-%020d", sequence) }
 
-// named is an object in the Journal Store, with what its name says it is.
 type named struct {
 	storage.Object
 	snapshot bool
 	sequence uint64
 }
 
-// parseNames sorts out the objects named like records or Snapshots, in
-// order: by sequence number, each Snapshot after the record it covers.
-// Anything else in the Store is ignored.
 func parseNames(objects []storage.Object) []named {
 	var parsed []named
 	for _, object := range objects {
@@ -93,7 +87,6 @@ func boolInt(b bool) int {
 	return 0
 }
 
-// recordContext binds a record to its place in the chain.
 func recordContext(sequence uint64, previousHash [32]byte) []byte {
 	return seal.Context("journal-record", binary.BigEndian.AppendUint64(nil, sequence), previousHash[:])
 }
@@ -117,14 +110,14 @@ type Journal struct {
 	window time.Duration
 	now    func() time.Time
 
-	mu      sync.Mutex // guards pending
-	pending *batch     // Changes waiting for the current window to close
+	mu      sync.Mutex
+	pending *batch
 
-	writeMu        sync.Mutex // one write at a time; guards everything below
-	sequence       uint64     // of the newest record
-	lastHash       [32]byte   // of the newest record's sealed bytes
-	snapshotAt     uint64     // the record the newest Snapshot covers, 0 if none
-	uncovered      int        // Changes since that Snapshot
+	writeMu        sync.Mutex
+	sequence       uint64
+	lastHash       [32]byte
+	snapshotAt     uint64
+	uncovered      int
 	firstUncovered time.Time
 }
 
@@ -150,7 +143,7 @@ func Open(ctx context.Context, store storage.Store, key seal.Keys, state State) 
 	var records []named
 	for _, object := range parsed {
 		if object.snapshot || object.sequence <= journal.snapshotAt {
-			continue // a Snapshot, or a record the Snapshot covers that trimming left behind
+			continue
 		}
 		records = append(records, object)
 	}
@@ -174,8 +167,6 @@ func Open(ctx context.Context, store storage.Store, key seal.Keys, state State) 
 	return journal, nil
 }
 
-// recordsAtOnce is how many records Open fetches ahead of the one it
-// applies (#479): each is a round trip to a Journal Account.
 const recordsAtOnce = 16
 
 type fetchedRecord struct {
@@ -183,9 +174,6 @@ type fetchedRecord struct {
 	err    error
 }
 
-// fetchRecords fetches records, recordsAtOnce ahead of the one asked for,
-// so they can be applied in order while the next ones come. fetched(i)
-// waits for record i, asked for in order; stop ends the rest.
 func fetchRecords(ctx context.Context, store storage.Store, records []named) (fetched func(i int) ([]byte, error), stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	results := make([]chan fetchedRecord, len(records))
@@ -209,7 +197,7 @@ func fetchRecords(ctx context.Context, store storage.Store, records []named) (fe
 	fetched = func(i int) ([]byte, error) {
 		select {
 		case got := <-results[i]:
-			<-slots // one more may be fetched ahead
+			<-slots
 			return got.sealed, got.err
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -218,7 +206,6 @@ func fetchRecords(ctx context.Context, store storage.Store, records []named) (fe
 	return fetched, cancel
 }
 
-// replay applies the next record after the starting Snapshot.
 func (journal *Journal) replay(sealed []byte) error {
 	if plaintext, err := seal.OpenBytes(journal.key, recordContext(journal.sequence+1, journal.lastHash), sealed); err == nil {
 		var record Record
@@ -226,12 +213,12 @@ func (journal *Journal) replay(sealed []byte) error {
 			return err
 		}
 		if err := journal.advance(sealed, record); err != nil {
-			log.Printf("Journal: record %d: %v", journal.sequence, err) // it went the same way when first written
+			log.Printf("Journal: record %d: %v", journal.sequence, err)
 		}
 		return nil
 	}
 	if sha256.Sum256(sealed) == journal.lastHash {
-		return nil // the same record put twice by a retried Put
+		return nil
 	}
 	if _, err := seal.OpenBytes(journal.key, movedContext(journal.sequence+1), sealed); err == nil {
 		return ErrMoved
@@ -239,7 +226,6 @@ func (journal *Journal) replay(sealed []byte) error {
 	return ErrBroken
 }
 
-// advance makes a record the newest in the chain and applies it to state.
 func (journal *Journal) advance(sealed []byte, record Record) error {
 	journal.sequence++
 	journal.lastHash = sha256.Sum256(sealed)
@@ -276,7 +262,6 @@ func (journal *Journal) Append(ctx context.Context, changes ...Change) error {
 		}
 	}
 
-	// The first caller of a window waits for the others, then writes for all.
 	select {
 	case <-time.After(journal.window):
 	case <-ctx.Done():
@@ -299,7 +284,6 @@ func (journal *Journal) write(ctx context.Context, changes []Change) error {
 	return journal.writeLocked(ctx, changes)
 }
 
-// writeLocked is write for callers holding writeMu.
 func (journal *Journal) writeLocked(ctx context.Context, changes []Change) error {
 	record := Record{Time: journal.now().UTC(), Changes: changes}
 	plaintext, err := json.Marshal(record)
@@ -319,8 +303,6 @@ func (journal *Journal) writeLocked(ctx context.Context, changes []Change) error
 	return err
 }
 
-// put adds a sealed object, unless another writer has added a record this
-// Gateway hasn't seen. Callers hold writeMu.
 func (journal *Journal) put(ctx context.Context, name string, sealed []byte) error {
 	objects, err := journal.store.List(ctx)
 	if err != nil {

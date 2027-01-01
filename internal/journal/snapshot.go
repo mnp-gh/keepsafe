@@ -22,9 +22,6 @@ const (
 
 var snapshotContext = seal.Context("journal-snapshot")
 
-// restoreNewestSnapshot restores state from the newest Snapshot that opens,
-// trying older ones if a newer one is damaged. With none, replay starts at
-// the first record.
 func (journal *Journal) restoreNewestSnapshot(ctx context.Context, parsed []named) error {
 	for _, object := range slices.Backward(parsed) {
 		if !object.snapshot {
@@ -47,9 +44,6 @@ func (journal *Journal) restoreNewestSnapshot(ctx context.Context, parsed []name
 	return nil
 }
 
-// snapshotIfDue takes a Snapshot when enough Changes or time have built up
-// since the last one. A failure is only logged: the records are safe, and
-// the next write tries again. Callers hold writeMu.
 func (journal *Journal) snapshotIfDue(ctx context.Context) {
 	due := journal.uncovered >= SnapshotChanges ||
 		journal.uncovered > 0 && journal.now().Sub(journal.firstUncovered) >= SnapshotAge
@@ -61,8 +55,6 @@ func (journal *Journal) snapshotIfDue(ctx context.Context) {
 	}
 }
 
-// snapshot saves state as of the newest record, then trims everything older
-// than the Snapshot before it. Callers hold writeMu.
 func (journal *Journal) snapshot(ctx context.Context) error {
 	sealed, err := journal.sealSnapshot()
 	if err != nil {
@@ -76,7 +68,6 @@ func (journal *Journal) snapshot(ctx context.Context) error {
 	return journal.trimBefore(ctx, previous)
 }
 
-// sealSnapshot seals state as of the newest record. Callers hold writeMu.
 func (journal *Journal) sealSnapshot() ([]byte, error) {
 	state, err := journal.state.Snapshot()
 	if err != nil {
@@ -135,8 +126,6 @@ func (journal *Journal) SnapshotTo(ctx context.Context, store storage.Store) err
 	return err
 }
 
-// trimBefore deletes the records the Snapshot at sequence covers, and the
-// Snapshots older than it.
 func (journal *Journal) trimBefore(ctx context.Context, sequence uint64) error {
 	if sequence == 0 {
 		return nil
@@ -154,8 +143,6 @@ func (journal *Journal) trimBefore(ctx context.Context, sequence uint64) error {
 	return journal.store.Delete(ctx, older...)
 }
 
-// openSnapshot reports whether sealed is a Snapshot and, if so, the record
-// it covers and the State it saved.
 func (journal *Journal) openSnapshot(sealed []byte) (sequence uint64, hash [32]byte, state []byte, ok bool) {
 	plaintext, err := seal.OpenBytes(journal.key, snapshotContext, sealed)
 	if err != nil || len(plaintext) < 8+32 {

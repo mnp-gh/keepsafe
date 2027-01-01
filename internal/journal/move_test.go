@@ -35,8 +35,6 @@ func TestMoveTo(t *testing.T) {
 	if _, err := journal.reopen(t); !errors.Is(err, ErrMoved) {
 		t.Fatalf("opening the old Journal: %v, want ErrMoved", err)
 	}
-	// The old record chain can't open the last record, as an older Gateway
-	// replaying it would try to.
 	names, refs := journal.names()
 	last := names[len(names)-1]
 	sealed, _ := journal.objects.Get(ctx, refs[last], 0, 1<<20)
