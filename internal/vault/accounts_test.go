@@ -498,12 +498,14 @@ func TestMovingSaysWhatIsLeft(t *testing.T) {
 	withTwoAccounts(t, v)()
 	v.mu.Lock()
 	on := slices.Clone(v.journalOn)
+	counting := v.moving() // shown, files still to count (#461)
+	v.repaired = map[string]files.Report{"": {}}
 	gone := v.moving()
 	v.journalOn = nil
 	v.repaired = map[string]files.Report{"": {Versions: 3, Old: 1}, "c": {Versions: 2}}
 	left := v.moving()
 	v.mu.Unlock()
-	if len(on) != 2 || gone != nil {
+	if counting == nil || len(on) != 2 || gone != nil {
 		t.Errorf("all moved: Journal on %v, moving %+v", on, gone)
 	}
 	if left == nil || left.JournalOn != nil || left.FilesMoved != 4 || left.Files != 5 {
@@ -583,11 +585,11 @@ func TestStorageFiguresWaitForEverySpace(t *testing.T) {
 		return each != nil && each.files.Placing()
 	})
 	v.setRepaired("", &files.Report{Held: map[string]int64{"ja": 30}, Bytes: 20})
-	if got := v.Status(); got.Held != nil || got.LessProtected != nil {
-		t.Fatalf("figures before the Compartment was counted: %+v", got.Held)
+	if got := v.Status(); got.Held != nil || got.LessProtected != nil || !got.Counting || got.Moving == nil {
+		t.Fatalf("before the Compartment was counted: %+v, counting %v, moving %v", got.Held, got.Counting, got.Moving)
 	}
 	v.setRepaired(id, &files.Report{Held: map[string]int64{"ja": 3}, Bytes: 2})
-	if got := v.Status(); got.Held["ja"] != 33 || got.Bytes != 22 || got.LessProtected == nil {
+	if got := v.Status(); got.Held["ja"] != 33 || got.Bytes != 22 || got.LessProtected == nil || got.Counting {
 		t.Fatalf("figures %+v, %d bytes", got.Held, got.Bytes)
 	}
 }

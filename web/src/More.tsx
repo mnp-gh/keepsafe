@@ -50,9 +50,9 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
       </dl>
 
       {owner && ((gateway.data?.accounts?.length ?? 0) > 0 || gateway.data?.add_google) && (
-        <AccountsSection session={session} accounts={gateway.data!.accounts ?? []} protectedRoom={gateway.data!.protected_room ?? 0} lessProtected={gateway.data!.less_protected} filesBytes={gateway.data!.files_bytes} addGoogle={!!gateway.data!.add_google} />
+        <AccountsSection session={session} accounts={gateway.data!.accounts ?? []} protectedRoom={gateway.data!.protected_room ?? 0} lessProtected={gateway.data!.less_protected} counting={!!gateway.data!.counting} filesBytes={gateway.data!.files_bytes} addGoogle={!!gateway.data!.add_google} />
       )}
-      {gateway.data?.moving && <MovingSection moving={gateway.data.moving} />}
+      {gateway.data?.moving && <MovingSection moving={gateway.data.moving} counting={!!gateway.data.counting} />}
 
       {owner && gateway.data?.phrases === 1 && <PhraseBSection session={session} />}
 
@@ -131,7 +131,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
 }
 
 /** The Storage Accounts (#359): the drive's protection (#362) and the room left under it, then each account's room or why it is left out. */
-function AccountsSection({ session, accounts, protectedRoom, lessProtected, filesBytes, addGoogle }: { session: Session; accounts: Account[]; protectedRoom: number; lessProtected?: number; filesBytes?: number; addGoogle: boolean }) {
+function AccountsSection({ session, accounts, protectedRoom, lessProtected, counting, filesBytes, addGoogle }: { session: Session; accounts: Account[]; protectedRoom: number; lessProtected?: number; counting: boolean; filesBytes?: number; addGoogle: boolean }) {
   const { data } = useProtection(session.in(), "drive");
   const [choosing, setChoosing] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -159,7 +159,15 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, file
           <dd>
             {schemeName(scheme)} <span className="quiet">· {(data ? survivesNow(scheme, data.places, data.telegram) : survives(scheme)).toLowerCase()}</span>
           </dd>
-          {lessProtected !== undefined && (
+          {counting && (
+            <div className="facts-row">
+              <dt>Repair</dt>
+              <dd>
+                Counting… <span className="quiet">· the repair pass lists every account first, a minute after Unlock</span>
+              </dd>
+            </div>
+          )}
+          {!counting && lessProtected !== undefined && (
             <div className="facts-row">
               <dt>Repair</dt>
               <dd>
@@ -167,7 +175,13 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, file
               </dd>
             </div>
           )}
-          {accounts.some((account) => account.used !== undefined) && (
+          {counting && (
+            <div className="facts-row">
+              <dt>Stored</dt>
+              <dd>Counting…</dd>
+            </div>
+          )}
+          {!counting && accounts.some((account) => account.used !== undefined) && (
             <div className="facts-row">
               <dt>Stored</dt>
               <dd>
@@ -346,7 +360,7 @@ function AddGoogleSheet({ session, taken, onClose }: { session: Session; taken: 
 }
 
 /** What is still to move onto the Storage Accounts (#445): gone once everything is there. */
-function MovingSection({ moving }: { moving: Moving }) {
+function MovingSection({ moving, counting }: { moving: Moving; counting: boolean }) {
   const { journal, compartments, files } = moving;
   return (
     <>
@@ -365,7 +379,13 @@ function MovingSection({ moving }: { moving: Moving }) {
             </dd>
           </div>
         )}
-        {files && (
+        {counting && (
+          <div className="facts-row">
+            <dt>Files</dt>
+            <dd>Counting…</dd>
+          </div>
+        )}
+        {!counting && files && (
           <div className="facts-row">
             <dt>Files</dt>
             <dd>

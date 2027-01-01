@@ -306,6 +306,9 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 		if status.LessProtected != nil {
 			state["less_protected"] = *status.LessProtected
 		}
+		if status.Counting {
+			state["counting"] = true // the repair passes' figures still to come (#461)
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(state)
