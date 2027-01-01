@@ -12,8 +12,6 @@ import (
 	"obsignet/internal/storage/storagetest"
 )
 
-// reopenedBackend is one in-memory Storage Account that can be connected to
-// again, as the drive is when it gets Master Key B.
 type reopenedBackend struct {
 	*storagetest.Backend
 	opened chan struct{}

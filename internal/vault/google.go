@@ -22,19 +22,16 @@ import (
 // own /oauth/google. One serves any number of Google accounts.
 type GoogleClient struct {
 	ID, Secret                  string
-	AuthURL, TokenURL, AboutURL string // Google's, unless a test stands in
+	AuthURL, TokenURL, AboutURL string
 }
 
 const (
 	googleAuthURL  = "https://accounts.google.com/o/oauth2/v2/auth"
 	googleTokenURL = "https://oauth2.googleapis.com/token"
 	googleAboutURL = "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)"
-	// accountNote is the file in each Google Drive account's Obsignet
-	// folder that names its account ID (#452).
-	accountNote = "obsignet-account.txt"
-	googleScope = "https://www.googleapis.com/auth/drive.file"
-	// googleWait is how long a sign-in at Google may take.
-	googleWait = 10 * time.Minute
+	accountNote    = "obsignet-account.txt"
+	googleScope    = "https://www.googleapis.com/auth/drive.file"
+	googleWait     = 10 * time.Minute
 )
 
 var (
@@ -46,7 +43,7 @@ var (
 
 type googleBody struct {
 	ID       string `json:"id"`
-	Redirect string `json:"redirect"` // the Gateway's /oauth/google, as the browser reaches it
+	Redirect string `json:"redirect"`
 }
 
 type googleAnswer struct {
@@ -97,7 +94,7 @@ func (vault *Vault) StartGoogle(request Request) ([]byte, error) {
 			"response_type": {"code"},
 			"scope":         {googleScope},
 			"access_type":   {"offline"},
-			"prompt":        {"consent"}, // so Google gives a refresh token each time
+			"prompt":        {"consent"},
 			"state":         {state},
 		}
 		return googleAnswer{URL: cmp(vault.google.AuthURL, googleAuthURL) + "?" + query.Encode()}, nil
@@ -146,8 +143,6 @@ func (vault *Vault) FinishGoogle(ctx context.Context, state, code string) (strin
 	return pending.id, nil
 }
 
-// knowEmails records which Google account each Google Drive account is,
-// for those the drive's Journal doesn't name yet (#452).
 func (vault *Vault) knowEmails(ctx context.Context, open *accounts.Open, kept *files.Files) {
 	for _, id := range open.Google() {
 		if kept.Emails()[id] == "" {
@@ -156,10 +151,6 @@ func (vault *Vault) knowEmails(ctx context.Context, open *accounts.Open, kept *f
 	}
 }
 
-// knowEmail asks Google which account id signs in as, records it in the
-// drive's Journal, and names id in a note in that account's Obsignet
-// folder, so either tells them apart without the Gateway. A failure is
-// logged, to try again at the next Unlock.
 func (vault *Vault) knowEmail(ctx context.Context, open *accounts.Open, kept *files.Files, id string) {
 	secrets, err := open.Secrets(id)
 	var email string
@@ -178,8 +169,6 @@ func (vault *Vault) knowEmail(ctx context.Context, open *accounts.Open, kept *fi
 	}
 }
 
-// googleEmail is the Google account a token, as rclone keeps it, signs in
-// as: refreshed first if it has expired.
 func (vault *Vault) googleEmail(ctx context.Context, token string) (string, error) {
 	var kept struct {
 		AccessToken  string    `json:"access_token"`
@@ -220,7 +209,6 @@ func (vault *Vault) googleEmail(ctx context.Context, token string) (string, erro
 	return about.User.EmailAddress, nil
 }
 
-// refreshGoogle trades a refresh token for an access token.
 func (vault *Vault) refreshGoogle(ctx context.Context, refresh string) (string, error) {
 	form := url.Values{"refresh_token": {refresh}, "client_id": {vault.google.ID}, "client_secret": {vault.google.Secret}, "grant_type": {"refresh_token"}}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, cmp(vault.google.TokenURL, googleTokenURL), strings.NewReader(form.Encode()))
@@ -243,7 +231,6 @@ func (vault *Vault) refreshGoogle(ctx context.Context, refresh string) (string, 
 	return answer.AccessToken, nil
 }
 
-// googleToken trades an authorization code for a token, as rclone keeps it.
 func (vault *Vault) googleToken(ctx context.Context, redirect, code string) (string, error) {
 	form := url.Values{
 		"code":          {code},

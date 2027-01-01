@@ -43,3 +43,4 @@ We chose this so that no third-party service is built into the core: swapping Te
 ## Notes (#418)
 
 - **Putting again under the same name replaces.** On a Store that refers to objects by name, as the Storage Accounts do, a ref is the object's name, so putting an object again replaces it. Code that puts a new copy of an object and then deletes the old ones, as a Compartment's header and name are replaced, leaves out any ref that is the name itself, or it would delete the new copy.
+- **A bad cached block is read again.** If a download's Chunks fail to open, the Gateway drops that Version's Chunks from the read cache and reads once more from the Storage Backend, so a damaged copy on the Gateway's disk never makes a good file unreadable.

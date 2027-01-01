@@ -7,9 +7,6 @@ import (
 	"unicode/utf8"
 )
 
-// secretText is a JSON string, such as a Recovery Phrase or a password,
-// decoded into bytes instead of a Go string so it can be cleared after use
-// (#204).
 type secretText []byte
 
 var errNotAString = errors.New("vault: not a JSON string")
@@ -53,7 +50,7 @@ func (text *secretText) UnmarshalJSON(data []byte) error {
 					r, i = utf16.DecodeRune(r, low), i+6
 				}
 			}
-			decoded = utf8.AppendRune(decoded, r) // a lone surrogate becomes U+FFFD, as encoding/json does
+			decoded = utf8.AppendRune(decoded, r)
 		default:
 			return errNotAString
 		}
@@ -62,7 +59,6 @@ func (text *secretText) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// hex4 reads the four hex digits of a \uXXXX escape.
 func hex4(data []byte) (rune, bool) {
 	var digits [2]byte
 	if len(data) < 4 {

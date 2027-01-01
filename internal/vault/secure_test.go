@@ -16,7 +16,6 @@ import (
 	"obsignet/internal/transport"
 )
 
-// uploadInto uploads text as a new file in Compartment id's root.
 func (b browser) uploadInto(t *testing.T, id, fileName, text string) (journal.EntryID, error) {
 	t.Helper()
 	plaintext, _ := json.Marshal(map[string]any{"parent": "", "name": fileName, "size": len(text)})
@@ -54,8 +53,6 @@ func (b browser) makeCompartment(t *testing.T, name string, secure bool) (string
 	return created.ID, err
 }
 
-// waitIn waits until space's Index holds a Version of entry, and reads it
-// under key.
 func waitIn(t *testing.T, space *space, key keys.MasterKeys, entry journal.EntryID) (content.Version, string) {
 	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
@@ -72,7 +69,6 @@ func waitIn(t *testing.T, space *space, key keys.MasterKeys, entry journal.Entry
 	return content.Version{}, ""
 }
 
-// waitOpen waits until the Compartments have opened after Unlock (#459).
 func (v *testVault) waitOpen(t *testing.T) {
 	t.Helper()
 	eventually(t, "Compartments open", func() bool {
@@ -122,7 +118,6 @@ func TestSecureCompartments(t *testing.T) {
 	}
 	withC := v.master.WithC(keyC)
 
-	// Secure traffic needs its own secure transport secret (#310).
 	if _, err := b.makeCompartment(t, "Diaries", true); !errors.Is(err, ErrNeedsSecure) {
 		t.Fatalf("secure, sealed with the Session Secret = %v", err)
 	}
@@ -158,7 +153,6 @@ func TestSecureCompartments(t *testing.T) {
 		t.Error("a secure Version opened without C")
 	}
 
-	// Copied out to the drive, it is sealed again without C.
 	var copied copiedBody
 	body := map[string]any{"from": map[string]any{"compartment": id, "entry": entry}, "to": map[string]any{"parent": ""}, "on_clash": "keep_both"}
 	if err := b.call(t, "POST", "/copies", body, func(r Request) ([]byte, error) { return v.Copy(t.Context(), r) }, &copied); err != nil {
@@ -168,7 +162,6 @@ func TestSecureCompartments(t *testing.T) {
 	if v.read(t, out) != "a secret day" || out.WrappedKey[0] != 2 {
 		t.Fatalf("copy out: wrapped in format %d", out.WrappedKey[0])
 	}
-	// And a drive file copied in is sealed again with C.
 	v.storeFile(t, "plain", "an ordinary file")
 	body = map[string]any{"from": map[string]any{"entry": "plain"}, "to": map[string]any{"compartment": id, "parent": ""}, "on_clash": "keep_both"}
 	if err := b.call(t, "POST", "/copies", body, func(r Request) ([]byte, error) { return v.Copy(t.Context(), r) }, &copied); err != nil {
@@ -178,7 +171,6 @@ func TestSecureCompartments(t *testing.T) {
 		t.Fatalf("copy in = %q, wrapped in format %d", got, in.WrappedKey[0])
 	}
 
-	// Closed: listed without a name, and out of reach.
 	if err := b.call(t, "POST", "/secure/close", nil, func(r Request) ([]byte, error) { return v.CloseSecure(r) }, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +192,6 @@ func TestSecureCompartments(t *testing.T) {
 		t.Errorf("secure while closed = %v", err)
 	}
 
-	// Lock, Unlock: still closed until phrase C, then it all opens again.
 	v.Lock()
 	if err := v.unlock(v.master.RecoveryPhrases(), "a"); err != nil {
 		t.Fatal(err)

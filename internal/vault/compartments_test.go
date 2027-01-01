@@ -99,7 +99,6 @@ func TestGuestsSeeOnlyTheirCompartments(t *testing.T) {
 	}
 }
 
-// shareWith makes a Compartment named name and adds email as its Guest.
 func shareWith(t *testing.T, v *testVault, name, email string) string {
 	t.Helper()
 	b := v.browser(t)
@@ -135,10 +134,10 @@ func TestOnlyTheOwnerRenamesACompartment(t *testing.T) {
 		want error
 	}{
 		{guest, wedding, "Mine", ErrForbidden},
-		{owner, wedding, "medical", ErrConflict}, // another Compartment's name
+		{owner, wedding, "medical", ErrConflict},
 		{owner, wedding, "a/b", ErrInvalidName},
 		{owner, "nope", "Anything", ErrNotFound},
-		{owner, wedding, "wedding", nil}, // its own name, another case
+		{owner, wedding, "wedding", nil},
 		{owner, wedding, "Honeymoon", nil},
 	} {
 		if err := rename(tc.who, tc.id, tc.to); !errors.Is(err, tc.want) {
@@ -201,7 +200,6 @@ func TestGuestsChangeOnlyWhatTheyAdded(t *testing.T) {
 		}
 	}
 
-	// The drive never shows the Compartment's Entries, and a stranger can't open it.
 	if page := v.browser(t).list(t, "root", nil, 10); len(page.Entries) != 0 {
 		t.Errorf("the drive lists %+v", page.Entries)
 	}
@@ -211,7 +209,6 @@ func TestGuestsChangeOnlyWhatTheyAdded(t *testing.T) {
 	if !errors.Is(err, ErrForbidden) {
 		t.Errorf("a stranger listing the Compartment = %v", err)
 	}
-	// A Guest's bulk Delete moves their own and names the Owner's (#287).
 	extra := g.mkdir(t, "root", "Guest's extra")
 	var answer failedBody
 	trashEach := func(r Request) ([]byte, error) { sealed, _, err := v.TrashEach(t.Context(), r); return sealed, err }
@@ -303,7 +300,7 @@ func TestShredFromTheApp(t *testing.T) {
 	if err := shred(o, "album"); err != nil {
 		t.Fatal(err)
 	}
-	if v.IsGuest("guest@example.com") || len(fake.Names()) != 2 { // only the drive's own Stores
+	if v.IsGuest("guest@example.com") || len(fake.Names()) != 2 {
 		t.Errorf("after the Shred: Guest %v, Stores %q", v.IsGuest("guest@example.com"), fake.Names())
 	}
 	if _, err := os.Stat(filepath.Join(v.compartmentsDir, id)); !errors.Is(err, fs.ErrNotExist) {
@@ -316,10 +313,9 @@ func TestAShredInTelegramIsNoticed(t *testing.T) {
 	id := shareWith(t, v, "Album", "guest@example.com")
 	for _, info := range mustStores(t, fake) {
 		if strings.HasSuffix(info.Title, " · Journal") {
-			fake.Remove(info.ID) // someone deletes the Journal channel
+			fake.Remove(info.ID)
 		}
 	}
-	// The next write fails, which sets off the check.
 	b := v.browser(t)
 	b.call(t, "POST", "/compartments/"+id+"/guests", map[string]any{"email": "late@example.com"}, func(r Request) ([]byte, error) {
 		return v.AddGuest(t.Context(), r, id)

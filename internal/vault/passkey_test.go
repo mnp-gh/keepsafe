@@ -86,8 +86,6 @@ func TestUnlockPasskeyIsCheckedKeptAndRemoved(t *testing.T) {
 		t.Errorf("mode %v", info.Mode().Perm())
 	}
 
-	// A drive not yet migrated takes v4 records too, holding phrase A alone,
-	// and a passkey manager without PRF gives the user ID alone.
 	old := keys.NewMasterKey()
 	v1, _ := keystest.SealKeyCheckV1(old)
 	v.keyChecks = keys.KeyChecks{V1: v1}

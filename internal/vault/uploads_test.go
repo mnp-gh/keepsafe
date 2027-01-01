@@ -13,20 +13,19 @@ import (
 	"obsignet/internal/transport"
 )
 
-// browser is one session, as the web app holds it.
 type browser struct {
 	v      *testVault
 	id     string
 	secret []byte
-	as     string // the email signed in with
-	in     string // the Compartment its calls are about; empty for the drive
-	secure bool   // secret is a secure transport secret (#310)
+	as     string
+	in     string
+	secure bool
 }
 
 func (v *testVault) browser(t *testing.T) browser { return v.browserAs(t, owner) }
 
 func (v *testVault) browserAs(t *testing.T, email string) browser {
-	eventually(t, "Compartments open", func() bool { // in the background of Unlock (#459)
+	eventually(t, "Compartments open", func() bool {
 		v.mu.Lock()
 		defer v.mu.Unlock()
 		return !v.current().opening
@@ -35,7 +34,6 @@ func (v *testVault) browserAs(t *testing.T, email string) browser {
 	return browser{v, id, secret, email, "", false}
 }
 
-// create sends POST /uploads with body sealed, and opens the response.
 func (b browser) create(t *testing.T, body map[string]any) (createdBody, error) {
 	t.Helper()
 	plaintext, _ := json.Marshal(body)
@@ -59,7 +57,6 @@ func (b browser) create(t *testing.T, body map[string]any) (createdBody, error) 
 	return answer, nil
 }
 
-// part sends one Upload Part, sealed by this session.
 func (b browser) part(uploadID string, offset int64, plaintext string) (int64, error) {
 	sealed, err := transport.SealUploadPart(b.secret, uploadID, offset, []byte(plaintext))
 	if err != nil {
@@ -68,7 +65,6 @@ func (b browser) part(uploadID string, offset int64, plaintext string) (int64, e
 	return b.v.UploadPart(Request{Session: b.id, Email: owner, ID: "r-part", Method: "PATCH", Path: "/uploads/" + uploadID}, uploadID, offset, bytes.NewReader(sealed), int64(len(sealed)))
 }
 
-// waitStored waits until the Index holds count Versions of entry.
 func (v *testVault) waitStored(t *testing.T, entry journal.EntryID, count int) []content.Version {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -106,7 +102,7 @@ func TestAnUploadResumesInANewSessionAndIsStored(t *testing.T) {
 		t.Fatalf("first Part: %d, %v", offset, err)
 	}
 
-	second := v.browser(t) // a reload: a new session
+	second := v.browser(t)
 	offset, err := v.UploadOffset(Request{Session: second.id, Email: owner, Owner: true}, created.Upload)
 	if err != nil || offset != 5 {
 		t.Fatalf("offset in a new session: %d, %v", offset, err)

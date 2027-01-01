@@ -16,10 +16,9 @@ var (
 
 type compartmentBody struct {
 	Name   string `json:"name"`
-	Secure bool   `json:"secure"` // sealed under Master Key C too, for its whole life (#300)
+	Secure bool   `json:"secure"`
 }
 
-// guestBody adds a Guest; Telegram and Password are only for a Hand.
 type guestBody struct {
 	Email string `json:"email"`
 }
@@ -28,9 +27,9 @@ type compartmentItem struct {
 	ID           string      `json:"id"`
 	Name         string      `json:"name"`
 	Guests       []guestItem `json:"guests"`
-	Size         int64       `json:"size"`             // its files' newest Versions, the Trash left out
-	VersionsSize int64       `json:"versions_size"`    // every Version its files keep
-	Stores       []storeItem `json:"stores,omitempty"` // the Owner's only
+	Size         int64       `json:"size"`
+	VersionsSize int64       `json:"versions_size"`
+	Stores       []storeItem `json:"stores,omitempty"`
 	Secure       bool        `json:"secure,omitempty"`
 	// Closed is a secure Compartment while phrase C is not given: listed to
 	// the Owner only, with no name, Guests or sizes.
@@ -39,9 +38,8 @@ type compartmentItem struct {
 	OnAccounts bool `json:"on_accounts,omitempty"`
 }
 
-// storeItem is one of a Compartment's Stores as the Storage Backend names it.
 type storeItem struct {
-	Role  string `json:"role"` // content or journal
+	Role  string `json:"role"`
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	// On are the accounts a Journal Store on the Storage Accounts is kept
@@ -49,7 +47,6 @@ type storeItem struct {
 	On []string `json:"on,omitempty"`
 }
 
-// guestItem is a listed Guest.
 type guestItem struct {
 	Email string `json:"email"`
 }
@@ -84,7 +81,7 @@ func (vault *Vault) CreateCompartment(ctx context.Context, request Request) ([]b
 		case period == nil:
 			return nil, ErrLocked
 		case opening:
-			return nil, ErrNotReady // the ones there are still opening (#459)
+			return nil, ErrNotReady
 		case sharing == nil:
 			return nil, errNoSharing
 		case secureErr != nil:
@@ -145,7 +142,7 @@ func (vault *Vault) RenameCompartment(ctx context.Context, request Request, id s
 		case secureErr != nil:
 			return nil, secureErr
 		case taken:
-			return nil, ErrConflict // another Compartment has that name
+			return nil, ErrConflict
 		}
 		if err := found.Rename(ctx, key, cleaned); err != nil {
 			return nil, err
@@ -177,7 +174,7 @@ func (vault *Vault) ListCompartments(request Request) ([]byte, error) {
 		vault.mu.Unlock()
 		switch {
 		case opening:
-			return nil, ErrNotReady // asked again after Retry-After (#459)
+			return nil, ErrNotReady
 		case openErr != nil:
 			return nil, openErr
 		}
@@ -191,8 +188,6 @@ func (vault *Vault) ListCompartments(request Request) ([]byte, error) {
 			if !request.Owner && !listed.HasGuest(request.Email) {
 				continue
 			}
-			// Only a list sealed in suite 2 names a secure Compartment
-			// (#310); others show it as closed, to whoever may open it.
 			if listed.Secure() && !request.Secure {
 				items = append(items, compartmentItem{ID: listed.ID, Guests: []guestItem{}, Secure: true, Closed: true})
 				continue
@@ -225,8 +220,6 @@ func (vault *Vault) AddGuest(ctx context.Context, request Request, id string) ([
 	})
 }
 
-// notFound is what a Compartment that isn't open answers: ErrNotReady
-// while the Compartments are still opening after Unlock (#459).
 func notFound(opening bool) error {
 	if opening {
 		return ErrNotReady
@@ -234,7 +227,6 @@ func notFound(opening bool) error {
 	return ErrNotFound
 }
 
-// guestOf finds Compartment id and checks the Guest's email.
 func (vault *Vault) guestOf(id string, body guestBody) (*space, string, error) {
 	email := strings.TrimSpace(body.Email)
 	if !strings.Contains(email, "@") {

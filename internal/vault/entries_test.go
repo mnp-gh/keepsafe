@@ -13,8 +13,6 @@ import (
 	"obsignet/internal/transport"
 )
 
-// call sends one Files API request with body (nil for none) sealed, and
-// opens the answer into out, unless out is nil.
 func (b browser) call(t *testing.T, method, path string, body any, do func(Request) ([]byte, error), out any) error {
 	t.Helper()
 	request := Request{Session: b.id, Email: b.as, Owner: b.as == owner, Compartment: b.in, Secure: b.secure, ID: rand.Text(), Method: method, Path: path}

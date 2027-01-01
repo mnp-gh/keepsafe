@@ -40,7 +40,6 @@ func (err *TooManyAttempts) Error() string {
 	return fmt.Sprintf("vault: too many failed attempts; wait %s", err.Wait.Round(time.Second))
 }
 
-// failure tracks one caller's wrong guesses.
 type failure struct {
 	count int
 	until time.Time
@@ -76,9 +75,6 @@ func (vault *Vault) Unlock(phrase []byte, caller string) error {
 	return vault.unlock(caller, func() ([]byte, error) { return phrase, nil })
 }
 
-// unlock Unlocks with the phrase phraseFrom gives. A phrase that can't be
-// recovered counts as a wrong guess, like a wrong phrase. After each one the
-// caller waits 1s, then 2s, 4s and so on up to 15 minutes.
 func (vault *Vault) unlock(caller string, phraseFrom func() ([]byte, error)) error {
 	if vault.keyChecks.Empty() {
 		return ErrNotInitialised
@@ -148,7 +144,6 @@ func (vault *Vault) unlock(caller string, phraseFrom func() ([]byte, error)) err
 	return nil
 }
 
-// waitFor says how long caller must wait before guessing again. Callers hold mu.
 func (vault *Vault) waitFor(caller string) time.Duration {
 	if f := vault.failures[caller]; f != nil {
 		return f.until.Sub(vault.now())
@@ -156,7 +151,6 @@ func (vault *Vault) waitFor(caller string) time.Duration {
 	return 0
 }
 
-// fail doubles caller's wait after each wrong guess. Callers hold mu.
 func (vault *Vault) fail(caller string) {
 	f := vault.failures[caller]
 	if f == nil {
@@ -171,9 +165,6 @@ func (vault *Vault) fail(caller string) {
 	f.until = vault.now().Add(wait)
 }
 
-// transportSeeds are a drive's transport key pairs' seeds: derived from
-// Master Key A on a drive not yet migrated, random and kept on disk on a
-// two-root one (#247).
 func (vault *Vault) transportSeeds(roots keys.MasterKeys) ([]byte, error) {
 	if !roots.Two() || vault.twoRootKeys == nil {
 		return roots.TransportSeed(), nil
@@ -181,7 +172,6 @@ func (vault *Vault) transportSeeds(roots keys.MasterKeys) ([]byte, error) {
 	return vault.twoRootKeys(roots)
 }
 
-// transportKeys are the key pairs from seeds, 32 bytes each.
 func transportKeys(seeds []byte) ([]hpke.PrivateKey, error) {
 	var pairs []hpke.PrivateKey
 	for seed := range slices.Chunk(seeds, 32) {

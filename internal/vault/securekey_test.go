@@ -11,7 +11,6 @@ import (
 	"obsignet/internal/transport"
 )
 
-// newKeyC asks for phrase C as the browser does, and opens it.
 func (b browser) newKeyC(t *testing.T) (string, error) {
 	t.Helper()
 	public, err := b.v.TransportPublicKey()
@@ -37,8 +36,6 @@ func (b browser) confirmKeyC(t *testing.T, words map[int]string) error {
 	return b.call(t, "POST", "/key-c/confirm", confirmKeyBBody{words}, func(r Request) ([]byte, error) { return b.v.ConfirmKeyC(r) }, nil)
 }
 
-// secured runs the secure handoff (#310) and returns the same session
-// sealing with its secure transport secret.
 func (b browser) secured(t *testing.T) (browser, error) {
 	t.Helper()
 	public, _ := b.v.TransportPublicKey()
@@ -116,13 +113,12 @@ func TestKeyCOpensAndClosesSecureCompartments(t *testing.T) {
 		t.Errorf("right phrase straight after a wrong one = %v, want a wait", err)
 	}
 	v.mu.Lock()
-	clear(v.failures) // the wait is over (moving v.clock would race with the drive's Tidy)
+	clear(v.failures)
 	v.mu.Unlock()
 	if err := b.openSecure(t, phrase); err != nil || v.Status().Secure != "open" {
 		t.Fatalf("open: %v, Secure %q", err, v.Status().Secure)
 	}
 
-	// Lock closes them; the next Unlock leaves them closed until C is typed.
 	v.Lock()
 	again := newFakeBackend()
 	v.newBackend = func(keys.MasterKeys) storage.Backend { return again }

@@ -79,7 +79,6 @@ func TestRenameAndMoveClashes(t *testing.T) {
 	}
 }
 
-// upload sends a whole file in one Part.
 func (b browser) upload(t *testing.T, body map[string]any, text string) createdBody {
 	t.Helper()
 	body["size"] = len(text)
@@ -97,7 +96,7 @@ func (b browser) upload(t *testing.T, body map[string]any, text string) createdB
 
 func TestAStaleSaveBecomesAConflictCopyAtCreation(t *testing.T) {
 	v := newVault(t)
-	v.now = func() time.Time { return time.Date(2026, 12, 14, 15, 30, 0, 0, time.UTC) } // before Unlock starts the background work
+	v.now = func() time.Time { return time.Date(2026, 12, 14, 15, 30, 0, 0, time.UTC) }
 	fake := newFakeBackend()
 	v.newBackend = func(keys.MasterKeys) storage.Backend { return fake }
 	v.unlock(v.master.RecoveryPhrases(), "a")
@@ -124,8 +123,6 @@ func TestTwoSavesFromOneBaseRacingThroughStagingKeepBoth(t *testing.T) {
 	original := b.upload(t, map[string]any{"name": "a.txt"}, "one")
 	base := v.waitStored(t, original.Entry, 1)[0].ID
 
-	// Both created before either has all its bytes, so both pass the check
-	// at creation; Storing keeps the second as a Conflict Copy.
 	first, _ := b.create(t, map[string]any{"entry": original.Entry, "base": base, "size": 3})
 	second, _ := b.create(t, map[string]any{"entry": original.Entry, "base": base, "size": 3})
 	b.part(first.Upload, 0, "two")

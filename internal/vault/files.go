@@ -80,18 +80,18 @@ type Range struct{ Start, End int64 }
 type DownloadRequest struct {
 	Session, Email string
 	Owner          bool
-	Compartment    string // empty for the drive
-	Secure         bool   // sealed with the secure transport secret (#310)
+	Compartment    string
+	Secure         bool
 	Entry, Version string
-	Path           string // the request path, which the sealed response is bound to
+	Path           string
 	Range          Range
 }
 
 // Download is one download response: up to MaxDownload bytes of plaintext
 // from the requested start, sealed for the session and the request.
 type Download struct {
-	Start, Length int64 // the plaintext range it holds
-	Size          int64 // the whole Version's
+	Start, Length int64
+	Size          int64
 	Sealed        []byte
 }
 
@@ -121,14 +121,11 @@ func (vault *Vault) Download(ctx context.Context, request DownloadRequest) (Down
 	}
 	plaintext, err := content.ReadFrom(withStaging.Chunks(ctx, version.ID), masterKey, version, start, length)
 	if errors.Is(err, fs.ErrNotExist) {
-		// Stored and removed from Staging while we read: read it from where it is now.
 		if version, found = withStaging.Version(journal.EntryID(request.Entry), request.Version); found {
 			plaintext, err = content.ReadFrom(withStaging.Chunks(ctx, version.ID), masterKey, version, start, length)
 		}
 	}
 	if (errors.Is(err, seal.ErrAuth) || errors.Is(err, seal.ErrMalformed) || errors.Is(err, seal.ErrUnsupported)) && vault.cache != nil {
-		// A cached block may be bad: drop the Version's Chunks from the
-		// cache and read once more from the Storage Backend.
 		store := vault.cacheIDs(session)
 		for _, chunk := range version.Chunks {
 			vault.cache.Forget(store.keys(chunk)...)
@@ -184,13 +181,10 @@ func (vault *Vault) Thumbnail(ctx context.Context, request DownloadRequest) ([]b
 	return sealed.Bytes(), err
 }
 
-// asked is who asks for the download, as open needs it.
 func (request DownloadRequest) asked() Request {
 	return Request{Session: request.Session, Email: request.Email, Owner: request.Owner, Compartment: request.Compartment, Secure: request.Secure}
 }
 
-// clamp fits a range to a Version of size bytes and to MaxDownload. An
-// empty Version gives an empty range from 0.
 func clamp(want Range, size int64) (start, length int64, ok bool) {
 	if size == 0 && want.Start == 0 {
 		return 0, 0, true

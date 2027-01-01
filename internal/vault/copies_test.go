@@ -16,8 +16,6 @@ func TestCopyIntoACompartment(t *testing.T) {
 	id := shareWith(t, v, "Album", "guest@example.com")
 	b := v.browser(t)
 
-	// The drive: a Stored file, and a folder holding a Stored file and one
-	// that is only Staged.
 	v.storeFile(t, "photo", "sealed bytes")
 	docs := journalID(b.mkdir(t, "root", "Docs"))
 	inside, err := contenttest.Store(t.Context(), v.current().drive.Content, v.master, strings.NewReader("inside"), 6)
