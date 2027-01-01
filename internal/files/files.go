@@ -157,17 +157,23 @@ func (files *Files) folderFor(version staging.Version) journal.EntryID {
 	return entry.Parent
 }
 
-// OneCopyWhere is where One copy files in folder id go (#482), "" for the
-// account with the most room.
-func (files *Files) OneCopyWhere(id journal.EntryID) string {
+// OneCopyWhere is where One copy files in folder id go (#482, #550): the
+// only accounts while they have room, nil for every one, and whether
+// spread evenly over them rather than in the account order.
+func (files *Files) OneCopyWhere(id journal.EntryID) (accounts []string, spread bool) {
 	return files.drive.Index.OneCopyWhere(id)
 }
 
-// SetOneCopyWhere records where One copy files in folder id and below go,
-// "" to follow its folder (#482).
-func (files *Files) SetOneCopyWhere(ctx context.Context, id journal.EntryID, where string) error {
+// SetOneCopyWhere records where One copy files in folder id and below go
+// (#550): to accounts, "" for Telegram, or every one when empty, spread
+// evenly or in the account order.
+func (files *Files) SetOneCopyWhere(ctx context.Context, id journal.EntryID, accounts []string, spread bool) error {
+	where := journal.WhereOrder
+	if spread {
+		where = journal.WhereSpread
+	}
 	return files.stored(id, func() error {
-		return files.drive.Record(ctx, journal.Change{Kind: journal.OneCopyWhere, Entry: id, Where: where})
+		return files.drive.Record(ctx, journal.Change{Kind: journal.OneCopyAccounts, Entry: id, Where: where, Accounts: accounts})
 	})
 }
 

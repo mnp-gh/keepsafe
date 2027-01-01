@@ -17,6 +17,7 @@ import (
 	"obsignet/internal/config"
 	"obsignet/internal/content"
 	"obsignet/internal/files"
+	"obsignet/internal/journal"
 	"obsignet/internal/keys"
 	"obsignet/internal/placement"
 	"obsignet/internal/storage"
@@ -311,8 +312,31 @@ func TestFoldersKeepOneCopy(t *testing.T) {
 	if err := set(o, true); err != nil {
 		t.Fatal(err)
 	}
-	if !o.listed(t, id).OneCopy {
-		t.Error("not listed as one copy")
+	if listed := o.listed(t, id); !listed.OneCopy || listed.OneCopyWhere != journal.WhereOrder || listed.OneCopyOn != nil {
+		t.Errorf("listed %+v", listed)
+	}
+	where := func(rule string, accounts ...string) error {
+		body := map[string]any{"accounts": accounts, "where": rule}
+		return o.call(t, "PUT", "/entries/"+id+"/one-copy-where", body, func(r Request) ([]byte, error) { return v.SetOneCopyWhere(t.Context(), r, id) }, nil)
+	}
+	for _, c := range []struct {
+		rule     string
+		accounts []string
+		want     error
+	}{
+		{"somewhere", nil, ErrBadRequest},
+		{journal.WhereOrder, []string{"ja", "ja"}, ErrBadRequest},
+		{journal.WhereOrder, []string{"nowhere"}, ErrNotFound},
+	} {
+		if err := where(c.rule, c.accounts...); !errors.Is(err, c.want) {
+			t.Errorf("%s %q: %v, want %v", c.rule, c.accounts, err, c.want)
+		}
+	}
+	if err := where(journal.WhereSpread, "jb", placement.Overflow); err != nil {
+		t.Fatal(err)
+	}
+	if listed := o.listed(t, id); listed.OneCopyWhere != journal.WhereSpread || !slices.Equal(listed.OneCopyOn, []string{placement.Overflow, "jb"}) {
+		t.Errorf("after ticking: %+v", listed)
 	}
 
 	album := shareWith(t, v, "Album", "guest@example.com")

@@ -3,7 +3,7 @@ import { NameForm } from "./AddSheet";
 import { renameEntry } from "./api";
 import type { Each } from "./batch";
 import { plaintextSize } from "./crypto/obsignet";
-import { accountLabel, namesOf, placeable, schemeName, storedOn, type Account, type Entry, type Holding, type Scheme, type Session } from "./gateway";
+import { accountLabel, namesOf, placeable, schemeName, storedOn, type Account, type Entry, type Holding, type OneCopyRule, type Scheme, type Session } from "./gateway";
 import { storedOf } from "./protection";
 import { facts } from "./Row";
 import { useProtection, useRestoreVersion, useSetMirror, useSetOneCopy, useSetOneCopyWhere, useStatus, useStored, useVersions } from "./queries";
@@ -194,7 +194,7 @@ function EntrySettings(props: { entry: Entry; showMirror: boolean; mirror: Flip;
           <Icon name="accounts" size={20} />
           <span className="sheet-text">
             Goes to
-            <span className="sheet-reason">{oneCopyWhere(entry.one_copy_where, names)}</span>
+            <span className="sheet-reason">{oneCopyWhere(entry, names)}</span>
           </span>
           <Icon name="chevron" size={20} />
         </button>
@@ -216,39 +216,61 @@ function SwitchItem({ icon, label, on, onFlip, children }: { icon: IconName; lab
   );
 }
 
-function oneCopyWhere(where: string | undefined, names: (id: string) => string): string {
-  if (where === "spread") return "Spread evenly over the accounts";
-  if (where?.startsWith("account:")) return `${names(where.slice("account:".length))}, while it has room`;
-  return "The account with the most room";
+function oneCopyWhere(entry: Entry, names: (id: string) => string): string {
+  const ticked = entry.one_copy_accounts?.map(names).join(", ");
+  if (entry.one_copy_where === "spread") return `Spread evenly over ${ticked ?? "the accounts"}`;
+  return ticked ? `${ticked}, in the account order` : "The highest account in the order with room";
 }
 
 function WhereSheet({ session, entry, accounts, onClose }: { session: Session; entry: Entry; accounts: Account[]; onClose: () => void }) {
   const notice = useNotice();
   const setting = useSetOneCopyWhere(session, entry);
   const busy = setting.isPending || setting.isSuccess;
-  const current = entry.one_copy_where ?? "";
-  const choose = (where: string) => {
-    if (where === current) return onClose();
-    setting.mutateAsync(where).then(onClose, (err) => notice({ text: explain(err) }));
-  };
-  const choices: { where: string; label: string; reason: string }[] = [
-    { where: "", label: "The most room", reason: "Each file goes to the highest account in the order with room." },
-    { where: "spread", label: "Spread evenly", reason: "Each file goes to the account holding the least." },
-    ...accounts.map((account) => ({ where: `account:${account.id}`, label: accountLabel(account), reason: "While it has room; then the highest in the order with room." })),
+  const [ticked, setTicked] = useState(() => (entry.one_copy_accounts ?? []).filter((id) => accounts.some((account) => account.id === id)));
+  const [where, setWhere] = useState<OneCopyRule>(entry.one_copy_where ?? "order");
+  const flip = (id: string) => setTicked(ticked.includes(id) ? ticked.filter((each) => each !== id) : [...ticked, id]);
+  const save = () => setting.mutateAsync({ accounts: ticked, where }).then(onClose, (err) => notice({ text: explain(err) }));
+  const among = ticked.length === 0 ? "account" : "checked account";
+  const rules: { where: OneCopyRule; label: string; reason: string }[] = [
+    { where: "order", label: "The account order", reason: `Each file goes to the highest ${among} in the order with room.` },
+    { where: "spread", label: "Spread evenly", reason: `Each file goes to the ${among} holding the least.` },
   ];
   return (
     <Sheet title={`Where ${entry.name}'s files go`} onClose={onClose}>
-      <p className="sheet-body quiet">For new files kept as a single copy. Files already stored stay where they are.</p>
-      <div className="sheet-list" role="radiogroup" aria-label="Where One copy files go">
-        {choices.map((choice) => (
-          <button key={choice.where} className="sheet-item" role="radio" aria-checked={choice.where === current} disabled={busy} onClick={() => choose(choice.where)}>
-            <span className="sheet-text">
-              {choice.label}
-              <span className="sheet-reason">{choice.reason}</span>
-            </span>
-            {choice.where === current && <Icon name="check" size={20} />}
-          </button>
-        ))}
+      <p className="sheet-body quiet">For new files kept as a single copy. None checked means every account; when every checked one is full, files go to the others in the account order. Files already stored stay where they are.</p>
+      <div className="sheet-list">
+        <div className="sheet-group">Accounts</div>
+        <div className="sheet-choices" role="group" aria-label="Accounts">
+          {accounts.map((account) => {
+            const on = ticked.includes(account.id);
+            return (
+              <button key={account.id} className="sheet-item" role="checkbox" aria-checked={on} disabled={busy} onClick={() => flip(account.id)}>
+                <span className="sheet-text">{accountLabel(account)}</span>
+                {on && <Icon name="check" size={20} />}
+              </button>
+            );
+          })}
+        </div>
+        <div className="sheet-group">Among them</div>
+        <div className="sheet-choices" role="radiogroup" aria-label="Among them">
+          {rules.map((rule) => (
+            <button key={rule.where} className="sheet-item" role="radio" aria-checked={rule.where === where} disabled={busy} onClick={() => setWhere(rule.where)}>
+              <span className="sheet-text">
+                {rule.label}
+                <span className="sheet-reason">{rule.reason}</span>
+              </span>
+              {rule.where === where && <Icon name="check" size={20} />}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="sheet-actions">
+        <button className="button" onClick={onClose}>
+          Cancel
+        </button>
+        <button className="button primary" disabled={busy} aria-busy={busy} onClick={save}>
+          {busy ? "Saving…" : "Save"}
+        </button>
       </div>
     </Sheet>
   );

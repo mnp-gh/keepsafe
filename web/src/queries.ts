@@ -31,7 +31,7 @@ import {
   stored,
   versions,
 } from "./api";
-import { status, unlockPasskey, type Asking, type Compartment, type Entry, type Scheme, type Session } from "./gateway";
+import { status, unlockPasskey, type Asking, type Compartment, type Entry, type OneCopyRule, type Scheme, type Session } from "./gateway";
 import { setUp } from "./passkey";
 
 /** Every query's key. A space is "drive" or a Compartment's ID, as Session.space gives it. */
@@ -274,7 +274,7 @@ export function useSetOneCopy(session: Session, entry: Entry) {
 /** Where a folder's One copy files go; everything is fetched again after. */
 export function useSetOneCopyWhere(session: Session, entry: Entry) {
   const client = useQueryClient();
-  return useMutation({ mutationFn: (where: string) => setOneCopyWhere(session, entry.id, where), onSuccess: () => void refreshAll(client) });
+  return useMutation({ mutationFn: ({ accounts, where }: { accounts: string[]; where: OneCopyRule }) => setOneCopyWhere(session, entry.id, accounts, where), onSuccess: () => void refreshAll(client) });
 }
 
 /** Makes an earlier Version the newest again; everything is fetched again after, whether it worked or not. */

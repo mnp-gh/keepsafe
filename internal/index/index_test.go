@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -599,33 +600,63 @@ func TestStoredVersions(t *testing.T) {
 	}
 }
 
-// Where One copy files go follows the nearest folder that chose (#482).
+// Where One copy files go follows the nearest folder that chose, and old
+// one-copy-where Changes read as ticked accounts (#482, #550).
 func TestOneCopyWhereFollowsItsFolder(t *testing.T) {
 	index := New()
 	apply := func(changes ...journal.Change) error {
 		return index.Apply(journal.Record{Time: time.Now(), Changes: changes})
 	}
+	where := func(id journal.EntryID) string {
+		accounts, spread := index.OneCopyWhere(id)
+		return fmt.Sprint(accounts, spread)
+	}
 	if err := apply(
 		journal.Change{Kind: journal.Create, Entry: "top", Name: "Top", Folder: true},
 		journal.Change{Kind: journal.Create, Entry: "sub", Parent: "top", Name: "Sub", Folder: true},
-		journal.Change{Kind: journal.OneCopyWhere, Entry: "top", Where: journal.WhereAccount + "gdrive-3"},
 	); err != nil {
 		t.Fatal(err)
 	}
-	if got := index.OneCopyWhere("sub"); got != "account:gdrive-3" {
-		t.Errorf("sub follows top: %q", got)
+	if got := where("sub"); got != "[] false" {
+		t.Errorf("nothing chosen: %s", got)
 	}
-	if err := apply(journal.Change{Kind: journal.OneCopyWhere, Entry: "sub", Where: journal.WhereSpread}); err != nil {
+	for _, c := range []struct {
+		change journal.Change
+		want   string
+	}{
+		{journal.Change{Kind: journal.OneCopyWhere, Entry: "top", Where: journal.WhereAccount + "gdrive-3"}, "[gdrive-3] false"},
+		{journal.Change{Kind: journal.OneCopyWhere, Entry: "sub", Where: journal.WhereSpread}, "[] true"},
+		{journal.Change{Kind: journal.OneCopyWhere, Entry: "sub", Where: journal.WhereAccount}, "[] false"},
+		{journal.Change{Kind: journal.OneCopyWhere, Entry: "sub"}, "[gdrive-3] false"},
+		{journal.Change{Kind: journal.OneCopyAccounts, Entry: "sub", Where: journal.WhereSpread, Accounts: []string{"p2", "", "p1"}}, "[ p1 p2] true"},
+		{journal.Change{Kind: journal.OneCopyAccounts, Entry: "sub", Where: journal.WhereOrder}, "[] false"},
+	} {
+		if err := apply(c.change); err != nil {
+			t.Fatal(err)
+		}
+		if got := where("sub"); got != c.want {
+			t.Errorf("after %+v: %s, want %s", c.change, got, c.want)
+		}
+	}
+	if err := apply(journal.Change{Kind: journal.OneCopyAccounts, Entry: "sub", Where: journal.WhereSpread, Accounts: []string{"p1"}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := index.OneCopyWhere("sub"); got != "spread" {
-		t.Errorf("sub's own: %q", got)
+	snapshot, err := index.Snapshot()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := apply(journal.Change{Kind: journal.OneCopyWhere, Entry: "sub", Where: journal.WhereAccount}); err != nil || index.OneCopyWhere("sub") != journal.WhereAccount {
-		t.Errorf("Telegram chosen: %v", err)
+	index = New()
+	if err := index.Restore(snapshot); err != nil || where("sub") != "[p1] true" || where("top") != "[gdrive-3] false" {
+		t.Errorf("across a Snapshot: %v, %s, %s", err, where("sub"), where("top"))
 	}
-	if err := apply(journal.Change{Kind: journal.OneCopyWhere, Entry: "sub", Where: "somewhere"}); err == nil {
-		t.Error("an unknown place was taken")
+	for _, change := range []journal.Change{
+		{Kind: journal.OneCopyWhere, Entry: "sub", Where: "somewhere"},
+		{Kind: journal.OneCopyAccounts, Entry: "sub"},
+		{Kind: journal.OneCopyAccounts, Entry: "sub", Where: journal.WhereAccount + "p1"},
+	} {
+		if err := apply(change); err == nil {
+			t.Errorf("%+v was taken", change)
+		}
 	}
 }
 

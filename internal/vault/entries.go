@@ -3,7 +3,6 @@ package vault
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"obsignet/internal/cache"
@@ -51,6 +50,7 @@ type item struct {
 	Mirror       bool            `json:"mirror"`
 	OneCopy      bool            `json:"one_copy,omitempty"`
 	OneCopyWhere string          `json:"one_copy_where,omitempty"`
+	OneCopyOn    []string        `json:"one_copy_accounts,omitempty"`
 	Trashed      time.Time       `json:"trashed,omitzero"`
 	Protected    bool            `json:"protected"`
 	Thumbnail    bool            `json:"thumbnail"`
@@ -161,7 +161,9 @@ func (vault *Vault) listItem(f *files.Files, store cacheIDs, entry files.Entry) 
 		listed.Size, listed.VersionsSize = entry.Totals.Size, &entry.Totals.VersionsSize
 		listed.OneCopy = f.OneCopy(entry.ID)
 		if listed.OneCopy {
-			listed.OneCopyWhere = f.OneCopyWhere(entry.ID)
+			var spread bool
+			listed.OneCopyOn, spread = f.OneCopyWhere(entry.ID)
+			listed.OneCopyWhere = oneCopyRule(spread)
 		}
 	}
 	if staged := len(entry.Staged); staged > 0 {
@@ -466,41 +468,6 @@ func (vault *Vault) AddThumbnail(ctx context.Context, request Request, entry, ve
 
 type oneCopyBody struct {
 	OneCopy bool `json:"one_copy"`
-}
-
-// SetOneCopy makes new files in a folder and below keep one copy, or not;
-// only the Owner may.
-func (vault *Vault) SetOneCopy(ctx context.Context, request Request, entry string) ([]byte, error) {
-	var body oneCopyBody
-	return vault.respond(request, &body, func(session opened) (any, error) {
-		if session.by != "" {
-			return nil, ErrForbidden
-		}
-		return nil, session.files.SetOneCopy(ctx, journal.EntryID(entry), body.OneCopy)
-	})
-}
-
-// SetOneCopyWhere chooses where a folder's One copy files go (#482): ""
-// for the highest account with room, journal.WhereSpread, or
-// journal.WhereAccount and a listed account's ID, "" for Telegram. Owner only.
-func (vault *Vault) SetOneCopyWhere(ctx context.Context, request Request, entry string) ([]byte, error) {
-	var body struct {
-		Where string `json:"where"`
-	}
-	return vault.respond(request, &body, func(session opened) (any, error) {
-		vault.mu.Lock()
-		open := vault.current().accounts
-		vault.mu.Unlock()
-		if session.by != "" {
-			return nil, ErrForbidden
-		}
-		if account, ok := strings.CutPrefix(body.Where, journal.WhereAccount); ok && (open == nil || unlisted(open.Listed, []string{account})) {
-			return nil, ErrBadRequest
-		} else if !ok && body.Where != "" && body.Where != journal.WhereSpread {
-			return nil, ErrBadRequest
-		}
-		return nil, session.files.SetOneCopyWhere(ctx, journal.EntryID(entry), body.Where)
-	})
 }
 
 // Stored says which accounts hold an Entry, and what each holds (#470).

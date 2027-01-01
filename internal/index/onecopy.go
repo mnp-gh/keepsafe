@@ -1,0 +1,54 @@
+package index
+
+import (
+	"errors"
+	"slices"
+	"strings"
+
+	"obsignet/internal/journal"
+)
+
+func (entry *Entry) sendOneCopy(change journal.Change) error {
+	if !entry.Folder {
+		return errors.New("only a folder chooses where One copy files go")
+	}
+	switch change.Kind {
+	case journal.OneCopyAccounts:
+		if change.Where != journal.WhereOrder && change.Where != journal.WhereSpread {
+			return errors.New("unknown way of sending One copy files")
+		}
+	default:
+		if change.Where != "" && change.Where != journal.WhereSpread && !strings.HasPrefix(change.Where, journal.WhereAccount) {
+			return errors.New("unknown place for One copy files")
+		}
+	}
+	entry.Where, entry.Accounts = change.Where, nil
+	if len(change.Accounts) > 0 {
+		entry.Accounts = slices.Compact(slices.Sorted(slices.Values(change.Accounts)))
+	}
+	return nil
+}
+
+// OneCopyWhere is where One copy files in folder id go (#482, #550), as
+// the nearest folder from it upward that chose says: the only accounts
+// they go to while those have room, Telegram's as "", or nil for every
+// one; and whether to the one holding the least rather than the highest
+// in the account order.
+func (index *Index) OneCopyWhere(id journal.EntryID) (accounts []string, spread bool) {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	chooser := index.entries[id]
+	if chooser == nil {
+		return nil, false
+	}
+	if chooser.Where == "" {
+		index.ancestors(chooser, func(ancestor *Entry) bool {
+			chooser = ancestor
+			return ancestor.Where == ""
+		})
+	}
+	if account, ok := strings.CutPrefix(chooser.Where, journal.WhereAccount); ok {
+		return []string{account}, false
+	}
+	return slices.Clone(chooser.Accounts), chooser.Where == journal.WhereSpread
+}

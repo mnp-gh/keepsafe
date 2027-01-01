@@ -1,4 +1,4 @@
-import { GatewayError, sleep, status, type Asking, type Compartment, type Copied, type Holding, type LeftAlone, type Listed, type OnClash, type Placed, type Scheme, type Session, type Version } from "./gateway";
+import { GatewayError, sleep, status, type Asking, type Compartment, type Copied, type Holding, type LeftAlone, type Listed, type OnClash, type OneCopyRule, type Placed, type Scheme, type Session, type Version } from "./gateway";
 import type { PasskeyRecord } from "./passkey";
 
 /** The Compartments this session may see: every one for the Owner, a Guest's own for a Guest. */
@@ -111,7 +111,7 @@ export const setMirror = (session: Session, entry: string, on: boolean) => sessi
 export const setOneCopy = (session: Session, entry: string, on: boolean) => session.send("PUT", `/entries/${entry}/one-copy`, { one_copy: on });
 
 /** Where a folder's One copy files go (#482). */
-export const setOneCopyWhere = (session: Session, entry: string, where: string) => session.send("PUT", `/entries/${entry}/one-copy-where`, { where });
+export const setOneCopyWhere = (session: Session, entry: string, accounts: string[], where: OneCopyRule) => session.send("PUT", `/entries/${entry}/one-copy-where`, { accounts, where });
 
 /** What each account holds of an Entry (#470), by account ID, "" for Telegram. */
 export async function stored(session: Session, entry: string): Promise<Record<string, Holding>> {

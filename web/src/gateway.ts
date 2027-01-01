@@ -206,8 +206,9 @@ interface EntryFields {
   mirror: boolean;
   /** A folder whose new files keep one copy, its own choice or its folder's (#362). */
   one_copy?: boolean;
-  /** Where its One copy files go (#482): absent for the account with the most room, "spread", or "account:" and an ID. */
-  one_copy_where?: string;
+  /** Where its One copy files go (#550): only to one_copy_accounts while they have room, Telegram's as "", or every account when absent; "order" to the highest in the account order, "spread" to the one holding the least. */
+  one_copy_where?: OneCopyRule;
+  one_copy_accounts?: string[];
   trashed?: string;
   protected: boolean; // the newest Version has a File Password
   thumbnail: boolean; // the newest Version has a thumbnail
@@ -701,6 +702,9 @@ export function sameLogin(accounts: Account[], account: Account): string[] {
   if (!email || account.removed) return [];
   return accounts.filter((other) => other.id !== account.id && !other.removed && other.type === account.type && other.email?.toLowerCase() === email).map(accountLabel);
 }
+
+/** How One copy files go among a folder's ticked accounts (#550). */
+export type OneCopyRule = "order" | "spread";
 
 /** Whether an account can be picked to take new files: for a Compartment, a folder's One copy files, or the order (#543). */
 export const placeable = (account: Account) => !account.removed;
