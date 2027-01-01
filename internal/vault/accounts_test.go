@@ -28,6 +28,7 @@ type sidecarForTest struct {
 	mu      sync.Mutex
 	starts  int
 	stopped int
+	deleted []string
 	stores  map[string]*storagetest.Named
 	notes   map[string]string
 }
@@ -69,7 +70,16 @@ func (p poolForTest) Room(context.Context, string, int64, bool) (int64, error) {
 }
 func (p poolForTest) Options(context.Context, string) (map[string]string, error) { return nil, nil }
 func (p poolForTest) Add(context.Context, accounts.Account) error                { return nil }
-func (p poolForTest) Left() map[string]error                                     { return nil }
+func (p poolForTest) DeleteAll(_ context.Context, account string) error {
+	p.sidecar.mu.Lock()
+	defer p.sidecar.mu.Unlock()
+	if account == "unreached" {
+		return errors.New("rclone: operations/purge: dial tcp: i/o timeout")
+	}
+	p.sidecar.deleted = append(p.sidecar.deleted, account)
+	return nil
+}
+func (p poolForTest) Left() map[string]error { return nil }
 func (p poolForTest) Note(_ context.Context, account, name string, text []byte) error {
 	p.sidecar.mu.Lock()
 	defer p.sidecar.mu.Unlock()
@@ -364,20 +374,25 @@ func TestTheRepairPassRunsOnceAccountsStart(t *testing.T) {
 	}
 }
 
-// The Owner removes an ordinary account for good from the drive; a Journal
-// Account is refused until a third is marked journal (#363).
+// The Owner removes an ordinary account for good from the drive, and
+// Obsignet's data on it is deleted (#545); a Journal Account is refused until
+// a third is marked journal (#363).
 func TestRemovingAnAccount(t *testing.T) {
 	v := newVault(t)
 	unlock := withTwoAccounts(t, v)
 	runner := v.accountsRunner
-	runner.Listed = append(runner.Listed, config.Account{ID: "plain", Type: "koofr", Secrets: []string{"password"}})
-	if err := runner.Secrets.Login("plain", []string{"password"}, v.master.BackendKeys(accounts.BackendName("plain")), io.Discard, func() (string, error) { return "p", nil }); err != nil {
-		t.Fatal(err)
+	runner.Listed = append(runner.Listed, config.Account{ID: "plain", Type: "koofr", Secrets: []string{"password"}}, config.Account{ID: "unreached", Type: "koofr", Secrets: []string{"password"}})
+	for _, id := range []string{"plain", "unreached"} {
+		if err := runner.Secrets.Login(id, []string{"password"}, v.master.BackendKeys(accounts.BackendName(id)), io.Discard, func() (string, error) { return "p", nil }); err != nil {
+			t.Fatal(err)
+		}
 	}
 	unlock()
 	b := v.browser(t)
+	var answer removal
 	remove := func(account string) error {
-		return b.call(t, "POST", "/accounts/"+account+"/remove", nil, func(r Request) ([]byte, error) { return v.RemoveAccount(t.Context(), r, account) }, nil)
+		answer = removal{}
+		return b.call(t, "POST", "/accounts/"+account+"/remove", nil, func(r Request) ([]byte, error) { return v.RemoveAccount(t.Context(), r, account) }, &answer)
 	}
 	if err := remove("ja"); !errors.Is(err, ErrJournalAccount) {
 		t.Errorf("a Journal Account: %v", err)
@@ -385,11 +400,21 @@ func TestRemovingAnAccount(t *testing.T) {
 	if err := remove("nowhere"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("an unknown account: %v", err)
 	}
-	if err := remove("plain"); err != nil {
-		t.Fatal(err)
+	if err := remove("plain"); err != nil || answer.Unreached {
+		t.Fatal(err, answer)
+	}
+	sidecar := runner.Sidecar.(*sidecarForTest)
+	sidecar.mu.Lock()
+	deleted := slices.Clone(sidecar.deleted)
+	sidecar.mu.Unlock()
+	if !slices.Equal(deleted, []string{"plain"}) {
+		t.Errorf("deleted from %v", deleted)
 	}
 	if err := remove("plain"); err != nil {
 		t.Errorf("removing it again: %v", err)
+	}
+	if err := remove("unreached"); err != nil || !answer.Unreached {
+		t.Errorf("an account that can't be reached: %v, %+v", err, answer)
 	}
 	states := others(v.Status().Accounts)
 	if !states[2].Removed || states[0].Removed {
@@ -398,7 +423,7 @@ func TestRemovingAnAccount(t *testing.T) {
 	v.mu.Lock()
 	rooms, removed := v.current().accounts.Rooms(), v.current().files.Removed()
 	v.mu.Unlock()
-	if len(rooms) != 3 || !slices.Equal(removed, []string{"plain"}) {
+	if len(rooms) != 3 || !slices.Equal(removed, []string{"plain", "unreached"}) || states[2].State != "ok" {
 		t.Errorf("rooms %+v, removed %v", rooms, removed)
 	}
 }

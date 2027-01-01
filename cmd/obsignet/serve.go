@@ -75,6 +75,7 @@ func serve(cfg config.Config) error {
 	}
 	settings := vaultConfig(cfg, keyChecks, newBackend, newMirrorBackend, readCache, storageAccounts, google)
 	settings.Telegram, _ = router.ByType["telegram"].(vault.TelegramSignIns)
+	settings.BackendRemoved, settings.RemoveBackend = backendRemoval(cfg)
 	keeper := vault.New(settings)
 	if err := serveControl(cfg, keeper); err != nil {
 		return err

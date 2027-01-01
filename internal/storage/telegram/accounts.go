@@ -217,6 +217,29 @@ func (pool *accountPool) Names(ctx context.Context, id string) ([]string, error)
 	return names, err
 }
 
+// DeleteAll deletes every channel the account made for its Stores, when
+// it is removed (#545).
+func (pool *accountPool) DeleteAll(ctx context.Context, id string) error {
+	each, err := pool.account(id)
+	if err != nil {
+		return err
+	}
+	prefix := channelTitle(id, "")
+	var channels []*tg.Channel
+	err = eachChannel(ctx, each.backend.client.API(), func(candidate *tg.Channel) {
+		if strings.HasPrefix(candidate.Title, prefix) && candidate.Creator {
+			channels = append(channels, candidate)
+		}
+	})
+	for _, channel := range channels {
+		if err != nil {
+			break
+		}
+		_, err = each.backend.client.API().ChannelsDeleteChannel(ctx, channel.AsInput())
+	}
+	return err
+}
+
 func (pool *accountPool) Note(context.Context, string, string, []byte) error {
 	return errors.ErrUnsupported
 }

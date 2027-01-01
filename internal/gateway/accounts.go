@@ -22,6 +22,7 @@ type SignIns interface {
 // Every body, both ways, is sealed for its request.
 type Accounts interface {
 	RemoveAccount(ctx context.Context, request vault.Request, account string) ([]byte, error)
+	RemoveBackend(ctx context.Context, request vault.Request) ([]byte, error)
 	SetLimit(ctx context.Context, request vault.Request, account string) ([]byte, error)
 	SetAccountName(ctx context.Context, request vault.Request, account string) ([]byte, error)
 	SetAccountOrder(ctx context.Context, request vault.Request) ([]byte, error)
@@ -72,6 +73,9 @@ func accountRoutes(handle func(string, http.HandlerFunc), v Accounts) {
 	})
 	route("PUT /backend/draining", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.SetBackendDraining(r.Context(), q)
+	})
+	route("POST /backend/remove", func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.RemoveBackend(r.Context(), q)
 	})
 	route("PUT /backend/name", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.SetAccountName(r.Context(), q, "")

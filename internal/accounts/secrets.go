@@ -107,3 +107,11 @@ func (secrets Secrets) Keep(id string, key seal.Keys, options map[string]string)
 	}
 	return secrets.write(id, key, changed)
 }
+
+// Delete deletes the account's sealed secrets, once it is removed (#545).
+func (secrets Secrets) Delete(id string) error {
+	if err := os.Remove(secrets.path(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}

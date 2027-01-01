@@ -162,8 +162,8 @@ func (index *Index) applyLimits(change journal.Change) (bool, error) {
 		return true, nil
 	}
 	if change.Kind == journal.RemoveAccount {
-		if change.Account == "" || slices.Contains(index.removed, change.Account) {
-			return true, errors.New("no account, or removed already")
+		if slices.Contains(index.removed, change.Account) {
+			return true, errors.New("removed already")
 		}
 		index.removed = slices.Sorted(slices.Values(append(slices.Clone(index.removed), change.Account)))
 		return true, nil

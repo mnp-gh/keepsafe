@@ -2,7 +2,6 @@ package vault
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 	"unicode"
@@ -236,41 +235,6 @@ func (vault *Vault) SetAccountOrder(ctx context.Context, request Request) ([]byt
 			return nil, err
 		}
 		open.SetOrder(session.files.Order())
-		return nil, nil
-	})
-}
-
-// ErrJournalAccount means a Journal Account can't be removed until a third
-// account is marked journal to take its place (#363).
-var ErrJournalAccount = errors.New("vault: a Journal Account can't be removed until another account is marked journal")
-
-// RemoveAccount removes a Storage Account for good (#363), for the Owner,
-// from the drive: the drive's Journal records it, and the repair pass
-// rebuilds elsewhere what it held. Nothing on it is deleted.
-func (vault *Vault) RemoveAccount(ctx context.Context, request Request, account string) ([]byte, error) {
-	return vault.respond(request, nil, func(session opened) (any, error) {
-		vault.mu.Lock()
-		open := vault.current().accounts
-		vault.mu.Unlock()
-		switch {
-		case session.by != "":
-			return nil, ErrForbidden
-		case session.compartment:
-			return nil, ErrRefused
-		case open == nil || !open.InConfig(account):
-			return nil, ErrNotFound
-		case !open.Listed(account):
-			return nil, nil
-		}
-		for _, state := range open.States() {
-			if state.ID == account && state.Journal {
-				return nil, ErrJournalAccount
-			}
-		}
-		if err := session.files.RemoveAccount(ctx, account); err != nil {
-			return nil, err
-		}
-		open.SetRemoved(session.files.Removed())
 		return nil, nil
 	})
 }

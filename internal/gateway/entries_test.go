@@ -99,6 +99,10 @@ func (f *fakeEntries) SetLimit(_ context.Context, _ vault.Request, account strin
 	return f.did("SetLimit", account)
 }
 
+func (f *fakeEntries) RemoveBackend(_ context.Context, _ vault.Request) ([]byte, error) {
+	return f.did("RemoveBackend")
+}
+
 func (f *fakeEntries) RemoveAccount(_ context.Context, _ vault.Request, account string) ([]byte, error) {
 	return f.did("RemoveAccount", account)
 }
@@ -163,6 +167,7 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"PUT /backend/name":                   "SetAccountName",
 		"PUT /accounts/order":                 "SetAccountOrder",
 		"PUT /backend/draining":               "SetBackendDraining",
+		"POST /backend/remove":                "RemoveBackend",
 		"PUT /archive":                        "SetArchive",
 		"PUT /mirror-target":                  "SetMirrorTarget",
 		"PUT /backend/limit":                  "SetLimit",

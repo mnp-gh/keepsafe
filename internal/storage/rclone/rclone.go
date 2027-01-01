@@ -258,25 +258,7 @@ func (pool *Pool) intoFolder(ctx context.Context, account accounts.Account) erro
 	}
 	pool.folders[account.ID] = true
 	root := accountPrefix + account.ID + ":"
-	stores := func() ([]string, error) {
-		var listed struct {
-			List []struct {
-				Name  string
-				IsDir bool
-			} `json:"list"`
-		}
-		if err := pool.sidecar.call(ctx, "operations/list", map[string]any{"fs": root, "remote": "", "opt": map[string]bool{"dirsOnly": true}}, &listed); err != nil {
-			return nil, err
-		}
-		var names []string
-		for _, entry := range listed.List {
-			if entry.IsDir && storeFolder.MatchString(entry.Name) {
-				names = append(names, entry.Name)
-			}
-		}
-		return names, nil
-	}
-	names, err := stores()
+	names, err := pool.stores(ctx, root)
 	if err != nil {
 		return fmt.Errorf("rclone: account %s: listing it to move its Stores into %s: %w", account.ID, Folder, err)
 	}
@@ -289,10 +271,52 @@ func (pool *Pool) intoFolder(ctx context.Context, account accounts.Account) erro
 	if len(names) == 0 {
 		return nil
 	}
-	if left, err := stores(); err != nil || len(left) > 0 {
+	if left, err := pool.stores(ctx, root); err != nil || len(left) > 0 {
 		return fmt.Errorf("rclone: account %s: %d Stores still outside %s (%v); the next Unlock tries again", account.ID, len(left), Folder, err)
 	}
 	log.Printf("Storage Account %s: moved %d Stores into %s", account.ID, len(names), Folder)
+	return nil
+}
+
+func (pool *Pool) stores(ctx context.Context, root string) ([]string, error) {
+	var listed struct {
+		List []struct {
+			Name  string
+			IsDir bool
+		} `json:"list"`
+	}
+	if err := pool.sidecar.call(ctx, "operations/list", map[string]any{"fs": root, "remote": "", "opt": map[string]bool{"dirsOnly": true}}, &listed); err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, entry := range listed.List {
+		if entry.IsDir && storeFolder.MatchString(entry.Name) {
+			names = append(names, entry.Name)
+		}
+	}
+	return names, nil
+}
+
+// DeleteAll deletes everything of Obsignet's on an account, when it is
+// removed (#545): its Obsignet folder, for a drive-like account, or else
+// each of its Stores.
+func (pool *Pool) DeleteAll(ctx context.Context, account string) error {
+	pool.mu.Lock()
+	inFolder := pool.folders[account]
+	pool.mu.Unlock()
+	root := accountPrefix + account + ":"
+	names := []string{Folder}
+	if !inFolder {
+		var err error
+		if names, err = pool.stores(ctx, root); err != nil {
+			return err
+		}
+	}
+	for _, name := range names {
+		if err := pool.sidecar.call(ctx, "operations/purge", map[string]any{"fs": root, "remote": name}, nil); err != nil {
+			return fmt.Errorf("rclone: account %s: deleting %s: %w", account, name, err)
+		}
+	}
 	return nil
 }
 

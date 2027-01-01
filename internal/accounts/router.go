@@ -160,6 +160,14 @@ func (pool *routedPool) Note(ctx context.Context, account, name string, text []b
 	return owner.Note(ctx, account, name, text)
 }
 
+func (pool *routedPool) DeleteAll(ctx context.Context, account string) error {
+	owner, err := pool.owner(account)
+	if err != nil {
+		return err
+	}
+	return owner.DeleteAll(ctx, account)
+}
+
 func (pool *routedPool) Add(ctx context.Context, account Account) error {
 	sidecar := pool.router.sidecar(account.Type)
 	if sidecar == nil {

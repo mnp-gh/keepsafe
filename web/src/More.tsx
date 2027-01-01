@@ -4,7 +4,7 @@ import { useState } from "react";
 import { accountLabel, GatewayError, movedBy, namesOf, placeable, sameLogin, schemeName, serviceOf, survives, survivesNow, type Account, type Moving, type Scheme, type Session } from "./gateway";
 import { KeptPasswords, type Kept } from "./Password";
 import { Barred, ProtectionSheet, useAskingToggle } from "./Shared";
-import { useAddGoogle, useAddKoofr, useProtection, useRemoveAccount, useRenameAccount, useSetAccountOrder, useSetArchive, useSetDraining, useSetMirrorTarget, useSetLimit, useStatus } from "./queries";
+import { useAddGoogle, useAddKoofr, useProtection, useRemoveAccount, useRemoveBackend, useRenameAccount, useSetAccountOrder, useSetArchive, useSetDraining, useSetMirrorTarget, useSetLimit, useStatus } from "./queries";
 import { pinned } from "./pins";
 import { Confirm, Fingerprint, Icon, Sheet, explain, useNotice } from "./ui";
 import { PasskeySection } from "./PasskeyUnlock";
@@ -77,7 +77,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
       </dl>
 
       {owner && ((gateway.data?.accounts?.length ?? 0) > 0 || (gateway.data?.add_types?.length ?? 0) > 0) && (
-        <AccountsSection session={session} accounts={gateway.data!.accounts ?? []} archived={gateway.data?.archived} mirrorArchive={!!gateway.data?.mirror_archive} protectedRoom={gateway.data!.protected_room ?? 0} lessProtected={gateway.data!.less_protected} counting={!!gateway.data!.counting} filesBytes={gateway.data!.files_bytes} addTypes={gateway.data!.add_types ?? []} />
+        <AccountsSection session={session} accounts={gateway.data!.accounts ?? []} moving={!!gateway.data?.moving} archived={gateway.data?.archived} mirrorArchive={!!gateway.data?.mirror_archive} protectedRoom={gateway.data!.protected_room ?? 0} lessProtected={gateway.data!.less_protected} counting={!!gateway.data!.counting} filesBytes={gateway.data!.files_bytes} addTypes={gateway.data!.add_types ?? []} />
       )}
       {gateway.data?.moving && <MovingSection moving={gateway.data.moving} counting={!!gateway.data.counting} names={namesOf(gateway.data.accounts)} />}
 
@@ -159,7 +159,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
 }
 
 /** The Storage Accounts (#359): the drive's protection (#362) and the room left under it, then each account's room or why it is left out. */
-function AccountsSection({ session, accounts, archived, mirrorArchive, protectedRoom, lessProtected, counting, filesBytes, addTypes }: { session: Session; accounts: Account[]; archived?: { files: number; bytes: number }; mirrorArchive: boolean; protectedRoom: number; lessProtected?: number; counting: boolean; filesBytes?: number; addTypes: string[] }) {
+function AccountsSection({ session, accounts, moving, archived, mirrorArchive, protectedRoom, lessProtected, counting, filesBytes, addTypes }: { session: Session; accounts: Account[]; moving: boolean; archived?: { files: number; bytes: number }; mirrorArchive: boolean; protectedRoom: number; lessProtected?: number; counting: boolean; filesBytes?: number; addTypes: string[] }) {
   const { data } = useProtection(session.in(), "drive");
   const [choosing, setChoosing] = useState(false);
   const [adding, setAdding] = useState<"choose" | "drive" | "koofr" | "telegram" | null>(null);
@@ -170,9 +170,8 @@ function AccountsSection({ session, accounts, archived, mirrorArchive, protected
   const removal = useRemoveAccount(session);
   const notice = useNotice();
   const live = accounts.filter((account) => !account.removed);
-  // Telegram, listed first with ID "" (#438), can't be removed from here yet.
   const removable = live.filter((account) => account.id !== "");
-  const remove = (account: Account) => removal.mutateAsync(account.id).then(() => notice({ text: `${account.id} removed` }), (err) => notice({ text: explain(err) }));
+  const remove = (account: Account) => removal.mutateAsync(account.id).then((answer) => notice({ text: removed(account, answer.unreached) }), (err) => notice({ text: explain(err) }));
   const scheme: Scheme = data?.scheme ?? { data: 4, parity: 2 };
   const archive = live.find((account) => account.archive);
   return (
@@ -328,27 +327,29 @@ function AccountsSection({ session, accounts, archived, mirrorArchive, protected
       </div>
       {removing === "list" && (
         <Sheet title="Remove an account" onClose={() => setRemoving(null)}>
-          <p className="sheet-body">Obsignet stops using it for good. To lose nothing, mark it draining in config.json first and wait until it's empty.</p>
+          <p className="sheet-body">Obsignet stops using it for good and deletes what it keeps there. To lose nothing, drain it first and wait until it's empty.</p>
           <div className="sheet-list">
-            {removable.map((account) =>
-              account.journal ? (
-                <Barred key={account.id} label={account.id} reason="Holds the Journal. Mark a third account journal in config.json first." danger />
+            {live.map((account) => {
+              const barred = account.journal ? "Holds the Journal. Mark a third account journal in config.json first." : account.id === "" ? backendBarred(account, moving) : "";
+              return barred ? (
+                <Barred key={account.id} label={accountLabel(account)} reason={barred} danger />
               ) : (
                 <button key={account.id} className="sheet-item danger" onClick={() => setRemoving(account)}>
-                  {account.id}
+                  {accountLabel(account)}
                 </button>
-              ),
-            )}
+              );
+            })}
           </div>
         </Sheet>
       )}
-      {removing && removing !== "list" && (
+      {removing && removing !== "list" && removing.id === "" && <RemoveTelegramSheet session={session} account={removing} onClose={() => setRemoving(null)} />}
+      {removing && removing !== "list" && removing.id !== "" && (
         <Confirm
-          title={`Remove ${removing.id}?`}
+          title={`Remove ${accountLabel(removing)}?`}
           body={
             removing.draining && removing.left === 0
-              ? "Nothing of yours is left on it. Obsignet stops using it and deletes nothing there; close the account whenever you like."
-              : "What it holds is rebuilt on the other accounts from their pieces, and files kept as one copy there are lost. Obsignet deletes nothing on it."
+              ? `Nothing of yours is left on it. Obsignet deletes ${keptThere(removing)} and stops using it; close the account whenever you like.`
+              : `What it holds is rebuilt on the other accounts from their pieces, and files kept as one copy there are lost. Obsignet deletes ${keptThere(removing)}.`
           }
           action="Remove"
           working="Removing…"
@@ -386,6 +387,63 @@ function AccountsSection({ session, accounts, archived, mirrorArchive, protected
       {adding === "telegram" && <AddTelegramSheet session={session} taken={accounts.map((account) => account.id)} onClose={() => setAdding(null)} />}
       {choosing && <ProtectionSheet session={session.in()} spaceKey="drive" title="Protection for the drive" space="the drive" onClose={() => setChoosing(false)} />}
     </>
+  );
+}
+
+const keptThere = (account: Account) => (account.id === "" || account.type === "telegram" ? "its channels" : "its Obsignet folder");
+
+function removed(account: Account, unreached?: boolean): string {
+  return unreached ? `${accountLabel(account)} removed. Couldn't reach it to delete ${keptThere(account)}.` : `${accountLabel(account)} removed`;
+}
+
+function backendBarred(account: Account, moving: boolean): string {
+  if (!account.draining || account.left !== 0) return "Drain it from its sheet first, and wait until it's empty.";
+  return moving ? "Still holds a Journal or files being moved. Wait until nothing is left to move." : "";
+}
+
+/** Removes Telegram, the drive's own, confirmed by typing its name, as Shred is (#545). */
+function RemoveTelegramSheet({ session, account, onClose }: { session: Session; account: Account; onClose: () => void }) {
+  const [typed, setTyped] = useState("");
+  const removing = useRemoveBackend(session);
+  const busy = removing.isPending || removing.isSuccess;
+  const error = removing.error ? explain(removing.error) : "";
+  const notice = useNotice();
+  const name = accountLabel(account);
+
+  function remove(event: React.FormEvent) {
+    event.preventDefault();
+    removing.mutateAsync(typed).then(
+      (answer) => (notice({ text: removed(account, answer.unreached) }), onClose()),
+      () => undefined,
+    );
+  }
+
+  return (
+    <Sheet title={`Remove ${name}?`} onClose={onClose}>
+      <p className="sheet-body">
+        Nothing of yours is left on it. Obsignet deletes its channels, the old Journal channel too, and forgets its login on the Gateway. The drive then runs
+        on the other accounts alone.
+      </p>
+      <form className="name-form" onSubmit={remove}>
+        <label htmlFor="remove-telegram-name">
+          Type <b>{name}</b> to confirm
+        </label>
+        <input id="remove-telegram-name" value={typed} onChange={(event) => setTyped(event.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby="remove-telegram-error" />
+        {error && (
+          <p id="remove-telegram-error" className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="sheet-actions">
+          <button type="button" className="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="button danger" disabled={busy || typed.normalize("NFC").toLowerCase() !== name.normalize("NFC").toLowerCase()}>
+            {busy ? "Removing…" : "Remove"}
+          </button>
+        </div>
+      </form>
+    </Sheet>
   );
 }
 
