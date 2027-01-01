@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
-import { Skipped, THUMBNAILS_KEPT, keeper, queue, thumbnailsOf } from "./thumbnailQueue";
+import { Skipped, THUMBNAILS_AT_ONCE, THUMBNAILS_KEPT, keeper, queue, thumbnailsOf } from "./thumbnailQueue";
 
 describe("thumbnail loading", () => {
   it("runs at most n at once and skips one no longer wanted by its turn", async () => {
@@ -52,5 +52,19 @@ describe("thumbnail loading", () => {
     expect(before.getQueryData(["thumbnail", "e0"])).toBeUndefined();
     expect(after.getQueryData(["thumbnail", "e0"])).toBe("blob:0");
     revoke.mockRestore();
+  });
+
+  it("gives each session its own fetch and make queues", async () => {
+    const before = thumbnailsOf(new QueryClient());
+    const after = thumbnailsOf(new QueryClient());
+    for (const name of ["fetching", "making"] as const) {
+      const releases: (() => void)[] = [];
+      const held = Array.from({ length: THUMBNAILS_AT_ONCE }, () => before[name](() => new Promise<void>((resolve) => releases.push(resolve))));
+      let ran = false;
+      await after[name](async () => (ran = true));
+      expect(ran).toBe(true);
+      while (releases.length) releases.shift()!(), await new Promise((r) => setTimeout(r));
+      await Promise.all(held);
+    }
   });
 });
