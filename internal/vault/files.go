@@ -141,7 +141,7 @@ func (vault *Vault) Download(ctx context.Context, request DownloadRequest) (Down
 	}
 	defer clear(plaintext)
 	if !session.compartment && !request.Background {
-		withStaging.Opened(journal.EntryID(request.Entry))
+		vault.opened(withStaging, journal.EntryID(request.Entry))
 	}
 
 	var sealed bytes.Buffer

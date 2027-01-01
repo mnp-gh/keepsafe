@@ -55,12 +55,16 @@ func (index *Index) ArchivedBy(id journal.EntryID) []journal.EntryID {
 }
 
 func (index *Index) archiveChooser(entry *Entry) *Entry {
-	if entry == nil || entry.Archiving != "" {
+	return index.nearest(entry, func(each *Entry) string { return each.Archiving })
+}
+
+func (index *Index) nearest(entry *Entry, own func(*Entry) string) *Entry {
+	if entry == nil || own(entry) != "" {
 		return entry
 	}
 	var chooser *Entry
 	index.ancestors(entry, func(ancestor *Entry) bool {
-		if ancestor.Archiving != "" {
+		if own(ancestor) != "" {
 			chooser = ancestor
 		}
 		return chooser == nil

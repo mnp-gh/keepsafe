@@ -30,10 +30,22 @@ func (vault *Vault) recordOpenedDaily(ctx context.Context, withStaging *files.Fi
 func (vault *Vault) Opened(request Request, entry string) ([]byte, error) {
 	return vault.respond(request, nil, func(session opened) (any, error) {
 		if !session.compartment && session.by == "" {
-			session.files.Opened(journal.EntryID(entry))
+			vault.opened(session.files, journal.EntryID(entry))
 		}
 		return nil, nil
 	})
+}
+
+func (vault *Vault) opened(withStaging *files.Files, id journal.EntryID) {
+	if !withStaging.Opened(id) {
+		return
+	}
+	vault.mu.Lock()
+	open := vault.current().accounts
+	vault.mu.Unlock()
+	if open != nil {
+		open.Nudge()
+	}
 }
 
 func (vault *Vault) recordOpened() {

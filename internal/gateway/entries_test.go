@@ -58,6 +58,12 @@ func (f *fakeEntries) EmptyTrash(context.Context, vault.Request) ([]byte, error)
 func (f *fakeEntries) ListVersions(_ vault.Request, entry string) ([]byte, error) {
 	return f.did("ListVersions", entry)
 }
+func (f *fakeEntries) SetNeverCold(_ context.Context, _ vault.Request, entry string) ([]byte, error) {
+	return f.did("SetNeverCold", entry)
+}
+func (f *fakeEntries) SetColdTier(context.Context, vault.Request) ([]byte, error) {
+	return f.did("SetColdTier")
+}
 func (f *fakeEntries) Opened(_ vault.Request, entry string) ([]byte, error) {
 	return f.did("Opened", entry)
 }
@@ -168,6 +174,8 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"PUT /entries/e/one-copy":             "SetOneCopy e",
 		"PUT /entries/e/one-copy-where":       "SetOneCopyWhere e",
 		"PUT /entries/e/archive":              "SetArchived e",
+		"PUT /entries/e/never-cold":           "SetNeverCold e",
+		"PUT /cold-tier":                      "SetColdTier",
 		"POST /entries/e/stored":              "Stored e",
 		"POST /entries/e/opened":              "Opened e",
 		"POST /accounts/old/remove":           "RemoveAccount old",

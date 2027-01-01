@@ -129,7 +129,7 @@ func (u *unlocked) filesMoving(space string, kept *files.Files) []Movement {
 	for _, kind := range slices.Sorted(maps.Keys(report.Left)) {
 		left := report.Left[kind]
 		each := Movement{Kind: kind, Space: space, From: left.From, To: to, Files: left.Versions, Bytes: left.Bytes}
-		if archive, chosen := kept.Archive(); kind == files.ToArchive && chosen {
+		if archive, chosen := kept.Archive(); (kind == files.ToArchive || kind == files.ToCold) && chosen {
 			each.To = []string{archive}
 		}
 		list = append(list, each)

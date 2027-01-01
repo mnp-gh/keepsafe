@@ -66,7 +66,7 @@ func (files *Files) pass(ctx context.Context, list bool) (Report, error) {
 		if ctx.Err() != nil {
 			return Report{}, ctx.Err()
 		}
-		toArchive := archive[chunk.ID] && !files.archived(chunk)
+		toArchive := archive[chunk.ID] != "" && !files.archived(chunk)
 		if old(chunk) || toArchive {
 			if moving >= moveBatch {
 				continue
@@ -95,10 +95,10 @@ func (files *Files) pass(ctx context.Context, list bool) (Report, error) {
 	return report, nil
 }
 
-func (files *Files) moveChunk(ctx context.Context, chunk content.Chunk, toArchive bool, target content.Scheme, archive bool, seen seen) *putAnew {
-	kind, _, _ := files.movement(chunk, toArchive)
+func (files *Files) moveChunk(ctx context.Context, chunk content.Chunk, toArchive bool, target content.Scheme, archive Movement, seen seen) *putAnew {
+	kind, _, _ := files.movement(chunk, toArchive, archive)
 	began := time.Now()
-	done, err := files.repairChunk(ctx, chunk, target, archive, seen)
+	done, err := files.repairChunk(ctx, chunk, target, archive != "", seen)
 	if err != nil {
 		log.Printf("Repair: Chunk %s: %v", chunk.ID, err)
 	}
@@ -136,12 +136,16 @@ func (files *Files) count(seen seen) Report {
 	report := Report{Held: map[string]int64{}}
 	var versions [][]content.Chunk
 	for _, entry := range files.drive.Index.Entries() {
-		target := files.schemeIn(entry.Parent)
+		target, cold := files.schemeIn(entry.Parent), files.Cold(entry)
 		for _, version := range entry.Versions {
-			archive := files.ArchivedVersion(entry, version)
+			chosen := files.ArchivedByChoice(entry, version)
+			archive := chosen || cold
 			switch {
 			case archive && slices.ContainsFunc(version.Chunks, func(chunk content.Chunk) bool { return chunk.Stored() && !files.archived(chunk) }):
 				report.Archiving++
+				if !chosen {
+					report.Cooling++
+				}
 			case !archive && slices.ContainsFunc(version.Chunks, func(chunk content.Chunk) bool { return seen.lessProtected(chunk, target) }):
 				report.LessProtected++
 			}
@@ -154,7 +158,7 @@ func (files *Files) count(seen seen) Report {
 			}
 		}
 	}
-	report.OnArchive = files.archivedHeld(files.drive.Index.Entries())
+	report.OnArchive, report.OnCold = files.archivedHeld(files.drive.Index.Entries())
 	chunks, _, archive := files.chunksAndSchemes()
 	report.Left = files.countLeft(chunks, archive, versions)
 	for _, chunk := range chunks {
@@ -197,8 +201,12 @@ type Report struct {
 	// batch at a time (#547). Archived Versions never count as less
 	// protected.
 	Archiving, Archived int
-	// OnArchive is what the archive account holds of archived files.
-	OnArchive Archived
+	// Cooling is how many of the Archiving Versions are there because
+	// their file is cold (#548).
+	Cooling int
+	// OnArchive is what the archive account holds of archived files;
+	// OnCold what it holds of cold files (#548).
+	OnArchive, OnCold Archived
 	// Held is how many bytes of pieces and copies each account holds,
 	// Telegram's old whole Chunks too.
 	Held map[string]int64
@@ -247,15 +255,21 @@ func (seen seen) lessProtected(chunk content.Chunk, target content.Scheme) bool 
 	return unspread || fallback(chunk, target)
 }
 
-func (files *Files) chunksAndSchemes() ([]content.Chunk, map[string]content.Scheme, map[string]bool) {
+func (files *Files) chunksAndSchemes() ([]content.Chunk, map[string]content.Scheme, map[string]Movement) {
 	entries := files.drive.Index.Entries()
 	slices.SortFunc(entries, func(a, b index.Entry) int { return cmp.Compare(a.ID, b.ID) })
 	var chunks []content.Chunk
-	targets, archive := map[string]content.Scheme{}, map[string]bool{}
+	targets, archive := map[string]content.Scheme{}, map[string]Movement{}
 	for _, entry := range entries {
-		target := files.schemeIn(entry.Parent)
+		target, cold := files.schemeIn(entry.Parent), files.Cold(entry)
 		for _, version := range entry.Versions {
-			archived := files.ArchivedVersion(entry, version)
+			archived := Movement("")
+			switch {
+			case files.ArchivedByChoice(entry, version):
+				archived = ToArchive
+			case cold:
+				archived = ToCold
+			}
 			for _, chunk := range version.Chunks {
 				before, known := targets[chunk.ID]
 				if !known {
@@ -264,11 +278,23 @@ func (files *Files) chunksAndSchemes() ([]content.Chunk, map[string]content.Sche
 				if !known || before == placement.OneCopy {
 					targets[chunk.ID] = target
 				}
-				archive[chunk.ID] = archived && (!known || archive[chunk.ID])
+				archive[chunk.ID] = bothArchived(archived, archive[chunk.ID], known)
 			}
 		}
 	}
 	return chunks, targets, archive
+}
+
+func bothArchived(this, before Movement, known bool) Movement {
+	switch {
+	case !known:
+		return this
+	case this == "" || before == "":
+		return ""
+	case this == ToArchive || before == ToArchive:
+		return ToArchive
+	}
+	return ToCold
 }
 
 func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, target content.Scheme, archive bool, seen seen) (*putAnew, error) {

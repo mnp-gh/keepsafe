@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"obsignet/internal/cache"
 	"obsignet/internal/content"
 	"obsignet/internal/drive"
 	"obsignet/internal/files"
@@ -52,6 +51,8 @@ type item struct {
 	OneCopyWhere string          `json:"one_copy_where,omitempty"`
 	OneCopyOn    []string        `json:"one_copy_accounts,omitempty"`
 	Archive      bool            `json:"archive,omitempty"`
+	NeverCold    bool            `json:"never_cold,omitempty"`
+	Cold         bool            `json:"cold,omitempty"`
 	Trashed      time.Time       `json:"trashed,omitzero"`
 	Protected    bool            `json:"protected"`
 	Thumbnail    bool            `json:"thumbnail"`
@@ -160,7 +161,7 @@ func (vault *Vault) listItem(f *files.Files, store cacheIDs, entry files.Entry) 
 	listed := item{ID: entry.ID, Name: entry.Name, Folder: entry.Folder, State: "stored", Mirror: f.Marked(entry), Archive: f.Archived(entry.ID), Trashed: entry.Trashed, AddedBy: entry.Adder()}
 	if entry.Folder {
 		listed.Size, listed.VersionsSize = entry.Totals.Size, &entry.Totals.VersionsSize
-		listed.OneCopy = f.OneCopy(entry.ID)
+		listed.OneCopy, listed.NeverCold = f.OneCopy(entry.ID), f.ColdMonths() > 0 && f.NeverCold(entry.ID)
 		if listed.OneCopy {
 			var spread bool
 			listed.OneCopyOn, spread = f.OneCopyWhere(entry.ID)
@@ -176,55 +177,13 @@ func (vault *Vault) listItem(f *files.Files, store cacheIDs, entry files.Entry) 
 	} else if stored := len(entry.Versions); stored > 0 {
 		newest := entry.Versions[stored-1]
 		listed.Version, listed.Size, listed.Modified = newest.ID, newest.Size, newest.Added
-		listed.Archive = f.ArchivedVersion(entry.Entry, newest)
+		listed.Archive = f.ArchivedByChoice(entry.Entry, newest)
+		listed.Cold = !listed.Archive && f.Cold(entry.Entry)
 		listed.Protected, listed.Thumbnail = newest.Protected, newest.Thumbnail != nil
 		share := vault.cached(store, newest.Version)
 		listed.Cached = &share
 	}
 	return listed
-}
-
-func (vault *Vault) cached(store cacheIDs, version content.Version) float64 {
-	var size, held int64
-	for _, chunk := range version.Chunks {
-		size += chunk.Size
-		if vault.cache != nil {
-			var chunkHeld int64
-			for _, key := range store.keys(chunk) {
-				chunkHeld += vault.cache.Cached(key)
-			}
-			held += min(chunkHeld, chunk.Size)
-		}
-	}
-	if size == 0 {
-		return 1
-	}
-	return float64(held) / float64(size)
-}
-
-func (vault *Vault) cacheStore(session opened) string {
-	if session.store != "" {
-		return session.store
-	}
-	vault.mu.Lock()
-	masterKey := vault.masterKey()
-	vault.mu.Unlock()
-	defer masterKey.Clear()
-	return masterKey.ContentStoreName()
-}
-
-type cacheIDs struct{ store, accounts string }
-
-func (ids cacheIDs) keys(chunk content.Chunk) []string {
-	return content.CacheKeys(chunk, ids.store, ids.accounts, cache.Key)
-}
-
-func (vault *Vault) cacheIDs(session opened) cacheIDs {
-	store := vault.cacheStore(session)
-	if session.pieces != "" {
-		return cacheIDs{store, session.pieces}
-	}
-	return cacheIDs{store, store}
 }
 
 // MakeFolder makes a folder in parent.

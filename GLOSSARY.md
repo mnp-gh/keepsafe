@@ -72,6 +72,10 @@ _Avoid_: Backup account, cold account
 A drive folder the Owner has marked Archive in its sheet, once there is an Archive account: its files, and those of its subfolders unless they choose otherwise, are kept as one copy on the Archive account. Archive wins over One copy in the same folder. Archived files are shown apart, never as less protected (#547).
 _Avoid_: Cold folder, archived folder
 
+**Cold tier**:
+The drive's setting, off or 3, 6 or 12 months, once there is an Archive account: a file not downloaded or previewed for that long is cold, and all its Versions are kept as one copy on the Archive account, its thumbnails staying where they are. Opening a cold file reads it from there and moves it back. A folder marked Never cold keeps its files, and those of its subfolders, from going cold. Cold files are shown apart, never as less protected (#548).
+_Avoid_: Cold storage, deep archive, hibernation
+
 **Index**:
 The Gateway's local, disposable record of what is stored where. It can always be rebuilt from the Storage Backend alone.
 _Avoid_: Database, catalog, metadata store

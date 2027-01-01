@@ -29,6 +29,7 @@ type Accounts interface {
 	SetDraining(ctx context.Context, request vault.Request, account string) ([]byte, error)
 	SetArchive(ctx context.Context, request vault.Request) ([]byte, error)
 	SetMirrorTarget(ctx context.Context, request vault.Request) ([]byte, error)
+	SetColdTier(ctx context.Context, request vault.Request) ([]byte, error)
 }
 
 func signInRoutes(handle func(string, http.HandlerFunc), v SignIns) {
@@ -73,6 +74,9 @@ func accountRoutes(handle func(string, http.HandlerFunc), v Accounts) {
 	})
 	route("PUT /mirror-target", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.SetMirrorTarget(r.Context(), q)
+	})
+	route("PUT /cold-tier", func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.SetColdTier(r.Context(), q)
 	})
 	route("PUT /backend/draining", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.SetDraining(r.Context(), q, "")

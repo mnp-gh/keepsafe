@@ -19,10 +19,16 @@ func (files *Files) Archived(id journal.EntryID) bool {
 	return chosen && files.drive.Index.Archived(id)
 }
 
-// ArchivedVersion says whether a Version of a file is archived (#547):
+// ArchivedVersion says whether a Version of a file goes to the archive
+// account: it is archived by choice, or the file is cold (#548).
+func (files *Files) ArchivedVersion(entry index.Entry, version index.Version) bool {
+	return files.ArchivedByChoice(entry, version) || files.Cold(entry)
+}
+
+// ArchivedByChoice says whether a Version of a file is archived (#547):
 // the file is, or it was left archived with that Version when Archive
 // was turned off around it.
-func (files *Files) ArchivedVersion(entry index.Entry, version index.Version) bool {
+func (files *Files) ArchivedByChoice(entry index.Entry, version index.Version) bool {
 	_, chosen := files.Archive()
 	return files.Archived(entry.ID) || chosen && !entry.ArchivedUntil.IsZero() && !version.Added.After(entry.ArchivedUntil)
 }
@@ -99,28 +105,37 @@ func (files *Files) placeAnew(chunk content.Chunk, target content.Scheme, archiv
 	return files.layout(chunk, target, seen)
 }
 
-func (files *Files) archivedHeld(entries []index.Entry) (held Archived) {
+func (files *Files) archivedHeld(entries []index.Entry) (chosen, cold Archived) {
 	counted := map[string]bool{}
 	for _, entry := range entries {
-		on := false
+		isCold := files.Cold(entry)
+		on, onCold := false, false
 		for _, version := range entry.Versions {
-			if !files.ArchivedVersion(entry, version) {
+			byChoice := files.ArchivedByChoice(entry, version)
+			if !byChoice && !isCold {
 				continue
 			}
+			held := &chosen
+			if !byChoice {
+				held = &cold
+			}
 			for _, chunk := range version.Chunks {
-				if files.archived(chunk) {
-					on = true
-					if !counted[chunk.ID] {
-						counted[chunk.ID], held.Bytes = true, held.Bytes+chunk.Size
-					}
+				if !files.archived(chunk) {
+					continue
+				}
+				on, onCold = on || byChoice, onCold || !byChoice
+				if !counted[chunk.ID] {
+					counted[chunk.ID], held.Bytes = true, held.Bytes+chunk.Size
 				}
 			}
 		}
 		if on {
-			held.Files++
+			chosen.Files++
+		} else if onCold {
+			cold.Files++
 		}
 	}
-	return held
+	return chosen, cold
 }
 
 // Archived is what the archive account holds of archived files (#547):

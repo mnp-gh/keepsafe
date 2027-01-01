@@ -287,6 +287,10 @@ type Status struct {
 	// Archived is what the archive account holds of archived files (#547),
 	// as the repair pass last counted; nil before it has.
 	Archived *files.Archived
+	// Cold is what the archive account holds of cold files (#548), and
+	// ColdMonths the cold tier's period, 0 while it is off.
+	Cold       *files.Archived
+	ColdMonths int
 	// Moving is every movement now (#445, #574); empty when nothing
 	// moves, or without accounts.
 	Moving []Movement
@@ -356,7 +360,7 @@ func (vault *Vault) Status() Status {
 		}
 		status.LessProtected = &total
 		if drive, ok := u.repaired[""]; ok {
-			status.Archived = &drive.OnArchive
+			status.Archived, status.Cold = &drive.OnArchive, &drive.OnCold
 		}
 	}
 	if u.accounts != nil && u.files != nil {
@@ -372,7 +376,7 @@ func (vault *Vault) Status() Status {
 	}
 	if u.files != nil {
 		add(u.files)
-		status.MirrorArchive = u.files.MirrorToArchive()
+		status.MirrorArchive, status.ColdMonths = u.files.MirrorToArchive(), u.files.ColdMonths()
 	}
 	for _, each := range u.compartments {
 		add(each.files)

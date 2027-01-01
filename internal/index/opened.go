@@ -13,5 +13,8 @@ func (index *Index) applyOpened(change journal.Change, at time.Time) error {
 		return errors.New("no such file")
 	}
 	entry.Opened = at
+	if index.cold.Since.IsZero() {
+		index.cold.Since = at
+	}
 	return nil
 }

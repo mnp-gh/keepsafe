@@ -22,6 +22,8 @@ const (
 	Leave Movement = "accounts"
 	// ToArchive moves archived files onto the archive account (#547).
 	ToArchive Movement = "archive"
+	// ToCold moves cold files onto the archive account (#548).
+	ToCold Movement = "cold"
 )
 
 // Left is what a Movement still has to move: the accounts it moves off,
@@ -33,17 +35,17 @@ type Left struct {
 	Bytes    int64
 }
 
-func (files *Files) movement(chunk content.Chunk, toArchive bool) (kind Movement, from []string, bytes int64) {
+func (files *Files) movement(chunk content.Chunk, toArchive bool, archive Movement) (kind Movement, from []string, bytes int64) {
 	switch {
 	case toArchive && old(chunk):
-		return ToArchive, []string{placement.Overflow}, chunk.Size
+		return archive, []string{placement.Overflow}, chunk.Size
 	case toArchive:
 		for _, place := range chunk.Places {
 			if !slices.Contains(from, place.Account) {
 				from = append(from, place.Account)
 			}
 		}
-		return ToArchive, from, chunk.Size
+		return archive, from, chunk.Size
 	case old(chunk):
 		return Onto, []string{placement.Overflow}, chunk.Size
 	}
@@ -70,18 +72,18 @@ func (files *Files) movement(chunk content.Chunk, toArchive bool) (kind Movement
 	return kind, from, bytes
 }
 
-func (files *Files) countLeft(chunks []content.Chunk, archive map[string]bool, versions [][]content.Chunk) map[Movement]Left {
+func (files *Files) countLeft(chunks []content.Chunk, archive map[string]Movement, versions [][]content.Chunk) map[Movement]Left {
 	left := map[Movement]Left{}
 	kinds := map[string]Movement{}
 	for _, chunk := range chunks {
 		if !chunk.Stored() {
 			continue
 		}
-		toArchive := archive[chunk.ID] && !files.archived(chunk)
-		if archive[chunk.ID] && !toArchive {
+		toArchive := archive[chunk.ID] != "" && !files.archived(chunk)
+		if archive[chunk.ID] != "" && !toArchive {
 			continue
 		}
-		kind, from, bytes := files.movement(chunk, toArchive)
+		kind, from, bytes := files.movement(chunk, toArchive, archive[chunk.ID])
 		if kind == "" {
 			continue
 		}
