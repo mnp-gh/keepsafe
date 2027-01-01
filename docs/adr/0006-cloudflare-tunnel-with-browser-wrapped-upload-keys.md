@@ -100,3 +100,7 @@ The 128 session slots are no longer one shared pool where anyone's new session c
 - **Unknown errors are `502`.** A Vault error the Gateway doesn't know came from the Storage Backend or an account, so it answers `502 Bad Gateway`.
 - **`POST /copies` answers `202`**, because the copy is Stored in the background.
 - **No write timeout.** The HTTP server limits how long headers and bodies take to arrive and how long an idle connection stays open (#210), but sets no write timeout, so a slow download isn't cut off.
+
+## Notes (#418)
+
+- **The healthcheck counts a refusal as healthy.** Docker's healthcheck runs `obsignet health`, a subcommand of the Gateway's own binary because the image is distroless and has no curl. It asks the Gateway's own listener for a page. Any answer below 500 counts, a login refusal included: the server is up and serving.

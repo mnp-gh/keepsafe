@@ -7,9 +7,6 @@ import (
 	"time"
 )
 
-// health asks the Gateway's own HTTP listener for a page, for Docker's
-// healthcheck (the image is distroless, so there's no curl). Any answer
-// below 500 counts, a login refusal included: the server is up and serving.
 func health(listen string) error {
 	host, port, err := net.SplitHostPort(listen)
 	if err != nil {
