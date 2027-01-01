@@ -213,6 +213,7 @@ func TestSnapshotsTrim(t *testing.T) {
 func TestDamagedSnapshotFallsBackToTheOneBefore(t *testing.T) {
 	journal := newJournal(t)
 	journal.create(t, make([]EntryID, SnapshotChanges)...)
+	journal.settle(t)
 	journal.create(t, "after the first Snapshot")
 	_, refs := journal.names()
 	newer := journal.objects.Data(refs[snapshotName(1)])
