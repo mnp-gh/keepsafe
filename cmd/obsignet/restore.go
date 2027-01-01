@@ -26,13 +26,6 @@ func restore(cfg config.Config) error {
 type mirrorStores func(ctx context.Context, open *accounts.Open, mirrored storage.Backend, contentName, journalName string) (storage.Store, storage.Store, error)
 
 func restoreOnto(cfg config.Config, onto mirror.Onto, newMirrorBackend func(keys.MasterKeys) (storage.Backend, error), stores mirrorStores) error {
-	var newBackend func(keys.MasterKeys) (storage.Backend, error)
-	if removed, _ := backendRemoval(cfg); !removed() {
-		var err error
-		if newBackend, err = newStorage(cfg); err != nil {
-			return err
-		}
-	}
 	router, err := newSidecars(cfg, "obsignet", os.Getenv("RCLONE_RC_PASS"))
 	if err != nil {
 		return err
@@ -50,7 +43,7 @@ func restoreOnto(cfg config.Config, onto mirror.Onto, newMirrorBackend func(keys
 	for _, each := range []struct {
 		make func(keys.MasterKeys) (storage.Backend, error)
 		into *storage.Backend
-	}{{newBackend, &onto.Backend}, {newMirrorBackend, &mirrored}} {
+	}{{newMirrorBackend, &mirrored}} {
 		if each.make == nil {
 			continue
 		}

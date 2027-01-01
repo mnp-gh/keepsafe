@@ -172,7 +172,7 @@ export interface Removal {
 }
 
 /** Removes a Storage Account for good (#363), deleting Obsignet's data on it (#545). */
-export const removeAccount = (session: Session, account: string) => session.call<Removal>("POST", `/accounts/${account}/remove`);
+export const removeAccount = (session: Session, account: string, name?: string) => session.call<Removal>("POST", `/accounts/${account}/remove`, name === undefined ? undefined : { name });
 
 /** Removes Telegram, the drive's own, for good (#545); name is its name as typed to confirm. */
 export const removeBackend = (session: Session, name: string) => session.call<Removal>("POST", "/backend/remove", { name });
@@ -202,7 +202,7 @@ export const accountCode = (session: Session, token: string, code: string) => se
 export const accountPassword = (session: Session, token: string, password: string) => session.call<AccountStep>("POST", `/accounts/${token}/password`, { password });
 
 /** Marks Telegram draining, or not (#438). */
-export const setDraining = (session: Session, on: boolean) => session.send("PUT", "/backend/draining", { draining: on });
+export const setDraining = (session: Session, account: string, on: boolean) => session.send("PUT", account === "" ? "/backend/draining" : `/accounts/${account}/draining`, { draining: on });
 
 /** Makes an account, "" for Telegram, the drive's archive account, or leaves it with none for null (#546). */
 export const setArchive = (session: Session, account: string | null) => session.send("PUT", "/archive", { account });

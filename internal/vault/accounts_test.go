@@ -29,6 +29,7 @@ type sidecarForTest struct {
 	starts  int
 	stopped int
 	deleted []string
+	broken  string
 	stores  map[string]*storagetest.Named
 	notes   map[string]string
 }
@@ -65,7 +66,12 @@ func (p poolForTest) Store(account, name string) storage.Store {
 	}
 	return p.sidecar.stores[key]
 }
-func (p poolForTest) Room(context.Context, string, int64, bool) (int64, error) {
+func (p poolForTest) Room(_ context.Context, account string, _ int64, _ bool) (int64, error) {
+	p.sidecar.mu.Lock()
+	defer p.sidecar.mu.Unlock()
+	if account == p.sidecar.broken {
+		return 0, errors.New("rclone: operations/about: 401 Unauthorized")
+	}
 	return 5 << 30, nil
 }
 func (p poolForTest) Options(context.Context, string) (map[string]string, error) { return nil, nil }
@@ -374,19 +380,21 @@ func TestTheRepairPassRunsOnceAccountsStart(t *testing.T) {
 	}
 }
 
-// The Owner removes an ordinary account for good from the drive, and
-// Obsignet's data on it is deleted (#545); a Journal Account is refused until
-// a third is marked journal (#363).
+// The Owner drains an ordinary account and, once it is empty, removes it
+// for good from the drive; Obsignet's data on it and its sealed secrets are
+// deleted (#545). A Journal Account is refused until a third is marked
+// journal (#363).
 func TestRemovingAnAccount(t *testing.T) {
 	v := newVault(t)
 	unlock := withTwoAccounts(t, v)
 	runner := v.accountsRunner
-	runner.Listed = append(runner.Listed, config.Account{ID: "plain", Type: "koofr", Secrets: []string{"password"}}, config.Account{ID: "unreached", Type: "koofr", Secrets: []string{"password"}})
-	for _, id := range []string{"plain", "unreached"} {
+	runner.Listed = append(runner.Listed, config.Account{ID: "plain", Type: "koofr", Secrets: []string{"password"}}, config.Account{ID: "unreached", Type: "koofr", Secrets: []string{"password"}}, config.Account{ID: "broken", Type: "koofr", Secrets: []string{"password"}})
+	for _, id := range []string{"plain", "unreached", "broken"} {
 		if err := runner.Secrets.Login(id, []string{"password"}, v.master.BackendKeys(accounts.BackendName(id)), io.Discard, func() (string, error) { return "p", nil }); err != nil {
 			t.Fatal(err)
 		}
 	}
+	v.repairSettle = 10 * time.Millisecond
 	unlock()
 	b := v.browser(t)
 	var answer removal
@@ -400,8 +408,23 @@ func TestRemovingAnAccount(t *testing.T) {
 	if err := remove("nowhere"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("an unknown account: %v", err)
 	}
+	if err := remove("plain"); !errors.Is(err, ErrAccountHeld) {
+		t.Fatalf("not drained: %v", err)
+	}
+	for _, id := range []string{"plain", "unreached"} {
+		if err := b.call(t, "PUT", "/accounts/"+id+"/draining", map[string]bool{"draining": true}, func(r Request) ([]byte, error) { return v.SetDraining(t.Context(), r, id) }, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if state := others(v.Status().Accounts)[2]; !state.Draining {
+		t.Errorf("drained from the drive: %+v", state)
+	}
+	eventually(t, "counted", func() bool { return v.Status().LessProtected != nil && !v.Status().Counting })
 	if err := remove("plain"); err != nil || answer.Unreached {
 		t.Fatal(err, answer)
+	}
+	if _, err := runner.Secrets.Read("plain", v.master.BackendKeys(accounts.BackendName("plain"))); !errors.Is(err, accounts.ErrNotLoggedIn) {
+		t.Errorf("its secrets: %v", err)
 	}
 	sidecar := runner.Sidecar.(*sidecarForTest)
 	sidecar.mu.Lock()
@@ -416,6 +439,26 @@ func TestRemovingAnAccount(t *testing.T) {
 	if err := remove("unreached"); err != nil || !answer.Unreached {
 		t.Errorf("an account that can't be reached: %v, %+v", err, answer)
 	}
+	sidecar.mu.Lock()
+	sidecar.broken = "broken"
+	sidecar.mu.Unlock()
+	v.mu.Lock()
+	open := v.current().accounts
+	v.mu.Unlock()
+	open.Refresh(t.Context())
+	removeTyping := func(account, name string) error {
+		answer = removal{}
+		return b.call(t, "POST", "/accounts/"+account+"/remove", map[string]string{"name": name}, func(r Request) ([]byte, error) { return v.RemoveAccount(t.Context(), r, account) }, &answer)
+	}
+	if err := removeTyping("broken", "brokn"); !errors.Is(err, ErrConflict) {
+		t.Errorf("a failing account, its name mistyped: %v", err)
+	}
+	if err := removeTyping("broken", "Broken"); err != nil || !answer.Unreached {
+		t.Errorf("a failing account, not drained: %v, %+v", err, answer)
+	}
+	if _, err := runner.Secrets.Read("broken", v.master.BackendKeys(accounts.BackendName("broken"))); !errors.Is(err, accounts.ErrNotLoggedIn) {
+		t.Errorf("a failing account's secrets: %v", err)
+	}
 	states := others(v.Status().Accounts)
 	if !states[2].Removed || states[0].Removed {
 		t.Errorf("states %+v", states)
@@ -423,7 +466,7 @@ func TestRemovingAnAccount(t *testing.T) {
 	v.mu.Lock()
 	rooms, removed := v.current().accounts.Rooms(), v.current().files.Removed()
 	v.mu.Unlock()
-	if len(rooms) != 3 || !slices.Equal(removed, []string{"plain", "unreached"}) || states[2].State != "ok" {
+	if len(rooms) != 3 || !slices.Equal(removed, []string{"broken", "plain", "unreached"}) || states[2].State != "ok" {
 		t.Errorf("rooms %+v, removed %v", rooms, removed)
 	}
 }
@@ -768,7 +811,7 @@ func TestDrainingTelegram(t *testing.T) {
 	unlock := withTwoAccounts(t, v)
 	unlock()
 	drain := func(on bool) error {
-		return v.browser(t).call(t, "PUT", "/backend/draining", map[string]bool{"draining": on}, func(r Request) ([]byte, error) { return v.SetBackendDraining(t.Context(), r) }, nil)
+		return v.browser(t).call(t, "PUT", "/backend/draining", map[string]bool{"draining": on}, func(r Request) ([]byte, error) { return v.SetDraining(t.Context(), r, "") }, nil)
 	}
 	if err := drain(true); err != nil {
 		t.Fatal(err)

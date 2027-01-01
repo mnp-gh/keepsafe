@@ -85,8 +85,8 @@ func (f *fakeEntries) SetAccountOrder(context.Context, vault.Request) ([]byte, e
 	return f.did("SetAccountOrder")
 }
 
-func (f *fakeEntries) SetBackendDraining(_ context.Context, _ vault.Request) ([]byte, error) {
-	return f.did("SetBackendDraining")
+func (f *fakeEntries) SetDraining(_ context.Context, _ vault.Request, account string) ([]byte, error) {
+	return f.did("SetDraining", account)
 }
 func (f *fakeEntries) SetArchive(_ context.Context, _ vault.Request) ([]byte, error) {
 	return f.did("SetArchive")
@@ -171,7 +171,8 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"PUT /accounts/old/name":              "SetAccountName old",
 		"PUT /backend/name":                   "SetAccountName",
 		"PUT /accounts/order":                 "SetAccountOrder",
-		"PUT /backend/draining":               "SetBackendDraining",
+		"PUT /backend/draining":               "SetDraining",
+		"PUT /accounts/old/draining":          "SetDraining old",
 		"POST /backend/remove":                "RemoveBackend",
 		"PUT /archive":                        "SetArchive",
 		"PUT /mirror-target":                  "SetMirrorTarget",

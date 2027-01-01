@@ -4,10 +4,9 @@
     "owner": "you@example.com",
     "local": {}
   },
-  "storage": {
-    "telegram": {
-      "insecure_direct": true
-    }
-  },
+  "accounts": [
+    {"id": "disk-a", "type": "alias", "options": {"remote": "/disks/a"}, "journal": true},
+    {"id": "disk-b", "type": "alias", "options": {"remote": "/disks/b"}, "journal": true}
+  ],
   "listen": "0.0.0.0:8080"
 }

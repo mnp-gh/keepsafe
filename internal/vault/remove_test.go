@@ -30,10 +30,10 @@ func TestRemovingTelegram(t *testing.T) {
 		answer = removal{}
 		return b.call(t, "POST", "/backend/remove", map[string]string{"name": name}, func(r Request) ([]byte, error) { return v.RemoveBackend(t.Context(), r) }, &answer)
 	}
-	if err := remove("Telegram"); !errors.Is(err, ErrBackendHeld) {
+	if err := remove("Telegram"); !errors.Is(err, ErrAccountHeld) {
 		t.Fatalf("not drained: %v", err)
 	}
-	if err := b.call(t, "PUT", "/backend/draining", map[string]bool{"draining": true}, func(r Request) ([]byte, error) { return v.SetBackendDraining(t.Context(), r) }, nil); err != nil {
+	if err := b.call(t, "PUT", "/backend/draining", map[string]bool{"draining": true}, func(r Request) ([]byte, error) { return v.SetDraining(t.Context(), r, "") }, nil); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "counted", func() bool { return v.Status().LessProtected != nil && !v.Status().Counting })
@@ -81,6 +81,9 @@ func TestADriveWithoutTelegram(t *testing.T) {
 	}
 	v.backendRemoved = func() bool { return true }
 	unlock()
+	if state := telegramState(v); state.ID != "" || state.State != "" || telegramTakes(v) {
+		t.Errorf("Telegram listed on a drive without it: %+v, takes pieces %v", state, telegramTakes(v))
+	}
 	v.browser(t).mkdir(t, "root", "Photos")
 	if id, err := v.browser(t).makeCompartment(t, "Album", false); err != nil || id == "" {
 		t.Fatalf("a Compartment: %q, %v", id, err)

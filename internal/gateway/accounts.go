@@ -26,7 +26,7 @@ type Accounts interface {
 	SetLimit(ctx context.Context, request vault.Request, account string) ([]byte, error)
 	SetAccountName(ctx context.Context, request vault.Request, account string) ([]byte, error)
 	SetAccountOrder(ctx context.Context, request vault.Request) ([]byte, error)
-	SetBackendDraining(ctx context.Context, request vault.Request) ([]byte, error)
+	SetDraining(ctx context.Context, request vault.Request, account string) ([]byte, error)
 	SetArchive(ctx context.Context, request vault.Request) ([]byte, error)
 	SetMirrorTarget(ctx context.Context, request vault.Request) ([]byte, error)
 }
@@ -62,6 +62,9 @@ func accountRoutes(handle func(string, http.HandlerFunc), v Accounts) {
 	route("PUT /accounts/{account}/name", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.SetAccountName(r.Context(), q, r.PathValue("account"))
 	})
+	route("PUT /accounts/{account}/draining", func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.SetDraining(r.Context(), q, r.PathValue("account"))
+	})
 	route("PUT /accounts/order", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.SetAccountOrder(r.Context(), q)
 	})
@@ -72,7 +75,7 @@ func accountRoutes(handle func(string, http.HandlerFunc), v Accounts) {
 		return v.SetMirrorTarget(r.Context(), q)
 	})
 	route("PUT /backend/draining", func(r *http.Request, q vault.Request) ([]byte, error) {
-		return v.SetBackendDraining(r.Context(), q)
+		return v.SetDraining(r.Context(), q, "")
 	})
 	route("POST /backend/remove", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.RemoveBackend(r.Context(), q)

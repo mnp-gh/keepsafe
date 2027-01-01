@@ -71,3 +71,17 @@ func TestSecretsLoginRefuses(t *testing.T) {
 		t.Error("wrote secrets after a refusal")
 	}
 }
+
+func TestAnAccountWithoutSecrets(t *testing.T) {
+	key := keys.NewMasterKeys().BackendKeys(BackendName("disk-a"))
+	secrets := Secrets{DataDir: t.TempDir()}
+	if values, err := secrets.ReadFor("disk-a", nil, key); err != nil || len(values) != 0 {
+		t.Errorf("ReadFor = %v, %v", values, err)
+	}
+	if _, err := secrets.ReadFor("b2", []string{"key"}, key); !errors.Is(err, ErrNotLoggedIn) {
+		t.Errorf("one that names a secret: %v", err)
+	}
+	if err := secrets.Keep("disk-a", key, map[string]string{"root": "/x"}); err != nil {
+		t.Errorf("Keep = %v", err)
+	}
+}

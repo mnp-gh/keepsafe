@@ -28,10 +28,9 @@ Put `config.json` in the volume with `"data_dir": "/data"`. The one-time command
 
 ```sh
 docker run -it --rm -v obsignet-data:/data obsignet init /data/config.json
-docker run -it --rm -v obsignet-data:/data -e TELEGRAM_API_ID -e TELEGRAM_API_HASH obsignet login /data/config.json
 ```
 
-Make sure the container's `RLIMIT_MEMLOCK` allows at least two memory pages (see [Memory hardening limits](#memory-hardening-limits)), and that `storage.telegram.proxy` is an address the container can reach (inside the container `127.0.0.1` is the container itself).
+Make sure the container's `RLIMIT_MEMLOCK` allows at least two memory pages (see [Memory hardening limits](#memory-hardening-limits)), and that `sidecar.telegram.proxy` is an address the container can reach (inside the container `127.0.0.1` is the container itself).
 
 ## Configuration
 
@@ -64,7 +63,7 @@ The Gateway reads one JSON file:
 | `auth.cloudflare.team_domain` | Your Access team domain, which signs the tokens the Gateway verifies. |
 | `auth.cloudflare.audience` | The Access application's audience (AUD) tag. Tokens for any other application are refused. |
 | `listen` | Where the Gateway serves plain HTTP for `cloudflared`. Defaults to `127.0.0.1:8080`. In a container use `0.0.0.0:8080` and publish the port to no one: put only `cloudflared` on the same Docker network. |
-| `storage.<backend>` | Optional: at most one Storage Backend's section, named after it. Today that is `telegram`; another backend is a new adapter in `internal/storage/` plus a line in `main.go` (ADR-0009). Without it the drive runs on the Storage Accounts alone (#545): list two accounts with `"journal": true` under `accounts`, skip `obsignet login`, and add Telegram accounts later in More. |
+| `storage.<backend>` | No longer read by the Gateway (#545): the drive runs on the Storage Accounts alone, so list two accounts with `"journal": true` under `accounts`, and add Telegram accounts in More. Only `obsignet restore` still reads it. |
 | `mirror.r2.account_id`, `mirror.r2.bucket` | Optional. The Cloudflare account and R2 bucket holding the Mirror (ADR-0011). Its access key is not here: `obsignet login mirror` asks for it and seals it. |
 | `storage.telegram.proxy` | SOCKS5 address all Telegram traffic goes through. Required: the Gateway won't start without it. |
 | `staging_cap_gb` | Optional. The most disk Staging may use, in GB, for saved files not yet Stored. Past it, new saves are refused (507) until the Gateway catches up. Defaults to `50`. Staged files live in `data_dir/staging`, sealed, and each Compartment's in `data_dir/compartments/<id>/staging`, each with this cap. |
@@ -115,14 +114,7 @@ The Gateway starts **Locked**. From a Device signed in through Access, `GET http
 
 ## Storage Account login
 
-Create a dedicated Telegram account for the drive (never your personal one) and get an `api_id` and `api_hash` for it at <https://my.telegram.org>. Set them as environment variables for both `login` and `serve`:
-
-```sh
-export TELEGRAM_API_ID=... TELEGRAM_API_HASH=...
-obsignet login /path/to/config.json
-```
-
-It asks for the Recovery Phrases (hidden, A then B), then the Storage Account's phone number, the code Telegram sends, and the 2FA password if set. Only Telegram's session is kept, sealed under keys derived from the Master Keys (ADR-0005); the phone, code and password are not stored. Run it once, with `storage.telegram.proxy` configured.
+Telegram accounts are added in the browser, in More → Add account → Telegram (#544); there is no terminal login for them. Set `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` (from <https://my.telegram.org>) for `serve`, and give `sidecar.telegram.proxy`.
 
 With a `mirror` section, also run `obsignet login mirror /path/to/config.json`. It asks for the Recovery Phrases and an R2 access key (create one in the Cloudflare dashboard with Object Read & Write on the one bucket), checks it reaches the bucket, and keeps it sealed in `data_dir/r2-access-key` under the `r2` backend key.
 
@@ -130,7 +122,7 @@ Once the Index is ready, the Gateway keeps the Mirror in step (ADR-0011): at onc
 
 All Telegram traffic goes through the SOCKS5 `proxy`. Without one the Gateway refuses to start, unless `insecure_direct` is set for local development.
 
-After Unlock the Gateway connects to Telegram, and `GET /status` shows `"storage":"connected as <username>"` (`"removed"` for a drive without Telegram, #545). If login hasn't been done it shows an error telling you to run `obsignet login`. Lock disconnects, so a Locked Gateway has no Telegram connection at all.
+`GET /status` shows `"storage":"removed"`: the drive keeps nothing on a Storage Backend of its own (#545). A leftover `storage` section in config.json is ignored, with a line in the log.
 
 Once connected, the Gateway rebuilds the Index from the Storage Backend (ADR-0001, ADR-0007, ADR-0009). On the first Unlock it creates the drive's two Stores, the Content Store and the Journal Store (in Telegram, two private channels); their names look random and are derived from Recovery Phrase A, so don't rename them. `/status` shows `"index":"rebuilding"`, then `"ready"`. `"ready, N damaged Versions"` means Chunks are missing from the Storage Backend (the Gateway log names the Versions; nothing is deleted for them). An `"error: ..."` about a missing, reordered or altered Journal Record means the Journal Store was tampered with, and the Gateway refuses to trust any of it. After each rebuild, Chunks that no Journal Record refers to and that are more than a day old (left by an interrupted upload) are deleted.
 
@@ -147,7 +139,7 @@ Storage Accounts (ADR-0017) are services such as Google Drive or a B2 bucket, re
 
 - **`id`** names the account for good: it is recorded with every piece stored there, so never change or reuse one. Use 3 to 63 lowercase letters, digits and hyphens.
 - **`type` and `options`** are rclone's backend name and its options that aren't secret, as `rclone config create` takes them.
-- **`secrets`** names the backend's secret options. They never go in `config.json`.
+- **`secrets`** names the backend's secret options. They never go in `config.json` An account with none, such as a folder on the sidecar's disk (`"type": "alias", "options": {"remote": "/disks/a"}`), needs no login.
 - **`journal`** marks the two accounts that hold the Journal. Mark exactly two, on different services. They hold file pieces too, and about 1 GB is kept free on each.
 
 New files are coded 4+2 until you choose otherwise: **More → Storage Accounts → Change protection** offers 4+1 and 3+2 from 5 accounts with room, and 6+2, 6+3 and 8+3 from 8, 9 and 11, and each Compartment has its own **Protection** in its ⋯ menu, where One copy is offered too. To retire an account, mark it `"draining": true` in `config.json` and restart: it takes no new pieces, and the repair pass moves what it holds to the others while it still answers. More shows how much is left, then "empty". Then **More → Storage Accounts → Remove an account** stops Obsignet using it for good; nothing on it is deleted, so close the account yourself. Removing one that isn't empty rebuilds what it held from the other accounts' pieces, and loses files kept as one copy there. Every account also gets a tiny object written and deleted at each Unlock and weekly, so services that close idle accounts see it used.
@@ -285,7 +277,6 @@ Once, on the VM, with `compose.yml`, `update.sh`, `config.json` and an `.env` ho
 docker compose --env-file .env --env-file image.env stop obsignet
 docker run --rm -v obsignet-data:/data -v "$PWD/config.json:/c:ro" busybox install -o 65532 -g 65532 -m 600 /c /data/config.json   # owned by the Gateway's user
 docker compose --env-file .env --env-file image.env run --rm obsignet init /data/config.json
-docker compose --env-file .env --env-file image.env run --rm obsignet login /data/config.json
 docker compose --env-file .env --env-file image.env up -d
 ```
 

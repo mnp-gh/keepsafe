@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 
 	"github.com/gotd/td/session"
 
@@ -12,30 +11,7 @@ import (
 	"obsignet/internal/seal"
 )
 
-const (
-	sessionFile = "telegram-session"
-	removedFile = "telegram-removed"
-)
-
-// Remove forgets today's Telegram on the Gateway for good, once the Owner
-// has removed it (#545): a note that it is removed is left in dataDir, and
-// its sealed session is deleted.
-func Remove(dataDir string) error {
-	if err := os.WriteFile(filepath.Join(dataDir, removedFile), nil, 0o600); err != nil {
-		return err
-	}
-	if err := os.Remove(filepath.Join(dataDir, sessionFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
-}
-
-// Removed says whether Remove has been done in dataDir, so the Gateway
-// runs without today's Telegram.
-func Removed(dataDir string) bool {
-	_, err := os.Stat(filepath.Join(dataDir, removedFile))
-	return err == nil
-}
+const sessionFile = "telegram-session"
 
 type sealedSession struct {
 	path string

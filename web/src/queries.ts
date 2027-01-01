@@ -237,7 +237,7 @@ export function useRefreshStatus() {
 /** Removes a Storage Account for good; done once the status is fetched again, whether it worked or not. */
 export function useRemoveAccount(session: Session) {
   const client = useQueryClient();
-  return useMutation({ mutationFn: (account: string) => removeAccount(session.in(), account), onSettled: () => refreshStatus(client) });
+  return useMutation({ mutationFn: ({ account, name }: { account: string; name?: string }) => removeAccount(session.in(), account, name), onSettled: () => refreshStatus(client) });
 }
 
 /** Removes Telegram, the drive's own, confirmed by its name as typed; the status is fetched again after. */
@@ -269,9 +269,9 @@ export function useAddTelegram(session: Session) {
 }
 
 /** Marks Telegram draining, or not; the status is fetched again after. */
-export function useSetDraining(session: Session) {
+export function useSetDraining(session: Session, account: string) {
   const client = useQueryClient();
-  return useMutation({ mutationFn: (on: boolean) => setDraining(session.in(), on), onSuccess: () => void refreshStatus(client) });
+  return useMutation({ mutationFn: (on: boolean) => setDraining(session.in(), account, on), onSuccess: () => void refreshStatus(client) });
 }
 
 /** Chooses the drive's archive account, or none; the status is fetched again after. */

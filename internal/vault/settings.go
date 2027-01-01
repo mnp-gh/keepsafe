@@ -154,11 +154,11 @@ func (vault *Vault) SetLimit(ctx context.Context, request Request, account strin
 	})
 }
 
-// SetBackendDraining drains the Storage Backend, or stops, for the Owner,
-// from the drive: the drive's Journal records it (#438). Draining, it takes
-// nothing new, and the repair pass moves what it holds onto the other
-// accounts.
-func (vault *Vault) SetBackendDraining(ctx context.Context, request Request) ([]byte, error) {
+// SetDraining drains a Storage Account, "" for Telegram, or stops, for the
+// Owner, from the drive: the drive's Journal records it (#438, #545).
+// Draining, it takes nothing new, and the repair pass moves what it holds
+// onto the other accounts, so it can be removed once empty.
+func (vault *Vault) SetDraining(ctx context.Context, request Request, account string) ([]byte, error) {
 	var body struct {
 		Draining bool `json:"draining"`
 	}
@@ -171,10 +171,10 @@ func (vault *Vault) SetBackendDraining(ctx context.Context, request Request) ([]
 			return nil, ErrForbidden
 		case session.compartment:
 			return nil, ErrRefused
-		case open == nil:
+		case open == nil || account != placement.Overflow && !open.Listed(account) || open.Removed(account):
 			return nil, ErrNotFound
 		}
-		if err := session.files.SetDraining(ctx, placement.Overflow, body.Draining); err != nil {
+		if err := session.files.SetDraining(ctx, account, body.Draining); err != nil {
 			return nil, err
 		}
 		open.SetDrained(session.files.Drained())

@@ -89,10 +89,24 @@ func (secrets Secrets) Read(id string, key seal.Keys) (map[string]string, error)
 	return values, nil
 }
 
+// ReadFor opens the account's secrets as Read does, or none for an account
+// that names none and has none sealed, such as a folder on the sidecar's
+// own disk.
+func (secrets Secrets) ReadFor(id string, names []string, key seal.Keys) (map[string]string, error) {
+	values, err := secrets.Read(id, key)
+	if errors.Is(err, ErrNotLoggedIn) && len(names) == 0 {
+		return map[string]string{}, nil
+	}
+	return values, err
+}
+
 // Keep seals again whichever of the account's secrets the sidecar now holds
 // differently, such as an OAuth token it refreshed (Pool.Options).
 func (secrets Secrets) Keep(id string, key seal.Keys, options map[string]string) error {
 	values, err := secrets.Read(id, key)
+	if errors.Is(err, ErrNotLoggedIn) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
