@@ -88,26 +88,6 @@ var headerContext = seal.Context("compartment-header")
 
 func nameContext(id string) []byte { return seal.Context("compartment-name", []byte(id)) }
 
-// Local is what Compartments keep on the Gateway's own disk.
-type Local struct {
-	// Dir holds a directory per Compartment, named by its ID, with a note
-	// of its Stores that lets a later Unlock clean up after a Shred done
-	// while Locked. Staging may live inside it too.
-	Dir string
-	// Staging opens a Compartment's Staging. It is closed with the
-	// Unlocked period.
-	Staging func(id string) (*staging.Staging, error)
-	// Cache, if set, makes a Content Store, with its ID, read through the
-	// read cache.
-	Cache func(store storage.Store, id string) storage.Store
-	// Accounts, if set, are the Owner's Storage Accounts (#361): new
-	// Compartments are made there, and Telegram ones moved there.
-	Accounts Accounts
-	// Homes are where Compartments' Journals moved for their chosen
-	// accounts, as the drive's Journal says (#424): Find opens those there.
-	Homes map[string]index.Home
-}
-
 // Compartment is an opened Compartment.
 type Compartment struct {
 	ID      string
@@ -525,7 +505,7 @@ func open(ctx context.Context, key keys.MasterKeys, local Local, closed Closed, 
 	if local.Cache != nil && pieces != nil {
 		pieces = content.CachedAccounts(pieces, h.Pieces, local.Cache)
 	}
-	opened, err := drive.OpenStores(ctx, content.Stores{Store: contentStore, Accounts: pieces}, journalStore, key.CompartmentJournalKeys(h.ID), built, s, stagedVersions)
+	opened, err := drive.OpenStores(ctx, content.Stores{Store: contentStore, Accounts: pieces}, journalStore, local.journalDir(h.ID), key.CompartmentJournalKeys(h.ID), built, s, stagedVersions)
 	if err == nil {
 		err = writeNote(local.Dir, key, h.ID, note{Journal: journalInfo.ID, Content: contentInfo.ID})
 	}

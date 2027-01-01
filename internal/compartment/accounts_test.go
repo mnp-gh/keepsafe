@@ -338,5 +338,5 @@ func openDrive(ctx context.Context, backend storage.Backend, key keys.MasterKeys
 	if err != nil {
 		return nil, err
 	}
-	return drive.OpenWithAccounts(ctx, backend, nil, journalStore, key, staged)
+	return drive.OpenWithAccounts(ctx, backend, nil, journalStore, "", key, staged)
 }

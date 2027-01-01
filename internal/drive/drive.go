@@ -35,7 +35,8 @@ type Drive struct {
 	// Storage Accounts once there are any (#356).
 	Content content.Stores
 	// Recorded, if set before the drive is used, is called after each
-	// alteration reaches the Journal.
+	// alteration reaches the Journal: once it is staged, if it is, and
+	// once it is in the Journal Store (ADR-0018).
 	Recorded func()
 
 	staged    []content.Version
@@ -78,16 +79,17 @@ func (drive *Drive) Checked() <-chan struct{} { return drive.checked }
 // Backend, so it works the same on an empty disk. On a new Storage Account
 // it creates the Stores. accounts are the Content Stores of the Storage
 // Accounts (#359), by account ID, and journalStore is the Journal's home, as
-// JournalHome gives it. staged are the Versions waiting in Staging: Cleanup
+// JournalHome gives it, and journalDir where its records are staged, as
+// OpenStores takes it. staged are the Versions waiting in Staging: Cleanup
 // keeps the Chunks they have already uploaded, though no Journal Record
 // refers to them yet.
-func OpenWithAccounts(ctx context.Context, backend storage.Backend, accounts content.AccountStores, journalStore storage.Store, key keys.MasterKeys, staged []content.Version) (*Drive, error) {
+func OpenWithAccounts(ctx context.Context, backend storage.Backend, accounts content.AccountStores, journalStore storage.Store, journalDir string, key keys.MasterKeys, staged []content.Version) (*Drive, error) {
 	contentStore, err := backend.Store(ctx, key.ContentStoreName())
 	if err != nil {
 		return nil, err
 	}
 	built := index.New()
-	return OpenStores(ctx, content.Stores{Store: contentStore, Accounts: accounts}, journalStore, key.JournalKeys(), built, built, staged)
+	return OpenStores(ctx, content.Stores{Store: contentStore, Accounts: accounts}, journalStore, journalDir, key.JournalKeys(), built, built, staged)
 }
 
 // JournalHome is where the drive's Journal is kept (#360): the Storage
@@ -95,9 +97,10 @@ func OpenWithAccounts(ctx context.Context, backend storage.Backend, accounts con
 // journalAccounts are their Stores for it, by account ID, when both have
 // started. While the Journal is still on the Storage Backend and both answer,
 // it moves it there, which takes longer than a rebuild. A move that fails
-// leaves it where it was, to try again at the next Unlock. on is the
+// leaves it where it was, to try again at the next Unlock, and so does a
+// Journal with records staged on the Gateway's disk (ADR-0018). on is the
 // Journal Accounts it is on, or nil while it is on the Storage Backend.
-func JournalHome(ctx context.Context, backend storage.Backend, key keys.MasterKeys, journalAccounts map[string]storage.NamedStore) (home storage.Store, on []string, err error) {
+func JournalHome(ctx context.Context, backend storage.Backend, key keys.MasterKeys, journalAccounts map[string]storage.NamedStore, staged bool) (home storage.Store, on []string, err error) {
 	original, err := backend.Store(ctx, key.JournalStoreName())
 	if err != nil {
 		return nil, nil, err
@@ -109,7 +112,7 @@ func JournalHome(ctx context.Context, backend storage.Backend, key keys.MasterKe
 	if to != nil {
 		return journalOn(ctx, journalAccounts, to)
 	}
-	if len(journalAccounts) != 2 {
+	if len(journalAccounts) != 2 || staged {
 		return original, nil, nil
 	}
 	ids := slices.Sorted(maps.Keys(journalAccounts))
@@ -150,10 +153,17 @@ func journalOn(ctx context.Context, journalAccounts map[string]storage.NamedStor
 // OpenStores opens a drive from its two Stores, as a Compartment does
 // (ADR-0010). state is what replaying the Journal rebuilds: built itself,
 // or a State that keeps built in step along with more of its own.
-func OpenStores(ctx context.Context, contentStores content.Stores, journalStore storage.Store, journalKey seal.Keys, built *index.Index, state journal.State, staged []content.Version) (*Drive, error) {
+// journalDir, if set, is where the Journal stages its records before they
+// go up (ADR-0018), and then journal.Journal.Run must run.
+func OpenStores(ctx context.Context, contentStores content.Stores, journalStore storage.Store, journalDir string, journalKey seal.Keys, built *index.Index, state journal.State, staged []content.Version) (*Drive, error) {
 	drive := &Drive{Index: built, Content: contentStores, staged: uploaded(staged), checked: make(chan struct{})}
 	var err error
-	if drive.Journal, err = journal.Open(ctx, journalStore, journalKey, state); err != nil {
+	if journalDir == "" {
+		drive.Journal, err = journal.Open(ctx, journalStore, journalKey, state)
+	} else {
+		drive.Journal, err = journal.OpenStaged(ctx, journalStore, journalKey, state, journalDir)
+	}
+	if err != nil {
 		return nil, err
 	}
 	return drive, nil

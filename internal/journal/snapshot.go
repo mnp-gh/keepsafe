@@ -63,7 +63,10 @@ func (journal *Journal) snapshotIfDue(ctx context.Context) {
 
 func (journal *Journal) upload(ctx context.Context, sequence uint64, covered int, sealed []byte) {
 	defer journal.uploads.Done()
-	_, err := journal.store.Put(ctx, snapshotName(sequence), bytes.NewReader(sealed), int64(len(sealed)))
+	err := journal.waitUp(ctx, sequence)
+	if err == nil {
+		_, err = journal.store.Put(ctx, snapshotName(sequence), bytes.NewReader(sealed), int64(len(sealed)))
+	}
 	journal.writeMu.Lock()
 	previous := journal.snapshotAt
 	if err != nil {
@@ -144,25 +147,30 @@ func (journal *Journal) Outdated(ctx context.Context) (bool, error) {
 
 // Snapshot takes a Snapshot now, after an empty record if no record has
 // come since the last one, so it never reuses that one's name. Twice in a
-// row, it trims every record and Snapshot from before the first.
+// row, it trims every record and Snapshot from before the first. It waits
+// for the records staged before it to go up first.
 func (journal *Journal) Snapshot(ctx context.Context) error {
 	for {
+		var err error
 		journal.writeMu.Lock()
-		if !journal.snapshotting {
-			break
+		switch {
+		case journal.snapshotting:
+			journal.writeMu.Unlock()
+			err = journal.SnapshotSettled(ctx)
+		case journal.uploaded < journal.sequence:
+			journal.writeMu.Unlock()
+			err = journal.RecordsSettled(ctx)
+		case journal.sequence == journal.snapshotAt:
+			err = journal.writeLocked(ctx, nil)
+			journal.writeMu.Unlock()
+		default:
+			defer journal.writeMu.Unlock()
+			return journal.snapshot(ctx)
 		}
-		journal.writeMu.Unlock()
-		if err := journal.SnapshotSettled(ctx); err != nil {
+		if err != nil {
 			return err
 		}
 	}
-	defer journal.writeMu.Unlock()
-	if journal.sequence == journal.snapshotAt {
-		if err := journal.writeLocked(ctx, nil); err != nil {
-			return err
-		}
-	}
-	return journal.snapshot(ctx)
 }
 
 // SnapshotTo saves state as of the newest record into another, empty

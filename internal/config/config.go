@@ -247,6 +247,10 @@ func (cfg Config) UnlockPasskeyPath() string { return filepath.Join(cfg.DataDir,
 // StagingDir holds Staged Versions until they are Stored.
 func (cfg Config) StagingDir() string { return filepath.Join(cfg.DataDir, "staging") }
 
+// JournalStagingDir holds the drive's Journal Records until they are in its
+// Journal Store (ADR-0018).
+func (cfg Config) JournalStagingDir() string { return filepath.Join(cfg.DataDir, "journal") }
+
 // CompartmentsDir holds a directory per Compartment, outside StagingDir,
 // whose Staging deletes whatever it doesn't know.
 func (cfg Config) CompartmentsDir() string { return filepath.Join(cfg.DataDir, "compartments") }

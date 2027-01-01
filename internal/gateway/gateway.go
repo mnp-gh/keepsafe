@@ -245,7 +245,7 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 	if auth.IsOwner(r) {
 		state["storage"], state["index"], state["mirror"], state["stuck"] = status.Storage, status.Index, status.Mirror, status.Stuck
 		if !status.Locked {
-			state["staging"] = map[string]any{"files": status.Staged.Versions, "bytes": status.Staged.Bytes, "cap": status.Staged.Cap}
+			state["staging"] = stagingStatus(status, time.Now())
 		}
 		if status.Reseal != "" {
 			state["reseal"] = status.Reseal

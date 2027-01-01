@@ -121,6 +121,7 @@ func vaultConfig(cfg config.Config, keyChecks keys.KeyChecks, newBackend func(ke
 			return staging.Open(dir, cfg.StagingCap(), key)
 		},
 		CompartmentsDir:   cfg.CompartmentsDir(),
+		JournalStagingDir: cfg.JournalStagingDir(),
 		UnlockPasskeyPath: cfg.UnlockPasskeyPath(),
 		NewMirror:         newMirrorBackend,
 		Cache:             readCache,

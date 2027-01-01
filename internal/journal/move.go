@@ -130,9 +130,19 @@ func MoveTo(ctx context.Context, from, to storage.Store, key seal.Keys, moving M
 
 // Move moves this open Journal to another Store as MoveTo does, holding
 // off every write until it is done; from then on it writes there (#424).
-// A failure leaves it writing where it was.
+// Records staged on the Gateway's disk go up to the old Store first
+// (ADR-0018). A failure leaves it writing where it was.
 func (journal *Journal) Move(ctx context.Context, to storage.Store, moving Moving) error {
-	journal.writeMu.Lock()
+	for {
+		journal.writeMu.Lock()
+		if journal.uploaded == journal.sequence {
+			break
+		}
+		journal.writeMu.Unlock()
+		if err := journal.RecordsSettled(ctx); err != nil {
+			return err
+		}
+	}
 	defer journal.writeMu.Unlock()
 	if err := MoveTo(ctx, journal.store, to, journal.key, moving); err != nil {
 		return err
