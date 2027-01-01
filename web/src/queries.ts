@@ -31,6 +31,7 @@ import {
   setLimit,
   setMirror,
   setMirrorTarget,
+  setArchived,
   setOneCopy,
   setOneCopyWhere,
   setScheme,
@@ -315,6 +316,12 @@ export function useSetMirror(session: Session, entry: Entry) {
 export function useSetOneCopy(session: Session, entry: Entry) {
   const client = useQueryClient();
   return useMutation({ mutationFn: (on: boolean) => setOneCopy(session, entry.id, on), onSuccess: () => void refreshAll(client) });
+}
+
+/** Whether a folder's files are archived, and on turning it off whether those already archived stay; everything is fetched again after. */
+export function useSetArchived(session: Session, entry: Entry) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: ({ on, leave }: { on: boolean; leave?: boolean }) => setArchived(session, entry.id, on, leave), onSuccess: () => void refreshAll(client) });
 }
 
 /** Where a folder's One copy files go; everything is fetched again after. */

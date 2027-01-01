@@ -6,7 +6,7 @@ import { plaintextSize } from "./crypto/obsignet";
 import { accountLabel, namesOf, placeable, schemeName, storedOn, type Account, type Entry, type Holding, type OneCopyRule, type Scheme, type Session } from "./gateway";
 import { storedOf } from "./protection";
 import { facts } from "./Row";
-import { useProtection, useRestoreVersion, useSetMirror, useSetOneCopy, useSetOneCopyWhere, useStatus, useStored, useVersions } from "./queries";
+import { useProtection, useRestoreVersion, useSetArchived, useSetMirror, useSetOneCopy, useSetOneCopyWhere, useStatus, useStored, useVersions } from "./queries";
 import { Barred, sameEmail } from "./Shared";
 import { Icon, Seal, Sheet, explain, formatDate, formatSize, useNotice, type IconName } from "./ui";
 import type { FileOps } from "./useFileOps";
@@ -27,7 +27,7 @@ export function EntryActions(props: {
   onDelete: () => void;
 }) {
   const { session, entry, each, ops, onMove, onCopy, onDelete } = props;
-  const [sheet, setSheet] = useState<"menu" | "rename" | "versions" | "where" | null>(null);
+  const [sheet, setSheet] = useState<"menu" | "rename" | "versions" | "where" | "unarchive" | null>(null);
   const reason = barred(session, entry);
   const theirs = (icon: IconName, label: string, run: () => void, danger?: boolean) =>
     reason ? <Barred key={label} icon={icon} label={label} reason={reason} danger={danger} /> : action(icon, label, run, danger);
@@ -36,11 +36,17 @@ export function EntryActions(props: {
   const protection = useProtection(session, session.space, entry.folder && owner);
   const mirror = useFlip(!!entry.mirror, useSetMirror(session, entry).mutateAsync);
   const oneCopy = useFlip(!!entry.one_copy, useSetOneCopy(session, entry).mutateAsync);
+  const setArchived = useSetArchived(session, entry);
+  const archived = useFlip(!!entry.archive, (on) => setArchived.mutateAsync({ on }));
+  const turnOff = (leave: boolean) => setArchived.mutateAsync({ on: false, leave });
   const showMirror = entry.folder && owner;
   const scheme = entry.folder && owner && protection.data && protection.data.offered.length > 0 ? protection.data.scheme : undefined;
   const stored = useStored(session, entry, sheet === "menu");
-  const accounts = useStatus({ enabled: (sheet === "menu" || sheet === "where") && owner });
+  const accounts = useStatus({ enabled: (sheet === "menu" || sheet === "where" || sheet === "unarchive") && owner });
   const accountNames = namesOf(accounts.data?.accounts);
+  const archive = showMirror && session.space === "drive" ? accounts.data?.accounts?.find((account) => account.archive) : undefined;
+  const archiving = archive && { name: accountLabel(archive), on: archived.on, flip: () => (archived.on ? setSheet("unarchive") : archived.flip()) };
+  const coding = oneCopy.on ? "as a single copy" : scheme ? `coded ${schemeName(scheme)}` : "like the rest of the drive";
   return (
     <>
       <button className="row-more" aria-label={`Actions for ${entry.name}`} onClick={() => setSheet("menu")}>
@@ -75,25 +81,30 @@ export function EntryActions(props: {
                 theirs("lock", "Add File Password", () => (close(), ops.password(entry, "add")))
               ))}
             {!stored.isError && <StoredOn held={stored.data} file={!entry.folder} names={accountNames} />}
-            <EntrySettings entry={entry} showMirror={showMirror} mirror={mirror} scheme={scheme} oneCopy={oneCopy} names={accountNames} onWhere={() => setSheet("where")} />
+            <EntrySettings entry={entry} showMirror={showMirror} mirror={mirror} scheme={scheme} oneCopy={oneCopy} archive={archiving} names={accountNames} onWhere={() => setSheet("where")} />
             {theirs("trash", "Move to Trash", () => (close(), onDelete()), true)}
           </div>
         </Sheet>
       )}
-      {sheet === "rename" && (
-        <Sheet title={`Rename ${entry.name}`} onClose={close}>
-          <NameForm
-            label="New name"
-            initial={entry.name}
-            action="Rename"
-            onSubmit={(name) => (close(), each([{ name }], ["keep_both", "skip"], (item, onClash) => renameEntry(session, entry.id, item.name, onClash)))}
-            onCancel={close}
-          />
-        </Sheet>
-      )}
+      {sheet === "rename" && <RenameSheet session={session} entry={entry} each={each} onClose={close} />}
       {sheet === "versions" && <Versions session={session} entry={entry} ops={ops} onClose={close} />}
+      {sheet === "unarchive" && archiving && <UnarchiveSheet entry={entry} archive={archiving.name} coding={coding} turnOff={turnOff} onClose={close} />}
       {sheet === "where" && <WhereSheet session={session} entry={entry} accounts={(accounts.data?.accounts ?? []).filter((account) => placeable(account) && !account.draining)} onClose={close} />}
     </>
+  );
+}
+
+function RenameSheet({ session, entry, each, onClose }: { session: Session; entry: Entry; each: Each; onClose: () => void }) {
+  return (
+    <Sheet title={`Rename ${entry.name}`} onClose={onClose}>
+      <NameForm
+        label="New name"
+        initial={entry.name}
+        action="Rename"
+        onSubmit={(name) => (onClose(), each([{ name }], ["keep_both", "skip"], (item, onClash) => renameEntry(session, entry.id, item.name, onClash)))}
+        onCancel={onClose}
+      />
+    </Sheet>
   );
 }
 
@@ -172,8 +183,19 @@ function StoredOn({ held, file, names }: { held: Record<string, Holding> | undef
 
 type Flip = ReturnType<typeof useFlip>;
 
-function EntrySettings(props: { entry: Entry; showMirror: boolean; mirror: Flip; scheme: Scheme | undefined; oneCopy: Flip; names: (id: string) => string; onWhere: () => void }) {
-  const { entry, showMirror, mirror, scheme, oneCopy, names, onWhere } = props;
+type Archiving = { name: string; on: boolean; flip: () => void };
+
+function EntrySettings(props: {
+  entry: Entry;
+  showMirror: boolean;
+  mirror: Flip;
+  scheme: Scheme | undefined;
+  oneCopy: Flip;
+  archive: Archiving | undefined;
+  names: (id: string) => string;
+  onWhere: () => void;
+}) {
+  const { entry, showMirror, mirror, scheme, oneCopy, archive, names, onWhere } = props;
   const showOneCopy = scheme !== undefined;
   return (
     <>
@@ -183,12 +205,21 @@ function EntrySettings(props: { entry: Entry; showMirror: boolean; mirror: Flip;
           {mirror.on ? "Copied to the Mirror, so losing a Storage Account doesn't lose it." : "Not copied to the Mirror."}
         </SwitchItem>
       )}
-      {showOneCopy && (
-        <SwitchItem icon="file" label="Single copy of new files" on={oneCopy.on} onFlip={oneCopy.flip}>
-          {oneCopy.on ? "Stored once, to save space. Losing that account loses them." : `Coded ${schemeName(scheme)}, like the rest of the drive.`}
+      {archive && (
+        <SwitchItem icon="archive" label="Archive" on={archive.on} onFlip={archive.flip}>
+          {archive.on ? `Kept as a single copy on ${archive.name}, the archive account. Files already here move there in the background.` : "Kept on your other accounts, like the rest of the drive."}
         </SwitchItem>
       )}
-      {showOneCopy && oneCopy.on && (
+      {showOneCopy && (
+        <SwitchItem icon="file" label="Single copy of new files" on={oneCopy.on} onFlip={oneCopy.flip}>
+          {archive?.on
+            ? "Archive comes first while it's on."
+            : oneCopy.on
+              ? "Stored once, to save space. Losing that account loses them."
+              : `Coded ${schemeName(scheme)}, like the rest of the drive.`}
+        </SwitchItem>
+      )}
+      {showOneCopy && oneCopy.on && !archive?.on && (
         <button className="sheet-item setting" onClick={onWhere}>
           <Icon name="accounts" size={20} />
           <span className="sheet-text">
@@ -199,6 +230,43 @@ function EntrySettings(props: { entry: Entry; showMirror: boolean; mirror: Flip;
         </button>
       )}
     </>
+  );
+}
+
+function UnarchiveSheet(props: { entry: Entry; archive: string; coding: string; turnOff: (leave: boolean) => Promise<unknown>; onClose: () => void }) {
+  const { entry, archive, coding, turnOff, onClose } = props;
+  const notice = useNotice();
+  const [busy, setBusy] = useState(false);
+  const choose = (leave: boolean) => {
+    setBusy(true);
+    turnOff(leave).then(
+      () => (notice({ text: leave ? `Archive is off; archived files stay on ${archive}` : "Archive is off; archived files are moving back" }), onClose()),
+      (err) => (setBusy(false), notice({ text: explain(err) })),
+    );
+  };
+  const choices = [
+    { leave: false, label: "Move them back", reason: `Onto your other accounts, ${coding}, in the background.` },
+    { leave: true, label: "Leave them archived", reason: `They stay on ${archive}.` },
+  ];
+  return (
+    <Sheet title="Turn off Archive?" onClose={onClose}>
+      <p className="sheet-body quiet">New files in {entry.name} will go to your other accounts. What about the files already archived?</p>
+      <div className="sheet-list">
+        {choices.map((choice) => (
+          <button key={choice.label} className="sheet-item" disabled={busy} aria-busy={busy} onClick={() => choose(choice.leave)}>
+            <span className="sheet-text">
+              {choice.label}
+              <span className="sheet-reason">{choice.reason}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+      <div className="sheet-actions">
+        <button className="button" onClick={onClose} disabled={busy}>
+          Cancel
+        </button>
+      </div>
+    </Sheet>
   );
 }
 

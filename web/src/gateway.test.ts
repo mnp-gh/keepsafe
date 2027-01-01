@@ -386,6 +386,7 @@ describe("api", () => {
     ["setMirror on", (s) => api.setMirror(s, "f1", true), "PUT /entries/f1/mirror", null],
     ["setMirror off", (s) => api.setMirror(s, "f1", false), "DELETE /entries/f1/mirror", null],
     ["setOneCopy", (s) => api.setOneCopy(s, "f1", true), "PUT /entries/f1/one-copy", { one_copy: true }],
+    ["setArchived", (s) => api.setArchived(s, "f1", false, true), "PUT /entries/f1/archive", { archive: false, leave_archived: true }],
     ["setOneCopyWhere", (s) => api.setOneCopyWhere(s, "f1", ["gdrive-1", ""], "spread"), "PUT /entries/f1/one-copy-where", { accounts: ["gdrive-1", ""], where: "spread" }],
     ["stored", (s) => api.stored(s, "e1"), "POST /entries/e1/stored", null],
     ["newKeyB", (s) => api.newKeyB(s), "POST /key-b", null],
