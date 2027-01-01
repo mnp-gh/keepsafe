@@ -111,7 +111,7 @@ func TestAccountsFollowUnlockAndLock(t *testing.T) {
 		return len(states) == 1 && states[0].State == "ok" && states[0].Room == 5<<30
 	})
 	v.mu.Lock()
-	inContent := v.drive.Content.Accounts.Store("gdrive") != nil
+	inContent := v.current().drive.Content.Accounts.Store("gdrive") != nil
 	v.mu.Unlock()
 	if !inContent {
 		t.Error("the account isn't among the drive's Content Stores")
@@ -153,7 +153,7 @@ func withTwoAccounts(t *testing.T, v *testVault) (unlock func()) {
 		eventually(t, "rooms read", func() bool {
 			v.mu.Lock()
 			defer v.mu.Unlock()
-			return v.accounts != nil && len(v.accounts.Rooms()) == len(v.accountsRunner.Listed)
+			return v.current().accounts != nil && len(v.current().accounts.Rooms()) == len(v.accountsRunner.Listed)
 		})
 	}
 }
@@ -366,7 +366,7 @@ func TestRemovingAnAccount(t *testing.T) {
 		t.Errorf("states %+v", states)
 	}
 	v.mu.Lock()
-	rooms, removed := v.accounts.Rooms(), v.files.Removed()
+	rooms, removed := v.current().accounts.Rooms(), v.current().files.Removed()
 	v.mu.Unlock()
 	if len(rooms) != 2 || !slices.Equal(removed, []string{"plain"}) {
 		t.Errorf("rooms %+v, removed %v", rooms, removed)
@@ -456,8 +456,8 @@ func TestAddingGoogleDrive(t *testing.T) {
 		return len(states) == 1 && states[0].State == "ok" && states[0].Journal
 	})
 	v.mu.Lock()
-	inContent := v.drive.Content.Accounts.Store("gdrive-1") != nil
-	placing := v.files.Placing()
+	inContent := v.current().drive.Content.Accounts.Store("gdrive-1") != nil
+	placing := v.current().files.Placing()
 	v.mu.Unlock()
 	if !inContent || !placing {
 		t.Errorf("not used at once: in the Content Stores %v, placing %v", inContent, placing)
@@ -496,13 +496,13 @@ func TestMovingSaysWhatIsLeft(t *testing.T) {
 	v := newVault(t)
 	withTwoAccounts(t, v)()
 	v.mu.Lock()
-	on := slices.Clone(v.journalOn)
-	counting := v.moving() // shown, files still to count (#461)
-	v.repaired = map[string]files.Report{"": {}}
-	gone := v.moving()
-	v.journalOn = nil
-	v.repaired = map[string]files.Report{"": {Versions: 3, Old: 1}, "c": {Versions: 2}}
-	left := v.moving()
+	on := slices.Clone(v.current().journalOn)
+	counting := v.current().moving() // shown, files still to count (#461)
+	v.current().repaired = map[string]files.Report{"": {}}
+	gone := v.current().moving()
+	v.current().journalOn = nil
+	v.current().repaired = map[string]files.Report{"": {Versions: 3, Old: 1}, "c": {Versions: 2}}
+	left := v.current().moving()
 	v.mu.Unlock()
 	if counting == nil || len(on) != 2 || gone != nil {
 		t.Errorf("all moved: Journal on %v, moving %+v", on, gone)
@@ -531,9 +531,9 @@ func TestLimitingAnAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	v.mu.Lock()
-	states, limits := v.accounts.States(), v.files.Limits()
-	v.accounts.SetUsed(map[string]int64{"ja": 1 << 30})
-	rooms := v.accounts.Rooms()
+	states, limits := v.current().accounts.States(), v.current().files.Limits()
+	v.current().accounts.SetUsed(map[string]int64{"ja": 1 << 30})
+	rooms := v.current().accounts.Rooms()
 	v.mu.Unlock()
 	if states[0].Limit != 1<<30 || states[0].Room != 1<<30 || limits["ja"] != 1<<30 {
 		t.Errorf("states %+v, limits %v", states, limits)
@@ -545,7 +545,7 @@ func TestLimitingAnAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	v.mu.Lock()
-	rooms, limits = v.accounts.Rooms(), v.files.Limits()
+	rooms, limits = v.current().accounts.Rooms(), v.current().files.Limits()
 	v.mu.Unlock()
 	if len(rooms) != 2 || len(limits) != 0 {
 		t.Errorf("no limit: rooms %+v, limits %v", rooms, limits)
@@ -565,8 +565,8 @@ func TestLimitingTelegram(t *testing.T) {
 		t.Errorf("Telegram %+v", telegram)
 	}
 	v.mu.Lock()
-	v.accounts.SetUsed(map[string]int64{"": 1 << 30})
-	takes := v.accounts.BackendPiece()
+	v.current().accounts.SetUsed(map[string]int64{"": 1 << 30})
+	takes := v.current().accounts.BackendPiece()
 	v.mu.Unlock()
 	if takes {
 		t.Error("Telegram at its limit still takes objects")
@@ -655,7 +655,7 @@ func TestDrainingTelegram(t *testing.T) {
 	takes := func() bool {
 		v.mu.Lock()
 		defer v.mu.Unlock()
-		return v.accounts.BackendPiece()
+		return v.current().accounts.BackendPiece()
 	}
 	if telegram := v.Status().Accounts[0]; !telegram.Draining || takes() {
 		t.Errorf("draining: %+v, takes new objects %v", telegram, takes())

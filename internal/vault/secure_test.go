@@ -78,14 +78,14 @@ func (v *testVault) waitOpen(t *testing.T) {
 	eventually(t, "Compartments open", func() bool {
 		v.mu.Lock()
 		defer v.mu.Unlock()
-		return v.files != nil && !v.opening
+		return v.current().files != nil && !v.current().opening
 	})
 }
 
 func (v *testVault) space(id string) *space {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	for _, each := range v.compartments {
+	for _, each := range v.current().compartments {
 		if each.ID == id {
 			return each
 		}

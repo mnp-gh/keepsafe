@@ -278,8 +278,8 @@ func TestConnectsOnUnlockAndDisconnectsOnLock(t *testing.T) {
 
 	v.Lock()
 	<-fake.stopped
-	if status := v.Status(); status.Storage != "disconnected" || v.drive != nil {
-		t.Errorf("after Lock: %+v, drive kept: %v", status, v.drive != nil)
+	if status := v.Status(); status.Storage != "disconnected" || v.current().drive != nil {
+		t.Errorf("after Lock: %+v, drive kept: %v", status, v.current().drive != nil)
 	}
 }
 
@@ -293,7 +293,7 @@ func TestStagedVersionsAreStoredAfterTheNextUnlock(t *testing.T) {
 
 	// Stage a file the worker can't reach: Lock first, then commit to a
 	// Staging opened on the same disk, as a restart leaves it.
-	withStaging := v.files
+	withStaging := v.current().files
 	v.Lock()
 	<-stopped
 	if _, err := withStaging.NewFile(v.master, "", "a.txt", 1, nil, false, ""); !errors.Is(err, staging.ErrClosed) {
@@ -316,7 +316,7 @@ func TestStagedVersionsAreStoredAfterTheNextUnlock(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		v.mu.Lock()
-		opened := v.drive
+		opened := v.current().drive
 		v.mu.Unlock()
 		left, _ := os.ReadDir(v.staging)
 		if entry, ok := opened.Index.Entry("f"); ok && len(entry.Versions) == 1 && len(left) == 1 { // only the manifest

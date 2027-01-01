@@ -57,7 +57,7 @@ func (vault *Vault) resealPass(ctx context.Context, opened *drive.Drive) int {
 	vault.mu.Lock()
 	drives := []*drive.Drive{opened}
 	var spaces []*space
-	for _, each := range vault.compartments {
+	for _, each := range vault.current().compartments {
 		if !each.Secure() { // made in format 2 suite 2, after B (#300)
 			spaces = append(spaces, each)
 			drives = append(drives, each.Drive)
@@ -175,6 +175,6 @@ func (vault *Vault) setResealing(ctx context.Context, state string) {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
 	if ctx.Err() == nil {
-		vault.resealing = state
+		vault.current().resealing = state
 	}
 }

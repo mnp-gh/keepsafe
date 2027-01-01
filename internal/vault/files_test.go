@@ -32,11 +32,11 @@ func unlockWithDrive(t *testing.T) (*testVault, *fakeBackend) {
 // storeFile saves text as entry's only Version and returns that Version.
 func (v *testVault) storeFile(t *testing.T, entry journal.EntryID, text string) content.Version {
 	t.Helper()
-	version, err := contenttest.Store(t.Context(), v.drive.Content, v.master, strings.NewReader(text), int64(len(text)))
+	version, err := contenttest.Store(t.Context(), v.current().drive.Content, v.master, strings.NewReader(text), int64(len(text)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = v.drive.Record(t.Context(),
+	err = v.current().drive.Record(t.Context(),
 		journal.Change{Kind: journal.Create, Entry: entry, Name: string(entry)},
 		journal.Change{Kind: journal.NewVersion, Entry: entry, Version: &version})
 	if err != nil {
@@ -94,7 +94,7 @@ func TestDownloadIsSealedForTheSessionAndRequest(t *testing.T) {
 	}
 
 	// A Version in the Trash can still be previewed.
-	v.drive.Record(t.Context(), journal.Change{Kind: journal.Delete, Entry: "f"})
+	v.current().drive.Record(t.Context(), journal.Change{Kind: journal.Delete, Entry: "f"})
 	if got, err := v.download(t, id, "f", version, Range{Start: 0, End: -1}); err != nil || got.Length != 22 {
 		t.Errorf("download from the Trash = %+v, %v", got, err)
 	}

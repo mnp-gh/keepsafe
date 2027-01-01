@@ -55,13 +55,13 @@ func TestThumbnailsAreKeptServedAndPurged(t *testing.T) {
 		t.Fatalf("Stored thumbnail = %q, %v", got, err)
 	}
 
-	if err := v.files.Delete(t.Context(), created.Entry); err != nil {
+	if err := v.current().files.Delete(t.Context(), created.Entry); err != nil {
 		t.Fatal(err)
 	}
-	if err := v.files.Purge(t.Context(), created.Entry); err != nil {
+	if err := v.current().files.Purge(t.Context(), created.Entry); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := v.drive.Content.Get(t.Context(), stored.Thumbnail.Ref, 0, 1); !errors.Is(err, storage.ErrNotFound) {
+	if _, err := v.current().drive.Content.Get(t.Context(), stored.Thumbnail.Ref, 0, 1); !errors.Is(err, storage.ErrNotFound) {
 		t.Errorf("thumbnail still stored after Purge: %v", err)
 	}
 }

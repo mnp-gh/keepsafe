@@ -1,0 +1,127 @@
+package vault
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"log"
+	"time"
+
+	"obsignet/internal/drive"
+	"obsignet/internal/journal"
+	"obsignet/internal/mirror"
+	"obsignet/internal/storage"
+)
+
+func (vault *Vault) keepMirror(ctx context.Context, backend storage.Backend, contentName, journalName string, opened *drive.Drive, journal storage.Store, wake <-chan struct{}) {
+	for ctx.Err() == nil {
+		vault.setMirror(ctx, "connecting")
+		connected, stop := context.WithCancel(ctx)
+		err := backend.Run(connected, func(string) {
+			go func() {
+				for {
+					behind, err := reconcile(connected, backend, contentName, journalName, opened, journal)
+					switch {
+					case err != nil && behind == 0:
+						log.Printf("Mirror: %v", err)
+						vault.setMirror(connected, "error: "+err.Error())
+					case err != nil:
+						log.Printf("Mirror: %v", err)
+						vault.setMirror(connected, fmt.Sprintf("%d behind, error: %v", behind, err))
+					case behind > 0:
+						vault.setMirror(connected, fmt.Sprintf("%d behind", behind))
+					default:
+						vault.setMirror(connected, "up to date")
+					}
+					select {
+					case <-connected.Done():
+						return
+					case <-wake:
+					case <-time.After(mirrorInterval):
+					}
+				}
+			}()
+		})
+		stop()
+		if err != nil && ctx.Err() == nil {
+			log.Printf("Mirror: %v", err)
+			vault.setMirror(ctx, "error: "+err.Error())
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(mirrorInterval):
+		}
+	}
+}
+
+func reconcile(ctx context.Context, backend storage.Backend, contentName, journalName string, opened *drive.Drive, journalStore storage.Store) (int, error) {
+	toContent, err := backend.Store(ctx, contentName)
+	if err != nil {
+		return 0, err
+	}
+	toJournal, err := backend.Store(ctx, journalName)
+	if err != nil {
+		return 0, err
+	}
+	listed, err := journalStore.List(ctx)
+	if err != nil {
+		return 0, err
+	}
+	mirroredJournal, err := toJournal.List(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if err := mirrorFollows(ctx, journalStore, toJournal, listed, mirroredJournal); err != nil {
+		return 0, err
+	}
+	behind, err := mirror.Reconcile(ctx, opened.Content, toContent, mirror.Chunks(opened.Content, opened.Index.MirroredVersions()))
+	if err != nil && !errors.Is(err, storage.ErrNotFound) {
+		return behind, err
+	}
+	journalBehind, journalErr := mirror.Reconcile(ctx, journalStore, toJournal, mirror.All(listed))
+	return behind + journalBehind, errors.Join(err, journalErr)
+}
+
+func mirrorFollows(ctx context.Context, journalStore, toJournal storage.Store, listed, mirroredJournal []storage.Object) error {
+	if _, ok := journal.Last(mirroredJournal); !ok {
+		return nil
+	}
+	if journal.Newest(mirroredJournal) > journal.Newest(listed) {
+		return ErrMirrorAhead
+	}
+	ours := map[string]storage.Object{}
+	for _, object := range listed {
+		ours[object.Name] = object
+	}
+	var shared []storage.Object
+	for _, object := range mirroredJournal {
+		if _, ok := ours[object.Name]; ok {
+			shared = append(shared, object)
+		}
+	}
+	theirs, ok := journal.Last(shared)
+	if !ok || ours[theirs.Name].Size != theirs.Size {
+		return ErrMirrorDiverged
+	}
+	mine, err := journalStore.Get(ctx, ours[theirs.Name].Ref, 0, theirs.Size)
+	if err != nil {
+		return err
+	}
+	mirrored, err := toJournal.Get(ctx, theirs.Ref, 0, theirs.Size)
+	if err != nil {
+		return err
+	}
+	if sha256.Sum256(mine) != sha256.Sum256(mirrored) {
+		return ErrMirrorDiverged
+	}
+	return nil
+}
+
+func (vault *Vault) setMirror(ctx context.Context, state string) {
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	if ctx.Err() == nil {
+		vault.current().mirror = state
+	}
+}

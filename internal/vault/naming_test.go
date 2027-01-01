@@ -71,10 +71,10 @@ func TestRenameAndMoveClashes(t *testing.T) {
 	if err != nil || moved.Name != "NOTES (2)" {
 		t.Fatalf("move keeping both: %+v, %v", moved, err)
 	}
-	if entry, _ := v.drive.Index.Entry(journal.EntryID(notes)); entry.Parent != journal.EntryID(docs) || entry.Name != "NOTES (2)" {
+	if entry, _ := v.current().drive.Index.Entry(journal.EntryID(notes)); entry.Parent != journal.EntryID(docs) || entry.Name != "NOTES (2)" {
 		t.Errorf("after move: %+v", entry)
 	}
-	if entry, _ := v.drive.Index.Entry(journal.EntryID(inDocs)); entry.Name != "Notes" {
+	if entry, _ := v.current().drive.Index.Entry(journal.EntryID(inDocs)); entry.Name != "Notes" {
 		t.Errorf("the folder that had the name: %+v", entry)
 	}
 }
@@ -111,7 +111,7 @@ func TestAStaleSaveBecomesAConflictCopyAtCreation(t *testing.T) {
 	if !stale.Conflict || stale.Entry == original.Entry {
 		t.Fatalf("stale save: %+v", stale)
 	}
-	copied, _ := v.files.Entry(stale.Entry)
+	copied, _ := v.current().files.Entry(stale.Entry)
 	if copied.Name != "a (conflict 2026-12-14 15.30).txt" {
 		t.Errorf("Conflict Copy named %q", copied.Name)
 	}
@@ -137,7 +137,7 @@ func TestTwoSavesFromOneBaseRacingThroughStagingKeepBoth(t *testing.T) {
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		for _, entry := range v.drive.Index.Entries() {
+		for _, entry := range v.current().drive.Index.Entries() {
 			if strings.HasPrefix(entry.Name, "a (conflict ") && len(entry.Versions) == 1 && v.read(t, entry.Versions[0].Version) == "TWO" {
 				return
 			}

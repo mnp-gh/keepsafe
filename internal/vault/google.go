@@ -64,7 +64,7 @@ func (vault *Vault) StartGoogle(request Request) ([]byte, error) {
 	var body googleBody
 	return vault.respond(request, &body, func(session opened) (any, error) {
 		vault.mu.Lock()
-		open := vault.accounts
+		open := vault.current().accounts
 		vault.mu.Unlock()
 		redirect, err := url.Parse(body.Redirect)
 		switch {
@@ -110,7 +110,7 @@ func (vault *Vault) FinishGoogle(ctx context.Context, state, code string) (strin
 	vault.mu.Lock()
 	pending, ok := vault.googlePending[state]
 	delete(vault.googlePending, state)
-	open := vault.accounts
+	open := vault.current().accounts
 	vault.mu.Unlock()
 	if !ok || vault.now().After(pending.expires) || code == "" {
 		return "", errors.New("the sign-in expired or was already used")
@@ -134,7 +134,7 @@ func (vault *Vault) FinishGoogle(ctx context.Context, state, code string) (strin
 		return "", err
 	}
 	vault.mu.Lock()
-	kept := vault.files
+	kept := vault.current().files
 	vault.mu.Unlock()
 	if kept != nil {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)

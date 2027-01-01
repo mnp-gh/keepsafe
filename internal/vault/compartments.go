@@ -64,7 +64,8 @@ func (vault *Vault) CreateCompartment(ctx context.Context, request Request) ([]b
 			return nil, ErrInvalidName
 		}
 		vault.mu.Lock()
-		sharing, key, period, opening := vault.sharing, vault.masterKey(), vault.period, vault.opening
+		u := vault.current()
+		sharing, key, period, opening := u.sharing, vault.masterKey(), u.period, u.opening
 		var secureErr error
 		switch {
 		case !body.Secure:
@@ -95,7 +96,8 @@ func (vault *Vault) CreateCompartment(ctx context.Context, request Request) ([]b
 		}
 		opened := vault.openSpace(period, created)
 		vault.mu.Lock()
-		vault.compartments = append(vault.compartments, opened)
+		u = vault.current()
+		u.compartments = append(u.compartments, opened)
 		vault.mu.Unlock()
 		return map[string]string{"id": created.ID}, nil
 	})
@@ -115,10 +117,10 @@ func (vault *Vault) RenameCompartment(ctx context.Context, request Request, id s
 			return nil, ErrInvalidName
 		}
 		vault.mu.Lock()
-		key, opening := vault.masterKey(), vault.opening
+		key, opening := vault.masterKey(), vault.current().opening
 		var found *space
 		taken := false
-		for _, listed := range vault.compartments {
+		for _, listed := range vault.current().compartments {
 			if listed.ID == id {
 				found = listed
 			} else if name.Same(listed.Name(), cleaned) {
@@ -157,7 +159,7 @@ func (vault *Vault) RenameCompartment(ctx context.Context, request Request, id s
 func (vault *Vault) IsGuest(email string) bool {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
-	for _, listed := range vault.compartments {
+	for _, listed := range vault.current().compartments {
 		if listed.HasGuest(email) {
 			return true
 		}
@@ -170,7 +172,8 @@ func (vault *Vault) IsGuest(email string) bool {
 func (vault *Vault) ListCompartments(request Request) ([]byte, error) {
 	return vault.respond(request, nil, func(opened) (any, error) {
 		vault.mu.Lock()
-		list, closed, opening, openErr := vault.compartments, vault.closed, vault.opening, vault.openErr
+		u := vault.current()
+		list, closed, opening, openErr := u.compartments, u.closed, u.opening, u.openErr
 		vault.mu.Unlock()
 		switch {
 		case opening:
@@ -239,12 +242,12 @@ func (vault *Vault) guestOf(id string, body guestBody) (*space, string, error) {
 	}
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
-	for _, listed := range vault.compartments {
+	for _, listed := range vault.current().compartments {
 		if listed.ID == id {
 			return listed, email, nil
 		}
 	}
-	return nil, "", notFound(vault.opening)
+	return nil, "", notFound(vault.current().opening)
 }
 
 // ShredCompartment destroys a Compartment, for the Owner, once they have
@@ -254,9 +257,10 @@ func (vault *Vault) ShredCompartment(ctx context.Context, request Request, id st
 	var body compartmentBody
 	return vault.respond(request, &body, func(opened) (any, error) {
 		vault.mu.Lock()
-		sharing, opening := vault.sharing, vault.opening
+		u := vault.current()
+		sharing, opening := u.sharing, u.opening
 		var found *space
-		for _, listed := range vault.compartments {
+		for _, listed := range vault.current().compartments {
 			if listed.ID == id {
 				found = listed
 			}
@@ -276,7 +280,7 @@ func (vault *Vault) ShredCompartment(ctx context.Context, request Request, id st
 			return nil, err
 		}
 		vault.mu.Lock()
-		drive := vault.files
+		drive := vault.current().files
 		vault.mu.Unlock()
 		if drive != nil {
 			return nil, drive.ForgetHome(ctx, found.ID)
