@@ -22,7 +22,6 @@ type BothStores struct{ A, B NamedStore }
 // RefIsName implements NamedStore.
 func (both *BothStores) RefIsName() {}
 
-// retryUpTo is the longest wait between attempts at a Put that failed.
 var retryUpTo = 30 * time.Second
 
 func (both *BothStores) Put(ctx context.Context, name string, data io.Reader, size int64) (string, error) {
@@ -38,8 +37,6 @@ func (both *BothStores) Put(ctx context.Context, name string, data io.Reader, si
 	return name, err
 }
 
-// putUntilDone puts body, trying again after each failure until it goes in
-// or ctx ends.
 func putUntilDone(ctx context.Context, store NamedStore, name string, body []byte) error {
 	wait := time.Second
 	for {

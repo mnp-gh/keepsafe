@@ -23,7 +23,7 @@ func TestThrottlesCountRateLimitedAnswers(t *testing.T) {
 	fine := throttles.Watch("gdrive-1", &storagetest.Store{})
 	slow.Get(t.Context(), "x", 0, 1)
 	slow.Get(t.Context(), "x", 0, 1)
-	fine.Get(t.Context(), "missing", 0, 1) // not found, not slowed down
+	fine.Get(t.Context(), "missing", 0, 1)
 	all := throttles.All()
 	if len(all) != 1 || all["gdrive-3"].Count != 2 || all["gdrive-3"].At.IsZero() {
 		t.Errorf("waits %+v", all)

@@ -15,7 +15,7 @@ func ByName(store Store) NamedStore { return &byName{store: store} }
 type byName struct {
 	store Store
 	mu    sync.Mutex
-	refs  map[string][]string // each name's refs in the Store, oldest first; nil until listed
+	refs  map[string][]string
 }
 
 func (named *byName) List(ctx context.Context) ([]Object, error) {
@@ -37,8 +37,6 @@ func (named *byName) List(ctx context.Context) ([]Object, error) {
 	return listed, nil
 }
 
-// refsOf are name's refs, listing the Store if it hasn't been or name is
-// new to it.
 func (named *byName) refsOf(ctx context.Context, name string) ([]string, error) {
 	named.mu.Lock()
 	refs, ok := named.refs[name]
