@@ -2,7 +2,7 @@
 // pinned fingerprints, Log out and, for the Owner, Lock.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { schemeName, status, survives, survivesNow, type Account, type Moving, type Scheme, type Session } from "./gateway";
+import { accountLabel, namesOf, schemeName, status, survives, survivesNow, type Account, type Moving, type Scheme, type Session } from "./gateway";
 import { KeptPasswords, type Kept } from "./Password";
 import { Barred, ProtectionSheet, useAsking, useProtection } from "./Shared";
 import { pinned } from "./pins";
@@ -52,7 +52,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
       {owner && ((gateway.data?.accounts?.length ?? 0) > 0 || gateway.data?.add_google) && (
         <AccountsSection session={session} accounts={gateway.data!.accounts ?? []} protectedRoom={gateway.data!.protected_room ?? 0} lessProtected={gateway.data!.less_protected} counting={!!gateway.data!.counting} filesBytes={gateway.data!.files_bytes} addGoogle={!!gateway.data!.add_google} />
       )}
-      {gateway.data?.moving && <MovingSection moving={gateway.data.moving} counting={!!gateway.data.counting} />}
+      {gateway.data?.moving && <MovingSection moving={gateway.data.moving} counting={!!gateway.data.counting} names={namesOf(gateway.data.accounts)} />}
 
       {owner && gateway.data?.phrases === 1 && <PhraseBSection session={session} />}
 
@@ -206,7 +206,13 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
       {removable.length > 0 && (
         <ul className="account-rows">
           {accounts.map((account) => {
-            const name = account.id || "Telegram";
+            const name = accountLabel(account);
+            const label = (
+              <span>
+                {name}
+                {account.name && <span className="account-id">{account.id || "Telegram"}</span>}
+              </span>
+            );
             const facts = (
               <>
                 {account.removed ? (
@@ -231,15 +237,15 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
               <li key={account.id}>
                 {account.removed ? (
                   <div className="account-row">
-                    <span>{name}</span>
+                    {label}
                     <span>
                       {facts}
                       {account.email && <span className="account-email">{breakAfterAt(account.email)}</span>}
                     </span>
                   </div>
                 ) : (
-                  <button className="account-row" onClick={() => setLimiting(account)} aria-label={`${name}: set how much Obsignet may use`}>
-                    <span>{name}</span>
+                  <button className="account-row" onClick={() => setLimiting(account)} aria-label={`${name}: rename, or set how much Obsignet may use`}>
+                    {label}
                     <span>
                       {facts}
                       {account.email && <span className="account-email">{breakAfterAt(account.email)}</span>}
@@ -361,14 +367,14 @@ function AddGoogleSheet({ session, taken, onClose }: { session: Session; taken: 
 }
 
 /** What is still to move onto the Storage Accounts (#445): gone once everything is there. */
-function MovingSection({ moving, counting }: { moving: Moving; counting: boolean }) {
+function MovingSection({ moving, counting, names }: { moving: Moving; counting: boolean; names: (id: string) => string }) {
   const { journal, compartments, files } = moving;
   return (
     <>
       <h2 className="section">Moving to the accounts</h2>
       <dl className="facts">
         <dt>Journal</dt>
-        <dd>{journal ? `On ${journal.join(" and ")}` : <>On Telegram <span className="quiet">· moves at the next Unlock</span></>}</dd>
+        <dd>{journal ? `On ${journal.map(names).join(" and ")}` : <>On Telegram <span className="quiet">· moves at the next Unlock</span></>}</dd>
         {compartments.total > 0 && (
           <div className="facts-row">
             <dt>Compartments</dt>
@@ -416,7 +422,8 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const telegram = account.id === "";
-  const name = telegram ? "Telegram" : account.id;
+  const name = accountLabel(account);
+  const [renaming, setRenaming] = useState(false);
   const send = (bytes: number) => {
     setSending(true);
     setError("");
@@ -438,9 +445,21 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
     if (!gb.trim() || !Number.isFinite(n) || n <= 0) return setError("Enter a size in GB above 0, or choose No limit.");
     send(Math.round(n * 2 ** 30));
   };
+  if (renaming) return <RenameAccount session={session} account={account} onClose={onClose} />;
   return (
     <Sheet title={name} onClose={onClose}>
-      {account.email && <p className="sheet-body quiet">The Google account {account.email}</p>}
+      {(account.name || account.email) && (
+        <p className="sheet-body quiet">
+          {account.name && <>Storage Account {account.id || "Telegram"}. </>}
+          {account.email && <>The Google account {account.email}</>}
+        </p>
+      )}
+      <div className="sheet-list">
+        <button className="sheet-item" onClick={() => setRenaming(true)}>
+          <Icon name="rename" />
+          Rename
+        </button>
+      </div>
       <form className="name-form" onSubmit={save}>
         <label htmlFor="account-limit">Use at most (GB)</label>
         <input id="account-limit" inputMode="decimal" value={gb} onChange={(event) => (setGb(event.target.value), setError(""))} autoFocus autoComplete="off" placeholder="No limit" aria-describedby="account-limit-note account-limit-error" />
@@ -513,4 +532,62 @@ function slowDowns({ count, last_seconds, at }: { count: number; last_seconds: n
   const when = new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const times = count === 1 ? "once" : `${count.toLocaleString()} times`;
   return `slowed down ${times}, last at ${when}${last_seconds > 0 ? ` for ${last_seconds.toLocaleString()} s` : ""}`;
+}
+
+/**
+ * Renames an account (#457): only what it shows as. Its ID stays, and an
+ * empty name shows the ID again.
+ */
+function RenameAccount({ session, account, onClose }: { session: Session; account: Account; onClose: () => void }) {
+  const client = useQueryClient();
+  const notice = useNotice();
+  const id = account.id || "Telegram";
+  const [name, setName] = useState(account.name ?? "");
+  const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
+  const send = (to: string) => {
+    setSending(true);
+    setError("");
+    session
+      .in()
+      .call("PUT", account.id === "" ? "/telegram/name" : `/accounts/${account.id}/name`, { name: to })
+      .then(
+        () => {
+          notice({ text: to ? `${id} is now ${to}` : `${id} shows as its ID again` });
+          client.invalidateQueries({ queryKey: ["status"] });
+          onClose();
+        },
+        (err) => (setSending(false), setError(explain(err))),
+      );
+  };
+  return (
+    <Sheet title={`Rename ${accountLabel(account)}`} onClose={onClose}>
+      <form className="name-form" onSubmit={(event) => (event.preventDefault(), send(name.trim()))}>
+        <label htmlFor="account-name">Name</label>
+        <input id="account-name" value={name} maxLength={64} onChange={(event) => (setName(event.target.value), setError(""))} autoFocus autoComplete="off" placeholder={id} aria-describedby="account-name-note account-name-error" />
+        <p id="account-name-note" className="quiet">
+          Only what it shows as. It stays {id} underneath, so nothing stored changes.
+        </p>
+        {error && (
+          <p id="account-name-error" className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="sheet-actions">
+          {account.name ? (
+            <button type="button" className="button" disabled={sending} onClick={() => send("")}>
+              Use {id}
+            </button>
+          ) : (
+            <button type="button" className="button" onClick={onClose}>
+              Cancel
+            </button>
+          )}
+          <button className="button primary" disabled={sending} aria-busy={sending}>
+            {sending ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </form>
+    </Sheet>
+  );
 }

@@ -91,6 +91,7 @@ type State struct {
 	Room     int64  // what the Gateway may still put there, as last read, within its Limit
 	Limit    int64  // the most Obsignet uses of it, in bytes, 0 for none (#443)
 	Email    string // the Google account a Google Drive account is, once known (#452)
+	Name     string // what it shows as, if renamed; its ID otherwise (#457)
 	State    string // "ok", "starting", or why it is left out
 }
 

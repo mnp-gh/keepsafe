@@ -127,6 +127,8 @@ export interface Account {
   state: string;
   /** Marked draining in config.json: it takes no new pieces, and the repair pass empties it (#363). */
   draining?: boolean;
+  /** What it shows as, if the Owner renamed it (#457); its ID otherwise. */
+  name?: string;
   /** The slow-downs it answered with since Unlock (#474): how many, the last wait asked for (0 if it didn't say), and when, in ms. */
   waits?: { count: number; last_seconds: number; at: number };
   /** A draining account's bytes still on it, once a repair pass has counted. */
@@ -725,7 +727,7 @@ export type Holding = { bytes: number; pieces?: number; copies?: number };
  * a file's also says its pieces or copies. "" is Telegram. Sizes come
  * through size, so this stays free of the UI.
  */
-export function storedOn(held: Record<string, Holding>, file: boolean, size: (bytes: number) => string): string[] {
+export function storedOn(held: Record<string, Holding>, file: boolean, size: (bytes: number) => string, label: (id: string) => string = (id) => id || "Telegram"): string[] {
   const accounts = Object.entries(held).sort(([a, x], [b, y]) => y.bytes - x.bytes || a.localeCompare(b));
   if (accounts.length === 0) return [file ? "Not on the accounts yet" : "Nothing stored yet"];
   const count = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`);
@@ -734,6 +736,15 @@ export function storedOn(held: Record<string, Holding>, file: boolean, size: (by
       ...(file && holding.pieces ? [count(holding.pieces, "1 piece", "pieces")] : []),
       ...(file && holding.copies ? [count(holding.copies, "a copy", "copies")] : []),
     ];
-    return [account || "Telegram", ...what, size(holding.bytes)].join(" · ");
+    return [label(account), ...what, size(holding.bytes)].join(" · ");
   });
+}
+
+/** What an account shows as: its name, or its ID, Telegram's "" as Telegram (#457). */
+export const accountLabel = (account: Pick<Account, "id" | "name">) => account.name || account.id || "Telegram";
+
+/** Labels account IDs by what they show as, given the status's accounts (#457). */
+export function namesOf(accounts: Account[] | undefined): (id: string) => string {
+  const named = new Map((accounts ?? []).map((account) => [account.id, accountLabel(account)]));
+  return (id) => named.get(id) ?? (id || "Telegram");
 }

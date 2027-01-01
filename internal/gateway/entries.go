@@ -31,6 +31,7 @@ type Entries interface {
 	SetSettings(ctx context.Context, request vault.Request) ([]byte, error)
 	RemoveAccount(ctx context.Context, request vault.Request, account string) ([]byte, error)
 	SetLimit(ctx context.Context, request vault.Request, account string) ([]byte, error)
+	SetAccountName(ctx context.Context, request vault.Request, account string) ([]byte, error)
 	StartGoogle(request vault.Request) ([]byte, error)
 }
 
@@ -159,6 +160,12 @@ func entryRoutes(handle func(string, http.HandlerFunc), v Entries) {
 	})
 	route("PUT /accounts/{account}/limit", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.SetLimit(r.Context(), q, r.PathValue("account"))
+	})
+	route("PUT /accounts/{account}/name", func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.SetAccountName(r.Context(), q, r.PathValue("account"))
+	})
+	route("PUT /telegram/name", func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.SetAccountName(r.Context(), q, "") // Telegram's, account "" (#457)
 	})
 	route("PUT /telegram/limit", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.SetLimit(r.Context(), q, "") // Telegram's, account "" (#451)

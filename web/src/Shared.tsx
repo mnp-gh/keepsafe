@@ -2,7 +2,7 @@
 // the sheets that share, hand over and Shred one.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
-import { GatewayError, asking, compartments, keeper, protection, sameScheme, schemeName, setAccounts, setAsking, setScheme, spaceUse, spread, survivesNow, status, survives, type Compartment, type Scheme, type Session } from "./gateway";
+import { GatewayError, asking, compartments, keeper, protection, sameScheme, schemeName, setAccounts, setAsking, setScheme, spaceUse, spread, survivesNow, namesOf, status, survives, type Compartment, type Scheme, type Session } from "./gateway";
 import { MakePhraseC, OpenSecure } from "./Secure";
 import { Confirm, Icon, Sheet, explain, formatSize, useNotice, type IconName } from "./ui";
 
@@ -258,6 +258,7 @@ function AccountsSheet({ session, spaceKey, title, onClose }: { session: Session
   const client = useQueryClient();
   const notice = useNotice();
   const all = (gateway.data?.accounts ?? []).filter((account) => account.id !== "" && !account.removed).map((account) => account.id);
+  const names = namesOf(gateway.data?.accounts);
   const [picked, setPicked] = useState<string[] | null>(null);
   const chosen = picked ?? (data?.accounts?.length ? data.accounts : all);
   const [busy, setBusy] = useState(false);
@@ -284,7 +285,7 @@ function AccountsSheet({ session, spaceKey, title, onClose }: { session: Session
           const on = chosen.includes(id);
           return (
             <button key={id} className="sheet-item" role="checkbox" aria-checked={on} disabled={busy} onClick={() => flip(id)}>
-              <span className="sheet-text">{id}</span>
+              <span className="sheet-text">{names(id)}</span>
               {on && <Icon name="check" size={20} />}
             </button>
           );
@@ -377,11 +378,12 @@ function CompartmentActions({ session, compartment }: { session: Session; compar
 
 /** Where the Compartment lives in the Storage Backend, for the Owner. */
 /** Where a Journal Store on the accounts is kept (#424): two accounts, or one and Telegram. */
-const journalOn = (on?: string[]) => (on?.length ? `On ${on.map((id) => id || "Telegram").join(" and ")}` : "On both Journal Accounts");
+const journalOn = (on: string[] | undefined, names: (id: string) => string) => (on?.length ? `On ${on.map(names).join(" and ")}` : "On both Journal Accounts");
 
 function DetailsSheet({ compartment, onClose }: { compartment: Compartment; onClose: () => void }) {
   const stores = compartment.stores ?? [];
   const legacy = stores.some((store) => store.role === "content" && store.title === compartment.name);
+  const gateway = useQuery({ queryKey: ["status"], queryFn: status }); // for the accounts' names (#457)
   return (
     <Sheet title={compartment.name} onClose={onClose}>
       <p className="sheet-body quiet">
@@ -395,7 +397,7 @@ function DetailsSheet({ compartment, onClose }: { compartment: Compartment; onCl
             <dt>{store.role === "content" ? "Content Store" : "Journal Store"}</dt>
             <dd>
               <code>{store.title}</code>
-              <span className="row-meta">{store.id ? `ID ${store.id}` : journalOn(store.on)}</span>
+              <span className="row-meta">{store.id ? `ID ${store.id}` : journalOn(store.on, namesOf(gateway.data?.accounts))}</span>
             </dd>
           </Fragment>
         ))}

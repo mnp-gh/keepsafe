@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"obsignet/internal/content"
 	"obsignet/internal/journal"
@@ -139,6 +142,36 @@ func (vault *Vault) SetLimit(ctx context.Context, request Request, account strin
 		}
 		open.SetLimits(session.files.Limits())
 		return nil, nil
+	})
+}
+
+// maxAccountName is the longest name a Storage Account can show as, in
+// characters (#457).
+const maxAccountName = 64
+
+// SetAccountName sets the name a Storage Account shows as, "" for its ID
+// again, for the Owner, from the drive: the drive's Journal records it
+// (#457). Nothing stored uses it; the ID stays.
+func (vault *Vault) SetAccountName(ctx context.Context, request Request, account string) ([]byte, error) {
+	var body struct {
+		Name string `json:"name"`
+	}
+	return vault.respond(request, &body, func(session opened) (any, error) {
+		vault.mu.Lock()
+		open := vault.accounts
+		vault.mu.Unlock()
+		name := strings.TrimSpace(body.Name)
+		switch {
+		case session.by != "":
+			return nil, ErrForbidden
+		case session.compartment:
+			return nil, ErrRefused
+		case utf8.RuneCountInString(name) > maxAccountName || strings.ContainsFunc(name, unicode.IsControl):
+			return nil, ErrBadRequest
+		case open == nil || account != placement.Overflow && !open.Listed(account):
+			return nil, ErrNotFound
+		}
+		return nil, session.files.SetName(ctx, account, name)
 	})
 }
 

@@ -593,3 +593,50 @@ func TestStorageFiguresWaitForEverySpace(t *testing.T) {
 		t.Fatalf("figures %+v, %d bytes", got.Held, got.Bytes)
 	}
 }
+
+// An account, Telegram too, can show as a name of the Owner's; the drive's
+// Journal keeps it, so it is there after the next Unlock, and "" shows the
+// ID again (#457).
+func TestNamingAnAccount(t *testing.T) {
+	v := newVault(t)
+	unlock := withTwoAccounts(t, v)
+	unlock()
+	b := v.browser(t)
+	name := func(account, name string) error {
+		return b.call(t, "PUT", "/accounts/"+account+"/name", map[string]string{"name": name}, func(r Request) ([]byte, error) { return v.SetAccountName(t.Context(), r, account) }, nil)
+	}
+	if err := name("nowhere", "x"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an unknown account: %v", err)
+	}
+	if err := name("ja", strings.Repeat("x", maxAccountName+1)); !errors.Is(err, ErrBadRequest) {
+		t.Errorf("too long: %v", err)
+	}
+	if err := name("ja", "  Photos drive "); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.call(t, "PUT", "/telegram/name", map[string]string{"name": "Saved Messages"}, func(r Request) ([]byte, error) { return v.SetAccountName(t.Context(), r, "") }, nil); err != nil {
+		t.Fatal(err)
+	}
+	named := func() map[string]string {
+		names := map[string]string{}
+		for _, account := range v.Status().Accounts {
+			names[account.ID] = account.Name
+		}
+		return names
+	}
+	if got := named(); got["ja"] != "Photos drive" || got[""] != "Saved Messages" || got["jb"] != "" {
+		t.Errorf("names %v", got)
+	}
+	v.Lock()
+	unlock()
+	if got := named(); got["ja"] != "Photos drive" {
+		t.Errorf("after the next Unlock: %v", got)
+	}
+	b = v.browser(t) // Lock ended the old session
+	if err := name("ja", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := named(); got["ja"] != "" {
+		t.Errorf("cleared: %v", got)
+	}
+}
