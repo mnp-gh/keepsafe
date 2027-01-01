@@ -291,11 +291,11 @@ func (vault *Vault) Status() Status {
 			scheme = vault.files.Scheme()
 		}
 		// Telegram first, an account with unlimited room (#438).
-		telegram := accounts.State{ID: placement.Overflow, Room: vault.accounts.TelegramRoom(), Limit: vault.accounts.TelegramLimit(), Draining: vault.accounts.Draining(placement.Overflow), State: "ok"}
+		backend := accounts.State{ID: placement.Overflow, Room: vault.accounts.BackendRoom(), Limit: vault.accounts.BackendLimit(), Draining: vault.accounts.Draining(placement.Overflow), State: "ok"}
 		if !strings.HasPrefix(vault.connection, "connected") {
-			telegram.State = "error: " + vault.connection
+			backend.State = "error: " + vault.connection
 		}
-		status.Accounts = append([]accounts.State{telegram}, vault.accounts.States()...)
+		status.Accounts = append([]accounts.State{backend}, vault.accounts.States()...)
 		if vault.files != nil {
 			emails, names := vault.files.Emails(), vault.files.Names()
 			for i := range status.Accounts {

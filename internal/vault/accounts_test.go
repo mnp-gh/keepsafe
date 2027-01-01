@@ -558,7 +558,7 @@ func TestLimitingTelegram(t *testing.T) {
 	v := newVault(t)
 	withTwoAccounts(t, v)()
 	b := v.browser(t)
-	if err := b.call(t, "PUT", "/telegram/limit", map[string]int64{"bytes": 1 << 30}, func(r Request) ([]byte, error) { return v.SetLimit(t.Context(), r, "") }, nil); err != nil {
+	if err := b.call(t, "PUT", "/backend/limit", map[string]int64{"bytes": 1 << 30}, func(r Request) ([]byte, error) { return v.SetLimit(t.Context(), r, "") }, nil); err != nil {
 		t.Fatal(err)
 	}
 	if telegram := v.Status().Accounts[0]; telegram.Limit != 1<<30 || telegram.Room != 1<<30 {
@@ -613,7 +613,7 @@ func TestNamingAnAccount(t *testing.T) {
 	if err := name("ja", "  Photos drive "); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.call(t, "PUT", "/telegram/name", map[string]string{"name": "Saved Messages"}, func(r Request) ([]byte, error) { return v.SetAccountName(t.Context(), r, "") }, nil); err != nil {
+	if err := b.call(t, "PUT", "/backend/name", map[string]string{"name": "Saved Messages"}, func(r Request) ([]byte, error) { return v.SetAccountName(t.Context(), r, "") }, nil); err != nil {
 		t.Fatal(err)
 	}
 	named := func() map[string]string {
@@ -647,7 +647,7 @@ func TestDrainingTelegram(t *testing.T) {
 	unlock := withTwoAccounts(t, v)
 	unlock()
 	drain := func(on bool) error {
-		return v.browser(t).call(t, "PUT", "/telegram/draining", map[string]bool{"draining": on}, func(r Request) ([]byte, error) { return v.SetTelegramDraining(t.Context(), r) }, nil)
+		return v.browser(t).call(t, "PUT", "/backend/draining", map[string]bool{"draining": on}, func(r Request) ([]byte, error) { return v.SetBackendDraining(t.Context(), r) }, nil)
 	}
 	if err := drain(true); err != nil {
 		t.Fatal(err)

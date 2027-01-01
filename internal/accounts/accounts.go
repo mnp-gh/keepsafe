@@ -160,15 +160,15 @@ func (open *Open) BackendPiece() bool {
 	return !ok || open.used[placement.Overflow] < limit
 }
 
-// TelegramRoom is what Telegram may still take: Unlimited without a limit.
-func (open *Open) TelegramRoom() int64 {
+// BackendRoom is what the Storage Backend may still take: Unlimited without a limit.
+func (open *Open) BackendRoom() int64 {
 	open.mu.Lock()
 	defer open.mu.Unlock()
 	return open.withinLimit(placement.Overflow, placement.Unlimited)
 }
 
-// TelegramLimit is Telegram's limit, 0 for none.
-func (open *Open) TelegramLimit() int64 {
+// BackendLimit is the Storage Backend's limit, 0 for none.
+func (open *Open) BackendLimit() int64 {
 	open.mu.Lock()
 	defer open.mu.Unlock()
 	return open.limits[placement.Overflow]
@@ -556,7 +556,7 @@ func (open *Open) Use(account string, bytes int64) {
 // ProtectedRoom is how much more can be Stored coded over the accounts
 // that are ok now (placement.ProtectedRoom).
 func (open *Open) ProtectedRoom(scheme content.Scheme) int64 {
-	rooms := []int64{open.TelegramRoom()} // Telegram, which takes a piece of each Chunk (#438), within its limit (#451)
+	rooms := []int64{open.BackendRoom()} // Telegram, which takes a piece of each Chunk (#438), within its limit (#451)
 	for _, room := range open.Rooms() {
 		rooms = append(rooms, room.Room)
 	}
