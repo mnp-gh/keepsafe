@@ -22,8 +22,6 @@ func pattern(size int) []byte {
 	return data
 }
 
-// setup returns a cached Store over an in-memory one holding a Chunk of
-// size bytes.
 func setup(t *testing.T, dir string, cap int64, size int) (storage.Store, *storagetest.Store, *Cache, string, []byte) {
 	t.Helper()
 	backend := &storagetest.Backend{}
@@ -58,7 +56,7 @@ func TestRepeatedReadsFetchOnlyMissingBlocks(t *testing.T) {
 	if inner.BytesRead() != 2*BlockSize {
 		t.Errorf("fetched %d bytes, want the two blocks", inner.BytesRead())
 	}
-	read(t, store, ref, BlockSize, 50) // cached already
+	read(t, store, ref, BlockSize, 50)
 	if inner.BytesRead() != 2*BlockSize {
 		t.Errorf("a cached block was fetched again")
 	}
@@ -99,7 +97,7 @@ func TestFullCacheEvictsTheLeastRecentlyReadChunk(t *testing.T) {
 	time.Sleep(10 * time.Millisecond)
 	read(t, store, second, 0, 1)
 	time.Sleep(10 * time.Millisecond)
-	read(t, store, first, 0, 1) // first is now the most recent
+	read(t, store, first, 0, 1)
 	time.Sleep(10 * time.Millisecond)
 	read(t, store, third, 0, 1)
 
@@ -174,7 +172,7 @@ func TestStoresSharingARefKeepTheirOwnChunks(t *testing.T) {
 	if driveRef != albumRef {
 		t.Fatalf("refs %q and %q; the test needs them equal", driveRef, albumRef)
 	}
-	read(t, drive, driveRef, 2*BlockSize, int64(len(big))-2*BlockSize) // only the drive's last block is cached
+	read(t, drive, driveRef, 2*BlockSize, int64(len(big))-2*BlockSize)
 
 	album := cache.Store(backend.Named("album"), "album")
 	if got := read(t, album, albumRef, 0, int64(len(small))); !bytes.Equal(got, small) {
