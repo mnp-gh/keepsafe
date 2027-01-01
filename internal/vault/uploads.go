@@ -62,6 +62,7 @@ type opened struct {
 	by          string // the Guest asking, or empty for the Owner
 	compartment bool   // files is a Compartment's
 	store       string // its Content Store's ID for the read cache; empty for the drive's
+	pieces      string // its Stores' name on the accounts, for the read cache; empty for the drive's
 	secure      bool   // files is a secure Compartment's, sealed under Master Key C too
 }
 
@@ -107,6 +108,7 @@ func (vault *Vault) open(request Request) (opened, error) {
 				return opened{}, ErrNeedsSecure
 			}
 			session.files, session.uploads, session.compartment, session.store, session.secure = space.files, space.uploads, true, space.ContentStore(), space.Secure()
+			session.pieces = space.PiecesName()
 			return session, nil
 		}
 	}
