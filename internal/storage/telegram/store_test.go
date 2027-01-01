@@ -10,7 +10,9 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/gotd/td/bin"
 	"github.com/gotd/td/telegram/uploader"
@@ -36,6 +38,9 @@ type fakeTelegram struct {
 	expire        map[int64]int
 	getMessages   int
 	deleteBatches []int
+	// reading counts getFiles in flight, and mostReading the most at once
+	// (#472); each takes a moment, as a round trip would.
+	reading, mostReading atomic.Int32
 }
 
 func newFake(t *testing.T) (*fakeTelegram, *channel) {
@@ -48,6 +53,13 @@ func newFake(t *testing.T) (*fakeTelegram, *channel) {
 }
 
 func (fake *fakeTelegram) Invoke(_ context.Context, input bin.Encoder, output bin.Decoder) error {
+	if _, ok := input.(*tg.UploadGetFileRequest); ok {
+		now := fake.reading.Add(1)
+		defer fake.reading.Add(-1)
+		for most := fake.mostReading.Load(); now > most && !fake.mostReading.CompareAndSwap(most, now); most = fake.mostReading.Load() {
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
 	var answer bin.Encoder
@@ -228,6 +240,20 @@ func TestGetRanges(t *testing.T) {
 	}
 	if _, err := store.Get(t.Context(), ref, size-2, 5); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Errorf("Get past the end: %v, want io.ErrUnexpectedEOF", err)
+	}
+}
+
+// A read's windows are fetched a few at once, not one after another (#472).
+func TestGetFetchesWindowsAtOnce(t *testing.T) {
+	fake, store := newFake(t)
+	data := randomBytes(8*readWindow + 100)
+	ref := put(t, store, "chunk", data)
+	got, err := store.Get(t.Context(), ref, 0, int64(len(data)))
+	if err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("Get: %d bytes, %v", len(got), err)
+	}
+	if most := fake.mostReading.Load(); most != readsAtOnce {
+		t.Errorf("%d windows at once, want %d", most, readsAtOnce)
 	}
 }
 
