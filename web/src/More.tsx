@@ -335,10 +335,10 @@ function AccountsSection({ session, accounts, moving, archived, mirrored, mirror
       </div>
       {removing === "list" && (
         <Sheet title="Remove an account" onClose={() => setRemoving(null)}>
-          <p className="sheet-body">Obsignet stops using it for good and deletes what it keeps there. To lose nothing, drain it first and wait until it's empty.</p>
+          <p className="sheet-body">Obsignet stops using it for good and deletes what it keeps there, and its sign-in on the Gateway. An account can be removed once it's drained and empty.</p>
           <div className="sheet-list">
             {live.map((account) => {
-              const barred = account.journal ? "Holds the Journal. Mark a third account journal in config.json first." : account.id === "" ? backendBarred(account, moving) : "";
+              const barred = removeBarred(account, moving);
               return barred ? (
                 <Barred key={account.id} label={accountLabel(account)} reason={barred} danger />
               ) : (
@@ -354,11 +354,7 @@ function AccountsSection({ session, accounts, moving, archived, mirrored, mirror
       {removing && removing !== "list" && removing.id !== "" && (
         <Confirm
           title={`Remove ${accountLabel(removing)}?`}
-          body={
-            removing.draining && removing.left === 0
-              ? `Nothing of yours is left on it. Obsignet deletes ${keptThere(removing)} and stops using it; close the account whenever you like.`
-              : `What it holds is rebuilt on the other accounts from their pieces, and files kept as one copy there are lost. Obsignet deletes ${keptThere(removing)}.`
-          }
+          body={`Nothing of yours is left on it. Obsignet deletes ${keptThere(removing)} and its sign-in on the Gateway, and stops using it; close the account whenever you like.`}
           action="Remove"
           working="Removing…"
           danger
@@ -404,9 +400,10 @@ function removed(account: Account, unreached?: boolean): string {
   return unreached ? `${accountLabel(account)} removed. Couldn't reach it to delete ${keptThere(account)}.` : `${accountLabel(account)} removed`;
 }
 
-function backendBarred(account: Account, moving: boolean): string {
-  if (!account.draining || account.left !== 0) return "Drain it from its sheet first, and wait until it's empty.";
-  return moving ? "Still holds a Journal or files being moved. Wait until nothing is left to move." : "";
+function removeBarred(account: Account, moving: boolean): string {
+  if (account.journal) return "Holds the Journal. Mark a third account journal in config.json first.";
+  if (!account.draining || account.left !== 0) return account.draining ? "Draining. It can be removed once it's empty." : "Drain it from its sheet first, and wait until it's empty.";
+  return account.id === "" && moving ? "Still holds a Journal or files being moved. Wait until nothing is left to move." : "";
 }
 
 /** Removes Telegram, the drive's own, confirmed by typing its name, as Shred is (#545). */
@@ -755,7 +752,7 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
   const [error, setError] = useState("");
   const limiting = useSetLimit(session, account.id);
   const sending = limiting.isPending || limiting.isSuccess;
-  const drainer = useSetDraining(session);
+  const drainer = useSetDraining(session, account.id);
   const telegram = account.id === "";
   const name = accountLabel(account);
   const [renaming, setRenaming] = useState(false);
@@ -786,7 +783,7 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
     return (
       <Confirm
         title={`Drain ${name}?`}
-        body={`${name} takes nothing new, and the repair pass moves what Obsignet keeps there${account.used ? ` (${size(account.used)})` : ""} onto your other accounts, a batch at a time. It stays connected, and a Compartment's Journal kept on Telegram stays there for now.`}
+        body={`${name} takes nothing new, and the repair pass moves what Obsignet keeps there${account.used ? ` (${size(account.used)})` : ""} onto your other accounts, a batch at a time. It stays connected${telegram ? ", and a Compartment's Journal kept on Telegram stays there for now" : ""}. Once it's empty, you can remove it.`}
         action="Drain"
         working="Draining…"
         onConfirm={() => drain(true).catch((err) => notice({ text: explain(err) }))}
@@ -806,8 +803,7 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
           <Icon name="rename" />
           Rename
         </button>
-        {telegram &&
-          (account.draining ? (
+        {account.draining ? (
             <button className="sheet-item" onClick={() => drain(false).catch((err) => setError(explain(err)))}>
               <Icon name="upload" />
               Stop draining
@@ -817,7 +813,7 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
               <Icon name="download" />
               Drain {name}
             </button>
-          ))}
+          )}
       </div>
       <form className="name-form" onSubmit={save}>
         <label htmlFor="account-limit">Use at most (GB)</label>

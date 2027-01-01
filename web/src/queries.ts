@@ -269,9 +269,9 @@ export function useAddTelegram(session: Session) {
 }
 
 /** Marks Telegram draining, or not; the status is fetched again after. */
-export function useSetDraining(session: Session) {
+export function useSetDraining(session: Session, account: string) {
   const client = useQueryClient();
-  return useMutation({ mutationFn: (on: boolean) => setDraining(session.in(), on), onSuccess: () => void refreshStatus(client) });
+  return useMutation({ mutationFn: (on: boolean) => setDraining(session.in(), account, on), onSuccess: () => void refreshStatus(client) });
 }
 
 /** Chooses the drive's archive account, or none; the status is fetched again after. */
