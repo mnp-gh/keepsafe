@@ -16,3 +16,4 @@ The Gateway runs on a rented cloud VM (Oracle Cloud), not hardware the Owner con
 
 - **The Recovery Phrase is standard BIP-39.** Its 24 words come from the official BIP-39 English wordlist, unmodified (SHA-256 `2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda`). Each word is 11 bits, 264 in all: the 256-bit key plus an 8-bit checksum, the first byte of the key's SHA-256, so a typo is caught.
 - **The key check's plaintext is public on purpose.** It is the fixed text `keepsafe key check`: opening it proves the key, and the text itself is no secret.
+- **A Staged Version survives a crash.** Saving reports success once a Version is Staged, so each file a Chunk is sealed into reaches the disk before it closes, and the Staging Manifest is saved before the copy in memory changes. Files an upload never committed, or a failed delete left behind, are removed at the next Unlock, when Staging opens.

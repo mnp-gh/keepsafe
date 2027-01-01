@@ -2,8 +2,6 @@
   "commentLines": {
     "cmd/obsignet-wasm/main.go": 4,
     "cmd/obsignet/health.go": 3,
-    "internal/staging/staging.go": 30,
-    "internal/staging/staging_test.go": 1,
     "internal/vault/accounts_test.go": 16,
     "internal/vault/browsing.go": 7,
     "internal/vault/cache_test.go": 1,
