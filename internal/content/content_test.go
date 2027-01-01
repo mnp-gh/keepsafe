@@ -16,7 +16,6 @@ import (
 
 var ctx = context.Background()
 
-// smallChunks makes Chunks three segments long, so multi-Chunk Versions stay small.
 func smallChunks(t *testing.T) {
 	saved, savedSecure := chunkPlaintext, secureChunkPlaintext
 	chunkPlaintext, secureChunkPlaintext = 3*seal.SegmentSize, 2*seal.SegmentSize
@@ -111,7 +110,6 @@ func TestMultiChunkVersionRoundTrips(t *testing.T) {
 		t.Fatalf("round trip: %v", err)
 	}
 
-	// A range that straddles a Chunk boundary.
 	got, err = ReadFrom(FromStore(ctx, Stores{Store: contentStore}), key, version, chunkPlaintext-10, 20)
 	if err != nil || !bytes.Equal(got, want[chunkPlaintext-10:chunkPlaintext+10]) {
 		t.Fatalf("range across Chunks: %v", err)
@@ -124,7 +122,7 @@ func TestRangeReadDownloadsOnlyItsSegment(t *testing.T) {
 	want := pattern(int(2 * chunkPlaintext))
 	version := store(t, contentStore, key, want)
 
-	offset := chunkPlaintext + seal.SegmentSize + 100 // the middle segment of the second Chunk
+	offset := chunkPlaintext + seal.SegmentSize + 100
 	got, err := ReadFrom(FromStore(ctx, Stores{Store: contentStore}), key, version, offset, 10)
 	if err != nil || !bytes.Equal(got, want[offset:offset+10]) {
 		t.Fatalf("range read: %v", err)
@@ -169,7 +167,7 @@ func TestRestoredVersionReadsTheSameChunks(t *testing.T) {
 	contentStore, key := &storagetest.Store{}, keys.NewMasterKeys()
 	data := pattern(int(2*chunkPlaintext + 10))
 	original := store(t, contentStore, key, data)
-	restored := original.Restored().Restored() // a restore of a restore still opens
+	restored := original.Restored().Restored()
 
 	if restored.ID == original.ID || restored.SealedAs != original.ID || restored.Chunks[0].ID != original.Chunks[0].ID {
 		t.Fatalf("restored = %+v", restored)
@@ -180,7 +178,6 @@ func TestRestoredVersionReadsTheSameChunks(t *testing.T) {
 	}
 }
 
-// nopCloser collects one Chunk's sealed bytes.
 type nopCloser struct{ *bytes.Buffer }
 
 func (nopCloser) Close() error { return nil }
@@ -200,7 +197,7 @@ func TestWriterSealsWhatReadOpensOnceUploaded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for part := range slices.Chunk(want, 777) { // parts that straddle Chunk boundaries
+	for part := range slices.Chunk(want, 777) {
 		if _, err := writer.Write(part); err != nil {
 			t.Fatal(err)
 		}

@@ -15,7 +15,6 @@ import (
 	"obsignet/internal/storage/storagetest"
 )
 
-// slow is a Store whose Get waits until ctx ends: an account that never answers.
 type slow struct{ *storagetest.Named }
 
 func (slow) Get(ctx context.Context, _ string, _, _ int64) ([]byte, error) {
@@ -23,7 +22,6 @@ func (slow) Get(ctx context.Context, _ string, _, _ int64) ([]byte, error) {
 	return nil, ctx.Err()
 }
 
-// gathering is a Store whose Get returns only once n Gets are waiting at once.
 type gathering struct {
 	*storagetest.Named
 	arrived *sync.WaitGroup
@@ -35,7 +33,6 @@ func (g gathering) Get(ctx context.Context, ref string, offset, length int64) ([
 	return g.Named.Get(ctx, ref, offset, length)
 }
 
-// counting counts Gets.
 type counting struct {
 	storage.NamedStore
 	gets *atomic.Int64

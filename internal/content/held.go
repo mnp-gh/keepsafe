@@ -2,9 +2,11 @@ package content
 
 // Holding is what one account holds of some Versions (#470).
 type Holding struct {
-	Bytes  int64 `json:"bytes"`
-	Pieces int   `json:"pieces,omitempty"` // erasure-coded pieces
-	Copies int   `json:"copies,omitempty"` // whole copies
+	Bytes int64 `json:"bytes"`
+	// Pieces counts erasure-coded pieces.
+	Pieces int `json:"pieces,omitempty"`
+	// Copies counts whole copies.
+	Copies int `json:"copies,omitempty"`
 }
 
 // Held sums what each account holds of versions' stored objects, by

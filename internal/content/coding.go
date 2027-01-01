@@ -47,13 +47,6 @@ func EncodeParity(sealed io.ReaderAt, chunk Chunk, parity []io.Writer) error {
 	return encoder.Encode(data, parity)
 }
 
-// rebuild reads the range by decoding whole pieces: the first Data that
-// can be read and match their SHA-256, parity standing in for the rest.
-// cause is why the plain read failed.
-//
-// shortcut: holds Data whole pieces (a 128 MB Chunk's worth) in memory;
-// fine while a lost account is rare and the repair pass (#362) moves its
-// pieces soon.
 func (stores Stores) rebuild(ctx context.Context, chunk Chunk, offset, length int64, cause error) ([]byte, error) {
 	k, m := chunk.Scheme.Data, chunk.Scheme.Parity
 	if len(chunk.Places) != k+m {
@@ -111,7 +104,7 @@ func PutPlaced(ctx context.Context, stores Stores, chunk *Chunk, sealed io.Reade
 	}
 	placed := *chunk
 	placed.Ref, placed.SHA256, placed.Scheme = "", "", scheme
-	var objects []func() (io.Reader, int64, string) // each object's bytes, size and name
+	var objects []func() (io.Reader, int64, string)
 	switch {
 	case scheme.Copies > 0 && len(accounts) == scheme.Copies:
 		for range accounts {
@@ -172,7 +165,7 @@ func PutPlaced(ctx context.Context, stores Stores, chunk *Chunk, sealed io.Reade
 				put = append(put, place)
 			}
 		}
-		_ = stores.DeleteAt(context.WithoutCancel(ctx), put...) // what's left, Cleanup deletes once a day old
+		_ = stores.DeleteAt(context.WithoutCancel(ctx), put...)
 		return err
 	}
 	placed.Places = places
@@ -180,7 +173,6 @@ func PutPlaced(ctx context.Context, stores Stores, chunk *Chunk, sealed io.Reade
 	return nil
 }
 
-// writeParity encodes chunk's parity pieces into new files in dir.
 func writeParity(sealed io.ReaderAt, chunk Chunk, dir string) ([]*os.File, error) {
 	var files []*os.File
 	var writers []io.Writer

@@ -16,7 +16,6 @@ func TestCleanupDeletesOldOrphansOnly(t *testing.T) {
 	now := time.Now()
 	contentStore, key := &storagetest.Store{Now: func() time.Time { return now }}, keys.NewMasterKeys()
 	kept := store(t, contentStore, key, pattern(100))
-	// An upload interrupted before its Journal Record was written.
 	interrupted, _ := contentStore.Put(ctx, "orphan", bytes.NewReader([]byte("sealed")), 6)
 
 	now = now.Add(time.Hour)
@@ -45,7 +44,7 @@ func TestCleanupReportsDamagedVersionsAndDeletesNothing(t *testing.T) {
 	contentStore, key := &storagetest.Store{Now: func() time.Time { return now }}, keys.NewMasterKeys()
 	healthy := store(t, contentStore, key, pattern(10))
 	broken := store(t, contentStore, key, pattern(int(2*chunkPlaintext)))
-	contentStore.Delete(ctx, broken.Chunks[0].Ref) // deleted by hand in the backend
+	contentStore.Delete(ctx, broken.Chunks[0].Ref)
 
 	damaged, err := Cleanup(ctx, Stores{Store: contentStore}, []Version{healthy, broken}, now.Add(2*OrphanAge))
 	if err != nil {
@@ -64,7 +63,6 @@ func TestCleanupKeepsChunksOnlyARestoredVersionUses(t *testing.T) {
 	contentStore, key := &storagetest.Store{Now: func() time.Time { return now }}, keys.NewMasterKeys()
 	original := store(t, contentStore, key, pattern(100))
 
-	// The original has Expired; only its restored copy is left in the Index.
 	if _, err := Cleanup(ctx, Stores{Store: contentStore}, []Version{original.Restored()}, now.Add(2*OrphanAge)); err != nil {
 		t.Fatal(err)
 	}
@@ -73,8 +71,6 @@ func TestCleanupKeepsChunksOnlyARestoredVersionUses(t *testing.T) {
 	}
 }
 
-// meeting is a Store whose List returns only once every other meeting
-// Store is listing too: it hangs unless they are listed at the same time.
 type meeting struct {
 	*storagetest.Named
 	arrived *sync.WaitGroup

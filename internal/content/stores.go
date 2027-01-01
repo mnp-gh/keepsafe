@@ -60,7 +60,7 @@ func (chunk Chunk) Locations() []Place {
 	if chunk.Placed() {
 		var places []Place
 		for _, place := range chunk.Places {
-			places = append(places, Place{Account: place.Account, Ref: place.Ref}) // where, so it can key a map against a listing
+			places = append(places, Place{Account: place.Account, Ref: place.Ref})
 		}
 		return places
 	}
@@ -85,13 +85,15 @@ var ErrTooFewPieces = errors.New("content: too few pieces of the Chunk remain")
 // are still written to, and Accounts are the Storage Accounts by ID.
 type Stores struct {
 	storage.Store
-	Accounts AccountStores // nil with none
+	// Accounts is nil when there are none.
+	Accounts AccountStores
 }
 
 // AccountStores are the Storage Accounts' Stores by ID, as they are now:
 // an account added while Unlocked joins them (#431).
 type AccountStores interface {
-	Store(id string) storage.NamedStore // nil if there is no such account
+	// Store is nil if there is no such account.
+	Store(id string) storage.NamedStore
 	All() map[string]storage.NamedStore
 }
 
@@ -119,18 +121,16 @@ func (stores Stores) GetChunk(ctx context.Context, chunk Chunk, offset, length i
 	return stores.getPieces(ctx, chunk, offset, length)
 }
 
-// getCopy asks every copy at once and takes the first sound answer, so a
-// slow account doesn't hold up a read another answers sooner (#463).
 func (stores Stores) getCopy(ctx context.Context, chunk Chunk, offset, length int64) ([]byte, error) {
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel() // the slower ones
+	defer cancel()
 	type answer struct {
 		data []byte
 		err  error
 	}
 	answers := make(chan answer, len(chunk.Places))
 	for _, place := range chunk.Places {
-		store, err := stores.account(place.Account) // looked up here, not after a faster copy has answered
+		store, err := stores.account(place.Account)
 		go func() {
 			var data []byte
 			if err == nil {
@@ -153,9 +153,6 @@ func (stores Stores) getCopy(ctx context.Context, chunk Chunk, offset, length in
 	return nil, errors.Join(failed...)
 }
 
-// getPieces reads the range from the data pieces it falls in, all at once
-// (#463): they are plain slices of the sealed Chunk, so a read needs no
-// decoding.
 func (stores Stores) getPieces(ctx context.Context, chunk Chunk, offset, length int64) ([]byte, error) {
 	if offset < 0 || length < 0 || offset+length > chunk.Size || len(chunk.Places) < chunk.Scheme.Data {
 		return nil, io.ErrUnexpectedEOF
@@ -217,7 +214,8 @@ func (stores Stores) DeleteAt(ctx context.Context, places ...Place) error {
 type Listed struct {
 	Account string
 	Objects []storage.Object
-	Err     error // why the account couldn't be listed; Objects is then empty
+	// Err is why the account couldn't be listed; Objects is then empty.
+	Err error
 }
 
 // ListAll lists the drive's own Content Store and every account. An
@@ -229,7 +227,7 @@ func (stores Stores) ListAll(ctx context.Context) ([]Listed, error) {
 		accounts = stores.Accounts.All()
 	}
 	listed := make(chan Listed, len(accounts))
-	for account, store := range accounts { // all at once, the drive's own too, not one after another (#455)
+	for account, store := range accounts {
 		go func() {
 			objects, err := store.List(ctx)
 			if err != nil {
