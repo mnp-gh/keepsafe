@@ -6,12 +6,6 @@
     "internal/accounts/accounts_test.go": 4,
     "internal/accounts/added.go": 5,
     "internal/accounts/secrets_test.go": 3,
-    "internal/compartment/accounts.go": 28,
-    "internal/compartment/accounts_test.go": 6,
-    "internal/compartment/compartment.go": 53,
-    "internal/compartment/compartment_test.go": 11,
-    "internal/compartment/secure_test.go": 1,
-    "internal/compartment/state.go": 7,
     "internal/index/index.go": 59,
     "internal/index/index_test.go": 2,
     "internal/staging/staging.go": 30,
@@ -64,13 +58,13 @@
   },
   "fileLines": {
     "internal/accounts/accounts.go": 578,
-    "internal/compartment/compartment.go": 814,
+    "internal/compartment/compartment.go": 790,
     "internal/index/index.go": 845,
     "internal/vault/entries.go": 557
   },
   "functionLines": {
     "cmd/obsignet-wasm.main": 88,
-    "internal/compartment.Find": 156,
+    "internal/compartment.Find": 153,
     "internal/files.Files.layout": 91,
     "internal/gateway.entryRoutes": 102,
     "internal/index.Index.applyEntries": 209
