@@ -70,11 +70,10 @@ export function useUploads(session: Session, here: Session, folderID: string, se
 
   useEffect(() => folderPicker.current?.setAttribute("webkitdirectory", ""), []);
   useEffect(() => {
-    const input = picker.current;
-    if (!input) return;
+    const inputs = [picker.current, folderPicker.current].filter((input) => input !== null);
     const cancelled = () => setPreparing(false);
-    input.addEventListener("cancel", cancelled);
-    return () => input.removeEventListener("cancel", cancelled);
+    inputs.forEach((input) => input.addEventListener("cancel", cancelled));
+    return () => inputs.forEach((input) => input.removeEventListener("cancel", cancelled));
   }, []);
 
   const check = useEffectEvent((files: File[]) => notHere(here, folderID, secureHere, files));
