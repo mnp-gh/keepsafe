@@ -265,11 +265,11 @@ func TestTotalsFollowChanges(t *testing.T) {
 	want("", 104, 104)
 
 	apply(journal.Change{Kind: journal.Delete, Entry: "sub"})
-	want("sub", 104, 104) // a trashed folder keeps its own
+	want("sub", 104, 104)
 	want("docs", 0, 0)
 	want("", 0, 0)
 
-	apply(journal.Change{Kind: journal.Purge, Entry: "b"}) // inside the trashed folder
+	apply(journal.Change{Kind: journal.Purge, Entry: "b"})
 	want("sub", 4, 4)
 	want("", 0, 0)
 

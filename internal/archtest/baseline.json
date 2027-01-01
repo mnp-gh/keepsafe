@@ -51,8 +51,6 @@
     "internal/gateway/uploads.go": 24,
     "internal/gateway/uploads_test.go": 1,
     "internal/guard/guard.go": 2,
-    "internal/index/index.go": 59,
-    "internal/index/index_test.go": 2,
     "internal/journal/change.go": 18,
     "internal/journal/journal.go": 29,
     "internal/journal/journal_test.go": 9,
@@ -164,7 +162,7 @@
   "fileLines": {
     "internal/accounts/accounts.go": 578,
     "internal/compartment/compartment.go": 814,
-    "internal/index/index.go": 845,
+    "internal/index/index.go": 825,
     "internal/vault/entries.go": 557,
     "internal/vault/vault.go": 1041
   },

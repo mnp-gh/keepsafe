@@ -26,3 +26,9 @@ The Totals are stored in the Journal: each Change carries the new Totals of ever
 - The Journal is append-only, so a Total written wrongly stays until a later Change in that folder writes it again. Nothing re-derives it on read.
 - The Gateway still keeps the running Totals in memory to write them, and still works them out for Journals and Snapshots from before this ADR.
 - Snapshots are always written in the `{"entries", "asking", "root"}` form. The bare map of Entries is only read, never written.
+
+## Notes (#418)
+
+- **Telling the two Snapshot forms apart.** A Snapshot in the `{"entries", "asking", "root"}` form is told from the older bare map of Entries by its `asking` key, which no Entry ID can be.
+- **The trial copy shares Versions.** The trial copy of the Index copies each Entry but shares its Versions with the real Index, so a Change that alters Versions clones them first, and appends in the trial can't reach the real Index.
+- **Walks up the folders are bounded.** Going from an Entry up to the root takes at most as many steps as there are Entries, so a damaged Index with a cycle can't hang the Gateway.
