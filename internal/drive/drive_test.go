@@ -56,7 +56,6 @@ func snapshotOf(t *testing.T, drive *Drive) string {
 	return string(snapshot)
 }
 
-// forceSnapshot fills the Journal with enough Changes to take a Snapshot.
 func forceSnapshot(t *testing.T, drive *Drive) {
 	t.Helper()
 	renames := make([]journal.Change, journal.SnapshotChanges)
@@ -112,7 +111,7 @@ func TestTrimmingForgetsAPurgedName(t *testing.T) {
 	storeFile(t, drive, key, "secret", "tax-return-2026.pdf", "private")
 	record(t, drive, journal.Change{Kind: journal.Delete, Entry: "secret"}, journal.Change{Kind: journal.Purge, Entry: "secret"})
 	forceSnapshot(t, drive)
-	forceSnapshot(t, drive) // the second Snapshot trims everything before the first
+	forceSnapshot(t, drive)
 
 	journalStore := backend.Named(key.JournalStoreName())
 	for i, plaintext := range openAll(t, key, journalStore) {
@@ -125,9 +124,6 @@ func TestTrimmingForgetsAPurgedName(t *testing.T) {
 	}
 }
 
-// openAll opens every object left in the Journal Store, walking the
-// chain from the oldest, which trimming leaves as a Snapshot. The Contexts
-// mirror the stored format in package journal.
 func openAll(t *testing.T, key keys.MasterKeys, store *storagetest.Store) [][]byte {
 	t.Helper()
 	messages, _ := store.List(ctx)

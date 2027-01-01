@@ -30,7 +30,6 @@ func (drive *Drive) Record(ctx context.Context, changes ...journal.Change) error
 	return drive.record(ctx, changes)
 }
 
-// record is Record for callers that hold mu.
 func (drive *Drive) record(ctx context.Context, changes []journal.Change) error {
 	if len(changes) == 0 {
 		return nil
@@ -49,21 +48,16 @@ func (drive *Drive) record(ctx context.Context, changes []journal.Change) error 
 	after := drive.referencedChunks()
 	var unused []content.Place
 	for place := range before {
-		if !after[place] && changes[0].Kind != journal.Reseal { // a re-sealed Version's old Chunks are left for Cleanup (#266)
+		if !after[place] && changes[0].Kind != journal.Reseal {
 			unused = append(unused, place)
 		}
 	}
-	// The Changes are recorded either way; Chunks left behind are orphans
-	// that Cleanup deletes after a later Unlock.
 	if err := drive.Content.DeleteAt(ctx, unused...); err != nil {
 		log.Printf("drive: deleting %d unused Chunks: %v", len(unused), err)
 	}
 	return nil
 }
 
-// referencedChunks is the places of every Chunk and thumbnail a Version in
-// the Index refers to. Restored Versions share Chunks, so a Chunk goes only when no Version
-// is left that uses it.
 func (drive *Drive) referencedChunks() map[content.Place]bool {
 	referenced := map[content.Place]bool{}
 	for _, version := range drive.Index.Versions() {
@@ -95,7 +89,7 @@ func (drive *Drive) RestoreEach(ctx context.Context, ids []journal.EntryID) (map
 	entries := drive.Index.Entries()
 	failed := map[journal.EntryID]error{}
 	var changes []journal.Change
-	back := map[journal.EntryID]string{} // Entries this append restores, by the name each comes back as
+	restoredAs := map[journal.EntryID]string{}
 	for _, id := range ids {
 		entry, ok := drive.Index.Entry(id)
 		if !ok {
@@ -108,11 +102,11 @@ func (drive *Drive) RestoreEach(ctx context.Context, ids []journal.EntryID) (map
 				path = append(path, ancestor)
 			}
 		}
-		names := maps.Clone(back)
+		names := maps.Clone(restoredAs)
 		var group []journal.Change
-		for _, restored := range slices.Backward(path) { // outermost folder first
+		for _, restored := range slices.Backward(path) {
 			if _, done := names[restored.ID]; done {
-				continue // already coming back with an Entry before it
+				continue
 			}
 			newName := name.KeepBoth(restored.Name, restored.Folder, func(candidate string) bool {
 				return slices.ContainsFunc(entries, func(sibling index.Entry) bool {
@@ -137,7 +131,7 @@ func (drive *Drive) RestoreEach(ctx context.Context, ids []journal.EntryID) (map
 			continue
 		}
 		changes = append(changes, group...)
-		back = names
+		restoredAs = names
 	}
 	return failed, drive.record(ctx, changes)
 }
@@ -168,9 +162,6 @@ func (drive *Drive) Purge(ctx context.Context, ids ...journal.EntryID) error {
 	return drive.record(ctx, purges(drive.Index.Entries(), ids))
 }
 
-// purges lists a Purge for each of ids and everything below them, each Entry
-// once and every Entry before the folder it is in, so that the folder is
-// still there to put it in the Trash.
 func purges(entries []index.Entry, ids []journal.EntryID) []journal.Change {
 	children := map[journal.EntryID][]journal.EntryID{}
 	for _, entry := range entries {
@@ -220,7 +211,7 @@ func (drive *Drive) Tidy(ctx context.Context, now time.Time) error {
 	var dueForPurge []journal.EntryID
 	for _, entry := range entries {
 		for i := 0; i+1 < len(entry.Versions); i++ {
-			if now.Sub(entry.Versions[i+1].Added) >= Retention { // superseded when the next was added
+			if now.Sub(entry.Versions[i+1].Added) >= Retention {
 				changes = append(changes, journal.Change{Kind: journal.Expire, Entry: entry.ID, VersionID: entry.Versions[i].ID})
 			}
 		}
