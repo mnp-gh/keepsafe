@@ -11,10 +11,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"obsignet/internal/keys"
+	"obsignet/internal/storage"
 	"obsignet/internal/storage/storagetest"
 )
 
@@ -286,5 +288,43 @@ func TestOpenReportsProgress(t *testing.T) {
 	}
 	if got := strings.Join(steps, ", "); got != "snapshot 0/0, journal 0/3, journal 1/3, journal 2/3, journal 3/3" {
 		t.Errorf("steps %s", got)
+	}
+}
+
+// slowGets makes each Get take a moment, and counts the most in flight.
+type slowGets struct {
+	storage.Store
+	reading, most atomic.Int32
+}
+
+func (store *slowGets) Get(ctx context.Context, ref string, offset, length int64) ([]byte, error) {
+	now := store.reading.Add(1)
+	defer store.reading.Add(-1)
+	for most := store.most.Load(); now > most && !store.most.CompareAndSwap(most, now); most = store.most.Load() {
+	}
+	time.Sleep(2 * time.Millisecond)
+	return store.Store.Get(ctx, ref, offset, length)
+}
+
+// Open fetches records several at once, a bounded number ahead, and
+// still applies them in order (#479).
+func TestReplayFetchesRecordsAtOnce(t *testing.T) {
+	journal := newJournal(t)
+	var want []EntryID
+	for i := range 3 * recordsAtOnce {
+		id := EntryID(fmt.Sprint("e", i))
+		journal.create(t, id)
+		want = append(want, id)
+	}
+	slow := &slowGets{Store: journal.objects}
+	state := &entries{}
+	if _, err := Open(ctx, slow, journal.key, state); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(state.IDs, want) {
+		t.Errorf("replayed out of order: %v", state.IDs)
+	}
+	if most := slow.most.Load(); most < 2 || most > recordsAtOnce {
+		t.Errorf("%d records fetched at once, want 2 to %d", most, recordsAtOnce)
 	}
 }

@@ -154,9 +154,11 @@ func Open(ctx context.Context, store storage.Store, key seal.Keys, state State) 
 		}
 		records = append(records, object)
 	}
-	for i, object := range records {
+	fetched, stop := fetchRecords(ctx, store, records)
+	defer stop()
+	for i := range records {
 		progress.Step(ctx, "journal", i, len(records))
-		sealed, err := store.Get(ctx, object.Ref, 0, object.Size)
+		sealed, err := fetched(i)
 		if err != nil {
 			return nil, err
 		}
@@ -170,6 +172,50 @@ func Open(ctx context.Context, store storage.Store, key seal.Keys, state State) 
 	defer journal.writeMu.Unlock()
 	journal.snapshotIfDue(ctx)
 	return journal, nil
+}
+
+// recordsAtOnce is how many records Open fetches ahead of the one it
+// applies (#479): each is a round trip to a Journal Account.
+const recordsAtOnce = 16
+
+type fetchedRecord struct {
+	sealed []byte
+	err    error
+}
+
+// fetchRecords fetches records, recordsAtOnce ahead of the one asked for,
+// so they can be applied in order while the next ones come. fetched(i)
+// waits for record i, asked for in order; stop ends the rest.
+func fetchRecords(ctx context.Context, store storage.Store, records []named) (fetched func(i int) ([]byte, error), stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	results := make([]chan fetchedRecord, len(records))
+	for i := range results {
+		results[i] = make(chan fetchedRecord, 1)
+	}
+	slots := make(chan struct{}, recordsAtOnce)
+	go func() {
+		for i, object := range records {
+			select {
+			case slots <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+			go func() {
+				sealed, err := store.Get(ctx, object.Ref, 0, object.Size)
+				results[i] <- fetchedRecord{sealed, err}
+			}()
+		}
+	}()
+	fetched = func(i int) ([]byte, error) {
+		select {
+		case got := <-results[i]:
+			<-slots // one more may be fetched ahead
+			return got.sealed, got.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return fetched, cancel
 }
 
 // replay applies the next record after the starting Snapshot.
