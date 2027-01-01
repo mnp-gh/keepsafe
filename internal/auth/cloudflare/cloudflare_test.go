@@ -38,7 +38,6 @@ func newKey(t *testing.T) *rsa.PrivateKey {
 
 func b64(raw []byte) string { return base64.RawURLEncoding.EncodeToString(raw) }
 
-// mint signs a token with key; claims override the valid defaults.
 func mint(t *testing.T, key *rsa.PrivateKey, alg, kid string, claims map[string]any) string {
 	t.Helper()
 	all := map[string]any{"iss": "https://" + team, "aud": []string{aud}, "exp": baseTime + 600, "email": owner}
@@ -138,7 +137,6 @@ func TestVerifierKeyRotation(t *testing.T) {
 		t.Fatalf("second request: err %v, fetches %d, want cached", err, fetches)
 	}
 
-	// Cloudflare rotates. An unknown key right after a fetch is not refetched.
 	keys["new"] = &newer.PublicKey
 	newToken := mint(t, newer, "RS256", "new", map[string]any{"exp": baseTime + 7200})
 	if _, err := v.Login(request(newToken)); err == nil || fetches != 1 {
@@ -205,7 +203,6 @@ func TestRequireLoginWithRealVerifier(t *testing.T) {
 		}
 	}
 
-	// The identity header alone proves nothing.
 	r := request("")
 	r.Header.Set("Cf-Access-Authenticated-User-Email", owner)
 	rec := httptest.NewRecorder()
@@ -232,7 +229,7 @@ func TestASlowKeyFetchHoldsUpOnlyThoseWhoNeedIt(t *testing.T) {
 	fetches := 0
 	v := NewVerifier(team, aud, func(ctx context.Context) (map[string]*rsa.PublicKey, error) {
 		if fetches++; fetches > 1 {
-			<-release // a slow fetch, set off by a token with an unknown kid
+			<-release
 		}
 		return map[string]*rsa.PublicKey{testKid: &key.PublicKey}, nil
 	})
@@ -241,7 +238,7 @@ func TestASlowKeyFetchHoldsUpOnlyThoseWhoNeedIt(t *testing.T) {
 	if _, err := v.Login(request(mint(t, key, "RS256", testKid, nil))); err != nil {
 		t.Fatal(err)
 	}
-	now = now.Add(2 * time.Minute) // past the refetch window, well inside the cache's
+	now = now.Add(2 * time.Minute)
 
 	bogus := make(chan error, 1)
 	go func() {

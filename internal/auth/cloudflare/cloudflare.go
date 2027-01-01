@@ -71,7 +71,7 @@ type Verifier struct {
 	mu       sync.Mutex
 	keys     map[string]*rsa.PublicKey
 	fetched  time.Time
-	fetching chan struct{} // closed when the fetch in progress ends; nil if none
+	fetching chan struct{}
 }
 
 // NewVerifier accepts tokens issued by teamDomain (such as
@@ -133,10 +133,6 @@ func (v *Verifier) Login(r *http.Request) (auth.Login, error) {
 	return auth.Login{Email: claims.Email, Expires: time.Unix(claims.Exp, 0)}, nil
 }
 
-// key returns the signing key for kid, refetching when the cache is stale or
-// the key is unknown (a rotation), but at most once a minute. The fetch runs
-// without the lock, so tokens whose key is cached don't wait for it (#207);
-// only callers that need it do, and one fetch runs at a time.
 func (v *Verifier) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 	for {
 		v.mu.Lock()
@@ -187,7 +183,6 @@ func decodePart(part string, into any) error {
 	return nil
 }
 
-// audience is the "aud" claim, which is a string or a list of strings.
 type audience []string
 
 func (a *audience) UnmarshalJSON(raw []byte) error {

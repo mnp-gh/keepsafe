@@ -16,7 +16,6 @@ import (
 	"obsignet/internal/auth"
 )
 
-// never is the Login's expiry: sessions end only on Lock, logout or restart.
 var never = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
 
 // New is the Identity that names owner on every request addressed to this
