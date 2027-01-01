@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"obsignet/internal/accounts"
 	"obsignet/internal/name"
 	"obsignet/internal/placement"
 	"obsignet/internal/storage"
@@ -54,7 +55,7 @@ func (vault *Vault) RemoveAccount(ctx context.Context, request Request, account 
 		if err := session.files.RemoveAccount(ctx, account); err != nil {
 			return nil, err
 		}
-		open.SetRemoved(session.files.Removed())
+		vault.setRemoved(open, session.files.Removed())
 		ctx, cancel := context.WithTimeout(ctx, deleteWithin)
 		defer cancel()
 		return removal{Unreached: open.DeleteAll(ctx, account) != nil}, nil
@@ -92,7 +93,7 @@ func (vault *Vault) RemoveBackend(ctx context.Context, request Request) ([]byte,
 			if err := session.files.RemoveAccount(ctx, placement.Overflow); err != nil {
 				return nil, err
 			}
-			open.SetRemoved(session.files.Removed())
+			vault.setRemoved(open, session.files.Removed())
 		}
 		dropCtx, cancel := context.WithTimeout(ctx, deleteWithin)
 		defer cancel()
@@ -147,6 +148,16 @@ func dropAll(ctx context.Context, sharing storage.Sharing) error {
 		}
 	}
 	return errors.Join(failed...)
+}
+
+func (vault *Vault) setRemoved(open *accounts.Open, removed []string) {
+	vault.mu.Lock()
+	without := vault.current().withoutBackend
+	vault.mu.Unlock()
+	if without && !slices.Contains(removed, placement.Overflow) {
+		removed = append(slices.Clone(removed), placement.Overflow)
+	}
+	open.SetRemoved(removed)
 }
 
 func (vault *Vault) reopen() {
