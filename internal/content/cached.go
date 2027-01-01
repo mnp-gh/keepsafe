@@ -18,20 +18,24 @@ type cachedAccounts struct {
 	cache    func(store storage.Store, id string) storage.Store
 }
 
-func (cached cachedAccounts) Store(id string) storage.Store {
+func (cached cachedAccounts) Store(id string) storage.NamedStore {
 	store := cached.accounts.Store(id)
 	if store == nil {
 		return nil
 	}
-	return cached.cache(store, AccountCacheID(id, cached.name))
+	return cached.wrap(id, store)
 }
 
-func (cached cachedAccounts) All() map[string]storage.Store {
-	all := map[string]storage.Store{}
+func (cached cachedAccounts) All() map[string]storage.NamedStore {
+	all := map[string]storage.NamedStore{}
 	for id, store := range cached.accounts.All() {
-		all[id] = cached.cache(store, AccountCacheID(id, cached.name))
+		all[id] = cached.wrap(id, store)
 	}
 	return all
+}
+
+func (cached cachedAccounts) wrap(id string, store storage.NamedStore) storage.NamedStore {
+	return storage.Named(cached.cache(store, AccountCacheID(id, cached.name)))
 }
 
 // CacheKeys are the read cache's keys for chunk's objects, given its

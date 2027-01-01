@@ -455,7 +455,7 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 		backend = vault.cache.Backend(backend, key.ContentStoreName())
 	}
 	var accountStores content.AccountStores
-	var journalAccounts map[string]storage.Store
+	var journalAccounts map[string]storage.NamedStore
 	var open *accounts.Open
 	if vault.accountsRunner != nil {
 		open = vault.accountsRunner.Start(ctx, key)

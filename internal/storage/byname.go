@@ -10,7 +10,7 @@ import (
 // ByName makes a Store whose refs aren't its objects' names, such as a
 // Telegram one, name them by their names as rclone's Stores do, so it can
 // be a side of Both (#424). A Put replaces any object of the same name.
-func ByName(store Store) Store { return &byName{store: store} }
+func ByName(store Store) NamedStore { return &byName{store: store} }
 
 type byName struct {
 	store Store
@@ -56,6 +56,8 @@ func (named *byName) refsOf(ctx context.Context, name string) ([]string, error) 
 }
 
 type relist struct{}
+
+func (named *byName) RefIsName() {}
 
 func (named *byName) Get(ctx context.Context, name string, offset, length int64) ([]byte, error) {
 	refs, err := named.refsOf(context.WithValue(ctx, relist{}, true), name)

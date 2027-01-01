@@ -22,8 +22,8 @@ func TestStore(t *testing.T, newStore func(t *testing.T) storage.Store) {
 
 // TestNamedStore checks, beyond TestStore, that the Stores newStore makes
 // ref each object by its name and replace an object put again under it.
-func TestNamedStore(t *testing.T, newStore func(t *testing.T) storage.Store) {
-	TestStore(t, newStore)
+func TestNamedStore(t *testing.T, newStore func(t *testing.T) storage.NamedStore) {
+	TestStore(t, func(t *testing.T) storage.Store { return newStore(t) })
 	t.Run("RefIsName", func(t *testing.T) {
 		if ref := putString(t, newStore(t), "a-name", "data"); ref != "a-name" {
 			t.Fatalf("Put gave ref %q, want the name", ref)

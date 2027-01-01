@@ -14,7 +14,7 @@ import (
 )
 
 func TestS3StoreKeepsTheContract(t *testing.T) {
-	storagetest.TestNamedStore(t, func(t *testing.T) storage.Store {
+	storagetest.TestNamedStore(t, func(t *testing.T) storage.NamedStore {
 		server := httptest.NewServer(&fakeBucket{name: "drive", objects: map[string][]byte{}})
 		t.Cleanup(server.Close)
 		client, err := minio.New(strings.TrimPrefix(server.URL, "http://"), &minio.Options{

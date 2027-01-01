@@ -11,5 +11,5 @@ func TestStoreKeepsTheContract(t *testing.T) {
 }
 
 func TestNamedKeepsTheContract(t *testing.T) {
-	TestNamedStore(t, func(*testing.T) storage.Store { return &Named{} })
+	TestNamedStore(t, func(*testing.T) storage.NamedStore { return &Named{} })
 }

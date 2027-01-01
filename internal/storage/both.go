@@ -12,12 +12,15 @@ import (
 // Both is a Store kept on two Stores at once, as the Journal is on the two
 // Journal Accounts (#360). An object counts as stored once both hold it: if
 // one can't be reached, Put retries it until it can or ctx ends, rather than
-// let the two differ. Reads use either. Both Stores must name objects by
-// the name given to Put, as rclone's do, so that a ref fits either.
-func Both(a, b Store) *BothStores { return &BothStores{a, b} }
+// let the two differ. Reads use either. Both Stores name objects by the
+// name given to Put, so that a ref fits either.
+func Both(a, b NamedStore) *BothStores { return &BothStores{a, b} }
 
 // BothStores is the Store Both gives.
-type BothStores struct{ A, B Store }
+type BothStores struct{ A, B NamedStore }
+
+// RefIsName implements NamedStore.
+func (both *BothStores) RefIsName() {}
 
 // retryUpTo is the longest wait between attempts at a Put that failed.
 var retryUpTo = 30 * time.Second
@@ -28,7 +31,7 @@ func (both *BothStores) Put(ctx context.Context, name string, data io.Reader, si
 		return "", err
 	}
 	errs := make(chan error, 2)
-	for _, store := range []Store{both.A, both.B} {
+	for _, store := range []NamedStore{both.A, both.B} {
 		go func() { errs <- putUntilDone(ctx, store, name, body) }()
 	}
 	err = errors.Join(<-errs, <-errs)
@@ -37,13 +40,10 @@ func (both *BothStores) Put(ctx context.Context, name string, data io.Reader, si
 
 // putUntilDone puts body, trying again after each failure until it goes in
 // or ctx ends.
-func putUntilDone(ctx context.Context, store Store, name string, body []byte) error {
+func putUntilDone(ctx context.Context, store NamedStore, name string, body []byte) error {
 	wait := time.Second
 	for {
-		ref, err := store.Put(ctx, name, bytes.NewReader(body), int64(len(body)))
-		if err == nil && ref != name {
-			return errors.New("storage: a Journal Account's Store names objects by something other than their name")
-		}
+		_, err := store.Put(ctx, name, bytes.NewReader(body), int64(len(body)))
 		if err == nil {
 			return nil
 		}

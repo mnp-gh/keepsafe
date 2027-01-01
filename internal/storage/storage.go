@@ -113,3 +113,31 @@ type Store interface {
 	// List returns every object in the Store, in no particular order.
 	List(ctx context.Context) ([]Object, error)
 }
+
+// NamedStore is a Store whose ref for an object is the object's name, and
+// whose Put replaces any object of that name, as S3's does. Both needs it.
+type NamedStore interface {
+	Store
+	// RefIsName marks the Store as named; it does nothing.
+	RefIsName()
+}
+
+// Named asserts, without checking, that store's refs are its objects'
+// names and that its Put replaces any object of the same name, for a
+// Store wrapped on its way out of an adapter that is named. A Hashing
+// store stays Hashing.
+func Named(store Store) NamedStore {
+	if hashing, ok := store.(Hashing); ok {
+		return namedHashing{named{store}, hashing}
+	}
+	return named{store}
+}
+
+type named struct{ Store }
+
+func (named) RefIsName() {}
+
+type namedHashing struct {
+	named
+	Hashing
+}

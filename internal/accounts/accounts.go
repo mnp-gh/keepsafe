@@ -320,31 +320,31 @@ type liveStores struct {
 	name string
 }
 
-func (live liveStores) Store(id string) storage.Store {
+func (live liveStores) Store(id string) storage.NamedStore {
 	pool, started := live.open.running()
 	if pool == nil || !slices.ContainsFunc(started, func(account config.Account) bool { return account.ID == id }) {
 		return nil
 	}
-	return live.open.throttles.Watch(id, storage.StoreWithTimeouts(pool.Store(id, live.name)))
+	return storage.Named(live.open.throttles.Watch(id, storage.StoreWithTimeouts(pool.Store(id, live.name))))
 }
 
-func (live liveStores) All() map[string]storage.Store {
+func (live liveStores) All() map[string]storage.NamedStore {
 	pool, started := live.open.running()
-	stores := map[string]storage.Store{}
+	stores := map[string]storage.NamedStore{}
 	for _, account := range started {
-		stores[account.ID] = live.open.throttles.Watch(account.ID, storage.StoreWithTimeouts(pool.Store(account.ID, live.name)))
+		stores[account.ID] = storage.Named(live.open.throttles.Watch(account.ID, storage.StoreWithTimeouts(pool.Store(account.ID, live.name))))
 	}
 	return stores
 }
 
 // JournalStores are the Stores called name on the started Journal
 // Accounts, by account ID (#360).
-func (open *Open) JournalStores(name string) map[string]storage.Store {
+func (open *Open) JournalStores(name string) map[string]storage.NamedStore {
 	pool, started := open.running()
-	stores := map[string]storage.Store{}
+	stores := map[string]storage.NamedStore{}
 	for _, account := range started {
 		if account.Journal {
-			stores[account.ID] = open.throttles.Watch(account.ID, storage.StoreWithTimeouts(pool.Store(account.ID, name)))
+			stores[account.ID] = storage.Named(open.throttles.Watch(account.ID, storage.StoreWithTimeouts(pool.Store(account.ID, name))))
 		}
 	}
 	return stores

@@ -19,7 +19,7 @@ import (
 
 // NewStore is the Store under prefix (with no trailing slash) in bucket.
 // A Store needs no creating: it exists once an object is put under it.
-func NewStore(client *minio.Client, bucket, prefix string) storage.Store {
+func NewStore(client *minio.Client, bucket, prefix string) storage.NamedStore {
 	return &store{client: client, bucket: bucket, prefix: prefix + "/"}
 }
 
@@ -44,6 +44,9 @@ func (store *store) PutHashed(ctx context.Context, name string, data io.Reader, 
 	_, err := store.client.PutObject(ctx, store.bucket, store.prefix+name, data, size, options)
 	return name, err
 }
+
+// RefIsName implements storage.NamedStore.
+func (store *store) RefIsName() {}
 
 const hashMetadata = "sha256" // sent as x-amz-meta-sha256
 

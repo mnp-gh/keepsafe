@@ -210,3 +210,12 @@ func TestTimeoutsKeepAThrottledBackendsWaits(t *testing.T) {
 		t.Errorf("a Backend that isn't Throttled has waits: %+v", plain.Waits())
 	}
 }
+
+func TestNamedKeepsHashing(t *testing.T) {
+	if _, ok := Named(recordingHashing{recordingStore{deadlines{}}}).(Hashing); !ok {
+		t.Error("Named hid a Hashing Store's hashing")
+	}
+	if _, ok := Named(recordingStore{deadlines{}}).(Hashing); ok {
+		t.Error("Named made a plain Store Hashing")
+	}
+}

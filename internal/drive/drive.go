@@ -96,7 +96,7 @@ func OpenWithAccounts(ctx context.Context, backend storage.Backend, accounts con
 // it moves it there, which takes longer than a rebuild. A move that fails
 // leaves it where it was, to try again at the next Unlock. on is the
 // Journal Accounts it is on, or nil while it is on the Storage Backend.
-func JournalHome(ctx context.Context, backend storage.Backend, key keys.MasterKeys, journalAccounts map[string]storage.Store) (home storage.Store, on []string, err error) {
+func JournalHome(ctx context.Context, backend storage.Backend, key keys.MasterKeys, journalAccounts map[string]storage.NamedStore) (home storage.Store, on []string, err error) {
 	original, err := backend.Store(ctx, key.JournalStoreName())
 	if err != nil {
 		return nil, nil, err

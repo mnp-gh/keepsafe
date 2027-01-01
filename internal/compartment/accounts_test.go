@@ -39,14 +39,12 @@ func (accounts *accountsForTest) store(account, name string) *storagetest.Named 
 	return accounts.stores[key]
 }
 
-func (accounts *accountsForTest) JournalStores(name string) map[string]storage.Store {
-	return map[string]storage.Store{"ja": accounts.store("ja", name), "jb": accounts.store("jb", name)}
+func (accounts *accountsForTest) JournalStores(name string) map[string]storage.NamedStore {
+	return map[string]storage.NamedStore{"ja": accounts.store("ja", name), "jb": accounts.store("jb", name)}
 }
 
 func (accounts *accountsForTest) Stores(name string) content.AccountStores {
-	stores := accounts.JournalStores(name)
-	stores["p1"] = accounts.store("p1", name)
-	return storagetest.Fixed(stores)
+	return storagetest.Fixed{"ja": accounts.store("ja", name), "jb": accounts.store("jb", name), "p1": accounts.store("p1", name)}
 }
 
 func (accounts *accountsForTest) JournalNames(context.Context) ([]string, error) {
