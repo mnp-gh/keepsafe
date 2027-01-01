@@ -145,6 +145,34 @@ func (vault *Vault) SetLimit(ctx context.Context, request Request, account strin
 	})
 }
 
+// SetTelegramDraining drains Telegram, or stops, for the Owner, from the
+// drive: the drive's Journal records it (#438). Draining, Telegram takes
+// nothing new, and the repair pass moves what it holds onto the other
+// accounts.
+func (vault *Vault) SetTelegramDraining(ctx context.Context, request Request) ([]byte, error) {
+	var body struct {
+		Draining bool `json:"draining"`
+	}
+	return vault.respond(request, &body, func(session opened) (any, error) {
+		vault.mu.Lock()
+		open := vault.accounts
+		vault.mu.Unlock()
+		switch {
+		case session.by != "":
+			return nil, ErrForbidden
+		case session.compartment:
+			return nil, ErrRefused
+		case open == nil:
+			return nil, ErrNotFound
+		}
+		if err := session.files.SetDraining(ctx, placement.Overflow, body.Draining); err != nil {
+			return nil, err
+		}
+		open.SetDrained(session.files.Drained()) // and the repair pass runs soon
+		return nil, nil
+	})
+}
+
 // maxAccountName is the longest name a Storage Account can show as, in
 // characters (#457).
 const maxAccountName = 64

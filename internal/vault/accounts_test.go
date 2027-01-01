@@ -640,3 +640,36 @@ func TestNamingAnAccount(t *testing.T) {
 		t.Errorf("cleared: %v", got)
 	}
 }
+
+// Telegram can be drained from its sheet (#438): the drive's Journal keeps
+// it across Unlocks, draining it takes nothing new, and it can be undone.
+func TestDrainingTelegram(t *testing.T) {
+	v := newVault(t)
+	unlock := withTwoAccounts(t, v)
+	unlock()
+	drain := func(on bool) error {
+		return v.browser(t).call(t, "PUT", "/telegram/draining", map[string]bool{"draining": on}, func(r Request) ([]byte, error) { return v.SetTelegramDraining(t.Context(), r) }, nil)
+	}
+	if err := drain(true); err != nil {
+		t.Fatal(err)
+	}
+	takes := func() bool {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		return v.accounts.Telegram()
+	}
+	if telegram := v.Status().Accounts[0]; !telegram.Draining || takes() {
+		t.Errorf("draining: %+v, takes new objects %v", telegram, takes())
+	}
+	v.Lock()
+	unlock()
+	if telegram := v.Status().Accounts[0]; !telegram.Draining {
+		t.Errorf("after the next Unlock: %+v", telegram)
+	}
+	if err := drain(false); err != nil {
+		t.Fatal(err)
+	}
+	if telegram := v.Status().Accounts[0]; telegram.Draining || !takes() {
+		t.Errorf("stopped: %+v", telegram)
+	}
+}

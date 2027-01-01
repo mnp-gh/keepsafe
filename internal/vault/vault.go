@@ -291,7 +291,7 @@ func (vault *Vault) Status() Status {
 			scheme = vault.files.Scheme()
 		}
 		// Telegram first, an account with unlimited room (#438).
-		telegram := accounts.State{ID: placement.Overflow, Room: vault.accounts.TelegramRoom(), Limit: vault.accounts.TelegramLimit(), State: "ok"}
+		telegram := accounts.State{ID: placement.Overflow, Room: vault.accounts.TelegramRoom(), Limit: vault.accounts.TelegramLimit(), Draining: vault.accounts.Draining(placement.Overflow), State: "ok"}
 		if !strings.HasPrefix(vault.connection, "connected") {
 			telegram.State = "error: " + vault.connection
 		}
@@ -507,6 +507,7 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 		withStaging.Placement = open
 		open.SetRemoved(opened.Index.Removed())
 		open.SetLimits(opened.Index.Limits())
+		open.SetDrained(opened.Index.Drained())
 		if vault.google != nil {
 			go vault.knowEmails(ctx, open, withStaging) // for accounts added before #452
 		}

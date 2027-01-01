@@ -33,6 +33,7 @@ const (
 	Replace       Kind = "replace"        // a Chunk kept anew by the repair pass: every Version with it takes Chunk's Scheme and Places (#362)
 	RemoveAccount Kind = "remove-account" // the Storage Account Account is gone for good, though config.json may still list it (#363)
 	AccountEmail  Kind = "account-email"  // the Storage Account Account is the Google account Email (#452)
+	DrainAccount  Kind = "drain-account"  // the Storage Account Account, "" for Telegram, is draining, or not, as Draining says (#438)
 	AccountName   Kind = "account-name"   // the Storage Account Account, "" for Telegram, shows as Name; no Name shows its ID again (#457)
 	// CompartmentJournal, in the drive's Journal, says where Compartment
 	// Compartment's Journal is (#424): the Journal Store Name on Accounts,
@@ -82,6 +83,7 @@ type Change struct {
 	Chunk     *content.Chunk   `json:"chunk,omitempty"`      // Replace
 	Account   string           `json:"account,omitempty"`    // RemoveAccount, Limit
 	Bytes     int64            `json:"bytes,omitempty"`      // Limit
+	Draining  bool             `json:"draining,omitempty"`   // DrainAccount
 	Accounts  []string         `json:"accounts,omitempty"`   // UseAccounts
 	Email     string           `json:"email,omitempty"`      // Guest, Handed
 	Store     string           `json:"store,omitempty"`      // Handed: the Store's ID
