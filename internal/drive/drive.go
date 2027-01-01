@@ -23,10 +23,11 @@ import (
 )
 
 // Drive is an opened drive. Make every Change through Record or the methods
-// beside it, which check it against the Index first; Journal keeps Index in
-// step.
+// beside it, which check it against the Index first and take one alteration
+// at a time, so a check still holds when its Changes are recorded; Journal
+// keeps Index in step.
 type Drive struct {
-	mu sync.Mutex // one alteration at a time, so a check still holds when its Changes are recorded
+	mu sync.Mutex
 
 	Index   *index.Index
 	Journal *journal.Journal
@@ -37,10 +38,10 @@ type Drive struct {
 	// alteration reaches the Journal.
 	Recorded func()
 
-	staged    []content.Version // uploaded Chunks of Versions still Staged at open, which Check keeps
+	staged    []content.Version
 	checkedMu sync.Mutex
 	damaged   []content.Version
-	checked   chan struct{} // closed once Check has run
+	checked   chan struct{}
 }
 
 // Check lists the drive's Stores, marks the Versions with a Chunk missing
@@ -144,7 +145,6 @@ func OpenStores(ctx context.Context, contentStores content.Stores, journalStore 
 	return drive, nil
 }
 
-// uploaded is the part of each Staged Version already in the Content Store.
 func uploaded(staged []content.Version) []content.Version {
 	var versions []content.Version
 	for _, version := range staged {
