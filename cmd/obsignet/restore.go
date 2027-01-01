@@ -66,7 +66,7 @@ func restoreStores(ctx context.Context, key keys.MasterKeys, backend, mirrored s
 		}
 	}
 	fmt.Println("Restoring from the Mirror...")
-	damaged, err := mirror.Restore(ctx, key, stores[0], stores[1], stores[2], stores[3])
+	damaged, err := mirror.Restore(ctx, key, stores[0], stores[1], mirror.Whole(stores[2]), stores[3])
 	if err != nil {
 		return err
 	}

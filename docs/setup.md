@@ -199,6 +199,8 @@ If the Storage Account is banned or lost, the Mirror (ADR-0011) still holds the 
 
 Until you restore, a Gateway Unlocked on the new account sees an empty drive, and leaves the Mirror untouched rather than emptying it to match.
 
+When the Mirror goes to the archive account (#546), restore from it instead, with the Gateway stopped and `RCLONE_RC_PASS` set: `obsignet restore account <id> /path/to/config.json`, or `obsignet restore account telegram …` when the archive account is Telegram. It starts the accounts in `config.json` itself and asks for the Recovery Phrases. Then it puts each Mirrored Chunk whole, as One copy, on the highest account in the drive's order with room, Telegram included. It writes the Journal to Telegram and moves it on to the two Journal Accounts when both start. It refuses if Telegram or a Journal Account already holds a Journal. After the next Unlock, repair codes the files as their folders want.
+
 ## Unlock and Lock
 
 A drive with Recovery Phrase B (ADR-0016) has two Unlock Keys and two transport key pairs. `obsignet fingerprint` shows one fingerprint for each pair of keys. After the first restart once phrase B is added, each browser shows the new fingerprints once to confirm, as after `obsignet unlock-key rotate`.

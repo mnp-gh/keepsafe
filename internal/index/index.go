@@ -565,10 +565,9 @@ func (index *Index) StoredVersions(id journal.EntryID) []content.Version {
 	return versions
 }
 
-// Relocate sets every stored object's ref to where(it), as when `obsignet
-// restore` moves the drive to a new Storage Backend. Each becomes a whole
-// object at that ref, whatever Places it had (#356).
-func (index *Index) Relocate(where func(content.Chunk) string) {
+// Relocate replaces every stored object with where(it), as when `obsignet
+// restore` moves the drive to a new Storage Backend (#356, #546).
+func (index *Index) Relocate(where func(content.Chunk) content.Chunk) {
 	index.mu.Lock()
 	defer index.mu.Unlock()
 	for _, entry := range index.entries {
@@ -576,18 +575,12 @@ func (index *Index) Relocate(where func(content.Chunk) string) {
 			version := &entry.Versions[i]
 			version.Chunks = slices.Clone(version.Chunks)
 			for j := range version.Chunks {
-				version.Chunks[j] = relocated(version.Chunks[j], where)
+				version.Chunks[j] = where(version.Chunks[j])
 			}
 			if version.Thumbnail != nil {
-				thumbnail := *version.Thumbnail
-				thumbnail = relocated(thumbnail, where)
+				thumbnail := where(*version.Thumbnail)
 				version.Thumbnail = &thumbnail
 			}
 		}
 	}
-}
-
-func relocated(chunk content.Chunk, where func(content.Chunk) string) content.Chunk {
-	chunk.Ref, chunk.Scheme, chunk.Places = where(chunk), nil, nil
-	return chunk
 }

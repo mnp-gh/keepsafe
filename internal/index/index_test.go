@@ -419,7 +419,10 @@ func TestRelocateMakesChunksWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	index.Relocate(func(chunk content.Chunk) string { return "new-" + chunk.ID })
+	index.Relocate(func(chunk content.Chunk) content.Chunk {
+		chunk.Ref, chunk.Scheme, chunk.Places = "new-"+chunk.ID, nil, nil
+		return chunk
+	})
 	version := index.entries["f"].Versions[0]
 	if chunk := version.Chunks[0]; chunk.Ref != "new-c" || chunk.Placed() || chunk.Places != nil {
 		t.Errorf("Chunk after Relocate: %+v", chunk)
