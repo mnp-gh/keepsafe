@@ -40,8 +40,6 @@ func TestRequireLogin(t *testing.T) {
 
 func TestProtectCSRF(t *testing.T) {
 	reached := 0
-	// The test's identity provider reads the Login's expiry from a header, so
-	// requests can come from different provider sessions.
 	who := func(r *http.Request) (Login, error) {
 		expires, err := time.Parse(time.RFC3339, r.Header.Get("Test-Expires"))
 		return Login{Email: owner, Expires: expires}, err
