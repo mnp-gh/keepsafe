@@ -69,6 +69,9 @@ type Sessions interface {
 type Files interface {
 	Download(ctx context.Context, request vault.DownloadRequest) (vault.Download, error)
 	Thumbnail(ctx context.Context, request vault.DownloadRequest) ([]byte, error)
+	// Opened notes that the Owner was shown a file read in the background,
+	// such as a photo read ahead (#548).
+	Opened(request vault.Request, entry string) ([]byte, error)
 }
 
 // Vault is everything the Gateway asks of; *vault.Vault implements it.
@@ -113,6 +116,7 @@ func Handler(v Vault, app fs.FS) http.Handler {
 	fileRoutes := func(handle func(string, http.HandlerFunc)) {
 		handle("GET /entries/{entry}/versions/{version}", files.download)
 		handle("GET /entries/{entry}/versions/{version}/thumbnail", files.thumbnail)
+		handle("POST /entries/{entry}/opened", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.Opened(q, r.PathValue("entry")) }))
 		handle("POST /uploads", uploads.create)
 		handle("HEAD /uploads/{upload}", uploads.offset)
 		handle("PATCH /uploads/{upload}", uploads.part)

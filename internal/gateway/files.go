@@ -13,11 +13,11 @@ import (
 )
 
 const (
-	sessionHeader = "X-Obsignet-Session"
-	rangeHeader   = "X-Obsignet-Range"
-	secureHeader  = "X-Obsignet-Secure"
-	thumbHeader   = "X-Obsignet-Thumbnail"
-	notReadyRetry = "5"
+	sessionHeader    = "X-Obsignet-Session"
+	rangeHeader      = "X-Obsignet-Range"
+	secureHeader     = "X-Obsignet-Secure"
+	backgroundHeader = "X-Obsignet-Background"
+	notReadyRetry    = "5"
 )
 
 type sessionHandlers struct{ vault Sessions }
@@ -65,16 +65,16 @@ func (h fileHandlers) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	download, err := h.vault.Download(r.Context(), vault.DownloadRequest{
-		Session:      r.Header.Get(sessionHeader),
-		Email:        auth.Verified(r).Email,
-		Owner:        auth.IsOwner(r),
-		Compartment:  r.PathValue("id"),
-		Secure:       secure(r),
-		Entry:        r.PathValue("entry"),
-		Version:      r.PathValue("version"),
-		Path:         r.URL.Path,
-		Range:        want,
-		ForThumbnail: r.Header.Get(thumbHeader) == "1",
+		Session:     r.Header.Get(sessionHeader),
+		Email:       auth.Verified(r).Email,
+		Owner:       auth.IsOwner(r),
+		Compartment: r.PathValue("id"),
+		Secure:      secure(r),
+		Entry:       r.PathValue("entry"),
+		Version:     r.PathValue("version"),
+		Path:        r.URL.Path,
+		Range:       want,
+		Background:  r.Header.Get(backgroundHeader) == "1",
 	})
 	if err != nil {
 		fail(w, r, err)

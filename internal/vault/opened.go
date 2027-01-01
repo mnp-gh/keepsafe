@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"obsignet/internal/files"
+	"obsignet/internal/journal"
 )
 
 const openedInterval = 24 * time.Hour
@@ -21,6 +22,18 @@ func (vault *Vault) recordOpenedDaily(ctx context.Context, withStaging *files.Fi
 			log.Printf("Saving the files opened today: %v", err)
 		}
 	}
+}
+
+// Opened notes that the Owner was shown drive file entry, read in the
+// background (#548), as a download of it would. In a Compartment it does
+// nothing.
+func (vault *Vault) Opened(request Request, entry string) ([]byte, error) {
+	return vault.respond(request, nil, func(session opened) (any, error) {
+		if !session.compartment && session.by == "" {
+			session.files.Opened(journal.EntryID(entry))
+		}
+		return nil, nil
+	})
 }
 
 func (vault *Vault) recordOpened() {

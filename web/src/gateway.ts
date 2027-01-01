@@ -496,6 +496,11 @@ export class Session {
     await this.send("PUT", `/entries/${entry}/versions/${version}/thumbnail`, { thumbnail: jpeg });
   }
 
+  /** Tells the Gateway the Owner was shown a file read in the background, so it counts as opened (#548). */
+  async opened(entry: string): Promise<void> {
+    await this.send("POST", `/entries/${entry}/opened`);
+  }
+
   /** A Version's thumbnail, as a JPEG. */
   async thumbnail(entry: string, version: string): Promise<Uint8Array<ArrayBuffer>> {
     const path = `${this.prefix}/entries/${entry}/versions/${version}/thumbnail`;
@@ -579,14 +584,14 @@ export class Session {
   /**
    * Reads a Version from start up to end (exclusive, or its end), at most
    * 8 MiB per response, opening it in the browser. It returns the range
-   * read and the Version's size. A read forThumbnail, to make a missing
-   * thumbnail, doesn't count as opening the file (#548).
+   * read and the Version's size. A read in the background, one the Owner
+   * didn't ask to see, doesn't count as opening the file (#548).
    */
-  async read(entry: string, version: string, start: number, end?: number, forThumbnail = false): Promise<{ data: Uint8Array<ArrayBuffer>; size: number }> {
+  async read(entry: string, version: string, start: number, end?: number, background = false): Promise<{ data: Uint8Array<ArrayBuffer>; size: number }> {
     const path = `${this.prefix}/entries/${entry}/versions/${version}`;
     const range = end === undefined ? `bytes=${start}-` : `bytes=${start}-${end - 1}`;
-    const thumbnail: Record<string, string> = forThumbnail ? { "X-Obsignet-Thumbnail": "1" } : {};
-    const response = await this.retrying(() => fetch(path, { headers: this.headers({ Range: range, ...thumbnail }) }));
+    const quiet: Record<string, string> = background ? { "X-Obsignet-Background": "1" } : {};
+    const response = await this.retrying(() => fetch(path, { headers: this.headers({ Range: range, ...quiet }) }));
     const size = Number(response.headers.get("X-Obsignet-Range")?.split("/")[1] ?? 0);
     const sealed = new Uint8Array(await response.arrayBuffer());
     return { data: await this.basics.crypto.openDownload(this.secret, path, version, start, sealed), size };
