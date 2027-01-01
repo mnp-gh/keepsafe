@@ -714,3 +714,24 @@ export async function asking(session: Session): Promise<Asking> {
 }
 
 export const setAsking = (session: Session, to: Asking) => session.call("PUT", "/settings", { asking: to });
+
+/** What one account holds of a file or folder (#470). */
+export type Holding = { bytes: number; pieces?: number; copies?: number };
+
+/**
+ * Stored on, a line per account: how much it holds, most first;
+ * a file's also says its pieces or copies. "" is Telegram. Sizes come
+ * through size, so this stays free of the UI.
+ */
+export function storedOn(held: Record<string, Holding>, file: boolean, size: (bytes: number) => string): string[] {
+  const accounts = Object.entries(held).sort(([a, x], [b, y]) => y.bytes - x.bytes || a.localeCompare(b));
+  if (accounts.length === 0) return [file ? "Not on the accounts yet" : "Nothing stored yet"];
+  const count = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`);
+  return accounts.map(([account, holding]) => {
+    const what = [
+      ...(file && holding.pieces ? [count(holding.pieces, "1 piece", "pieces")] : []),
+      ...(file && holding.copies ? [count(holding.copies, "a copy", "copies")] : []),
+    ];
+    return [account || "Telegram", ...what, size(holding.bytes)].join(" · ");
+  });
+}

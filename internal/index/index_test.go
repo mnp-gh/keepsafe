@@ -534,3 +534,37 @@ func TestLimitsSurviveASnapshot(t *testing.T) {
 		t.Errorf("limits %v", got)
 	}
 }
+
+// Stored on shows a file's current Version, and every Version a folder's
+// files keep, out of the Trash (#470).
+func TestStoredVersions(t *testing.T) {
+	index := New()
+	version := func(id string) *content.Version { return &content.Version{ID: id} }
+	index.Apply(journal.Record{Time: time.Now(), Changes: []journal.Change{
+		{Kind: journal.Create, Entry: "docs", Name: "Docs", Folder: true},
+		{Kind: journal.Create, Entry: "sub", Parent: "docs", Name: "Sub", Folder: true},
+		{Kind: journal.Create, Entry: "a", Parent: "sub", Name: "a"},
+		{Kind: journal.NewVersion, Entry: "a", Version: version("a1")},
+		{Kind: journal.NewVersion, Entry: "a", Version: version("a2")},
+		{Kind: journal.Create, Entry: "b", Parent: "docs", Name: "b"},
+		{Kind: journal.NewVersion, Entry: "b", Version: version("b1")},
+		{Kind: journal.Delete, Entry: "b"},
+	}})
+	ids := func(id journal.EntryID) []string {
+		var got []string
+		for _, version := range index.StoredVersions(id) {
+			got = append(got, version.ID)
+		}
+		slices.Sort(got)
+		return got
+	}
+	if got := ids("a"); !slices.Equal(got, []string{"a2"}) {
+		t.Errorf("file: %v", got)
+	}
+	if got := ids("docs"); !slices.Equal(got, []string{"a1", "a2"}) {
+		t.Errorf("folder: %v", got)
+	}
+	if got := ids("nothing"); got != nil {
+		t.Errorf("missing: %v", got)
+	}
+}

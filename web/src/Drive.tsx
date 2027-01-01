@@ -6,7 +6,7 @@ import { makeZip } from "client-zip";
 import { Camera } from "./Camera";
 import { UPLOAD_PART_SIZE, overheadOf, plaintextSize, protectedSize, type Source } from "./crypto/obsignet";
 import { download, downloadStream, play, sourceStream } from "./download";
-import { Cancelled, GatewayError, ROOM_WAIT, byteBudget, alreadyThere, asking, clutter, folderFinder, folderMaker, schemeName, sleep, status, type Building, type Compartment, type Copied, type Entry, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
+import { Cancelled, GatewayError, ROOM_WAIT, byteBudget, alreadyThere, asking, clutter, folderFinder, folderMaker, schemeName, sleep, status, storedOn, type Building, type Compartment, type Copied, type Entry, type Holding, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
 import { More } from "./More";
 import { KeptPasswords, PasswordSheet, UploadSheet, type Kept, type PasswordQuestion } from "./Password";
 import { Player, imageURL } from "./Player";
@@ -1222,6 +1222,11 @@ function EntryActions(props: {
   const oneCopy = useFlip(!!entry.one_copy, (on) => session.call("PUT", `/entries/${entry.id}/one-copy`, { one_copy: on }));
   const showMirror = entry.folder && !inCompartment;
   const showOneCopy = entry.folder && owner && !!protection.data && protection.data.offered.length > 0;
+  const stored = useQuery({
+    queryKey: ["stored", session.space, entry.id, entry.version],
+    queryFn: async () => (await session.call<{ held: Record<string, Holding> }>("POST", `/entries/${entry.id}/stored`))!.held,
+    enabled: sheet === "menu",
+  });
 
   return (
     <>
@@ -1256,6 +1261,19 @@ function EntryActions(props: {
               ) : (
                 theirs("lock", "Add File Password", () => (close(), ops.password(entry, "add")))
               ))}
+            {!stored.isError && (
+              <div className="sheet-item setting" role="group" aria-label="Stored on">
+                <Icon name="accounts" size={20} />
+                <span className="sheet-text">
+                  Stored on
+                  {(stored.data ? storedOn(stored.data, !entry.folder, formatSize) : ["Looking…"]).map((line) => (
+                    <span key={line} className="sheet-reason">
+                      {line}
+                    </span>
+                  ))}
+                </span>
+              </div>
+            )}
             {(showMirror || showOneCopy) && <div className="sheet-group">Settings</div>}
             {showMirror && (
               <SwitchItem icon="mirror" label="Mirror" on={mirror.on} onFlip={mirror.flip}>

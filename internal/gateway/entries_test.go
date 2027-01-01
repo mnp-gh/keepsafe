@@ -78,6 +78,10 @@ func (f *fakeEntries) SetLimit(_ context.Context, _ vault.Request, account strin
 func (f *fakeEntries) RemoveAccount(_ context.Context, _ vault.Request, account string) ([]byte, error) {
 	return f.did("RemoveAccount", account)
 }
+func (f *fakeEntries) Stored(_ vault.Request, entry string) ([]byte, error) {
+	return f.did("Stored", entry)
+}
+
 func (f *fakeEntries) SetOneCopy(_ context.Context, _ vault.Request, entry string) ([]byte, error) {
 	return f.did("SetOneCopy", entry)
 }
@@ -123,6 +127,7 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"PUT /entries/e/mirror":               "Mirror e true",
 		"DELETE /entries/e/mirror":            "Mirror e false",
 		"PUT /entries/e/one-copy":             "SetOneCopy e",
+		"POST /entries/e/stored":              "Stored e",
 		"POST /accounts/old/remove":           "RemoveAccount old",
 		"PUT /accounts/old/limit":             "SetLimit old",
 		"PUT /telegram/limit":                 "SetLimit",

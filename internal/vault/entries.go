@@ -503,6 +503,18 @@ func (vault *Vault) SetOneCopy(ctx context.Context, request Request, entry strin
 	})
 }
 
+// Stored says which accounts hold an Entry, and what each holds (#470).
+func (vault *Vault) Stored(request Request, entry string) ([]byte, error) {
+	return vault.respond(request, nil, func(session opened) (any, error) {
+		if _, ok := session.files.Entry(journal.EntryID(entry)); !ok {
+			return nil, files.ErrNotFound
+		}
+		return struct {
+			Held map[string]content.Holding `json:"held"`
+		}{session.files.Held(journal.EntryID(entry))}, nil
+	})
+}
+
 // Mirror marks a folder as a Mirrored Folder, or unmarks it.
 func (vault *Vault) Mirror(ctx context.Context, request Request, entry string, marked bool) ([]byte, error) {
 	return vault.respond(request, nil, func(session opened) (any, error) {

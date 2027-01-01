@@ -960,7 +960,8 @@ button.account-row {
   display: grid;
   gap: 2px;
 }
-.sheet-item[aria-disabled="true"]:active {
+.sheet-item[aria-disabled="true"]:active,
+.sheet-item[role="group"]:active {
   background: none;
 }
 .sheet-reason {
