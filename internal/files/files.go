@@ -43,6 +43,9 @@ type Files struct {
 	// Yield, if set, is waited on before each Chunk a repair pass looks
 	// at, so its moves keep out of browsing's way (#473).
 	Yield func(ctx context.Context) error
+	// Moved, if set, is told of each Chunk a repair pass moves for a
+	// Movement: the bytes it put and how long that took (#574).
+	Moved func(kind Movement, bytes int64, took time.Duration)
 	// Placement, if set, says where new Versions go among the Storage
 	// Accounts (#359); nil keeps every object whole in the drive's own
 	// Content Store, as before them. Set it before Run.

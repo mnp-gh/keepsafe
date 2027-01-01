@@ -640,26 +640,62 @@ func TestOrderingTheAccounts(t *testing.T) {
 	}
 }
 
-// More's Moving block says what is still to move onto the accounts, and
-// goes once everything is there (#445).
+// Moving now lists each movement (#445, #574): the drive's Journal still
+// on Telegram, and what each space has left to move, with its speed and
+// "working" on the one moved last, and the accounts slowed down now.
 func TestMovingSaysWhatIsLeft(t *testing.T) {
 	v := newVault(t)
 	withTwoAccounts(t, v)()
+	now := time.Now()
 	v.mu.Lock()
-	on := slices.Clone(v.current().journalOn)
-	counting := v.current().moving()
-	v.current().repaired = map[string]files.Report{"": {}}
-	gone := v.current().moving()
-	v.current().journalOn = nil
-	v.current().repaired = map[string]files.Report{"": {Versions: 3, Old: 1}, "c": {Versions: 2}}
-	left := v.current().moving()
+	u := v.current()
+	on := slices.Clone(u.journalOn)
+	gone := u.movements(nil, now)
+	u.journalOn = nil
+	u.repaired = map[string]files.Report{"": {Left: map[files.Movement]files.Left{
+		files.Onto:  {From: []string{""}, Versions: 2, Bytes: 20},
+		files.Drain: {From: []string{"jb"}, Versions: 1, Bytes: 10},
+	}}}
+	u.moves = map[moveKey][]sample{
+		{"", files.Drain}: {{now.Add(-3 * time.Second), now.Add(-2 * time.Second), 30 << 20}, {now.Add(-2 * time.Second), now.Add(-time.Second), 30 << 20}},
+		{"", files.Onto}:  {{now.Add(-50 * time.Second), now.Add(-40 * time.Second), 1 << 20}},
+	}
+	left := u.movements(map[string]storage.Waits{"jb": {Count: 1, Last: time.Minute, At: now.Add(-time.Second)}, "ja": {Count: 1, Last: time.Second, At: now.Add(-time.Minute)}}, now)
 	v.mu.Unlock()
-	if counting == nil || len(on) != 2 || gone != nil {
+	if len(on) != 2 || len(gone) != 0 {
 		t.Errorf("all moved: Journal on %v, moving %+v", on, gone)
 	}
-	if left == nil || left.JournalOn != nil || left.FilesMoved != 4 || left.Files != 5 {
-		t.Errorf("moving %+v", left)
+	if len(left) != 3 || left[0].Kind != journalMove || left[1].Kind != files.Drain || left[2].Kind != files.Onto {
+		t.Fatalf("moving %+v", left)
 	}
+	drain, onto := left[1], left[2]
+	if drain.Files != 1 || drain.Bytes != 10 || !drain.Working || drain.Speed != 20<<20 || !slices.Equal(drain.Waiting, []string{"jb"}) || len(drain.To) == 0 {
+		t.Errorf("draining %+v", drain)
+	}
+	if onto.Files != 2 || onto.Working || onto.Speed != 0 || !slices.Equal(onto.Waiting, []string{"jb"}) {
+		t.Errorf("onto the accounts %+v", onto)
+	}
+}
+
+// Draining an account starts a repair pass at once, not after the settle
+// the passes that list every account wait (#574).
+func TestDrainingMovesAtOnce(t *testing.T) {
+	v := newVault(t)
+	withTwoAccounts(t, v)()
+	counted := func() bool {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		_, counted := v.current().repaired[""]
+		return counted
+	}
+	if counted() {
+		t.Fatal("a pass ran before the settle")
+	}
+	b := v.browser(t)
+	if err := b.call(t, "PUT", "/accounts/jb/draining", map[string]bool{"draining": true}, func(r Request) ([]byte, error) { return v.SetDraining(t.Context(), r, "jb") }, nil); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "a pass after draining", counted)
 }
 
 // A limit set from More is kept in the drive's Journal and cuts the
@@ -748,8 +784,8 @@ func TestStorageFiguresWaitForEverySpace(t *testing.T) {
 		return each != nil && each.files.Placing()
 	})
 	v.setRepaired("", &files.Report{Held: map[string]int64{"ja": 30}, Bytes: 20})
-	if got := v.Status(); got.Held != nil || got.LessProtected != nil || !got.Counting || got.Moving == nil {
-		t.Fatalf("before the Compartment was counted: %+v, counting %v, moving %v", got.Held, got.Counting, got.Moving)
+	if got := v.Status(); got.Held != nil || got.LessProtected != nil || !got.Counting {
+		t.Fatalf("before the Compartment was counted: %+v, counting %v", got.Held, got.Counting)
 	}
 	v.setRepaired(id, &files.Report{Held: map[string]int64{"ja": 3}, Bytes: 2})
 	if got := v.Status(); got.Held["ja"] != 33 || got.Bytes != 22 || got.LessProtected == nil || got.Counting {

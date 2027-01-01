@@ -104,6 +104,8 @@ type unlocked struct {
 	mirrorShredded map[string]bool
 	accounts       *accounts.Open
 	repaired       map[string]files.Report
+	moves          map[moveKey][]sample
+	urged          chan struct{}
 	opening        bool
 	openErr        error
 	journalOn      []string
@@ -285,21 +287,9 @@ type Status struct {
 	// Archived is what the archive account holds of archived files (#547),
 	// as the repair pass last counted; nil before it has.
 	Archived *files.Archived
-	// Moving is what is not on the Storage Accounts yet (#445); nil when
-	// everything is, or without accounts.
-	Moving *Moving
-}
-
-// Moving is what is still to move onto the Storage Accounts (#445).
-type Moving struct {
-	// JournalOn is the Journal Accounts the drive's Journal is on, or nil
-	// while it is on Telegram, to move at the next Unlock.
-	JournalOn []string
-	// CompartmentsOn of Compartments are on the accounts.
-	CompartmentsOn, Compartments int
-	// FilesMoved of Files Versions are on the accounts, as the repair pass
-	// last counted; Files is 0 until it has run.
-	FilesMoved, Files int
+	// Moving is every movement now (#445, #574); empty when nothing
+	// moves, or without accounts.
+	Moving []Movement
 }
 
 // Progress is the step rebuilding the Index is on: "moving", "snapshot"
@@ -371,7 +361,7 @@ func (vault *Vault) Status() Status {
 	}
 	if u.accounts != nil && u.files != nil {
 		status.Counting = u.counting()
-		status.Moving = u.moving()
+		status.Moving = u.movements(status.Waits, time.Now())
 	}
 	add := func(space *files.Files) {
 		status.Stuck += space.Stuck()

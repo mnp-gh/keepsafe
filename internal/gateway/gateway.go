@@ -269,12 +269,8 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 		if len(status.AddTypes) > 0 {
 			state["add_types"] = status.AddTypes
 		}
-		if moving := status.Moving; moving != nil {
-			each := map[string]any{"journal": moving.JournalOn, "compartments": map[string]int{"on": moving.CompartmentsOn, "total": moving.Compartments}}
-			if moving.Files > 0 {
-				each["files"] = map[string]int{"moved": moving.FilesMoved, "total": moving.Files}
-			}
-			state["moving"] = each
+		if len(status.Moving) > 0 {
+			state["moving"] = movingStatus(status.Moving)
 		}
 		if status.MirrorArchive {
 			state["mirror_archive"] = true
@@ -443,6 +439,20 @@ func (h lockingHandlers) google(w http.ResponseWriter, r *http.Request) {
 		outcome = "account-added=" + url.QueryEscape(id)
 	}
 	http.Redirect(w, r, "/#"+outcome, http.StatusSeeOther)
+}
+
+func movingStatus(moving []vault.Movement) []map[string]any {
+	list := make([]map[string]any, len(moving))
+	for i, each := range moving {
+		list[i] = map[string]any{"kind": each.Kind, "space": each.Space, "from": each.From, "to": each.To, "files": each.Files, "bytes": each.Bytes}
+		if each.Working {
+			list[i]["working"], list[i]["speed"] = true, each.Speed
+		}
+		if len(each.Waiting) > 0 {
+			list[i]["waiting"] = each.Waiting
+		}
+	}
+	return list
 }
 
 func accountStatus(status vault.Status, at int) map[string]any {

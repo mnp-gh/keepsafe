@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"slices"
+	"time"
 
 	"obsignet/internal/content"
 	"obsignet/internal/index"
@@ -48,8 +49,14 @@ func (files *Files) pass(ctx context.Context, list bool) (Report, error) {
 	movedOld := 0
 	var batch []putAnew
 	flush := func(ctx context.Context) {
+		if len(batch) == 0 {
+			return
+		}
 		movedOld += files.recordReplaced(ctx, batch)
 		batch = nil
+		if files.Counted != nil {
+			files.Counted(files.count(seen))
+		}
 	}
 	defer func() { flush(context.WithoutCancel(ctx)) }()
 	chunks, targets, archive := files.chunksAndSchemes()
@@ -71,10 +78,7 @@ func (files *Files) pass(ctx context.Context, list bool) (Report, error) {
 				return Report{}, err
 			}
 		}
-		done, err := files.repairChunk(ctx, chunk, targets[chunk.ID], archive[chunk.ID], seen)
-		if err != nil {
-			log.Printf("Repair: Chunk %s: %v", chunk.ID, err)
-		}
+		done := files.moveChunk(ctx, chunk, toArchive, targets[chunk.ID], archive[chunk.ID], seen)
 		if done != nil && toArchive {
 			archived++
 		}
@@ -89,6 +93,19 @@ func (files *Files) pass(ctx context.Context, list bool) (Report, error) {
 	report := files.count(seen)
 	report.Moved, report.Archived = movedOld, archived
 	return report, nil
+}
+
+func (files *Files) moveChunk(ctx context.Context, chunk content.Chunk, toArchive bool, target content.Scheme, archive bool, seen seen) *putAnew {
+	kind, _, _ := files.movement(chunk, toArchive)
+	began := time.Now()
+	done, err := files.repairChunk(ctx, chunk, target, archive, seen)
+	if err != nil {
+		log.Printf("Repair: Chunk %s: %v", chunk.ID, err)
+	}
+	if done != nil && kind != "" && files.Moved != nil {
+		files.Moved(kind, done.bytes, time.Since(began))
+	}
+	return done
 }
 
 func (files *Files) listed(ctx context.Context, list bool) (seen, error) {
@@ -117,6 +134,7 @@ func (files *Files) listed(ctx context.Context, list bool) (seen, error) {
 
 func (files *Files) count(seen seen) Report {
 	report := Report{Held: map[string]int64{}}
+	var versions [][]content.Chunk
 	for _, entry := range files.drive.Index.Entries() {
 		target := files.schemeIn(entry.Parent)
 		for _, version := range entry.Versions {
@@ -128,6 +146,7 @@ func (files *Files) count(seen seen) Report {
 				report.LessProtected++
 			}
 			if slices.ContainsFunc(version.Chunks, content.Chunk.Stored) {
+				versions = append(versions, version.Chunks)
 				report.Versions++
 				if slices.ContainsFunc(version.Chunks, old) {
 					report.Old++
@@ -136,7 +155,8 @@ func (files *Files) count(seen seen) Report {
 		}
 	}
 	report.OnArchive = files.archivedHeld(files.drive.Index.Entries())
-	chunks, _, _ := files.chunksAndSchemes()
+	chunks, _, archive := files.chunksAndSchemes()
+	report.Left = files.countLeft(chunks, archive, versions)
 	for _, chunk := range chunks {
 		if chunk.Stored() {
 			report.Bytes += chunk.Size
@@ -185,6 +205,8 @@ type Report struct {
 	// Bytes is how many bytes the Stored Chunks are, before coding: what
 	// the files take.
 	Bytes int64
+	// Left is what each Movement still has to move (#574).
+	Left map[Movement]Left
 }
 
 type seen struct {
@@ -276,8 +298,10 @@ func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, target
 		size = replaced.PieceSize()
 	}
 	var put []content.Place
+	var written int64
 	for i, place := range replaced.Locations() {
 		if from[i] < 0 {
+			written += size
 			files.Placement.Use(place.Account, size)
 			seen.stored[place] = true
 			if !referenced[place] {
@@ -291,7 +315,7 @@ func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, target
 			return nil, err
 		}
 	}
-	return &putAnew{change: journal.Change{Kind: journal.Replace, Chunk: &replaced}, put: put, old: old(chunk)}, nil
+	return &putAnew{change: journal.Change{Kind: journal.Replace, Chunk: &replaced}, put: put, old: old(chunk), bytes: written}, nil
 }
 
 const replaceBatch = 50
@@ -300,6 +324,7 @@ type putAnew struct {
 	change journal.Change
 	put    []content.Place
 	old    bool
+	bytes  int64
 }
 
 func (files *Files) recordReplaced(ctx context.Context, batch []putAnew) int {

@@ -164,6 +164,13 @@ export function formatSize(bytes: number): string {
   return `${sizes.format(bytes)} ${units[unit]}`;
 }
 
+/** A size in GB, 2^30 bytes each, or MB below one GB, as More gives the accounts' figures. */
+export function formatStorage(bytes: number): string {
+  if (bytes >= 2 ** 30) return `${(bytes / 2 ** 30).toLocaleString(undefined, { maximumFractionDigits: 1 })} GB`;
+  if (bytes > 0 && bytes < 2 ** 20) return "under 1 MB";
+  return `${Math.floor(bytes / 2 ** 20).toLocaleString()} MB`;
+}
+
 export function formatDate(iso?: string): string {
   if (!iso) return "";
   const date = new Date(iso);
