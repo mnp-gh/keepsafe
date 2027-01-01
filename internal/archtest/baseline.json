@@ -33,7 +33,7 @@
     "internal/drive/changes_test.go": 4,
     "internal/drive/drive.go": 4,
     "internal/drive/drive_test.go": 5,
-    "internal/files/files.go": 71,
+    "internal/files/files.go": 10,
     "internal/files/files_test.go": 10,
     "internal/files/list.go": 3,
     "internal/files/list_test.go": 1,
@@ -155,7 +155,6 @@
   "complexity": {
     "internal/compartment.Find": 34,
     "internal/files.Files.layout": 40,
-    "internal/files.Files.store": 26,
     "internal/gateway.lockingHandlers.status": 24,
     "internal/index.Index.applyEntries": 74,
     "internal/mirror.Reconcile": 22,
@@ -165,7 +164,6 @@
   "fileLines": {
     "internal/accounts/accounts.go": 578,
     "internal/compartment/compartment.go": 814,
-    "internal/files/files.go": 1174,
     "internal/index/index.go": 854,
     "internal/vault/entries.go": 557,
     "internal/vault/vault.go": 1041
