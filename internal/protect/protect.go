@@ -151,8 +151,3 @@ func Segments(key, header []byte) (*seal.Segments, error) {
 	}
 	return seal.NewSegments(keys, header[prefixSize:HeaderSize], context)
 }
-
-// Size is how long a protected file of plaintext bytes is, in suite.
-func Size(suite uint8, plaintext int64) int64 {
-	return prefixSize + seal.SealedSizeIn(suite, plaintext)
-}

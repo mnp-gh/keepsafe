@@ -6,6 +6,7 @@ import (
 	"crypto/hpke"
 	"errors"
 	"io"
+	"obsignet/internal/keys/keystest"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -356,7 +357,7 @@ func TestUnlockTwoRootDrive(t *testing.T) {
 
 func TestOldDriveRefusesTwoPhrases(t *testing.T) {
 	v := newVault(t)
-	v1, _ := keys.SealKeyCheck(v.master.A)
+	v1, _ := keystest.SealKeyCheckV1(v.master.A)
 	v.keyChecks = keys.KeyChecks{V1: v1}
 	if v.Status().Phrases != 1 {
 		t.Errorf("Phrases = %d", v.Status().Phrases)

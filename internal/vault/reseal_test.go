@@ -3,6 +3,8 @@ package vault
 import (
 	"bytes"
 	"context"
+	"obsignet/internal/content/contenttest"
+	"obsignet/internal/keys/keystest"
 	"strings"
 	"testing"
 	"time"
@@ -35,7 +37,7 @@ func sealedIn(t *testing.T, store storage.Store) (formats []byte) {
 func TestMigratedDriveIsResealed(t *testing.T) {
 	v := newVault(t)
 	v.master = keys.MasterKeys{A: v.master.A, Roots: 1}
-	v1, _ := keys.SealKeyCheck(v.master.A)
+	v1, _ := keystest.SealKeyCheckV1(v.master.A)
 	v.keyChecks = keys.KeyChecks{V1: v1}
 	v.writeKeyChecks = func(keys.KeyChecks) error { return nil }
 	v.resealPause = 0
@@ -89,7 +91,7 @@ func TestMigratedDriveIsResealed(t *testing.T) {
 			if version.Outdated() {
 				t.Errorf("Version %s still in format 1", version.ID)
 			}
-			if got, err := content.Read(t.Context(), each.Content, roots, version, 0, version.Size); err != nil || len(got) == 0 {
+			if got, err := content.ReadFrom(content.FromStore(t.Context(), each.Content), roots, version, 0, version.Size); err != nil || len(got) == 0 {
 				t.Errorf("Version %s after re-seal: %v", version.ID, err)
 			}
 		}
@@ -124,7 +126,7 @@ func TestMigratedDriveIsResealed(t *testing.T) {
 // storeIn saves text as entry's only Version in opened.
 func storeIn(t *testing.T, opened *drive.Drive, key keys.MasterKeys, entry journal.EntryID, text string) {
 	t.Helper()
-	version, err := content.Store(context.Background(), opened.Content, key, strings.NewReader(text), int64(len(text)))
+	version, err := contenttest.Store(context.Background(), opened.Content, key, strings.NewReader(text), int64(len(text)))
 	if err != nil {
 		t.Fatal(err)
 	}

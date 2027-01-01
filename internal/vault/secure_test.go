@@ -61,7 +61,7 @@ func waitIn(t *testing.T, space *space, key keys.MasterKeys, entry journal.Entry
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		if stored, _ := space.Drive.Index.Entry(entry); len(stored.Versions) == 1 {
 			version := stored.Versions[0].Version
-			plaintext, err := content.Read(t.Context(), space.Drive.Content, key, version, 0, version.Size)
+			plaintext, err := content.ReadFrom(content.FromStore(t.Context(), space.Drive.Content), key, version, 0, version.Size)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -154,7 +154,7 @@ func TestSecureCompartments(t *testing.T) {
 	if got != "a secret day" || version.WrappedKey[0] != 3 {
 		t.Fatalf("read back %q, wrapped in format %d", got, version.WrappedKey[0])
 	}
-	if _, err := content.Read(t.Context(), v.space(id).Drive.Content, v.master, version, 0, version.Size); err == nil {
+	if _, err := content.ReadFrom(content.FromStore(t.Context(), v.space(id).Drive.Content), v.master, version, 0, version.Size); err == nil {
 		t.Error("a secure Version opened without C")
 	}
 

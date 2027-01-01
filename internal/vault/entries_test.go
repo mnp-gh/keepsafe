@@ -4,10 +4,10 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"obsignet/internal/content/contenttest"
 	"strings"
 	"testing"
 
-	"obsignet/internal/content"
 	"obsignet/internal/drive"
 	"obsignet/internal/journal"
 	"obsignet/internal/transport"
@@ -195,7 +195,7 @@ func TestListingsCarryFolderAndDriveTotals(t *testing.T) {
 	docs := b.mkdir(t, "root", "Docs")
 	stored := func(d *drive.Drive, id journal.EntryID, parent string, text string) {
 		t.Helper()
-		version, err := content.Store(t.Context(), d.Content, v.master, strings.NewReader(text), int64(len(text)))
+		version, err := contenttest.Store(t.Context(), d.Content, v.master, strings.NewReader(text), int64(len(text)))
 		if err == nil {
 			err = d.Record(t.Context(),
 				journal.Change{Kind: journal.Create, Entry: id, Parent: journal.EntryID(parent), Name: string(id)},

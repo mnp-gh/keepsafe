@@ -1,6 +1,7 @@
 package drive
 
 import (
+	"obsignet/internal/content/contenttest"
 	"strings"
 	"testing"
 	"time"
@@ -65,7 +66,7 @@ func TestNewKindsSurviveARebuild(t *testing.T) {
 
 func addVersion(t *testing.T, drive *Drive, key keys.MasterKeys, id journal.EntryID, text string) content.Version {
 	t.Helper()
-	version, err := content.Store(ctx, drive.Content, key, strings.NewReader(text), int64(len(text)))
+	version, err := contenttest.Store(ctx, drive.Content, key, strings.NewReader(text), int64(len(text)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +134,7 @@ func TestRestoreVersionSharesChunksUntilNoVersionNeedsThem(t *testing.T) {
 		t.Fatal("deleted a Chunk the restored Version still uses")
 	}
 	restored, _ := drive.Index.Entry("f")
-	if got, err := content.Read(ctx, drive.Content, key, restored.Versions[0].Version, 0, 8); err != nil || string(got) != "original" {
+	if got, err := content.ReadFrom(content.FromStore(ctx, drive.Content), key, restored.Versions[0].Version, 0, 8); err != nil || string(got) != "original" {
 		t.Errorf("restored Version reads %q, %v", got, err)
 	}
 

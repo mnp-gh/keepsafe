@@ -2,6 +2,7 @@ package vault
 
 import (
 	"errors"
+	"obsignet/internal/content/contenttest"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +20,7 @@ func TestCopyIntoACompartment(t *testing.T) {
 	// that is only Staged.
 	v.storeFile(t, "photo", "sealed bytes")
 	docs := journalID(b.mkdir(t, "root", "Docs"))
-	inside, err := content.Store(t.Context(), v.drive.Content, v.master, strings.NewReader("inside"), 6)
+	inside, err := contenttest.Store(t.Context(), v.drive.Content, v.master, strings.NewReader("inside"), 6)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestCopyIntoACompartment(t *testing.T) {
 		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 			if stored, _ := album.Drive.Index.Entry(entry); len(stored.Versions) == 1 {
 				version := stored.Versions[0].Version
-				plaintext, err := content.Read(t.Context(), album.Drive.Content, v.master, version, 0, version.Size)
+				plaintext, err := content.ReadFrom(content.FromStore(t.Context(), album.Drive.Content), v.master, version, 0, version.Size)
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -20,15 +20,6 @@ type Guest struct {
 
 func (guest Guest) handed(id string) bool { return slices.Contains(guest.Handed, id) }
 
-func (guest Guest) handedAll(ids ...string) bool {
-	for _, id := range ids {
-		if !guest.handed(id) {
-			return false
-		}
-	}
-	return true
-}
-
 // state is what a Compartment's Journal rebuilds: its Index, and its Guests.
 // It implements journal.State.
 type state struct {

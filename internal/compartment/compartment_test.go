@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"obsignet/internal/drive"
 	"obsignet/internal/keys"
 	"obsignet/internal/seal"
 	"obsignet/internal/staging"
@@ -25,7 +24,7 @@ func TestCreateAndFind(t *testing.T) {
 	key := keys.NewMasterKeys()
 	backend := &storagetest.Backend{Password: "2fa"}
 	here := local(t)
-	if _, err := drive.Open(ctx, backend, key, nil); err != nil {
+	if _, err := openDrive(ctx, backend, key, nil); err != nil {
 		t.Fatal(err)
 	}
 

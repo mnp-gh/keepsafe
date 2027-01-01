@@ -5,7 +5,6 @@ import (
 	"errors"
 	"testing"
 
-	"obsignet/internal/drive"
 	"obsignet/internal/keys"
 	"obsignet/internal/seal"
 	"obsignet/internal/storage/storagetest"
@@ -18,7 +17,7 @@ func TestSecureCompartmentIsClosedWithoutC(t *testing.T) {
 	key := keys.NewMasterKeys()
 	withC := key.WithC(keys.NewMasterKeyC())
 	backend := &storagetest.Backend{}
-	if _, err := drive.Open(ctx, backend, key, nil); err != nil {
+	if _, err := openDrive(ctx, backend, key, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Create(ctx, backend, key, local(t), "Diaries", true); !errors.Is(err, ErrNeedsC) {

@@ -44,7 +44,7 @@ func TestJournalHomeMovesTheJournalOnce(t *testing.T) {
 		t.Fatalf("the Journal Accounts differ: %v and %v", one.Names(), two.Names())
 	}
 
-	if _, err := Open(ctx, backend, key, nil); !errors.Is(err, journal.ErrMoved) {
+	if _, err := openDrive(ctx, backend, key, nil); !errors.Is(err, journal.ErrMoved) {
 		t.Fatalf("opening the old Journal: %v, want ErrMoved", err)
 	}
 	again, _, err := JournalHome(ctx, backend, key, accounts)

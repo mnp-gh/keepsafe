@@ -49,12 +49,6 @@ func Needs(scheme content.Scheme, telegram bool) int {
 // codedPlan doubles them, and such files count as less protected.
 func Offered() []content.Scheme { return slices.Clone(coded) }
 
-// Valid says whether scheme is one a drive (or, with compartment, a
-// Compartment) may be set to.
-func Valid(scheme content.Scheme, compartment bool) bool {
-	return slices.Contains(coded, scheme) || compartment && scheme == OneCopy
-}
-
 // Overflow is the account ID of the drive's own Content Store, Telegram:
 // "", as in content.Place.
 const Overflow = ""

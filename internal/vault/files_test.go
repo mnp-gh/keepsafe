@@ -3,6 +3,7 @@ package vault
 import (
 	"bytes"
 	"errors"
+	"obsignet/internal/content/contenttest"
 	"strings"
 	"testing"
 	"time"
@@ -31,7 +32,7 @@ func unlockWithDrive(t *testing.T) (*testVault, *fakeBackend) {
 // storeFile saves text as entry's only Version and returns that Version.
 func (v *testVault) storeFile(t *testing.T, entry journal.EntryID, text string) content.Version {
 	t.Helper()
-	version, err := content.Store(t.Context(), v.drive.Content, v.master, strings.NewReader(text), int64(len(text)))
+	version, err := contenttest.Store(t.Context(), v.drive.Content, v.master, strings.NewReader(text), int64(len(text)))
 	if err != nil {
 		t.Fatal(err)
 	}

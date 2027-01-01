@@ -45,7 +45,7 @@ jobs:
       # Settings in .golangci.yml (#221). scripts/check pins the version and
       # builds it with this Go, since a release binary built with an older one
       # refuses this module's go version.
-      - run: scripts/check lint
+      - run: scripts/check lint dead
 
   wasm:
     name: Browser crypto (WebAssembly)

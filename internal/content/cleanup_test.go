@@ -90,7 +90,7 @@ func (m meeting) List(ctx context.Context) ([]storage.Object, error) {
 func TestListAllListsEveryStoreAtOnce(t *testing.T) {
 	var arrived sync.WaitGroup
 	arrived.Add(4)
-	stores := Stores{Store: meeting{&storagetest.Store{}, &arrived}, Accounts: Fixed{
+	stores := Stores{Store: meeting{&storagetest.Store{}, &arrived}, Accounts: storagetest.Fixed{
 		"a": meeting{&storagetest.Store{}, &arrived},
 		"b": meeting{&storagetest.Store{}, &arrived},
 		"c": meeting{&storagetest.Store{}, &arrived},
