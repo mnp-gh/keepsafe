@@ -24,7 +24,6 @@ import (
 // the Journal Accounts (#361), so Find opens only those.
 const AccountsJournalSuffix = ".journal"
 
-// errHanded keeps a Compartment with a Store handed to a Guest on Telegram.
 var errHanded = errors.New("a Store was handed to a Guest")
 
 // Accounts is what Compartments use of the Owner's Storage Accounts.
@@ -45,8 +44,6 @@ func (compartment *Compartment) PiecesName() string { return compartment.closed.
 // OnAccounts says it lives on the Storage Accounts.
 func (compartment *Compartment) OnAccounts() bool { return compartment.closed.header.Pieces != "" }
 
-// onJournalAccounts is the Store called name on both Journal Accounts, or
-// nil without accounts or unless both have started.
 func onJournalAccounts(accounts Accounts, name string) *storage.BothStores {
 	if accounts == nil {
 		return nil
@@ -59,12 +56,10 @@ func onJournalAccounts(accounts Accounts, name string) *storage.BothStores {
 	return storage.Both(stores[ids[0]], stores[ids[1]])
 }
 
-// journalAccountIDs are the started Journal Accounts' IDs, sorted.
 func journalAccountIDs(accounts Accounts) []string {
 	return slices.Sorted(maps.Keys(accounts.JournalStores("")))
 }
 
-// copied is a Compartment's header found on the Journal Accounts.
 type copied struct {
 	header       header
 	named        sealedName
@@ -72,8 +67,6 @@ type copied struct {
 	journalStore storage.Store
 }
 
-// findOnAccounts reads the header of every Compartment Journal Store on the
-// Journal Accounts, by Compartment ID. What can't be read is logged.
 func findOnAccounts(ctx context.Context, key keys.MasterKeys, local Local) map[string]copied {
 	found := map[string]copied{}
 	if local.Accounts == nil {
@@ -97,9 +90,7 @@ func findOnAccounts(ctx context.Context, key keys.MasterKeys, local Local) map[s
 		case err != nil:
 			log.Printf("Compartment %q: %v", name, err)
 		case ok && local.Homes[h.ID].Name == name:
-			// Its home (#424), opened from the drive's pointer.
 		case ok && local.Homes[h.ID].Name != "":
-			// Moved for its chosen accounts (#424): this is what it left.
 			if err := deleteAll(ctx, both); err != nil {
 				log.Printf("Compartment %s: deleting a Journal it moved from: %v", h.ID, err)
 			}
@@ -112,11 +103,6 @@ func findOnAccounts(ctx context.Context, key keys.MasterKeys, local Local) map[s
 	return found
 }
 
-// moveIfDue moves a Telegram Compartment's Journal Store, header and name to
-// both Journal Accounts (#361), as the drive's Journal moved (#360), unless
-// a Store of it was handed to a Guest. Its Content Store stays; new files go
-// to the accounts. closed is updated to open it there. A move that fails is
-// logged and leaves it on Telegram, for the next Unlock.
 func moveIfDue(ctx context.Context, key keys.MasterKeys, local Local, closed *Closed) {
 	if closed.header.Pieces != "" || local.Accounts == nil {
 		return
@@ -147,8 +133,6 @@ func moveIfDue(ctx context.Context, key keys.MasterKeys, local Local, closed *Cl
 			return nil
 		},
 		Switch: func(ctx context.Context) error {
-			// The copy's header names its pieces, then the one left on
-			// Telegram says it moved: from here Find opens the copy.
 			if err := putHeader(ctx, both, key, moved); err != nil {
 				return err
 			}
@@ -172,8 +156,6 @@ func moveIfDue(ctx context.Context, key keys.MasterKeys, local Local, closed *Cl
 	closed.journalOn = journalAccountIDs(local.Accounts)
 }
 
-// homeStore is the Store a Compartment's Journal is kept in at home: on
-// both its accounts, or on its account and its Telegram Store (#424).
 func homeStore(ctx context.Context, sharing storage.Sharing, accounts Accounts, home index.Home) (storage.Store, error) {
 	var sides []storage.NamedStore
 	for _, id := range home.Accounts {
@@ -199,7 +181,6 @@ func homeStore(ctx context.Context, sharing storage.Sharing, accounts Accounts, 
 	return storage.Both(sides[0], sides[1]), nil
 }
 
-// on is where home keeps a Journal, with "" for Telegram.
 func on(home index.Home) []string {
 	if home.Store != "" {
 		return append(slices.Clone(home.Accounts), "")
@@ -207,7 +188,6 @@ func on(home index.Home) []string {
 	return slices.Clone(home.Accounts)
 }
 
-// home is a Compartment's Journal at home (#424), its header read.
 type home struct {
 	home    index.Home
 	store   storage.Store
@@ -216,8 +196,6 @@ type home struct {
 	problem error
 }
 
-// readHomes reads the header of each Compartment's Journal where the
-// drive's Journal says it is, by Compartment ID.
 func readHomes(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, local Local) map[string]home {
 	read := map[string]home{}
 	var mu sync.Mutex
@@ -239,8 +217,6 @@ func readHomes(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys
 	return read
 }
 
-// openHome opens a Compartment from its Journal at home (#424), or returns
-// it Closed if it is secure.
 func openHome(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, local Local, at home, byID map[string]storage.StoreInfo, oldJournal string) (*Compartment, *Closed, error) {
 	if at.problem != nil {
 		return nil, nil, at.problem
@@ -260,7 +236,7 @@ func openHome(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys,
 	}
 	name := named.name
 	if !named.found {
-		name = byID[h.Content].Title // made before ADR-0015
+		name = byID[h.Content].Title
 	}
 	opened, err := open(ctx, key, local, on, name)
 	return opened, nil, err
@@ -310,7 +286,7 @@ func (compartment *Compartment) MoveJournal(ctx context.Context, sharing storage
 		})
 	}
 	if err != nil {
-		var left []error // what was copied, which nothing points to
+		var left []error
 		if store != nil {
 			left = append(left, deleteAll(ctx, store))
 		}
@@ -353,7 +329,6 @@ func putHeader(ctx context.Context, store storage.Store, key keys.MasterKeys, h 
 	return put(ctx, store, key.CompartmentHeaderKeys(), headerName, headerContext, plaintext)
 }
 
-// replaceHeader puts h as the Store's header, then deletes the ones before.
 func replaceHeader(ctx context.Context, store storage.Store, key keys.MasterKeys, h header) error {
 	objects, err := store.List(ctx)
 	if err != nil {
@@ -371,7 +346,6 @@ func replaceHeader(ctx context.Context, store storage.Store, key keys.MasterKeys
 	return store.Delete(ctx, replaced(old, headerName)...)
 }
 
-// deleteAll deletes every object in a Store.
 func deleteAll(ctx context.Context, store storage.Store) error {
 	objects, err := store.List(ctx)
 	if err != nil {

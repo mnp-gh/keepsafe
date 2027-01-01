@@ -42,8 +42,6 @@ func TestCreateAndFind(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Another Unlock finds the same Compartment, Guests and all, and skips a
-	// header sealed under another Master Key.
 	if _, err := Create(ctx, backend, keys.NewMasterKeys(), local(t), "Not ours", false); err != nil {
 		t.Fatal(err)
 	}
@@ -89,14 +87,12 @@ func TestName(t *testing.T) {
 		}
 	}
 
-	// A name sealed for another Compartment doesn't open: it is left out.
 	other, _ := seal.Seal(key.CompartmentHeaderKeys(), keys.Epoch, nameContext("other"), []byte("Planted"))
 	replaceName(other)
 	if found, _, err := Find(ctx, backend, key, local(t)); err != nil || len(found) != 0 {
 		t.Fatalf("Find with a foreign name = %v, %v", found, err)
 	}
 
-	// One made before ADR-0015 has no "n" and is named by its title.
 	replaceName(nil)
 	found, _, err := Find(ctx, backend, key, local(t))
 	if err != nil || len(found) != 1 || found[0].Name() != content.Title {
@@ -133,7 +129,6 @@ func TestRename(t *testing.T) {
 		t.Fatalf("Find after Rename = %v, %v", found, err)
 	}
 
-	// A rename that broke off before deleting the old name: the newest wins.
 	clock := time.Now().Add(time.Hour)
 	store.(*storagetest.Store).Now = func() time.Time { return clock }
 	if err := put(ctx, store, key.CompartmentNameKeys(), nameName, nameContext(created.ID), []byte("Newest")); err != nil {
@@ -143,7 +138,6 @@ func TestRename(t *testing.T) {
 		t.Fatalf("Find with two names = %v, %v", found, err)
 	}
 
-	// One made before ADR-0015 gets its first sealed name.
 	objects, _ := store.List(ctx)
 	for _, object := range objects {
 		if object.Name == nameName {
@@ -159,7 +153,6 @@ func TestRename(t *testing.T) {
 	}
 }
 
-// local keeps Staging in the test's temporary directory.
 func local(t *testing.T) Local {
 	dir := t.TempDir()
 	return Local{Dir: dir, Staging: func(id string) (*staging.Staging, error) {
@@ -181,7 +174,6 @@ func TestShred(t *testing.T) {
 	backend := &storagetest.Backend{Password: "2fa"}
 	here := local(t)
 
-	// The Storage Account deletes both channels.
 	unshared, err := Create(ctx, backend, key, here, "Unshared", false)
 	if err != nil {
 		t.Fatal(err)
@@ -196,7 +188,6 @@ func TestShred(t *testing.T) {
 		t.Errorf("local directory left: %v", err)
 	}
 
-	// Channels handed over before Keepers were removed (#485) stay, emptied.
 	kept, err := Create(ctx, backend, key, here, "Kept", false)
 	if err != nil {
 		t.Fatal(err)
@@ -236,7 +227,7 @@ func TestAShredInTheStorageBackendIsNoticed(t *testing.T) {
 	contentStore, _ := backend.Open(ctx, opened.content)
 	contentStore.Put(ctx, "chunk", strings.NewReader("x"), 1)
 
-	backend.Remove(opened.journalID) // someone deletes the Journal channel
+	backend.Remove(opened.journalID)
 	if gone, err := opened.Gone(ctx, backend); !gone || err != nil {
 		t.Fatalf("Gone = %v, %v", gone, err)
 	}
@@ -249,7 +240,6 @@ func TestAShredInTheStorageBackendIsNoticed(t *testing.T) {
 		t.Error("a failed write wasn't signalled")
 	}
 
-	// A later Unlock finds nothing, and cleans up what is left.
 	found, _, err := Find(ctx, backend, key, here)
 	if err != nil || len(found) != 0 {
 		t.Fatalf("Find = %v, %v", found, err)

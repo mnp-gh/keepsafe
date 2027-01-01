@@ -30,3 +30,7 @@ We chose this so that no third-party service is built into the core: swapping Te
 
 - The stored format changed (object names, `ref`, store-name and credential labels). Only test data existed, so there is no migration; test drives log in again and start fresh.
 - Moving a drive to another backend means copying every object and recording new refs, as ADR-0007 already said of Telegram.
+
+## Notes (#418)
+
+- **Putting again under the same name replaces.** On a Store that refers to objects by name, as the Storage Accounts do, a ref is the object's name, so putting an object again replaces it. Code that puts a new copy of an object and then deletes the old ones, as a Compartment's header and name are replaced, leaves out any ref that is the name itself, or it would delete the new copy.

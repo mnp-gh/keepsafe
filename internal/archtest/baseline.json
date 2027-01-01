@@ -13,12 +13,6 @@
     "internal/auth/local/local.go": 1,
     "internal/cache/cache.go": 21,
     "internal/cache/cache_test.go": 5,
-    "internal/compartment/accounts.go": 28,
-    "internal/compartment/accounts_test.go": 6,
-    "internal/compartment/compartment.go": 53,
-    "internal/compartment/compartment_test.go": 11,
-    "internal/compartment/secure_test.go": 1,
-    "internal/compartment/state.go": 7,
     "internal/content/cleanup.go": 6,
     "internal/content/cleanup_test.go": 5,
     "internal/content/coding.go": 10,
@@ -163,14 +157,14 @@
   },
   "fileLines": {
     "internal/accounts/accounts.go": 578,
-    "internal/compartment/compartment.go": 814,
+    "internal/compartment/compartment.go": 790,
     "internal/index/index.go": 845,
     "internal/vault/entries.go": 557,
     "internal/vault/vault.go": 1041
   },
   "functionLines": {
     "cmd/obsignet-wasm.main": 88,
-    "internal/compartment.Find": 156,
+    "internal/compartment.Find": 153,
     "internal/files.Files.layout": 91,
     "internal/gateway.entryRoutes": 103,
     "internal/index.Index.applyEntries": 209
