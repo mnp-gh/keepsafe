@@ -58,6 +58,9 @@ func (f *fakeEntries) EmptyTrash(context.Context, vault.Request) ([]byte, error)
 func (f *fakeEntries) ListVersions(_ vault.Request, entry string) ([]byte, error) {
 	return f.did("ListVersions", entry)
 }
+func (f *fakeEntries) Opened(_ vault.Request, entry string) ([]byte, error) {
+	return f.did("Opened", entry)
+}
 func (f *fakeEntries) AddThumbnail(_ context.Context, _ vault.Request, entry, version string) ([]byte, error) {
 	return f.did("AddThumbnail", entry+" "+version)
 }
@@ -166,6 +169,7 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"PUT /entries/e/one-copy-where":       "SetOneCopyWhere e",
 		"PUT /entries/e/archive":              "SetArchived e",
 		"POST /entries/e/stored":              "Stored e",
+		"POST /entries/e/opened":              "Opened e",
 		"POST /accounts/old/remove":           "RemoveAccount old",
 		"PUT /accounts/old/limit":             "SetLimit old",
 		"PUT /accounts/old/name":              "SetAccountName old",

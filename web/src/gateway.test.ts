@@ -389,6 +389,7 @@ describe("api", () => {
     ["setArchived", (s) => api.setArchived(s, "f1", false, true), "PUT /entries/f1/archive", { archive: false, leave_archived: true }],
     ["setOneCopyWhere", (s) => api.setOneCopyWhere(s, "f1", ["gdrive-1", ""], "spread"), "PUT /entries/f1/one-copy-where", { accounts: ["gdrive-1", ""], where: "spread" }],
     ["stored", (s) => api.stored(s, "e1"), "POST /entries/e1/stored", null],
+    ["opened", (s) => s.opened("e1"), "POST /entries/e1/opened", null],
     ["newKeyB", (s) => api.newKeyB(s), "POST /key-b", null],
     ["confirmKey", (s) => api.confirmKey(s, "c", { 3: "word" }), "POST /key-c/confirm", { words: { 3: "word" } }],
     ["removeUnlockPasskey", (s) => api.removeUnlockPasskey(s), "DELETE /unlock-passkey", null],

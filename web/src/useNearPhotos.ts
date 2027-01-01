@@ -1,17 +1,19 @@
 import { useEffect, useEffectEvent, useRef } from "react";
 import type { FileEntry, Session } from "./gateway";
 import { imageURL } from "./Player";
-import { plaintext, storedOf } from "./protection";
+import { inBackground, storedOf } from "./protection";
 import { mediaType } from "./thumbnails";
 
 /**
  * Photos read around the one open, by Entry and Version (#292), so a swipe
  * shows the next at once; the rest are let go. The returned nearPhoto reads
  * one in the background, never one with a File Password, which would ask;
- * one that fails says so only if it's opened.
+ * one that fails says so only if it's opened. Reading one isn't opening
+ * it; the one shown is reported as opened (#548).
  */
 export function useNearPhotos(here: Session, playing: { media: FileEntry[]; at: number } | null) {
   const near = useRef(new Map<string, Promise<string>>());
+  const reported = useRef("");
 
   function nearPhoto(entry: FileEntry | undefined): Promise<string> | undefined {
     const type = entry && mediaType(entry.name);
@@ -19,7 +21,7 @@ export function useNearPhotos(here: Session, playing: { media: FileEntry[]; at: 
     const key = `${entry.id}:${entry.version}`;
     let photo = near.current.get(key);
     if (!photo) {
-      photo = imageURL(plaintext(here, storedOf(entry)), type);
+      photo = imageURL(inBackground(here, storedOf(entry)), type);
       photo.catch(() => {});
       near.current.set(key, photo);
     }
@@ -27,6 +29,10 @@ export function useNearPhotos(here: Session, playing: { media: FileEntry[]; at: 
   }
 
   const prune = useEffectEvent((shown: typeof playing) => {
+    const current = shown?.media[shown.at];
+    const key = current ? `${current.id}:${current.version}` : "";
+    if (current && key !== reported.current && nearPhoto(current)) here.opened(current.id).catch(() => {});
+    reported.current = key;
     const keep = new Set<string>();
     for (const by of [0, -1, 1]) {
       const entry = shown?.media[shown.at + by];
