@@ -757,6 +757,33 @@ func TestStorageFiguresWaitForEverySpace(t *testing.T) {
 	}
 }
 
+// A Compartment lists what each account holds of it to the Owner, as the
+// repair pass last counted, and nothing before it has or to a Guest (#575).
+func TestACompartmentShowsWhereItIsStored(t *testing.T) {
+	v := newVault(t)
+	withTwoAccounts(t, v)()
+	id := shareWith(t, v, "Album", "guest@example.com")
+	held := func(b browser) map[string]int64 {
+		t.Helper()
+		var list struct{ Compartments []compartmentItem }
+		if err := b.call(t, "POST", "/compartments/list", nil, func(r Request) ([]byte, error) { return v.ListCompartments(r) }, &list); err != nil {
+			t.Fatal(err)
+		}
+		return list.Compartments[0].Held
+	}
+	owner, guest := v.browser(t), v.browserAs(t, "guest@example.com")
+	if got := held(owner); got != nil {
+		t.Errorf("before the repair pass: %v", got)
+	}
+	v.setRepaired(id, &files.Report{Held: map[string]int64{"ja": 3, "jb": 2}})
+	if got := held(owner); got["ja"] != 3 || got["jb"] != 2 {
+		t.Errorf("the Owner's %v", got)
+	}
+	if got := held(guest); got != nil {
+		t.Errorf("a Guest's %v", got)
+	}
+}
+
 // An account, Telegram too, can show as a name of the Owner's; the drive's
 // Journal keeps it, so it is there after the next Unlock, and "" shows the
 // ID again (#457).

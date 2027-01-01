@@ -253,6 +253,8 @@ export interface Compartment {
   on_accounts?: boolean;
   /** Mirrored whole (#546); the Owner's only. */
   mirrored?: boolean;
+  /** Bytes each account holds of it, "" for Telegram, as the repair pass last counted; null before it has (#575). The Owner's only. */
+  held?: Record<string, number> | null;
 }
 /** One of a Compartment's Stores as the Storage Backend names it. */
 export interface StoreInfo {

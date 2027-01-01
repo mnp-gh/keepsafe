@@ -38,6 +38,9 @@ type compartmentItem struct {
 	OnAccounts bool `json:"on_accounts,omitempty"`
 	// Mirrored is a Compartment Mirrored whole, for the Owner (#546).
 	Mirrored bool `json:"mirrored,omitempty"`
+	// Held is how many bytes each account holds of it, as the repair pass
+	// last counted, for the Owner; null before it has (#575).
+	Held map[string]int64 `json:"held"`
 }
 
 type storeItem struct {
@@ -177,6 +180,10 @@ func (vault *Vault) ListCompartments(request Request) ([]byte, error) {
 		if u.drive != nil {
 			mirrored = u.drive.Index.MirroredCompartments()
 		}
+		held := map[string]map[string]int64{}
+		for id, report := range u.repaired {
+			held[id] = report.Held
+		}
 		vault.mu.Unlock()
 		switch {
 		case opening:
@@ -201,7 +208,7 @@ func (vault *Vault) ListCompartments(request Request) ([]byte, error) {
 			totals := listed.Drive.Index.Totals("")
 			item := compartmentItem{ID: listed.ID, Name: listed.Name(), Guests: []guestItem{}, Size: totals.Size, VersionsSize: totals.VersionsSize, Secure: listed.Secure(), OnAccounts: listed.OnAccounts()}
 			if request.Owner {
-				item.Mirrored = mirrored[listed.ID]
+				item.Mirrored, item.Held = mirrored[listed.ID], held[listed.ID]
 				content, journal := listed.Stores()
 				item.Stores = []storeItem{{"content", content.ID, name.Strip(content.Title), nil}, {"journal", journal.ID, name.Strip(journal.Title), listed.JournalOn()}}
 			}
