@@ -16,10 +16,10 @@ import (
 // account is marked journal to take its place (#363).
 var ErrJournalAccount = errors.New("vault: a Journal Account can't be removed until another account is marked journal")
 
-// ErrBackendHeld means Telegram, the drive's own, can't be removed yet:
-// only once it is drained, empty and holds no Journal (#545). It is wrapped
-// with why.
-var ErrBackendHeld = errors.New("vault: Telegram can be removed only once it is drained, empty and holds no Journal")
+// ErrAccountHeld means an account, Telegram too, can't be removed yet: only
+// once it is drained and empty, and, for Telegram, holds no Journal (#545).
+// It is wrapped with why.
+var ErrAccountHeld = errors.New("vault: an account can be removed only once it is drained and empty")
 
 const deleteWithin = time.Minute
 
@@ -29,12 +29,14 @@ type removal struct {
 
 // RemoveAccount removes a Storage Account for good (#363), for the Owner,
 // from the drive: the drive's Journal records it, the repair pass rebuilds
-// elsewhere what it held, and Obsignet's data on it is deleted (#545). One
-// that can't be reached is removed all the same, and the answer says so.
+// elsewhere what it held, and Obsignet's data on it is deleted, with its
+// sealed secrets (#545). Only a drained, empty account is removed; one that
+// can't be reached to delete is removed all the same, and the answer says so.
 func (vault *Vault) RemoveAccount(ctx context.Context, request Request, account string) ([]byte, error) {
 	return vault.respond(request, nil, func(session opened) (any, error) {
 		vault.mu.Lock()
-		open := vault.current().accounts
+		u := vault.current()
+		open, held := u.accounts, u.accountHeld(account)
 		vault.mu.Unlock()
 		switch {
 		case session.by != "":
@@ -50,6 +52,9 @@ func (vault *Vault) RemoveAccount(ctx context.Context, request Request, account 
 			if state.ID == account && state.Journal {
 				return nil, ErrJournalAccount
 			}
+		}
+		if held != nil {
+			return nil, held
 		}
 		if err := session.files.RemoveAccount(ctx, account); err != nil {
 			return nil, err
@@ -105,28 +110,36 @@ func (vault *Vault) RemoveBackend(ctx context.Context, request Request) ([]byte,
 	})
 }
 
-func (u *unlocked) backendHeld() error {
+func (u *unlocked) accountHeld(account string) error {
 	if u.files == nil || u.accounts == nil {
 		return ErrNotReady
 	}
 	var held int64
 	for _, report := range u.repaired {
-		held += report.Held[placement.Overflow]
+		held += report.Held[account]
 	}
 	archive, archiving := u.accounts.Archive()
 	switch {
-	case !u.accounts.Draining(placement.Overflow) || archiving && archive == placement.Overflow:
-		return fmt.Errorf("%w: it isn't draining", ErrBackendHeld)
+	case !u.accounts.Draining(account) || archiving && archive == account:
+		return fmt.Errorf("%w: it isn't draining", ErrAccountHeld)
 	case !u.allReported() || held > 0:
-		return fmt.Errorf("%w: it isn't empty yet", ErrBackendHeld)
+		return fmt.Errorf("%w: it isn't empty yet", ErrAccountHeld)
 	case len(u.closed) > 0:
-		return fmt.Errorf("%w: open the secure Compartments first, so what they keep there is counted", ErrBackendHeld)
-	case u.journalOn == nil || slices.Contains(u.journalOn, placement.Overflow):
-		return fmt.Errorf("%w: the drive's Journal is still there", ErrBackendHeld)
+		return fmt.Errorf("%w: open the secure Compartments first, so what they keep there is counted", ErrAccountHeld)
+	}
+	return nil
+}
+
+func (u *unlocked) backendHeld() error {
+	if err := u.accountHeld(placement.Overflow); err != nil {
+		return err
+	}
+	if u.journalOn == nil || slices.Contains(u.journalOn, placement.Overflow) {
+		return fmt.Errorf("%w: the drive's Journal is still there", ErrAccountHeld)
 	}
 	for _, each := range u.compartments {
 		if !each.OnAccounts() || slices.Contains(each.JournalOn(), placement.Overflow) {
-			return fmt.Errorf("%w: %s's Journal is still there", ErrBackendHeld, each.Name())
+			return fmt.Errorf("%w: %s's Journal is still there", ErrAccountHeld, each.Name())
 		}
 	}
 	return nil

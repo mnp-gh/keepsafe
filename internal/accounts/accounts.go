@@ -514,7 +514,7 @@ func (open *Open) States() []State {
 	var states []State
 	for _, listed := range open.listed {
 		state := open.states[listed.ID]
-		state.Type, state.Room, state.Limit, state.Archive = listed.Type, open.withinLimit(listed.ID, state.Room), open.limits[listed.ID], open.archived(listed.ID)
+		state.Type, state.Room, state.Limit, state.Archive, state.Draining = listed.Type, open.withinLimit(listed.ID, state.Room), open.limits[listed.ID], open.archived(listed.ID), state.Draining || slices.Contains(open.drained, listed.ID)
 		states = append(states, state)
 	}
 	return slices.Clip(states)

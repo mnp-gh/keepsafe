@@ -387,8 +387,8 @@ func TestArchiveTakesNoPieces(t *testing.T) {
 	}
 }
 
-// Removing an account deletes Obsignet's data on it, and it stops; a
-// Telegram account's sealed session goes too, reached or not (#545).
+// Removing an account deletes Obsignet's data on it, and it stops; its
+// sealed secrets go too, reached or not (#545).
 func TestDeletingAllOnARemovedAccount(t *testing.T) {
 	key := keys.NewMasterKeys()
 	runner, sidecar := runner(t, key)
@@ -410,8 +410,8 @@ func TestDeletingAllOnARemovedAccount(t *testing.T) {
 	if _, err := runner.Secrets.Read("tg", key.BackendKeys(BackendName("tg"))); !errors.Is(err, ErrNotLoggedIn) {
 		t.Errorf("the Telegram session: %v", err)
 	}
-	if _, err := runner.Secrets.Read("b2-free", key.BackendKeys(BackendName("b2-free"))); err != nil {
-		t.Errorf("another type's secrets: %v", err)
+	if _, err := runner.Secrets.Read("b2-free", key.BackendKeys(BackendName("b2-free"))); !errors.Is(err, ErrNotLoggedIn) {
+		t.Errorf("a token: %v", err)
 	}
 	if err := open.DeleteAll(t.Context(), "never-logged-in"); err == nil {
 		t.Error("an account that never started was deleted from")

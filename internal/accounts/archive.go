@@ -85,7 +85,7 @@ func (open *Open) roomOf(id string) int64 {
 		return open.withinLimit(placement.Overflow, placement.Unlimited)
 	}
 	at := slices.IndexFunc(open.started, func(account config.Account) bool { return account.ID == id })
-	if at < 0 || open.started[at].Draining {
+	if at < 0 || open.started[at].Draining || slices.Contains(open.drained, id) {
 		return 0
 	}
 	state := open.states[id]

@@ -374,9 +374,10 @@ func TestTheRepairPassRunsOnceAccountsStart(t *testing.T) {
 	}
 }
 
-// The Owner removes an ordinary account for good from the drive, and
-// Obsignet's data on it is deleted (#545); a Journal Account is refused until
-// a third is marked journal (#363).
+// The Owner drains an ordinary account and, once it is empty, removes it
+// for good from the drive; Obsignet's data on it and its sealed secrets are
+// deleted (#545). A Journal Account is refused until a third is marked
+// journal (#363).
 func TestRemovingAnAccount(t *testing.T) {
 	v := newVault(t)
 	unlock := withTwoAccounts(t, v)
@@ -387,6 +388,7 @@ func TestRemovingAnAccount(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	v.repairSettle = 10 * time.Millisecond
 	unlock()
 	b := v.browser(t)
 	var answer removal
@@ -400,8 +402,23 @@ func TestRemovingAnAccount(t *testing.T) {
 	if err := remove("nowhere"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("an unknown account: %v", err)
 	}
+	if err := remove("plain"); !errors.Is(err, ErrAccountHeld) {
+		t.Fatalf("not drained: %v", err)
+	}
+	for _, id := range []string{"plain", "unreached"} {
+		if err := b.call(t, "PUT", "/accounts/"+id+"/draining", map[string]bool{"draining": true}, func(r Request) ([]byte, error) { return v.SetDraining(t.Context(), r, id) }, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if state := others(v.Status().Accounts)[2]; !state.Draining {
+		t.Errorf("drained from the drive: %+v", state)
+	}
+	eventually(t, "counted", func() bool { return v.Status().LessProtected != nil && !v.Status().Counting })
 	if err := remove("plain"); err != nil || answer.Unreached {
 		t.Fatal(err, answer)
+	}
+	if _, err := runner.Secrets.Read("plain", v.master.BackendKeys(accounts.BackendName("plain"))); !errors.Is(err, accounts.ErrNotLoggedIn) {
+		t.Errorf("its secrets: %v", err)
 	}
 	sidecar := runner.Sidecar.(*sidecarForTest)
 	sidecar.mu.Lock()
@@ -768,7 +785,7 @@ func TestDrainingTelegram(t *testing.T) {
 	unlock := withTwoAccounts(t, v)
 	unlock()
 	drain := func(on bool) error {
-		return v.browser(t).call(t, "PUT", "/backend/draining", map[string]bool{"draining": on}, func(r Request) ([]byte, error) { return v.SetBackendDraining(t.Context(), r) }, nil)
+		return v.browser(t).call(t, "PUT", "/backend/draining", map[string]bool{"draining": on}, func(r Request) ([]byte, error) { return v.SetDraining(t.Context(), r, "") }, nil)
 	}
 	if err := drain(true); err != nil {
 		t.Fatal(err)
