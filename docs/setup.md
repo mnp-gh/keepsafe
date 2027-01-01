@@ -173,7 +173,7 @@ A Google Drive account can be added from More instead, while Unlocked, with no c
 2. Put its ID and secret in `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then recreate the Gateway. Without them, More doesn't offer Google Drive.
 3. In More, choose **Add account → Google Drive**, type an ID for the account (one is suggested), and sign in to Google.
 
-Google sends the browser back to the Gateway, which trades the sign-in for a token, seals it in `data_dir/account-<id>`, and starts the account at once. The accounts added this way are listed in `data_dir/accounts-added`, sealed too, and start again at each Unlock beside those in `config.json`. While fewer than two accounts are Journal Accounts, a new one becomes one; the Journal moves onto the pair at the next Unlock. An account ID can't be used twice. The sidecar runs whenever `RCLONE_RC_PASS` is set, even with no account listed.
+Google sends the browser back to the Gateway, which trades the sign-in for a token, seals it in `data_dir/account-<id>`, and starts the account at once. The accounts added this way are listed in `data_dir/accounts-added`, sealed too, and start again at each Unlock beside those in `config.json`. An account whose login is refused waits before it is tried again (30 min, doubling up to 6 h); that wait, and which reading of a saved password signed in, are kept in `data_dir/accounts-logins`, sealed under keys derived with the name `accounts-logins`, so a restart doesn't try it early. While fewer than two accounts are Journal Accounts, a new one becomes one; the Journal moves onto the pair at the next Unlock. An account ID can't be used twice. The sidecar runs whenever `RCLONE_RC_PASS` is set, even with no account listed.
 
 ### Add Koofr in the browser
 

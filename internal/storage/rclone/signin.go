@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"regexp"
-	"sync"
 
 	"obsignet/internal/accounts"
 )
@@ -18,32 +17,6 @@ var (
 	tooMany = regexp.MustCompile(`\b429\b`)
 	refused = regexp.MustCompile(`\b401\b`)
 )
-
-type readings struct {
-	mu      sync.Mutex
-	asSaved map[string]bool
-}
-
-func (known *readings) first(account string) (string, string) {
-	if known == nil {
-		return obscured, asSaved
-	}
-	known.mu.Lock()
-	defer known.mu.Unlock()
-	if known.asSaved[account] {
-		return asSaved, obscured
-	}
-	return obscured, asSaved
-}
-
-func (known *readings) worked(account, reading string) {
-	if known == nil {
-		return
-	}
-	known.mu.Lock()
-	defer known.mu.Unlock()
-	known.asSaved[account] = reading == asSaved
-}
 
 func (pool *Pool) create(ctx context.Context, account accounts.Account) error {
 	name := accountPrefix + account.ID
@@ -64,29 +37,32 @@ func (pool *Pool) create(ctx context.Context, account accounts.Account) error {
 	if len(passwords) == 0 {
 		return nil
 	}
-	first, second := pool.sidecar.readings.first(account.ID)
+	first, second := obscured, asSaved
+	if account.AsSaved {
+		first, second = asSaved, obscured
+	}
 	if first != obscured {
 		if err := pool.recreate(ctx, name, account, first); err != nil {
 			return err
 		}
 	}
-	err := pool.signIn(ctx, name, account.ID, first)
+	err := pool.signIn(ctx, name, account, first)
 	if err == nil || errors.Is(err, accounts.ErrTooManyTries) {
 		return err
 	}
 	if err := pool.recreate(ctx, name, account, second); err != nil {
 		return err
 	}
-	if err = pool.signIn(ctx, name, account.ID, second); err == nil || errors.Is(err, accounts.ErrRefused) {
+	if err = pool.signIn(ctx, name, account, second); err == nil || errors.Is(err, accounts.ErrRefused) {
 		return err
 	}
 	return pool.recreate(ctx, name, account, first)
 }
 
-func (pool *Pool) signIn(ctx context.Context, name, account, reading string) error {
+func (pool *Pool) signIn(ctx context.Context, name string, account accounts.Account, reading string) error {
 	err := pool.sidecar.call(ctx, "operations/about", map[string]string{"fs": name + ":"}, nil)
-	if err == nil {
-		pool.sidecar.readings.worked(account, reading)
+	if err == nil && account.SignedIn != nil {
+		account.SignedIn(reading == asSaved)
 	}
 	return err
 }
