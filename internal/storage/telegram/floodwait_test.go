@@ -10,7 +10,6 @@ import (
 	"github.com/gotd/td/tgerr"
 )
 
-// floodingInvoker fails with FLOOD_WAIT_7 a few times, then succeeds.
 type floodingInvoker struct{ floods, calls int }
 
 func (invoker *floodingInvoker) Invoke(context.Context, bin.Encoder, bin.Decoder) error {
