@@ -229,6 +229,10 @@ type Status struct {
 	// repair pass last left less protected than their scheme (#362); nil
 	// until it has run.
 	LessProtected *int
+	// Counting says the figures that come from repair passes aren't in
+	// yet: some space on the accounts hasn't been counted since Unlock
+	// (#461).
+	Counting bool
 	// Held is how many bytes each account holds, drive and Compartments,
 	// as the repair pass last counted: what is left on a draining one (#363).
 	Held map[string]int64
@@ -300,6 +304,7 @@ func (vault *Vault) Status() Status {
 		status.LessProtected = &total
 	}
 	if vault.accounts != nil && vault.files != nil {
+		status.Counting = vault.counting()
 		status.Moving = vault.moving()
 	}
 	add := func(space *files.Files) {
@@ -766,7 +771,7 @@ func (vault *Vault) moving() *Moving {
 		old += report.Old
 	}
 	moving.FilesMoved = moving.Files - old
-	if moving.JournalOn != nil && moving.CompartmentsOn == moving.Compartments && old == 0 {
+	if moving.JournalOn != nil && moving.CompartmentsOn == moving.Compartments && old == 0 && !vault.counting() {
 		return nil
 	}
 	return &moving
@@ -792,6 +797,12 @@ func (vault *Vault) setRepaired(space string, report *files.Report) {
 		}
 		vault.accounts.SetUsed(used) // what a limit counts against (#443)
 	}
+}
+
+// counting says whether some space on the accounts hasn't been counted
+// yet. Callers hold mu.
+func (vault *Vault) counting() bool {
+	return vault.files != nil && vault.files.Placing() && !vault.allReported()
 }
 
 // allReported says whether every space on the Storage Accounts has had a
