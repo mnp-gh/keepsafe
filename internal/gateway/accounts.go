@@ -7,13 +7,20 @@ import (
 	"obsignet/internal/vault"
 )
 
-// Accounts is what the Storage Account routes need: the Owner adds,
-// orders, limits, names, drains and removes them, and chooses the archive
-// account. Every body, both ways,
-// is sealed for its request.
-type Accounts interface {
+// SignIns is what the routes that add a Storage Account need: the Owner
+// starts a sign-in and answers its steps. Every body, both ways, is sealed
+// for its request.
+type SignIns interface {
 	StartGoogle(request vault.Request) ([]byte, error)
 	AddAccount(ctx context.Context, request vault.Request) ([]byte, error)
+	AccountCode(ctx context.Context, request vault.Request, token string) ([]byte, error)
+	AccountPassword(ctx context.Context, request vault.Request, token string) ([]byte, error)
+}
+
+// Accounts is what the Storage Account routes need: the Owner orders,
+// limits, names, drains and removes them, and chooses the archive account.
+// Every body, both ways, is sealed for its request.
+type Accounts interface {
 	RemoveAccount(ctx context.Context, request vault.Request, account string) ([]byte, error)
 	SetLimit(ctx context.Context, request vault.Request, account string) ([]byte, error)
 	SetAccountName(ctx context.Context, request vault.Request, account string) ([]byte, error)
@@ -23,16 +30,28 @@ type Accounts interface {
 	SetMirrorTarget(ctx context.Context, request vault.Request) ([]byte, error)
 }
 
-func accountRoutes(handle func(string, http.HandlerFunc), v Accounts) {
+func signInRoutes(handle func(string, http.HandlerFunc), v SignIns) {
 	route := func(pattern string, do func(r *http.Request, request vault.Request) ([]byte, error)) {
 		handle(pattern, sealed(do))
 	}
 	route("POST /accounts", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.AddAccount(r.Context(), q)
 	})
+	route("POST /accounts/{token}/code", func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.AccountCode(r.Context(), q, r.PathValue("token"))
+	})
+	route("POST /accounts/{token}/password", func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.AccountPassword(r.Context(), q, r.PathValue("token"))
+	})
 	route("POST /accounts/google", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.StartGoogle(q)
 	})
+}
+
+func accountRoutes(handle func(string, http.HandlerFunc), v Accounts) {
+	route := func(pattern string, do func(r *http.Request, request vault.Request) ([]byte, error)) {
+		handle(pattern, sealed(do))
+	}
 	route("POST /accounts/{account}/remove", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.RemoveAccount(r.Context(), q, r.PathValue("account"))
 	})

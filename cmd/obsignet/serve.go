@@ -73,7 +73,9 @@ func serve(cfg config.Config) error {
 	if id, secret := os.Getenv("GOOGLE_CLIENT_ID"), os.Getenv("GOOGLE_CLIENT_SECRET"); id != "" && secret != "" {
 		google = &vault.GoogleClient{ID: id, Secret: secret}
 	}
-	keeper := vault.New(vaultConfig(cfg, keyChecks, newBackend, newMirrorBackend, readCache, storageAccounts, google))
+	settings := vaultConfig(cfg, keyChecks, newBackend, newMirrorBackend, readCache, storageAccounts, google)
+	settings.Telegram, _ = router.ByType["telegram"].(vault.TelegramSignIns)
+	keeper := vault.New(settings)
 	if err := serveControl(cfg, keeper); err != nil {
 		return err
 	}

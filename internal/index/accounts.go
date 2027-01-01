@@ -82,6 +82,9 @@ func (index *Index) Removed() []string {
 }
 
 func (index *Index) applyAccounts(change journal.Change) (bool, error) {
+	if change.Kind == journal.AccountLogin {
+		return true, index.applyLogin(change)
+	}
 	if change.Kind == journal.AccountEmail {
 		if change.Account == "" || change.Email == "" {
 			return true, errors.New("no account or email")

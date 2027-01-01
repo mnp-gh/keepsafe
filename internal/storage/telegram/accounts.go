@@ -122,7 +122,7 @@ func (pool *accountPool) start(ctx context.Context, account accounts.Account) (*
 	ready := make(chan struct{})
 	go func() {
 		defer close(each.done)
-		err := backend.Run(runCtx, func(string) { close(ready) })
+		err := backend.Run(runCtx, func(string, string) { close(ready) })
 		each.mu.Lock()
 		each.failed = cmpError(err, errors.New("telegram: disconnected"))
 		each.mu.Unlock()

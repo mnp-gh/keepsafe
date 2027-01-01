@@ -236,8 +236,8 @@ func newFakeBackend() *fakeBackend {
 	return &fakeBackend{connected: make(chan struct{}), stopped: make(chan struct{})}
 }
 
-func (fake *fakeBackend) Run(ctx context.Context, connected func(account string)) error {
-	connected("storage_account")
+func (fake *fakeBackend) Run(ctx context.Context, connected func(account, user string)) error {
+	connected("storage_account", "1")
 	close(fake.connected)
 	<-ctx.Done()
 	close(fake.stopped)

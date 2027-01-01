@@ -21,6 +21,7 @@ import (
 	"obsignet/internal/drive"
 	"obsignet/internal/files"
 	"obsignet/internal/guard"
+	"obsignet/internal/index"
 	"obsignet/internal/journal"
 	"obsignet/internal/keys"
 	"obsignet/internal/placement"
@@ -65,6 +66,7 @@ type Vault struct {
 	newMirror       func(keys.MasterKeys) storage.Backend
 	accountsRunner  *accounts.Runner
 	google          *GoogleClient
+	telegram        TelegramSignIns
 	cache           *cache.Cache
 	now             func() time.Time
 	repairSettle    time.Duration
@@ -82,6 +84,7 @@ type Vault struct {
 	browsing      browsing
 	placingMu     sync.Mutex
 	googlePending map[string]pendingGoogle
+	signIns       map[string]pendingSignIn
 
 	unlocked *unlocked
 }
@@ -89,6 +92,7 @@ type Vault struct {
 type unlocked struct {
 	disconnect func()
 	connection string
+	backendAs  index.Login
 	throttled  storage.Throttled
 	drive      *drive.Drive
 	files      *files.Files
@@ -157,6 +161,9 @@ type Config struct {
 	// Google is the Owner's Google OAuth client, for adding Google Drive
 	// accounts from the browser (#431); nil without one.
 	Google *GoogleClient
+	// Telegram begins Telegram sign-ins, for adding Telegram accounts from
+	// the browser (#544); nil when Telegram accounts can't run.
+	Telegram TelegramSignIns
 }
 
 // New returns a Locked Vault.
@@ -178,6 +185,7 @@ func New(config Config) *Vault {
 		cache:           config.Cache,
 		accountsRunner:  config.Accounts,
 		google:          config.Google,
+		telegram:        config.Telegram,
 		now:             time.Now,
 		repairSettle:    time.Minute,
 		failures:        map[string]*failure{},
@@ -242,7 +250,7 @@ type Status struct {
 	ProtectedRoom int64
 	// AddTypes are the types of Storage Account that can be added from the
 	// browser while the sidecar runs: "drive" with a Google OAuth client
-	// set (#431), and "koofr" (#555).
+	// set (#431), "koofr" (#555), and "telegram" with its sidecar (#544).
 	AddTypes []string
 	// LessProtected is how many Versions, drive and Compartments, the
 	// repair pass last left less protected than their scheme (#362); nil
@@ -323,22 +331,11 @@ func (vault *Vault) Status() Status {
 			scheme = u.files.Scheme()
 		}
 		status.Accounts = append([]accounts.State{u.backendState()}, u.accounts.States()...)
-		if u.files != nil {
-			status.Accounts = inOrder(status.Accounts, u.files.Order())
-			emails, names := u.files.Emails(), u.files.Names()
-			for i := range status.Accounts {
-				status.Accounts[i].Email = emails[status.Accounts[i].ID]
-				status.Accounts[i].Name = names[status.Accounts[i].ID]
-			}
-		}
+		status.Accounts[0].Email = u.backendAs.Login
+		status.Accounts = u.named(status.Accounts)
 		status.ProtectedRoom = u.accounts.ProtectedRoom(scheme)
 	}
-	if u.accounts != nil {
-		if vault.google != nil {
-			status.AddTypes = append(status.AddTypes, "drive")
-		}
-		status.AddTypes = append(status.AddTypes, "koofr")
-	}
+	status.AddTypes = vault.addTypes(u)
 	if u.allReported() {
 		total := 0
 		status.Held = map[string]int64{}

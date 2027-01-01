@@ -6,7 +6,6 @@ package telegram
 
 import (
 	"bufio"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -137,7 +136,7 @@ func credentialsFromEnv() (int, string, error) {
 }
 
 // Run implements storage.Backend.
-func (backend *Backend) Run(ctx context.Context, connected func(account string)) error {
+func (backend *Backend) Run(ctx context.Context, connected func(account, user string)) error {
 	return backend.client.Run(ctx, func(ctx context.Context) error {
 		status, err := backend.client.Auth().Status(ctx)
 		if err != nil {
@@ -150,7 +149,7 @@ func (backend *Backend) Run(ctx context.Context, connected func(account string))
 		if err != nil {
 			return err
 		}
-		connected(cmp.Or(self.Username, strconv.FormatInt(self.ID, 10)))
+		connected(shown(self), strconv.FormatInt(self.ID, 10))
 		<-ctx.Done()
 		return nil
 	})
@@ -215,4 +214,14 @@ func (prompts loginPrompts) AcceptTermsOfService(context.Context, tg.HelpTermsOf
 }
 func (prompts loginPrompts) SignUp(context.Context) (auth.UserInfo, error) {
 	return auth.UserInfo{}, errors.New("telegram: this phone number has no Telegram account; create the Storage Account first")
+}
+
+func shown(self *tg.User) string {
+	if self.Username != "" {
+		return "@" + self.Username
+	}
+	if self.Phone != "" {
+		return "+" + self.Phone
+	}
+	return strconv.FormatInt(self.ID, 10)
 }

@@ -8,6 +8,7 @@ import { useAddGoogle, useAddKoofr, useProtection, useRemoveAccount, useRenameAc
 import { pinned } from "./pins";
 import { Confirm, Fingerprint, Icon, Sheet, explain, useNotice } from "./ui";
 import { PasskeySection } from "./PasskeyUnlock";
+import { AddTelegramSheet } from "./AddTelegram";
 import { PhraseBSection } from "./PhraseB";
 
 export function More(props: { session: Session; onLocked: () => void; onLoggedOut: () => void; kept: Kept[]; onClearKept: () => void }) {
@@ -161,7 +162,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
 function AccountsSection({ session, accounts, archived, mirrorArchive, protectedRoom, lessProtected, counting, filesBytes, addTypes }: { session: Session; accounts: Account[]; archived?: { files: number; bytes: number }; mirrorArchive: boolean; protectedRoom: number; lessProtected?: number; counting: boolean; filesBytes?: number; addTypes: string[] }) {
   const { data } = useProtection(session.in(), "drive");
   const [choosing, setChoosing] = useState(false);
-  const [adding, setAdding] = useState<"choose" | "drive" | "koofr" | null>(null);
+  const [adding, setAdding] = useState<"choose" | "drive" | "koofr" | "telegram" | null>(null);
   const [ordering, setOrdering] = useState(false);
   const [limiting, setLimiting] = useState<Account | null>(null);
   const [removing, setRemoving] = useState<"list" | Account | null>(null);
@@ -263,7 +264,7 @@ function AccountsSection({ session, accounts, archived, mirrorArchive, protected
                 ) : account.state === "ok" ? (
                   <>
                     {account.used !== undefined && <span className="figure">{size(account.used)} used · </span>}
-                    <span className="figure">{account.id === "" && !account.limit ? "unlimited" : `${size(account.room)} free`}</span>
+                    <span className="figure">{(account.id === "" || account.type === "telegram") && !account.limit ? "unlimited" : `${size(account.room)} free`}</span>
                     {account.limit !== undefined && <span className="quiet"> · at most {size(account.limit)}</span>}
                   </>
                 ) : account.state === "starting" ? <span className="quiet">Starting…</span> : <span className="error">{withCode(account.state.replace(/^error: /, ""))}</span>}
@@ -372,11 +373,17 @@ function AccountsSection({ session, accounts, archived, mirrorArchive, protected
                 Koofr
               </button>
             )}
+            {addTypes.includes("telegram") && (
+              <button className="sheet-item" onClick={() => setAdding("telegram")}>
+                Telegram
+              </button>
+            )}
           </div>
         </Sheet>
       )}
       {adding === "drive" && <AddGoogleSheet session={session} taken={accounts.map((account) => account.id)} onClose={() => setAdding(null)} />}
       {adding === "koofr" && <AddKoofrSheet session={session} taken={accounts.map((account) => account.id)} onClose={() => setAdding(null)} />}
+      {adding === "telegram" && <AddTelegramSheet session={session} taken={accounts.map((account) => account.id)} onClose={() => setAdding(null)} />}
       {choosing && <ProtectionSheet session={session.in()} spaceKey="drive" title="Protection for the drive" space="the drive" onClose={() => setChoosing(false)} />}
     </>
   );

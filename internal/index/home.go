@@ -1,6 +1,9 @@
 package index
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"maps"
+)
 
 // Home is where a Compartment's Journal is kept (#424): the Journal Store
 // Name on Accounts, and, when there is only one, on the Storage Backend's
@@ -26,4 +29,12 @@ func (home *Home) UnmarshalJSON(raw []byte) error {
 		home.Store = read.Before
 	}
 	return nil
+}
+
+// Homes are where each Compartment's Journal is kept, by Compartment ID,
+// for those that moved for their accounts (#424).
+func (index *Index) Homes() map[string]Home {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	return maps.Clone(index.homes)
 }

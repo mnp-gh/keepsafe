@@ -72,6 +72,12 @@ func (f *fakeEntries) StartGoogle(vault.Request) ([]byte, error) { return f.did(
 func (f *fakeEntries) AddAccount(context.Context, vault.Request) ([]byte, error) {
 	return f.did("AddAccount")
 }
+func (f *fakeEntries) AccountCode(_ context.Context, _ vault.Request, token string) ([]byte, error) {
+	return f.did("AccountCode", token)
+}
+func (f *fakeEntries) AccountPassword(_ context.Context, _ vault.Request, token string) ([]byte, error) {
+	return f.did("AccountPassword", token)
+}
 func (f *fakeEntries) SetAccountName(_ context.Context, _ vault.Request, account string) ([]byte, error) {
 	return f.did("SetAccountName", account)
 }
@@ -159,6 +165,8 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"PUT /backend/limit":                  "SetLimit",
 		"POST /accounts":                      "AddAccount",
 		"POST /accounts/google":               "StartGoogle",
+		"POST /accounts/t/code":               "AccountCode t",
+		"POST /accounts/t/password":           "AccountPassword t",
 		"POST /compartments":                  "CreateCompartment",
 		"POST /compartments/list":             "ListCompartments",
 		"POST /compartments/c/guests":         "AddGuest c",
@@ -191,6 +199,12 @@ func TestSealedAnswersAndRefusals(t *testing.T) {
 	v = &fakeVault{fakeEntries: fakeEntries{err: vault.ErrRefused}}
 	if rec := serve(Handler(v, app), uploadRequest("POST", "/entries/e/move", "", nil)); rec.Code != http.StatusConflict {
 		t.Errorf("refused move = %d", rec.Code)
+	}
+	for err, want := range map[error]int{vault.ErrAccountLogin: http.StatusUnprocessableEntity, vault.ErrSameLogin: http.StatusConflict} {
+		v = &fakeVault{fakeEntries: fakeEntries{err: err}}
+		if rec := serve(Handler(v, app), uploadRequest("POST", "/accounts/t/code", "", nil)); rec.Code != want {
+			t.Errorf("%v = %d", err, rec.Code)
+		}
 	}
 }
 

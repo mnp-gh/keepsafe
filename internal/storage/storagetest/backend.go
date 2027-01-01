@@ -28,8 +28,8 @@ type held struct {
 	owner string
 }
 
-func (backend *Backend) Run(ctx context.Context, connected func(account string)) error {
-	connected("test_account")
+func (backend *Backend) Run(ctx context.Context, connected func(account, user string)) error {
+	connected("test_account", "1")
 	<-ctx.Done()
 	return nil
 }

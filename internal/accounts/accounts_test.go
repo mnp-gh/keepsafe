@@ -266,10 +266,13 @@ func TestAddedAccountsStartAndStay(t *testing.T) {
 	add := func(id string) error {
 		return open.Add(t.Context(), key, config.Account{ID: id, Type: "drive", Options: map[string]string{"scope": "drive.file"}, Secrets: []string{"token"}}, map[string]string{"token": "t-" + id})
 	}
+	if err := open.AddWithoutJournal(t.Context(), key, config.Account{ID: "telegram-2", Type: "telegram", Secrets: []string{"session"}}, map[string]string{"session": "s"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := add("gdrive-1"); err != nil {
 		t.Fatal(err)
 	}
-	if sidecar.pool == nil || len(sidecar.started) != 1 || sidecar.started[0].Options["token"] != "t-gdrive-1" {
+	if sidecar.pool == nil || len(sidecar.started) != 1 || sidecar.started[0].Options["session"] != "s" {
 		t.Fatalf("the first account didn't start the sidecar: %+v", sidecar.started)
 	}
 	if err := add("gdrive-2"); err != nil {
@@ -278,7 +281,7 @@ func TestAddedAccountsStartAndStay(t *testing.T) {
 	if err := add("gdrive-3"); err != nil {
 		t.Fatal(err)
 	}
-	if len(sidecar.pool.added) != 2 || open.Stores("content").Store("gdrive-3") == nil {
+	if len(sidecar.pool.added) != 3 || open.Stores("content").Store("gdrive-3") == nil {
 		t.Errorf("later accounts weren't added to the running pool: %+v", sidecar.pool.added)
 	}
 	if err := add("gdrive-2"); !errors.Is(err, ErrTaken) {
@@ -300,10 +303,10 @@ func TestAddedAccountsStartAndStay(t *testing.T) {
 	}
 
 	again := runner.Start(t.Context(), key)
-	if states := again.States(); len(states) != 3 || states[2].ID != "gdrive-3" || !slices.Equal(journals(states), []string{"gdrive-1", "gdrive-2"}) {
+	if states := again.States(); len(states) != 4 || states[3].ID != "gdrive-3" || !slices.Equal(journals(states), []string{"gdrive-1", "gdrive-2"}) {
 		t.Errorf("at the next Unlock: %+v", states)
 	}
-	if len(sidecar.started) != 3 || sidecar.started[2].Options["token"] != "t-gdrive-3" {
+	if len(sidecar.started) != 4 || sidecar.started[3].Options["token"] != "t-gdrive-3" {
 		t.Errorf("the next Unlock started %+v", sidecar.started)
 	}
 }
