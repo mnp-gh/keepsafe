@@ -3,7 +3,7 @@ import { NameForm } from "./AddSheet";
 import { renameEntry } from "./api";
 import type { Each } from "./batch";
 import { plaintextSize } from "./crypto/obsignet";
-import { accountLabel, namesOf, placeable, schemeName, storedOn, type Account, type Entry, type Holding, type OneCopyRule, type Scheme, type Session } from "./gateway";
+import { accountLabel, namesOf, schemeName, storedOn, type Account, type Entry, type Holding, type Scheme, type Session } from "./gateway";
 import { storedOf } from "./protection";
 import { facts } from "./Row";
 import { useProtection, useRestoreVersion, useSetArchived, useSetMirror, useSetNeverCold, useSetOneCopy, useSetOneCopyWhere, useStatus, useStored, useVersions } from "./queries";
@@ -11,6 +11,7 @@ import { Barred, sameEmail } from "./Shared";
 import { Icon, Seal, Sheet, explain, formatDate, formatSize, useNotice, type IconName } from "./ui";
 import type { FileOps } from "./useFileOps";
 import { useFlip } from "./useFlip";
+import { WhereSheet, whereAccounts } from "./WhereSheet";
 
 function barred(session: Session, entry: Entry): string {
   if (session.role === "owner" || sameEmail(entry.added_by, session.identity)) return "";
@@ -91,7 +92,7 @@ export function EntryActions(props: {
       {sheet === "rename" && <RenameSheet session={session} entry={entry} each={each} onClose={close} />}
       {sheet === "versions" && <Versions session={session} entry={entry} ops={ops} onClose={close} />}
       {sheet === "unarchive" && archiving && <UnarchiveSheet entry={entry} archive={archiving.name} coding={coding} turnOff={turnOff} onClose={close} />}
-      {sheet === "where" && <WhereSheet session={session} entry={entry} accounts={(accounts.data?.accounts ?? []).filter((account) => placeable(account) && !account.draining)} onClose={close} />}
+      {sheet === "where" && <FolderWhere session={session} entry={entry} accounts={accounts.data?.accounts ?? []} within={protection.data?.accounts} onClose={close} />}
     </>
   );
 }
@@ -301,56 +302,18 @@ function oneCopyWhere(entry: Entry, names: (id: string) => string): string {
   return ticked ? `${ticked}, in the account order` : "The highest account in the order with room";
 }
 
-function WhereSheet({ session, entry, accounts, onClose }: { session: Session; entry: Entry; accounts: Account[]; onClose: () => void }) {
-  const notice = useNotice();
+function FolderWhere({ session, entry, accounts, within, onClose }: { session: Session; entry: Entry; accounts: Account[]; within?: string[]; onClose: () => void }) {
   const setting = useSetOneCopyWhere(session, entry);
-  const busy = setting.isPending || setting.isSuccess;
-  const [ticked, setTicked] = useState(() => (entry.one_copy_accounts ?? []).filter((id) => accounts.some((account) => account.id === id)));
-  const [where, setWhere] = useState<OneCopyRule>(entry.one_copy_where ?? "order");
-  const flip = (id: string) => setTicked(ticked.includes(id) ? ticked.filter((each) => each !== id) : [...ticked, id]);
-  const save = () => setting.mutateAsync({ accounts: ticked, where }).then(onClose, (err) => notice({ text: explain(err) }));
-  const among = ticked.length === 0 ? "account" : "checked account";
-  const rules: { where: OneCopyRule; label: string; reason: string }[] = [
-    { where: "order", label: "The account order", reason: `Each file goes to the highest ${among} in the order with room.` },
-    { where: "spread", label: "Spread evenly", reason: `Each file goes to the ${among} holding the least.` },
-  ];
+  const checked = entry.one_copy_accounts ?? [];
   return (
-    <Sheet title={`Where ${entry.name}'s files go`} onClose={onClose}>
-      <p className="sheet-body quiet">For new files kept as a single copy. None checked means every account; when every checked one is full, files go to the others in the account order. Files already stored stay where they are.</p>
-      <div className="sheet-list">
-        <div className="sheet-group">Accounts</div>
-        <div className="sheet-choices" role="group" aria-label="Accounts">
-          {accounts.map((account) => {
-            const on = ticked.includes(account.id);
-            return (
-              <button key={account.id} className="sheet-item" role="checkbox" aria-checked={on} disabled={busy} onClick={() => flip(account.id)}>
-                <span className="sheet-text">{accountLabel(account)}</span>
-                {on && <Icon name="check" size={20} />}
-              </button>
-            );
-          })}
-        </div>
-        <div className="sheet-group">Among them</div>
-        <div className="sheet-choices" role="radiogroup" aria-label="Among them">
-          {rules.map((rule) => (
-            <button key={rule.where} className="sheet-item" role="radio" aria-checked={rule.where === where} disabled={busy} onClick={() => setWhere(rule.where)}>
-              <span className="sheet-text">
-                {rule.label}
-                <span className="sheet-reason">{rule.reason}</span>
-              </span>
-              {rule.where === where && <Icon name="check" size={20} />}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="sheet-actions">
-        <button className="button" onClick={onClose}>
-          Cancel
-        </button>
-        <button className="button primary" disabled={busy} aria-busy={busy} onClick={save}>
-          {busy ? "Saving…" : "Save"}
-        </button>
-      </div>
-    </Sheet>
+    <WhereSheet
+      title={`Where ${entry.name}'s files go`}
+      about="For new files kept as a single copy. None checked means every account; when every checked one is full, files go to the others in the account order. Files already stored stay where they are."
+      accounts={whereAccounts(accounts, checked, within)}
+      checked={checked}
+      rule={entry.one_copy_where ?? "order"}
+      save={(accounts, where) => setting.mutateAsync({ accounts, where })}
+      onClose={onClose}
+    />
   );
 }
