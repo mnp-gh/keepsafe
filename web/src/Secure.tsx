@@ -4,14 +4,23 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { GatewayError, type Session } from "./gateway";
-import { pickPositions } from "./PhraseB";
+import { CheckPhrase, pickPositions } from "./PhraseB";
 import { Sheet, explain } from "./ui";
 
 /** Where word position (1 to 48) falls: its half and its number there. */
 const place = (position: number) => (position > 24 ? `C2 word ${position - 24}` : `C1 word ${position}`);
 
-/** Makes phrase C: asks the Gateway for it, shows it once, then takes three words back. */
-export function MakePhraseC({ session, onMade, onClose }: { session: Session; onMade: () => void; onClose: () => void }) {
+/**
+ * What a new secure Compartment needs first: phrase C made, asked of the
+ * Gateway now, once for this action; or opened; or nothing.
+ */
+export function phraseCFirst(session: Session, state?: "open" | "closed"): Promise<string> | "open" | undefined {
+  if (!state) return session.newKeyC();
+  if (state === "closed") return "open";
+}
+
+/** Makes phrase C: waits for making, shows it once, then takes three words back. */
+export function MakePhraseC({ session, making, onMade, onClose }: { session: Session; making: Promise<string>; onMade: () => void; onClose: () => void }) {
   const client = useQueryClient();
   const [phrase, setPhrase] = useState<string>();
   const [positions, setPositions] = useState<number[]>();
@@ -19,14 +28,14 @@ export function MakePhraseC({ session, onMade, onClose }: { session: Session; on
 
   useEffect(() => {
     let live = true;
-    session.newKeyC().then(
+    making.then(
       (made) => live && setPhrase(made),
       (err) => live && setError(explain(err)),
     );
     return () => {
       live = false;
     };
-  }, [session]);
+  }, [making]);
 
   if (error || !phrase) {
     return (
@@ -82,9 +91,13 @@ export function MakePhraseC({ session, onMade, onClose }: { session: Session; on
     );
   }
   return (
-    <CheckPhraseC
+    <CheckPhrase
       session={session}
+      letter="C"
       positions={positions}
+      label={place}
+      action="Use phrase C"
+      busyAction="Checking…"
       onBack={() => setPositions(undefined)}
       onClose={onClose}
       onConfirmed={() => {
@@ -93,63 +106,6 @@ export function MakePhraseC({ session, onMade, onClose }: { session: Session; on
         onMade();
       }}
     />
-  );
-}
-
-/** Three words of phrase C typed back; phrase C takes effect, open, when they match. */
-function CheckPhraseC(props: { session: Session; positions: number[]; onConfirmed: () => void; onBack: () => void; onClose: () => void }) {
-  const [words, setWords] = useState<Record<number, string>>({});
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const filled = props.positions.every((position) => words[position]?.trim());
-
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      await props.session.call("POST", "/key-c/confirm", { words });
-      props.onConfirmed();
-    } catch (err) {
-      setError(err instanceof GatewayError && err.status === 422 ? "A word doesn't match. Check what you wrote down, or go back to see phrase C again." : explain(err));
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Sheet title="Check phrase C" onClose={props.onClose}>
-      <form className="name-form" onSubmit={submit}>
-        <p className="quiet">Type these words from what you wrote down.</p>
-        {props.positions.map((position) => (
-          <div className="field" key={position}>
-            <label htmlFor={`word-c-${position}`}>{place(position)}</label>
-            <input
-              id={`word-c-${position}`}
-              value={words[position] ?? ""}
-              onChange={(event) => setWords({ ...words, [position]: event.target.value })}
-              autoComplete="off"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              aria-describedby={error ? "phrase-c-error" : undefined}
-            />
-          </div>
-        ))}
-        {error && (
-          <p id="phrase-c-error" className="error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="sheet-actions">
-          <button type="button" className="button" onClick={props.onBack}>
-            Back
-          </button>
-          <button className="button primary" disabled={busy || !filled}>
-            {busy ? "Checking…" : "Use phrase C"}
-          </button>
-        </div>
-      </form>
-    </Sheet>
   );
 }
 
