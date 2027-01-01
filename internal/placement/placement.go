@@ -28,10 +28,7 @@ var (
 	// OneCopy keeps each Chunk whole on one account: a Compartment's
 	// choice, giving up protection for room (#362).
 	OneCopy = content.Scheme{Copies: 1}
-	// coded are the coded schemes the Owner can choose (#362), from the
-	// fewest accounts that can be lost to the most; 4+1 and 3+2 fit 5
-	// accounts (#434).
-	coded = []content.Scheme{{Data: 4, Parity: 1}, {Data: 3, Parity: 2}, Default, {Data: 6, Parity: 2}, {Data: 6, Parity: 3}, {Data: 8, Parity: 3}}
+	coded   = []content.Scheme{{Data: 4, Parity: 1}, {Data: 3, Parity: 2}, Default, {Data: 6, Parity: 2}, {Data: 6, Parity: 3}, {Data: 8, Parity: 3}}
 )
 
 // Needs is how many accounts with room coding by scheme takes, besides
@@ -111,18 +108,16 @@ func Choose(sizes []int64, accounts []Account, overflow bool, scheme content.Sch
 	if total < SmallFile {
 		most := SmallCopies
 		if overflow {
-			most-- // Telegram holds one
+			most--
 		}
 		return copies(fitting(accounts, total, 1), most, overflow)
 	}
 	if plan, ok := codedPlan(accounts, perPiece, overflow, scheme); ok {
 		return plan, nil
 	}
-	// Below 3 accounts with room: a copy on each, and one on the overflow.
 	return copies(fitting(accounts, total, 1), len(accounts), overflow)
 }
 
-// fitting are the IDs of the accounts with room for times × size bytes.
 func fitting(accounts []Account, size int64, times int64) []string {
 	var ids []string
 	for _, account := range accounts {
@@ -155,8 +150,6 @@ func OneCopyOn(sizes []int64, accounts []Account, overflow bool, where string, u
 	return oneCopy(ids, overflow)
 }
 
-// oneCopy puts the one copy on the account with the most room, or whole on
-// the overflow if none has room.
 func oneCopy(ids []string, overflow bool) (Plan, error) {
 	switch {
 	case len(ids) > 0:
@@ -167,14 +160,8 @@ func oneCopy(ids []string, overflow bool) (Plan, error) {
 	return Plan{}, ErrNoRoom
 }
 
-// onOverflow is one copy on Telegram, for want of room: marked as a copy,
-// unlike a whole Chunk from before accounts, so the repair pass moves it
-// once there is room (#362).
 var onOverflow = Plan{Scheme: &content.Scheme{Copies: 1}, Accounts: []string{Overflow}}
 
-// copies puts a copy on each of up to most accounts and, being an account
-// like the others (#438), on Telegram; or only on Telegram, as One copy for
-// want of room.
 func copies(ids []string, most int, overflow bool) (Plan, error) {
 	ids = ids[:min(len(ids), most)]
 	if len(ids) == 0 {
@@ -189,12 +176,6 @@ func copies(ids []string, most int, overflow bool) (Plan, error) {
 	return Plan{Scheme: &content.Scheme{Copies: len(ids)}, Accounts: ids}, nil
 }
 
-// codedPlan spreads Data+Parity pieces: Telegram, an account with
-// unlimited room, takes the last, a parity piece, so reads, which fetch
-// data pieces, stay off it (#438); the rest go one per account while there
-// are enough, then up to Parity per account, so that losing any one account
-// loses no more than Parity pieces. It needs the pieces besides Telegram's
-// over Parity accounts with room, rounded up: 3 for 4+2.
 func codedPlan(accounts []Account, perPiece int64, overflow bool, scheme content.Scheme) (Plan, bool) {
 	ones := fitting(accounts, perPiece, 1)
 	slots := scheme.Data + scheme.Parity
@@ -203,11 +184,11 @@ func codedPlan(accounts []Account, perPiece int64, overflow bool, scheme content
 	}
 	useOverflow := overflow
 	if useOverflow {
-		slots-- // Telegram takes the last, a parity piece
+		slots--
 	}
 	pieces := make([]string, 0, slots)
 	pieces = append(pieces, ones[:min(len(ones), slots)]...)
-	for round := int64(2); round <= int64(scheme.Parity); round++ { // a second piece on each that has room, then a third…
+	for round := int64(2); round <= int64(scheme.Parity); round++ {
 		for _, id := range fitting(accounts, perPiece, round) {
 			if len(pieces) < slots {
 				pieces = append(pieces, id)
@@ -247,7 +228,7 @@ func ProtectedRoom(rooms []int64, scheme content.Scheme) int64 {
 	for _, room := range rooms {
 		total += room
 	}
-	low, high := int64(0), total // holds(low) is true; find the largest
+	low, high := int64(0), total
 	for low < high {
 		mid := low + (high-low+1)/2
 		if holds(mid) {
