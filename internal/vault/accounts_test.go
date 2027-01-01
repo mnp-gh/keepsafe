@@ -764,6 +764,42 @@ func TestDrainingTelegram(t *testing.T) {
 	}
 }
 
+// The archive account is chosen from the drive (#546): any listed account
+// but a Journal Account, Telegram too. The drive's Journal keeps it across
+// Unlocks, it takes nothing new, and null leaves the drive with none.
+func TestChoosingTheArchiveAccount(t *testing.T) {
+	v := newVault(t)
+	unlock := withTwoAccounts(t, v)
+	unlock()
+	archive := func(account *string) error {
+		return v.browser(t).call(t, "PUT", "/archive", map[string]*string{"account": account}, func(r Request) ([]byte, error) { return v.SetArchive(t.Context(), r) }, nil)
+	}
+	nowhere, journalAccount, telegram := "nowhere", "ja", ""
+	if err := archive(&nowhere); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an unknown account: %v", err)
+	}
+	if err := archive(&journalAccount); !errors.Is(err, ErrRefused) {
+		t.Errorf("a Journal Account: %v", err)
+	}
+	if err := archive(&telegram); err != nil {
+		t.Fatal(err)
+	}
+	if got := telegramState(v); !got.Archive || got.Draining || telegramTakes(v) {
+		t.Errorf("Telegram as the archive: %+v, takes new objects %v", got, telegramTakes(v))
+	}
+	v.Lock()
+	unlock()
+	if got := telegramState(v); !got.Archive {
+		t.Errorf("after the next Unlock: %+v", got)
+	}
+	if err := archive(nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := telegramState(v); got.Archive || !telegramTakes(v) {
+		t.Errorf("none chosen: %+v", got)
+	}
+}
+
 // After a failed pass the next comes soon, with a listing; while old
 // Chunks are still moving it comes soon without one; otherwise it waits
 // for the daily pass (#538).

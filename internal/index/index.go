@@ -4,7 +4,6 @@
 package index
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -81,76 +80,14 @@ type Index struct {
 	emails  map[string]string
 	names   map[string]string
 	drained []string
+	archive *string
 	chosen  []string
 	order   []string
 	homes   map[string]Home
 	root    journal.Totals
 }
 
-type withSettings struct {
-	Entries map[journal.EntryID]*Entry `json:"entries"`
-	Asking  string                     `json:"asking"`
-	Root    *journal.Totals            `json:"root,omitempty"`
-	Scheme  *content.Scheme            `json:"scheme,omitempty"`
-	Removed []string                   `json:"removed,omitempty"`
-	Limits  map[string]int64           `json:"limits,omitempty"`
-	Emails  map[string]string          `json:"emails,omitempty"`
-	Names   map[string]string          `json:"names,omitempty"`
-	Drained []string                   `json:"drained,omitempty"`
-	Chosen  []string                   `json:"chosen,omitempty"`
-	Order   []string                   `json:"order,omitempty"`
-	Homes   map[string]Home            `json:"homes,omitempty"`
-}
-
 func New() *Index { return &Index{entries: map[journal.EntryID]*Entry{}} }
-
-func (index *Index) Restore(snapshot []byte) error {
-	var restored withSettings
-	var probe map[string]json.RawMessage
-	if err := json.Unmarshal(snapshot, &probe); err != nil {
-		return err
-	}
-	var err error
-	if _, withSettingsForm := probe["asking"]; withSettingsForm {
-		err = json.Unmarshal(snapshot, &restored)
-	} else {
-		err = json.Unmarshal(snapshot, &restored.Entries)
-	}
-	if err != nil {
-		return err
-	}
-	if restored.Entries == nil {
-		restored.Entries = map[journal.EntryID]*Entry{}
-	}
-	index.mu.Lock()
-	defer index.mu.Unlock()
-	index.entries, index.asking, index.scheme, index.removed, index.limits, index.emails, index.names, index.drained, index.chosen, index.order, index.homes = restored.Entries, restored.Asking, restored.Scheme, restored.Removed, restored.Limits, restored.Emails, restored.Names, restored.Drained, restored.Chosen, restored.Order, restored.Homes
-	if restored.Root != nil {
-		index.root = *restored.Root
-	} else {
-		index.total()
-	}
-	return nil
-}
-
-func (index *Index) total() {
-	index.root = journal.Totals{}
-	for _, entry := range index.entries {
-		entry.Totals = journal.Totals{}
-	}
-	for _, entry := range index.entries {
-		if !entry.Folder && entry.Trashed.IsZero() {
-			index.add(entry, entry.own(), nil)
-		}
-	}
-}
-
-func (index *Index) Snapshot() ([]byte, error) {
-	index.mu.RLock()
-	defer index.mu.RUnlock()
-	root := index.root
-	return json.Marshal(withSettings{Entries: index.entries, Asking: index.asking, Root: &root, Scheme: index.scheme, Removed: index.removed, Limits: index.limits, Emails: index.emails, Names: index.names, Drained: index.drained, Chosen: index.chosen, Order: index.order, Homes: index.homes})
-}
 
 // Totals returns a folder's Totals, or the drive's for "".
 func (index *Index) Totals(id journal.EntryID) journal.Totals {

@@ -201,6 +201,16 @@ func mirrorOff(newMirror func(keys.MasterKeys) storage.Backend) string {
 	return "disconnected"
 }
 
+func (u *unlocked) backendState() accounts.State {
+	archive, archiving := u.accounts.Archive()
+	archived := archiving && archive == placement.Overflow
+	backend := accounts.State{ID: placement.Overflow, Room: u.accounts.BackendRoom(), Limit: u.accounts.BackendLimit(), Draining: u.accounts.Draining(placement.Overflow) && !archived, Archive: archived, State: "ok"}
+	if !strings.HasPrefix(u.connection, "connected") {
+		backend.State = "error: " + u.connection
+	}
+	return backend
+}
+
 // Status is what /status reports.
 type Status struct {
 	Locked  bool
@@ -306,11 +316,7 @@ func (vault *Vault) Status() Status {
 		if u.files != nil {
 			scheme = u.files.Scheme()
 		}
-		backend := accounts.State{ID: placement.Overflow, Room: u.accounts.BackendRoom(), Limit: u.accounts.BackendLimit(), Draining: u.accounts.Draining(placement.Overflow), State: "ok"}
-		if !strings.HasPrefix(u.connection, "connected") {
-			backend.State = "error: " + u.connection
-		}
-		status.Accounts = append([]accounts.State{backend}, u.accounts.States()...)
+		status.Accounts = append([]accounts.State{u.backendState()}, u.accounts.States()...)
 		if u.files != nil {
 			status.Accounts = inOrder(status.Accounts, u.files.Order())
 			emails, names := u.files.Emails(), u.files.Names()

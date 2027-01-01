@@ -8,7 +8,8 @@ import (
 )
 
 // Accounts is what the Storage Account routes need: the Owner adds,
-// orders, limits, names, drains and removes them. Every body, both ways,
+// orders, limits, names, drains and removes them, and chooses the archive
+// account. Every body, both ways,
 // is sealed for its request.
 type Accounts interface {
 	StartGoogle(request vault.Request) ([]byte, error)
@@ -18,6 +19,7 @@ type Accounts interface {
 	SetAccountName(ctx context.Context, request vault.Request, account string) ([]byte, error)
 	SetAccountOrder(ctx context.Context, request vault.Request) ([]byte, error)
 	SetBackendDraining(ctx context.Context, request vault.Request) ([]byte, error)
+	SetArchive(ctx context.Context, request vault.Request) ([]byte, error)
 }
 
 func accountRoutes(handle func(string, http.HandlerFunc), v Accounts) {
@@ -41,6 +43,9 @@ func accountRoutes(handle func(string, http.HandlerFunc), v Accounts) {
 	})
 	route("PUT /accounts/order", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.SetAccountOrder(r.Context(), q)
+	})
+	route("PUT /archive", func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.SetArchive(r.Context(), q)
 	})
 	route("PUT /backend/draining", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.SetBackendDraining(r.Context(), q)

@@ -174,6 +174,9 @@ export const addKoofr = (session: Session, id: string, email: string, password: 
 /** Marks Telegram draining, or not (#438). */
 export const setDraining = (session: Session, on: boolean) => session.send("PUT", "/backend/draining", { draining: on });
 
+/** Makes an account, "" for Telegram, the drive's archive account, or leaves it with none for null (#546). */
+export const setArchive = (session: Session, account: string | null) => session.send("PUT", "/archive", { account });
+
 /** The most Obsignet uses of an account, "" for Telegram, in bytes; 0 for no limit (#443). */
 export const setLimit = (session: Session, account: string, bytes: number) => session.send("PUT", account === "" ? "/backend/limit" : `/accounts/${account}/limit`, { bytes });
 
