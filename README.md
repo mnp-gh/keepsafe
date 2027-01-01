@@ -24,13 +24,12 @@ Status: M5 (Deploy + mirror) in progress. See the [milestones](https://github.co
 
 ## Run it locally
 
-You need Docker and a dedicated Telegram account for the drive (never your personal one). No Cloudflare account is needed: the `local` login treats everyone who opens `http://localhost:8080` on this machine as the Owner.
+You need Docker. No Cloudflare account is needed: the `local` login treats everyone who opens `http://localhost:8080` on this machine as the Owner. The drive keeps everything on two Storage Accounts that are folders in Docker volumes, served by the rclone sidecar, and both hold the Journal.
 
-1. Get an `api_id` and `api_hash` for the Telegram account at <https://my.telegram.org>, and put them in `deploy/.env`:
+1. Give the rclone sidecar a password:
 
    ```sh
-   TELEGRAM_API_ID=...
-   TELEGRAM_API_HASH=...
+   echo "RCLONE_RC_PASS=$(openssl rand -hex 24)" >> deploy/.env
    ```
 
 2. In [`deploy/config.local.json`](./deploy/config.local.json), set `auth.owner` to your email.
@@ -46,7 +45,7 @@ You need Docker and a dedicated Telegram account for the drive (never your perso
    docker compose -f deploy/compose.local.yml up -d
    ```
 
-The example config connects to Telegram directly (`insecure_direct`), so Telegram sees your IP address. To use a SOCKS5 proxy instead, replace it with `"proxy": "host.docker.internal:1080"`. Guests need Cloudflare Access, so sharing Compartments doesn't work locally. To run it for real, see [`docs/setup.md`](./docs/setup.md).
+To add real accounts, use **More → Storage Accounts**; a Telegram one also needs `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` in `deploy/.env` (see [`docs/setup.md`](./docs/setup.md)). Guests need Cloudflare Access, so sharing Compartments doesn't work locally. To run it for real, see [`docs/setup.md`](./docs/setup.md).
 
 ## v1 in one paragraph
 

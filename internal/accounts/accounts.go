@@ -169,7 +169,7 @@ func (runner *Runner) Start(ctx context.Context, key keys.MasterKeys) *Open {
 	for _, listed := range open.listed {
 		state := State{ID: listed.ID, Journal: listed.Journal, Draining: listed.Draining, State: "starting"}
 		backendKeys := key.BackendKeys(BackendName(listed.ID))
-		secrets, err := runner.Secrets.Read(listed.ID, backendKeys)
+		secrets, err := runner.Secrets.ReadFor(listed.ID, listed.Secrets, backendKeys)
 		if err != nil {
 			state.State = "error: " + err.Error()
 		} else {

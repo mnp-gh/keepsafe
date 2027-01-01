@@ -5,9 +5,11 @@ name: obsignet-local
 services:
   obsignet:
     build: ..
+    depends_on: [obsignet-rclone]
     environment:
-      - TELEGRAM_API_ID=${TELEGRAM_API_ID}
-      - TELEGRAM_API_HASH=${TELEGRAM_API_HASH}
+      - RCLONE_RC_PASS=${RCLONE_RC_PASS:?set RCLONE_RC_PASS in deploy/.env; see README.md}
+      - TELEGRAM_API_ID=${TELEGRAM_API_ID:-}
+      - TELEGRAM_API_HASH=${TELEGRAM_API_HASH:-}
     command: ["serve", "/config.json"]
     volumes:
       - obsignet-local-data:/data
@@ -19,5 +21,20 @@ services:
       # Two pinned pages: the Master Key and the Session Secrets.
       memlock: 65536
 
+  # The Storage Accounts' rclone, as in compose.yml; here its two accounts
+  # are these two volumes.
+  obsignet-rclone:
+    image: rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
+    command: ["rcd", "--rc-addr=:5572", "--config="]
+    environment:
+      - RCLONE_RC_USER=obsignet
+      - RCLONE_RC_PASS=${RCLONE_RC_PASS:?set RCLONE_RC_PASS in deploy/.env; see README.md}
+      - RCLONE_CACHE_DIR=/tmp/rclone
+    volumes:
+      - obsignet-local-disk-a:/disks/a
+      - obsignet-local-disk-b:/disks/b
+
 volumes:
   obsignet-local-data:
+  obsignet-local-disk-a:
+  obsignet-local-disk-b:

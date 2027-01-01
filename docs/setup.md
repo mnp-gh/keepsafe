@@ -139,7 +139,7 @@ Storage Accounts (ADR-0017) are services such as Google Drive or a B2 bucket, re
 
 - **`id`** names the account for good: it is recorded with every piece stored there, so never change or reuse one. Use 3 to 63 lowercase letters, digits and hyphens.
 - **`type` and `options`** are rclone's backend name and its options that aren't secret, as `rclone config create` takes them.
-- **`secrets`** names the backend's secret options. They never go in `config.json`.
+- **`secrets`** names the backend's secret options. They never go in `config.json` An account with none, such as a folder on the sidecar's disk (`"type": "alias", "options": {"remote": "/disks/a"}`), needs no login.
 - **`journal`** marks the two accounts that hold the Journal. Mark exactly two, on different services. They hold file pieces too, and about 1 GB is kept free on each.
 
 New files are coded 4+2 until you choose otherwise: **More → Storage Accounts → Change protection** offers 4+1 and 3+2 from 5 accounts with room, and 6+2, 6+3 and 8+3 from 8, 9 and 11, and each Compartment has its own **Protection** in its ⋯ menu, where One copy is offered too. To retire an account, mark it `"draining": true` in `config.json` and restart: it takes no new pieces, and the repair pass moves what it holds to the others while it still answers. More shows how much is left, then "empty". Then **More → Storage Accounts → Remove an account** stops Obsignet using it for good; nothing on it is deleted, so close the account yourself. Removing one that isn't empty rebuilds what it held from the other accounts' pieces, and loses files kept as one copy there. Every account also gets a tiny object written and deleted at each Unlock and weekly, so services that close idle accounts see it used.
