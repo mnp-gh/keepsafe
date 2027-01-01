@@ -372,7 +372,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
       () => gone || setFresh(pending), // can't tell: offer them all
     );
     return () => void (gone = true);
-  }, [pending]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pending]);
 
   /** The files not already here, same name and size, in the folders they would go into. */
   async function notHere(files: File[]): Promise<File[]> {
@@ -1163,7 +1163,7 @@ function Thumbnail({ session, entry }: { session: Session; entry: FileEntry }) {
   useEffect(() => {
     if (!thumbnail.data) return;
     mine.kept.keep(key, thumbnail.data);
-  }, [thumbnail.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [thumbnail.data]);
   return (
     <span ref={spot} className="thumb-spot">
       {thumbnail.data ? <img className="thumb" src={thumbnail.data} alt="" width={40} height={40} /> : <Icon name="file" />}
