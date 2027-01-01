@@ -72,3 +72,31 @@ func copyOn(chunk content.Chunk, place content.Place) content.Chunk {
 	chunk.Ref, chunk.Scheme, chunk.Places = "", &content.Scheme{Copies: 1}, []content.Place{place}
 	return chunk
 }
+
+// KeptOn is target, taking the Chunks whole on account's store, as the
+// archive account keeps Archive folders' files (#547), as already there:
+// they stay where they are.
+func KeptOn(target Target, account string, store storage.Store) Target {
+	return keptOn{target, account, store}
+}
+
+type keptOn struct {
+	Target
+	account string
+	store   storage.Store
+}
+
+func (to keptOn) Have(ctx context.Context) (map[string]content.Chunk, error) {
+	have, err := to.Target.Have(ctx)
+	if err != nil {
+		return nil, err
+	}
+	listed, err := to.store.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, object := range listed {
+		have[object.Name] = copyOn(content.Chunk{ID: object.Name}, content.Place{Account: to.account, Ref: object.Ref})
+	}
+	return have, nil
+}
