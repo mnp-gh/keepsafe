@@ -75,6 +75,15 @@ const (
 	// Opened says file Entry was downloaded or previewed by the time of its
 	// Record: the Gateway gathers opens and saves them once a day (#548).
 	Opened Kind = "opened"
+	// ColdTier turns the drive's cold tier on, moving files unopened for
+	// Months months to the archive account, or off with no Months (#548).
+	ColdTier Kind = "cold-tier"
+	// Cold is a folder's own choice, Cold ColdNever or ColdAllowed,
+	// whether its files, in it and below, can go cold; empty follows its
+	// folder. On a file, ColdLeft keeps it cold until it is opened or gets
+	// a new Version, as when the cold tier was turned off and it was left
+	// cold; empty undoes it (#548).
+	Cold Kind = "cold"
 
 	// Only in a Compartment's Journal (ADR-0010):
 	Guest  Kind = "guest"  // lets Email into the Compartment
@@ -108,6 +117,13 @@ const (
 	ArchiveOff = "off" // not archived, inside a folder that is
 )
 
+// What a Cold Change chooses (#548).
+const (
+	ColdNever   = "never"   // Never cold, followed by subfolders
+	ColdAllowed = "allowed" // can go cold, inside a Never cold folder
+	ColdLeft    = "left"    // on a file: left cold as the cold tier was turned off
+)
+
 // Change is one alteration to the drive. Its JSON form is part of the stored
 // format. Only the fields its Kind needs are set.
 //
@@ -137,6 +153,10 @@ type Change struct {
 	Keep string `json:"keep,omitempty"`
 	// Archiving is for Archiving: ArchiveOn, ArchiveOff, or empty to follow its folder.
 	Archiving string `json:"archiving,omitempty"`
+	// Cold is for Cold: ColdNever, ColdAllowed, ColdLeft or empty.
+	Cold string `json:"cold,omitempty"`
+	// Months is for ColdTier.
+	Months int `json:"months,omitempty"`
 	// Where is for OneCopyAccounts: WhereOrder or WhereSpread; and for OneCopyWhere.
 	Where string `json:"where,omitempty"`
 	// Chunk is for Replace.

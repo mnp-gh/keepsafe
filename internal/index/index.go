@@ -39,6 +39,10 @@ type Entry struct {
 	// Opened is when a file was last downloaded or previewed, to the day
 	// it was saved (#548); zero if never since opens were saved.
 	Opened time.Time `json:"opened,omitzero"`
+	// Cold is a folder's own journal.ColdNever or journal.ColdAllowed, or
+	// on a file journal.ColdLeft since LeftCold (#548); empty follows.
+	Cold     string    `json:"cold,omitempty"`
+	LeftCold time.Time `json:"left_cold,omitzero"`
 	// Where is a folder's own choice of where One copy files go (#482,
 	// #550), over Accounts; empty follows its folder.
 	Where string `json:"where,omitempty"`
@@ -96,6 +100,7 @@ type Index struct {
 	chosen        []string
 	order         []string
 	homes         map[string]Home
+	cold          Cold
 	root          journal.Totals
 }
 
@@ -208,6 +213,8 @@ func (index *Index) apply(change journal.Change, at time.Time, changed map[journ
 		return index.applyArchiving(change, at)
 	case journal.Opened:
 		return index.applyOpened(change, at)
+	case journal.Cold, journal.ColdTier:
+		return index.applyCold(change, at)
 	}
 	if err := index.applyEntries(change, at, changed); err != nil {
 		return err
@@ -506,24 +513,4 @@ func (index *Index) Versions() []content.Version {
 		}
 	}
 	return versions
-}
-
-// Relocate replaces every stored object with where(it), as when `obsignet
-// restore` moves the drive to a new Storage Backend (#356, #546).
-func (index *Index) Relocate(where func(content.Chunk) content.Chunk) {
-	index.mu.Lock()
-	defer index.mu.Unlock()
-	for _, entry := range index.entries {
-		for i := range entry.Versions {
-			version := &entry.Versions[i]
-			version.Chunks = slices.Clone(version.Chunks)
-			for j := range version.Chunks {
-				version.Chunks[j] = where(version.Chunks[j])
-			}
-			if version.Thumbnail != nil {
-				thumbnail := where(*version.Thumbnail)
-				version.Thumbnail = &thumbnail
-			}
-		}
-	}
 }

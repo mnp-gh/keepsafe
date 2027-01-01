@@ -281,6 +281,12 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 		if archived := status.Archived; archived != nil {
 			state["archived"] = map[string]any{"files": archived.Files, "bytes": archived.Bytes}
 		}
+		if cold := status.Cold; cold != nil {
+			state["cold"] = map[string]any{"files": cold.Files, "bytes": cold.Bytes}
+		}
+		if status.ColdMonths > 0 {
+			state["cold_months"] = status.ColdMonths
+		}
 		if status.LessProtected != nil {
 			state["less_protected"] = *status.LessProtected
 		}

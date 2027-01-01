@@ -31,12 +31,13 @@ type Entries interface {
 }
 
 // Folders is what the routes choosing where a folder's files go need:
-// One copy (#362, #550) and Archive (#547). Every body, both ways, is
+// One copy (#362, #550), Archive (#547) and Never cold (#548). Every body, both ways, is
 // sealed for its request.
 type Folders interface {
 	SetOneCopy(ctx context.Context, request vault.Request, entry string) ([]byte, error)
 	SetOneCopyWhere(ctx context.Context, request vault.Request, entry string) ([]byte, error)
 	SetArchived(ctx context.Context, request vault.Request, entry string) ([]byte, error)
+	SetNeverCold(ctx context.Context, request vault.Request, entry string) ([]byte, error)
 }
 
 func folderRoutes(handle func(string, http.HandlerFunc), v Folders) {
@@ -48,6 +49,9 @@ func folderRoutes(handle func(string, http.HandlerFunc), v Folders) {
 	}))
 	handle("PUT /entries/{entry}/archive", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.SetArchived(r.Context(), q, r.PathValue("entry"))
+	}))
+	handle("PUT /entries/{entry}/never-cold", sealed(func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.SetNeverCold(r.Context(), q, r.PathValue("entry"))
 	}))
 }
 

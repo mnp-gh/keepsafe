@@ -1,6 +1,8 @@
 package index
 
 import (
+	"slices"
+
 	"obsignet/internal/content"
 	"obsignet/internal/journal"
 )
@@ -32,4 +34,24 @@ func (index *Index) StoredVersions(id journal.EntryID) []content.Version {
 		}
 	}
 	return versions
+}
+
+// Relocate replaces every stored object with where(it), as when `obsignet
+// restore` moves the drive to a new Storage Backend (#356, #546).
+func (index *Index) Relocate(where func(content.Chunk) content.Chunk) {
+	index.mu.Lock()
+	defer index.mu.Unlock()
+	for _, entry := range index.entries {
+		for i := range entry.Versions {
+			version := &entry.Versions[i]
+			version.Chunks = slices.Clone(version.Chunks)
+			for j := range version.Chunks {
+				version.Chunks[j] = where(version.Chunks[j])
+			}
+			if version.Thumbnail != nil {
+				thumbnail := where(*version.Thumbnail)
+				version.Thumbnail = &thumbnail
+			}
+		}
+	}
 }

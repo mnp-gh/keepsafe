@@ -58,6 +58,7 @@ type Files struct {
 	opens   opens
 
 	firstRetry, maxRetry time.Duration
+	now                  func() time.Time
 }
 
 // Placement is the Storage Accounts as Storing sees them.
@@ -124,7 +125,7 @@ func (files *Files) Stuck() int { return int(files.stuck.Load()) }
 func (files *Files) Staged() staging.Usage { return files.staging.Usage() }
 
 func New(opened *drive.Drive, staged *staging.Staging) *Files {
-	return &Files{drive: opened, staging: staged, firstRetry: firstRetry, maxRetry: maxRetry}
+	return &Files{drive: opened, staging: staged, firstRetry: firstRetry, maxRetry: maxRetry, now: time.Now}
 }
 
 // Totals are a folder's, or the drive's for "": Stored Versions only.

@@ -67,3 +67,41 @@ func TestTheMirrorLeavesArchivedChunks(t *testing.T) {
 		t.Error("the bucket Mirror left something out, or the Index's Versions changed")
 	}
 }
+
+// The Owner sets the cold tier once there is an archive account, and
+// marks a folder Never cold while it is on (#548).
+func TestSettingTheColdTier(t *testing.T) {
+	v := newVault(t)
+	withTwoAccounts(t, v)()
+	o := v.browser(t)
+	id := o.mkdir(t, "root", "Keep")
+	tier := func(months int, leave bool) error {
+		body := map[string]any{"months": months, "leave_cold": leave}
+		return o.call(t, "PUT", "/cold-tier", body, func(r Request) ([]byte, error) { return v.SetColdTier(t.Context(), r) }, nil)
+	}
+	never := func(on bool) error {
+		return o.call(t, "PUT", "/entries/"+id+"/never-cold", map[string]bool{"never_cold": on}, func(r Request) ([]byte, error) { return v.SetNeverCold(t.Context(), r, id) }, nil)
+	}
+	if err := tier(3, false); !errors.Is(err, ErrRefused) {
+		t.Errorf("with no archive account: %v", err)
+	}
+	telegram := placement.Overflow
+	if err := o.call(t, "PUT", "/archive", map[string]*string{"account": &telegram}, func(r Request) ([]byte, error) { return v.SetArchive(t.Context(), r) }, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := never(true); !errors.Is(err, ErrRefused) {
+		t.Errorf("Never cold with the tier off: %v", err)
+	}
+	if err := tier(5, false); !errors.Is(err, ErrBadRequest) {
+		t.Errorf("5 months: %v", err)
+	}
+	if err := tier(6, false); err != nil || v.Status().ColdMonths != 6 {
+		t.Fatalf("6 months: %v, status %d", err, v.Status().ColdMonths)
+	}
+	if err := never(true); err != nil || !o.listed(t, id).NeverCold {
+		t.Errorf("Never cold: %v", err)
+	}
+	if err := tier(0, true); err != nil || v.Status().ColdMonths != 0 || o.listed(t, id).NeverCold {
+		t.Errorf("turning it off: %v", err)
+	}
+}

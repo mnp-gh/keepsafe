@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"obsignet/internal/accounts"
+	"obsignet/internal/files"
 	"obsignet/internal/journal"
 	"obsignet/internal/placement"
 )
@@ -70,6 +71,37 @@ func (vault *Vault) SetMirrorTarget(ctx context.Context, request Request) ([]byt
 	})
 }
 
+// SetColdTier sets the drive's cold tier period (#548), for the Owner,
+// once the drive has an archive account: 3, 6 or 12 months, or 0 to turn
+// it off, then leaving the cold files cold with leave_cold or moving them
+// back.
+func (vault *Vault) SetColdTier(ctx context.Context, request Request) ([]byte, error) {
+	var body struct {
+		Months int  `json:"months"`
+		Leave  bool `json:"leave_cold"`
+	}
+	return vault.folderChoice(request, &body, func(session opened) error {
+		if !slices.Contains(files.ColdPeriods, body.Months) {
+			return ErrBadRequest
+		}
+		return session.files.SetColdTier(ctx, body.Months, body.Leave)
+	})
+}
+
+// SetNeverCold keeps a folder's files, in it and below, from going cold,
+// or not (#548), for the Owner, in the drive while the cold tier is on.
+func (vault *Vault) SetNeverCold(ctx context.Context, request Request, entry string) ([]byte, error) {
+	var body struct {
+		NeverCold bool `json:"never_cold"`
+	}
+	return vault.folderChoice(request, &body, func(session opened) error {
+		if session.files.ColdMonths() == 0 {
+			return ErrRefused
+		}
+		return session.files.SetNeverCold(ctx, journal.EntryID(entry), body.NeverCold)
+	})
+}
+
 // SetArchived makes a folder's files, in it and below, archived or not
 // (#547), for the Owner, in the drive once it has an archive account.
 // Turning it off with leave_archived keeps the files archived now where
@@ -79,7 +111,13 @@ func (vault *Vault) SetArchived(ctx context.Context, request Request, entry stri
 		Archive bool `json:"archive"`
 		Leave   bool `json:"leave_archived"`
 	}
-	return vault.respond(request, &body, func(session opened) (any, error) {
+	return vault.folderChoice(request, &body, func(session opened) error {
+		return session.files.SetArchived(ctx, journal.EntryID(entry), body.Archive, body.Leave)
+	})
+}
+
+func (vault *Vault) folderChoice(request Request, body any, do func(opened) error) ([]byte, error) {
+	return vault.respond(request, body, func(session opened) (any, error) {
 		vault.mu.Lock()
 		open := vault.current().accounts
 		vault.mu.Unlock()
@@ -90,7 +128,7 @@ func (vault *Vault) SetArchived(ctx context.Context, request Request, entry stri
 		case session.compartment || !chosen || open == nil:
 			return nil, ErrRefused
 		}
-		if err := session.files.SetArchived(ctx, journal.EntryID(entry), body.Archive, body.Leave); err != nil {
+		if err := do(session); err != nil {
 			return nil, err
 		}
 		open.Nudge()

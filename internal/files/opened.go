@@ -15,14 +15,28 @@ type opens struct {
 }
 
 // Opened notes that file id was downloaded or previewed (#548), to be
-// saved with the others by RecordOpened.
-func (files *Files) Opened(id journal.EntryID) {
+// saved with the others by RecordOpened. It says whether the file was
+// cold, so the repair pass can move it back soon.
+func (files *Files) Opened(id journal.EntryID) (warmed bool) {
+	entry, found := files.drive.Index.Entry(id)
+	warmed = found && files.Cold(entry)
+	files.note(id)
+	return warmed
+}
+
+func (files *Files) note(id journal.EntryID) {
 	files.opens.mu.Lock()
 	defer files.opens.mu.Unlock()
 	if files.opens.ids == nil {
 		files.opens.ids = map[journal.EntryID]bool{}
 	}
 	files.opens.ids[id] = true
+}
+
+func (files *Files) openedNow(id journal.EntryID) bool {
+	files.opens.mu.Lock()
+	defer files.opens.mu.Unlock()
+	return files.opens.ids[id]
 }
 
 // RecordOpened saves the files opened since it last ran to the Journal as
@@ -42,7 +56,7 @@ func (files *Files) RecordOpened(ctx context.Context) error {
 	err := files.drive.Record(ctx, changes...)
 	if err != nil {
 		for id := range ids {
-			files.Opened(id)
+			files.note(id)
 		}
 	}
 	return err
