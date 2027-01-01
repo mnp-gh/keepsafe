@@ -230,6 +230,7 @@ export interface StoreInfo {
   role: "content" | "journal";
   id: string;
   title: string;
+  on?: string[]; // a Journal Store on the accounts: where, "" for Telegram (#424)
 }
 /** A bulk Delete or Restore's answer: the Entries it left alone, and why (#287). */
 export interface LeftAlone {

@@ -130,6 +130,19 @@ func MoveTo(ctx context.Context, from, to storage.Store, key seal.Keys, moving M
 	return original.put(ctx, recordName(sequence), sealed)
 }
 
+// Move moves this open Journal to another Store as MoveTo does, holding
+// off every write until it is done; from then on it writes there (#424).
+// A failure leaves it writing where it was.
+func (journal *Journal) Move(ctx context.Context, to storage.Store, moving Moving) error {
+	journal.writeMu.Lock()
+	defer journal.writeMu.Unlock()
+	if err := MoveTo(ctx, journal.store, to, journal.key, moving); err != nil {
+		return err
+	}
+	journal.store = to
+	return nil
+}
+
 // readOnly keeps Open from writing a Snapshot into a Journal being moved.
 type readOnly struct{ storage.Store }
 

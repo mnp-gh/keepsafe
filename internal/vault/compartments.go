@@ -57,6 +57,9 @@ type storeItem struct {
 	Role  string `json:"role"` // content or journal
 	ID    string `json:"id"`
 	Title string `json:"title"`
+	// On are the accounts a Journal Store on the Storage Accounts is kept
+	// on, with "" for Telegram (#424).
+	On []string `json:"on,omitempty"`
 }
 
 // guestItem is a listed Guest. Telegram is set only for the Keeper, who owns
@@ -202,7 +205,7 @@ func (vault *Vault) ListCompartments(request Request) ([]byte, error) {
 			item := compartmentItem{ID: listed.ID, Name: listed.Name(), Guests: []guestItem{}, Size: totals.Size, VersionsSize: totals.VersionsSize, Secure: listed.Secure(), OnAccounts: listed.OnAccounts()}
 			if request.Owner {
 				content, journal := listed.Stores()
-				item.Stores = []storeItem{{"content", content.ID, name.Strip(content.Title)}, {"journal", journal.ID, name.Strip(journal.Title)}}
+				item.Stores = []storeItem{{"content", content.ID, name.Strip(content.Title), nil}, {"journal", journal.ID, name.Strip(journal.Title), listed.JournalOn()}}
 			}
 			keeper, kept := listed.Keeper()
 			for _, guest := range listed.Guests() {
@@ -298,6 +301,15 @@ func (vault *Vault) ShredCompartment(ctx context.Context, request Request, id st
 			return nil, ErrConflict
 		}
 		vault.dropSpace(found)
-		return nil, found.Shred(ctx, sharing, vault.compartmentsDir)
+		if err := found.Shred(ctx, sharing, vault.compartmentsDir); err != nil {
+			return nil, err
+		}
+		vault.mu.Lock()
+		drive := vault.files
+		vault.mu.Unlock()
+		if drive != nil {
+			return nil, drive.ForgetHome(ctx, found.ID)
+		}
+		return nil, nil
 	})
 }

@@ -103,7 +103,8 @@ type Vault struct {
 	// repaired is, by space ("" for the drive), what the repair pass last
 	// left (#362).
 	repaired  map[string]files.Report
-	journalOn []string // the Journal Accounts the drive's Journal is on, nil while on Telegram (#445)
+	placingMu sync.Mutex // one Compartment Journal move at a time (#424)
+	journalOn []string   // the Journal Accounts the drive's Journal is on, nil while on Telegram (#445)
 	// googlePending are the Google sign-ins begun and not yet back (#431),
 	// by their OAuth state.
 	googlePending map[string]pendingGoogle
@@ -457,7 +458,9 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	if err == nil && sharing != nil {
 		// Each Compartment replays its own Journal: all of it is one step.
 		progress.Step(vault.reporting(ctx, "compartments"), "compartments", 0, 0)
-		found, closed, err = compartment.Find(vault.reporting(ctx, "compartments"), sharing, key, vault.local(key))
+		local := vault.local(key)
+		local.Homes = opened.Index.Homes()
+		found, closed, err = compartment.Find(vault.reporting(ctx, "compartments"), sharing, key, local)
 	}
 	if err != nil {
 		log.Printf("Index: %v", err)
@@ -521,6 +524,7 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 		go vault.keepRepaired(ctx, "", withStaging, open.Changed)
 	}
 	vault.setDrive(ctx, state, opened, withStaging, uploads)
+	go vault.placeJournals(ctx, spaces)
 	go vault.tidyDaily(ctx, opened)
 	if key.Two() {
 		go vault.keepResealing(ctx, opened)

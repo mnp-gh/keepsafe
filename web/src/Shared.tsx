@@ -249,6 +249,7 @@ function AccountsSheet({ session, spaceKey, title, onClose }: { session: Session
       await setAccounts(session, all.every((id) => chosen.includes(id)) ? [] : chosen);
       await client.invalidateQueries({ queryKey: ["protection", spaceKey] });
       client.invalidateQueries({ queryKey: ["status"] });
+      client.invalidateQueries({ queryKey: ["compartments"] }); // its Journal may have moved (#424)
       notice({ text: "Accounts saved. Files elsewhere move in the background." });
       onClose();
     } catch (err) {
@@ -356,6 +357,9 @@ function CompartmentActions({ session, compartment }: { session: Session; compar
 }
 
 /** Where the Compartment lives in the Storage Backend, for the Owner. */
+/** Where a Journal Store on the accounts is kept (#424): two accounts, or one and Telegram. */
+const journalOn = (on?: string[]) => (on?.length ? `On ${on.map((id) => id || "Telegram").join(" and ")}` : "On both Journal Accounts");
+
 function DetailsSheet({ compartment, onClose }: { compartment: Compartment; onClose: () => void }) {
   const stores = compartment.stores ?? [];
   const legacy = stores.some((store) => store.role === "content" && store.title === compartment.name);
@@ -372,7 +376,7 @@ function DetailsSheet({ compartment, onClose }: { compartment: Compartment; onCl
             <dt>{store.role === "content" ? "Content Store" : "Journal Store"}</dt>
             <dd>
               <code>{store.title}</code>
-              <span className="row-meta">{store.id ? `ID ${store.id}` : "On both Journal Accounts"}</span>
+              <span className="row-meta">{store.id ? `ID ${store.id}` : journalOn(store.on)}</span>
             </dd>
           </Fragment>
         ))}

@@ -13,6 +13,7 @@ import (
 
 	"obsignet/internal/content"
 	"obsignet/internal/drive"
+	"obsignet/internal/index"
 	"obsignet/internal/journal"
 	"obsignet/internal/keys"
 	"obsignet/internal/storage"
@@ -227,5 +228,109 @@ func TestMoveCutShortIsTakenUp(t *testing.T) {
 	}
 	if _, journalInfo := found[0].Stores(); len(found) != 1 || !found[0].OnAccounts() || journalInfo.Title != "abc"+AccountsJournalSuffix {
 		t.Fatalf("Find = %d, %+v", len(found), found[0].closed.header)
+	}
+}
+
+// A Compartment's Journal moves while open, to one account and Telegram and
+// then to two accounts; each time the pointer finds it, what it recorded
+// before and after is kept, and the copy it left is deleted (#424).
+func TestJournalMovesToItsChosenAccounts(t *testing.T) {
+	ctx := context.Background()
+	key := keys.NewMasterKeys()
+	backend := &storagetest.Backend{Password: "2fa"}
+	if _, err := drive.Open(ctx, backend, key, nil); err != nil {
+		t.Fatal(err)
+	}
+	here, accounts := withAccounts(t)
+	created, err := Create(ctx, backend, key, here, "Wedding", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := created.AddGuest(ctx, "before@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	_, first := created.Stores()
+	var home index.Home
+	point := func(_ context.Context, to index.Home) error { home = to; return nil }
+
+	if err := created.MoveJournal(ctx, backend, accounts, []string{"p1", ""}, point); err != nil {
+		t.Fatal(err)
+	}
+	if home.Telegram == "" || !slices.Equal(home.Accounts, []string{"p1"}) || !slices.Equal(created.JournalOn(), []string{"p1", ""}) {
+		t.Fatalf("home %+v, on %v", home, created.JournalOn())
+	}
+	if a := accounts.store("ja", first.Title); len(a.Names()) != 0 {
+		t.Fatalf("the Journal it left holds %v", a.Names())
+	}
+	if err := created.AddGuest(ctx, "after@example.com"); err != nil { // written to its new home
+		t.Fatal(err)
+	}
+	if err := created.Rename(ctx, key, "Wedding 2027"); err != nil {
+		t.Fatal(err)
+	}
+	find := func() *Compartment {
+		t.Helper()
+		here.Homes = map[string]index.Home{created.ID: home}
+		found, _, err := Find(ctx, backend, key, here)
+		if err != nil || len(found) != 1 {
+			t.Fatalf("Find = %d, %v", len(found), err)
+		}
+		return found[0]
+	}
+	if found := find(); found.Name() != "Wedding 2027" || len(found.Guests()) != 2 || !slices.Equal(found.JournalOn(), []string{"p1", ""}) {
+		t.Fatalf("found %q with %d Guests on %v", found.Name(), len(found.Guests()), found.JournalOn())
+	}
+
+	telegram := home.Telegram
+	if err := created.MoveJournal(ctx, backend, accounts, []string{"ja", "p1"}, point); err != nil {
+		t.Fatal(err)
+	}
+	if home.Telegram != "" || !slices.Equal(home.Accounts, []string{"ja", "p1"}) {
+		t.Fatalf("home %+v", home)
+	}
+	if store, err := backend.Open(ctx, telegram); err == nil {
+		if objects, _ := store.List(ctx); len(objects) != 0 {
+			t.Fatalf("the Telegram side it left holds %d objects", len(objects))
+		}
+	}
+	found := find()
+	if len(found.Guests()) != 2 || !slices.Equal(found.JournalOn(), []string{"ja", "p1"}) {
+		t.Fatalf("found with %d Guests on %v", len(found.Guests()), found.JournalOn())
+	}
+	if err := found.Shred(ctx, backend, here.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(accounts.store("p1", home.Name).Names()) + len(accounts.store("ja", home.Name).Names()); n != 0 {
+		t.Fatalf("%d objects left after Shred", n)
+	}
+}
+
+// A move that fails, here because its pointer can't be recorded, leaves the
+// Journal where it was, still written to there (#424).
+func TestAFailedJournalMoveLeavesItWhereItWas(t *testing.T) {
+	ctx := context.Background()
+	key := keys.NewMasterKeys()
+	backend := &storagetest.Backend{Password: "2fa"}
+	if _, err := drive.Open(ctx, backend, key, nil); err != nil {
+		t.Fatal(err)
+	}
+	here, accounts := withAccounts(t)
+	created, err := Create(ctx, backend, key, here, "Wedding", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := errors.New("the drive's Journal refused")
+	if err := created.MoveJournal(ctx, backend, accounts, []string{"p1", ""}, func(context.Context, index.Home) error { return refused }); !errors.Is(err, refused) {
+		t.Fatalf("MoveJournal = %v", err)
+	}
+	if !slices.Equal(created.JournalOn(), []string{"ja", "jb"}) {
+		t.Fatalf("on %v", created.JournalOn())
+	}
+	if err := created.AddGuest(ctx, "after@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	found, _, err := Find(ctx, backend, key, here)
+	if err != nil || len(found) != 1 || len(found[0].Guests()) != 1 {
+		t.Fatalf("Find = %+v, %v", found, err)
 	}
 }

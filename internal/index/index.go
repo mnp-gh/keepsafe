@@ -68,6 +68,7 @@ type Index struct {
 	limits  map[string]int64  // the most Obsignet uses of each Storage Account with a limit, in bytes (#443)
 	emails  map[string]string // the Google account each Google Drive account is, by ID (#452)
 	chosen  []string          // the only Storage Accounts a Compartment keeps its files on, sorted; nil for every one (#424)
+	homes   map[string]Home   // where each Compartment's Journal is, by Compartment ID, once it has moved for its accounts (#424)
 	root    journal.Totals    // the drive's, the Trash left out
 }
 
@@ -83,6 +84,16 @@ type withSettings struct {
 	Limits  map[string]int64           `json:"limits,omitempty"`
 	Emails  map[string]string          `json:"emails,omitempty"`
 	Chosen  []string                   `json:"chosen,omitempty"`
+	Homes   map[string]Home            `json:"homes,omitempty"`
+}
+
+// Home is where a Compartment's Journal is kept (#424): the Journal Store
+// Name on Accounts, and, when there is only one, on the Telegram Store
+// Telegram too.
+type Home struct {
+	Name     string   `json:"name"`
+	Accounts []string `json:"accounts"`
+	Telegram string   `json:"telegram,omitempty"`
 }
 
 func New() *Index { return &Index{entries: map[journal.EntryID]*Entry{}} }
@@ -107,7 +118,7 @@ func (index *Index) Restore(snapshot []byte) error {
 	}
 	index.mu.Lock()
 	defer index.mu.Unlock()
-	index.entries, index.asking, index.scheme, index.removed, index.limits, index.emails, index.chosen = restored.Entries, restored.Asking, restored.Scheme, restored.Removed, restored.Limits, restored.Emails, restored.Chosen
+	index.entries, index.asking, index.scheme, index.removed, index.limits, index.emails, index.chosen, index.homes = restored.Entries, restored.Asking, restored.Scheme, restored.Removed, restored.Limits, restored.Emails, restored.Chosen, restored.Homes
 	if restored.Root != nil {
 		index.root = *restored.Root
 	} else {
@@ -134,7 +145,7 @@ func (index *Index) Snapshot() ([]byte, error) {
 	index.mu.RLock()
 	defer index.mu.RUnlock()
 	root := index.root
-	return json.Marshal(withSettings{Entries: index.entries, Asking: index.asking, Root: &root, Scheme: index.scheme, Removed: index.removed, Limits: index.limits, Emails: index.emails, Chosen: index.chosen}) // map keys are sorted, so equal Indexes give equal bytes
+	return json.Marshal(withSettings{Entries: index.entries, Asking: index.asking, Root: &root, Scheme: index.scheme, Removed: index.removed, Limits: index.limits, Emails: index.emails, Chosen: index.chosen, Homes: index.homes}) // map keys are sorted, so equal Indexes give equal bytes
 }
 
 // Totals returns a folder's Totals, or the drive's for "".
@@ -198,6 +209,14 @@ func (index *Index) Scheme() *content.Scheme {
 	index.mu.RLock()
 	defer index.mu.RUnlock()
 	return index.scheme
+}
+
+// Homes are where each Compartment's Journal is kept, by Compartment ID,
+// for those that moved for their accounts (#424).
+func (index *Index) Homes() map[string]Home {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	return maps.Clone(index.homes)
 }
 
 // Emails are the Google account each Google Drive account is, by ID (#452).
@@ -301,6 +320,21 @@ func (index *Index) applyEntries(change journal.Change, at time.Time, changed ma
 		}
 		scheme := *change.Scheme
 		index.scheme = &scheme
+		return nil
+	}
+	if change.Kind == journal.CompartmentJournal {
+		if change.Compartment == "" || change.Name != "" && len(change.Accounts) == 0 {
+			return errors.New("no Compartment or accounts")
+		}
+		homes := maps.Clone(index.homes)
+		if homes == nil {
+			homes = map[string]Home{}
+		}
+		delete(homes, change.Compartment)
+		if change.Name != "" {
+			homes[change.Compartment] = Home{Name: change.Name, Accounts: slices.Clone(change.Accounts), Telegram: change.Store}
+		}
+		index.homes = homes
 		return nil
 	}
 	if change.Kind == journal.AccountEmail {

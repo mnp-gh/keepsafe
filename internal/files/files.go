@@ -1065,6 +1065,19 @@ func (files *Files) SetEmail(ctx context.Context, account, email string) error {
 	return files.drive.Record(ctx, journal.Change{Kind: journal.AccountEmail, Account: account, Email: email})
 }
 
+// SetHome records where Compartment id's Journal now is (#424).
+func (files *Files) SetHome(ctx context.Context, id string, home index.Home) error {
+	return files.drive.Record(ctx, journal.Change{Kind: journal.CompartmentJournal, Compartment: id, Name: home.Name, Accounts: home.Accounts, Store: home.Telegram})
+}
+
+// ForgetHome drops where Compartment id's Journal was, once it is Shredded.
+func (files *Files) ForgetHome(ctx context.Context, id string) error {
+	if _, ok := files.drive.Index.Homes()[id]; !ok {
+		return nil
+	}
+	return files.drive.Record(ctx, journal.Change{Kind: journal.CompartmentJournal, Compartment: id})
+}
+
 // Emails are the Google account each Google Drive account is, by ID.
 func (files *Files) Emails() map[string]string { return files.drive.Index.Emails() }
 
