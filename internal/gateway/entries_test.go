@@ -110,9 +110,6 @@ func (f *fakeEntries) RenameCompartment(_ context.Context, _ vault.Request, id s
 func (f *fakeEntries) ShredCompartment(_ context.Context, _ vault.Request, id string) ([]byte, error) {
 	return f.did("ShredCompartment", id)
 }
-func (f *fakeEntries) HandCompartment(_ context.Context, _ vault.Request, id string) ([]byte, error) {
-	return f.did("HandCompartment", id)
-}
 
 func TestEachRouteReachesItsOperation(t *testing.T) {
 	for route, want := range map[string]string{
@@ -141,7 +138,6 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"POST /compartments":                  "CreateCompartment",
 		"POST /compartments/list":             "ListCompartments",
 		"POST /compartments/c/guests":         "AddGuest c",
-		"POST /compartments/c/keeper":         "HandCompartment c",
 		"POST /copies":                        "Copy",
 		"DELETE /compartments/c":              "ShredCompartment c",
 		"POST /compartments/c/rename":         "RenameCompartment c",
@@ -171,14 +167,6 @@ func TestSealedAnswersAndRefusals(t *testing.T) {
 	v = &fakeVault{fakeEntries: fakeEntries{err: vault.ErrRefused}}
 	if rec := serve(Handler(v, app), uploadRequest("POST", "/entries/e/move", "", nil)); rec.Code != http.StatusConflict {
 		t.Errorf("refused move = %d", rec.Code)
-	}
-	v = &fakeVault{fakeEntries: fakeEntries{err: fmt.Errorf("%w: PASSWORD_HASH_INVALID", vault.ErrHandRefused)}}
-	if rec := serve(Handler(v, app), uploadRequest("POST", "/compartments/c/keeper", "", nil)); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "PASSWORD_HASH_INVALID") {
-		t.Errorf("refused Hand = %d %q", rec.Code, rec.Body)
-	}
-	v = &fakeVault{fakeEntries: fakeEntries{err: vault.ErrOwned}}
-	if rec := serve(Handler(v, app), uploadRequest("POST", "/compartments/c/keeper", "", nil)); rec.Code != http.StatusConflict {
-		t.Errorf("owned Hand = %d", rec.Code)
 	}
 }
 

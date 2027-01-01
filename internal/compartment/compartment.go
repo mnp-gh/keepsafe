@@ -28,7 +28,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -50,10 +49,6 @@ const (
 	// Stores knows which one to delete to Shred.
 	JournalSuffix = " · Journal"
 )
-
-// ErrOwned means the Stores were already handed to another Guest, the
-// Keeper; that happens only once.
-var ErrOwned = errors.New("compartment: already handed to another Guest")
 
 // header is the plaintext of "h". Its JSON form is part of the stored format.
 type header struct {
@@ -818,52 +813,10 @@ func (compartment *Compartment) HasGuest(email string) bool {
 	return ok
 }
 
-// Keeper is the Guest both Stores were handed to, if any.
-func (compartment *Compartment) Keeper() (Guest, bool) {
-	for _, guest := range compartment.Guests() {
-		if guest.handedAll(compartment.content, compartment.journalID) {
-			return guest, true
-		}
-	}
-	return Guest{}, false
-}
-
 // AddGuest lets email in, with no part in the Storage Backend. Adding a Guest twice does nothing.
 func (compartment *Compartment) AddGuest(ctx context.Context, email string) error {
 	if _, ok := compartment.state.find(email); ok {
 		return nil
 	}
 	return compartment.Drive.Journal.Append(ctx, journal.Change{Kind: journal.Guest, Email: email})
-}
-
-// Hand lets email in if they aren't already, and makes them the Keeper by
-// handing both Stores to them
-// as the Storage Backend's account to, confirmed with the Storage Account's
-// password. The Content Store goes first, so a Hand that fails half-way
-// never leaves the Guest able to Shred without having the files; a retry
-// hands only what is left.
-func (compartment *Compartment) Hand(ctx context.Context, sharing storage.Sharing, email, to string, password []byte) error {
-	if compartment.OnAccounts() {
-		return ErrOnAccounts
-	}
-	for _, guest := range compartment.Guests() {
-		if len(guest.Handed) > 0 && !strings.EqualFold(guest.Email, email) {
-			return ErrOwned
-		}
-	}
-	if err := compartment.AddGuest(ctx, email); err != nil {
-		return err
-	}
-	for _, id := range []string{compartment.content, compartment.journalID} {
-		if guest, _ := compartment.state.find(email); guest.handed(id) {
-			continue
-		}
-		if err := sharing.Hand(ctx, id, to, password); err != nil {
-			return fmt.Errorf("compartment: handing %s: %w", id, err)
-		}
-		if err := compartment.Drive.Journal.Append(ctx, journal.Change{Kind: journal.Handed, Email: email, Store: id, To: to}); err != nil {
-			return err
-		}
-	}
-	return nil
 }

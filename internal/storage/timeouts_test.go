@@ -122,7 +122,6 @@ func TestSharingCallsHaveDeadlinesAndTimedStores(t *testing.T) {
 		t.Fatal("Sharing lost")
 	}
 	sharing.Stores(ctx)
-	sharing.Hand(ctx, "id", "@x", nil)
 	sharing.Drop(ctx, "id")
 	opened, _ := sharing.Open(ctx, "id")
 	opened.List(ctx)
@@ -134,7 +133,7 @@ func TestSharingCallsHaveDeadlinesAndTimedStores(t *testing.T) {
 	if !near(d["Get"], ObjectTimeout(10)) {
 		t.Errorf("a created Store's Get had %v left", d["Get"])
 	}
-	for _, call := range []string{"Stores", "Hand", "Drop", "Open", "Create"} {
+	for _, call := range []string{"Stores", "Drop", "Open", "Create"} {
 		if !near(d[call], 2*time.Minute) {
 			t.Errorf("%s had %v left, want 2m", call, d[call])
 		}

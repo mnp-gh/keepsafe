@@ -214,7 +214,6 @@ export interface Entry {
 // Compartments (internal/vault/compartments.go, ADR-0010).
 export interface Guest {
   email: string;
-  telegram?: string; // set only for the Keeper
 }
 export interface Compartment {
   id: string;
@@ -227,7 +226,7 @@ export interface Compartment {
   secure?: boolean;
   /** A secure Compartment while phrase C isn't typed, or in a list not sealed in suite 2 (#310): no name. */
   closed?: boolean;
-  /** On the Storage Accounts (#361): it can't be handed to a Keeper, and its Journal Store is on both Journal Accounts. */
+  /** On the Storage Accounts (#361): its Journal Store is on both Journal Accounts. */
   on_accounts?: boolean;
 }
 /** One of a Compartment's Stores as the Storage Backend names it. */
@@ -643,8 +642,6 @@ export function folderMaker(session: Session): (parent: string, path: string[]) 
 /** System clutter a picked folder carries that isn't the Owner's: macOS and Windows folder metadata (#319). */
 export const clutter = (name: string) => name === ".DS_Store" || name.startsWith("._") || name === "Thumbs.db" || name === "desktop.ini";
 
-/** The Guest the Compartment's Stores were handed to, if any. */
-export const keeper = (compartment: Compartment) => compartment.guests.find((guest) => guest.telegram);
 
 /** How uploads in a space ask for a File Password (internal/vault/settings.go). */
 export type Asking = "always" | "optional";

@@ -97,9 +97,6 @@ func TestCreateOnAccounts(t *testing.T) {
 	if err := created.Rename(ctx, key, "Wedding 2027"); err != nil {
 		t.Fatal(err)
 	}
-	if err := created.Hand(ctx, backend, "keeper@example.com", "@guest", []byte("2fa")); !errors.Is(err, ErrOnAccounts) {
-		t.Fatalf("Hand = %v, want ErrOnAccounts", err)
-	}
 	if err := created.AddGuest(ctx, "member@example.com"); err != nil {
 		t.Fatal(err)
 	}
@@ -148,8 +145,13 @@ func TestTelegramCompartmentMoves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := handed.Hand(ctx, backend, "keeper@example.com", "@guest", []byte("2fa")); err != nil {
-		t.Fatal(err)
+	for _, id := range []string{handed.content, handed.journalID} { // handed over before Keepers were removed (#485)
+		if err := backend.Hand(ctx, id, "@guest", []byte("2fa")); err != nil {
+			t.Fatal(err)
+		}
+		if err := handed.Drive.Journal.Append(ctx, journal.Change{Kind: journal.Handed, Email: "keeper@example.com", Store: id, To: "@guest"}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	_, oldJournal := created.Stores()
 

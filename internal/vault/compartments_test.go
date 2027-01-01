@@ -16,9 +16,8 @@ import (
 	"obsignet/internal/transport"
 )
 
-func TestCompartmentsAreCreatedSharedAndHanded(t *testing.T) {
-	v, fake := unlockWithDrive(t)
-	fake.Password = "2fa"
+func TestCompartmentsAreCreatedAndShared(t *testing.T) {
+	v, _ := unlockWithDrive(t)
 	b := v.browser(t)
 
 	var created struct{ ID string }
@@ -42,26 +41,13 @@ func TestCompartmentsAreCreatedSharedAndHanded(t *testing.T) {
 		t.Errorf("unknown Compartment = %v", err)
 	}
 
-	owner := "/compartments/" + created.ID + "/keeper"
-	hand := func(password string) error {
-		body := map[string]any{"email": "guest@example.com", "telegram": "@guest", "password": password}
-		return b.call(t, "POST", owner, body, func(r Request) ([]byte, error) { return v.HandCompartment(t.Context(), r, created.ID) }, nil)
-	}
-	if err := hand("wrong"); !errors.Is(err, ErrHandRefused) {
-		t.Fatalf("Hand with a wrong password = %v", err)
-	}
-	if err := hand("2fa"); err != nil {
-		t.Fatal(err)
-	}
-
 	var listed struct{ Compartments []compartmentItem }
 	err = b.call(t, "POST", "/compartments/list", nil, func(r Request) ([]byte, error) { return v.ListCompartments(r) }, &listed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []guestItem{{Email: "member@example.com"}, {Email: "guest@example.com", Telegram: "@guest"}}
-	if len(listed.Compartments) != 1 || listed.Compartments[0].Name != "Wedding" || len(listed.Compartments[0].Guests) != 2 ||
-		listed.Compartments[0].Guests[0] != want[0] || listed.Compartments[0].Guests[1] != want[1] {
+	if len(listed.Compartments) != 1 || listed.Compartments[0].Name != "Wedding" || len(listed.Compartments[0].Guests) != 1 ||
+		listed.Compartments[0].Guests[0] != (guestItem{Email: "member@example.com"}) {
 		t.Fatalf("list = %+v", listed)
 	}
 	if stores := listed.Compartments[0].Stores; len(stores) != 2 || stores[0].Role != "content" || stores[1].Title != stores[0].Title+" · Journal" ||
@@ -300,7 +286,6 @@ func TestWhoeverSavedLastMayChangeAFile(t *testing.T) {
 
 func TestShredFromTheApp(t *testing.T) {
 	v, fake := unlockWithDrive(t)
-	fake.Password = "2fa"
 	id := shareWith(t, v, "Album", "guest@example.com")
 	shred := func(b browser, typed string) error {
 		return b.call(t, "DELETE", "/compartments/"+id, map[string]any{"name": typed}, func(r Request) ([]byte, error) {
@@ -310,7 +295,7 @@ func TestShredFromTheApp(t *testing.T) {
 	o, g := v.browser(t), v.browserAs(t, "guest@example.com")
 	o.in, g.in = id, id
 	if err := shred(g, "Album"); !errors.Is(err, ErrForbidden) {
-		t.Errorf("a Guest who isn't the Keeper = %v", err)
+		t.Errorf("a Guest = %v", err)
 	}
 	if err := shred(o, "Albun"); !errors.Is(err, ErrConflict) {
 		t.Errorf("a mistyped name = %v", err)
@@ -324,33 +309,6 @@ func TestShredFromTheApp(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(v.compartmentsDir, id)); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("local directory left: %v", err)
 	}
-
-	// The Keeper may Shred too; the channels they own stay, emptied.
-	kept := shareWith(t, v, "Kept", "keeper@example.com")
-	o.in = kept
-	err := o.call(t, "POST", "/compartments/"+kept+"/keeper", map[string]any{"email": "keeper@example.com", "telegram": "@keeper", "password": "2fa"}, func(r Request) ([]byte, error) {
-		return v.HandCompartment(t.Context(), r, kept)
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	k := v.browserAs(t, "keeper@example.com")
-	k.in = kept
-	err = k.call(t, "DELETE", "/compartments/"+kept, map[string]any{"name": "Kept"}, func(r Request) ([]byte, error) {
-		return v.ShredCompartment(t.Context(), r, kept)
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, info := range mustStores(t, fake) {
-		if strings.HasSuffix(info.Title, " · Journal") { // the only Compartment left
-			if store, _ := fake.Open(t.Context(), info.ID); store == nil {
-				t.Error("the Keeper's Journal channel is gone")
-			} else if objects, _ := store.List(t.Context()); len(objects) != 0 {
-				t.Errorf("the Keeper's Journal channel holds %d objects", len(objects))
-			}
-		}
-	}
 }
 
 func TestAShredInTelegramIsNoticed(t *testing.T) {
@@ -358,7 +316,7 @@ func TestAShredInTelegramIsNoticed(t *testing.T) {
 	id := shareWith(t, v, "Album", "guest@example.com")
 	for _, info := range mustStores(t, fake) {
 		if strings.HasSuffix(info.Title, " · Journal") {
-			fake.Remove(info.ID) // the Keeper deletes the Journal channel
+			fake.Remove(info.ID) // someone deletes the Journal channel
 		}
 	}
 	// The next write fails, which sets off the check.

@@ -8,19 +8,9 @@ import (
 	"obsignet/internal/compartment"
 	"obsignet/internal/keys"
 	"obsignet/internal/name"
-	"obsignet/internal/storage"
 )
 
 var (
-	// ErrOwned means a Compartment already has another Guest as its Keeper.
-	ErrOwned = compartment.ErrOwned
-	// ErrOnAccounts means a Compartment on the Storage Accounts can't be
-	// handed to a Keeper (#361).
-	ErrOnAccounts = compartment.ErrOnAccounts
-	// ErrHandRefused means the Storage Backend refused to hand a
-	// Compartment over, for example over a wrong password.
-	ErrHandRefused = storage.ErrRefused
-
 	errNoSharing = errors.New("vault: the Storage Backend can't hold Compartments")
 )
 
@@ -31,9 +21,7 @@ type compartmentBody struct {
 
 // guestBody adds a Guest; Telegram and Password are only for a Hand.
 type guestBody struct {
-	Email    string     `json:"email"`
-	Telegram string     `json:"telegram"`
-	Password secretText `json:"password"`
+	Email string `json:"email"`
 }
 
 type compartmentItem struct {
@@ -47,8 +35,7 @@ type compartmentItem struct {
 	// Closed is a secure Compartment while phrase C is not given: listed to
 	// the Owner only, with no name, Guests or sizes.
 	Closed bool `json:"closed,omitempty"`
-	// OnAccounts is a Compartment on the Storage Accounts (#361), which
-	// can't be handed to a Keeper.
+	// OnAccounts is a Compartment on the Storage Accounts (#361).
 	OnAccounts bool `json:"on_accounts,omitempty"`
 }
 
@@ -62,11 +49,9 @@ type storeItem struct {
 	On []string `json:"on,omitempty"`
 }
 
-// guestItem is a listed Guest. Telegram is set only for the Keeper, who owns
-// both Stores.
+// guestItem is a listed Guest.
 type guestItem struct {
-	Email    string `json:"email"`
-	Telegram string `json:"telegram,omitempty"`
+	Email string `json:"email"`
 }
 
 // CreateCompartment makes a Compartment shared with nobody yet. A secure
@@ -215,13 +200,8 @@ func (vault *Vault) ListCompartments(request Request) ([]byte, error) {
 				content, journal := listed.Stores()
 				item.Stores = []storeItem{{"content", content.ID, name.Strip(content.Title), nil}, {"journal", journal.ID, name.Strip(journal.Title), listed.JournalOn()}}
 			}
-			keeper, kept := listed.Keeper()
 			for _, guest := range listed.Guests() {
-				shown := guestItem{Email: guest.Email}
-				if kept && guest.Email == keeper.Email {
-					shown.Telegram = keeper.Telegram
-				}
-				item.Guests = append(item.Guests, shown)
+				item.Guests = append(item.Guests, guestItem{Email: guest.Email})
 			}
 			items = append(items, item)
 		}
@@ -230,37 +210,15 @@ func (vault *Vault) ListCompartments(request Request) ([]byte, error) {
 }
 
 // AddGuest shares a Compartment with a Guest, who gets no part in the
-// Storage Backend unless later made the Keeper.
+// Storage Backend.
 func (vault *Vault) AddGuest(ctx context.Context, request Request, id string) ([]byte, error) {
 	var body guestBody
-	defer func() { clear(body.Password) }()
 	return vault.respond(request, &body, func(opened) (any, error) {
 		found, email, err := vault.guestOf(id, body)
 		if err != nil {
 			return nil, err
 		}
 		return nil, found.AddGuest(ctx, email)
-	})
-}
-
-// HandCompartment shares a Compartment with a Guest, if it isn't already,
-// and makes them the Keeper by handing both its Stores to their Telegram account, confirmed with the
-// Storage Account's 2FA password, which is used once and never kept.
-func (vault *Vault) HandCompartment(ctx context.Context, request Request, id string) ([]byte, error) {
-	var body guestBody
-	return vault.respond(request, &body, func(opened) (any, error) {
-		found, email, err := vault.guestOf(id, body)
-		if err != nil {
-			return nil, err
-		}
-		telegram := strings.TrimSpace(body.Telegram)
-		if strings.TrimPrefix(telegram, "@") == "" || len(body.Password) == 0 {
-			return nil, ErrBadRequest
-		}
-		vault.mu.Lock()
-		sharing := vault.sharing
-		vault.mu.Unlock()
-		return nil, found.Hand(ctx, sharing, email, telegram, body.Password)
 	})
 }
 
@@ -289,10 +247,9 @@ func (vault *Vault) guestOf(id string, body guestBody) (*space, string, error) {
 	return nil, "", notFound(vault.opening)
 }
 
-// ShredCompartment destroys a Compartment, for the Owner or its Keeper, once
-// they have typed its name (ADR-0010): its Journal Store first, then its
-// Content Store, and everything this Gateway keeps of it. Channels the
-// Storage Account still owns are deleted; handed ones are emptied.
+// ShredCompartment destroys a Compartment, for the Owner, once they have
+// typed its name (ADR-0010): its Journal Store first, then its Content
+// Store, and everything this Gateway keeps of it.
 func (vault *Vault) ShredCompartment(ctx context.Context, request Request, id string) ([]byte, error) {
 	var body compartmentBody
 	return vault.respond(request, &body, func(opened) (any, error) {
@@ -309,10 +266,7 @@ func (vault *Vault) ShredCompartment(ctx context.Context, request Request, id st
 			return nil, notFound(opening)
 		}
 		if !request.Owner {
-			keeper, kept := found.Keeper()
-			if !kept || !strings.EqualFold(keeper.Email, request.Email) {
-				return nil, ErrForbidden
-			}
+			return nil, ErrForbidden
 		}
 		if !name.Same(body.Name, found.Name()) {
 			return nil, ErrConflict

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"obsignet/internal/drive"
-	"obsignet/internal/journal"
 	"obsignet/internal/keys"
 	"obsignet/internal/seal"
 	"obsignet/internal/staging"
@@ -21,7 +20,7 @@ import (
 	"obsignet/internal/storage/storagetest"
 )
 
-func TestCreateFindAndHand(t *testing.T) {
+func TestCreateAndFind(t *testing.T) {
 	ctx := context.Background()
 	key := keys.NewMasterKeys()
 	backend := &storagetest.Backend{Password: "2fa"}
@@ -42,15 +41,6 @@ func TestCreateFindAndHand(t *testing.T) {
 	if err := created.AddGuest(ctx, "member@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	if err := created.Hand(ctx, backend, "Keeper@example.com", "@guest", []byte("wrong")); !errors.Is(err, storage.ErrRefused) {
-		t.Fatalf("Hand with a wrong password = %v", err)
-	}
-	if err := created.Hand(ctx, backend, "keeper@example.com", "@guest", []byte("2fa")); err != nil {
-		t.Fatal(err)
-	}
-	if err := created.Hand(ctx, backend, "member@example.com", "@other", []byte("2fa")); !errors.Is(err, ErrOwned) {
-		t.Fatalf("second Hand = %v, want ErrOwned", err)
-	}
 
 	// Another Unlock finds the same Compartment, Guests and all, and skips a
 	// header sealed under another Master Key.
@@ -64,14 +54,8 @@ func TestCreateFindAndHand(t *testing.T) {
 	if len(found) != 1 || found[0].ID != created.ID || found[0].Name() != "Wedding" {
 		t.Fatalf("Find = %v", found)
 	}
-	keeper, kept := found[0].Keeper()
-	if !kept || keeper.Email != "Keeper@example.com" || keeper.Telegram != "@guest" || len(found[0].Guests()) != 2 {
-		t.Fatalf("Keeper = %+v %v, Guests = %+v", keeper, kept, found[0].Guests())
-	}
-	for _, info := range mustStores(t, backend) {
-		if want := "@guest"; (info.ID == content.ID || info.ID == journal.ID) && backend.Owner(info.ID) != want {
-			t.Errorf("%s owner = %q, want %q", info.Title, backend.Owner(info.ID), want)
-		}
+	if guests := found[0].Guests(); len(guests) != 1 || guests[0].Email != "member@example.com" {
+		t.Fatalf("Guests = %+v", guests)
 	}
 }
 
@@ -175,32 +159,6 @@ func TestRename(t *testing.T) {
 	}
 }
 
-func TestHandRetriesOnlyWhatIsLeft(t *testing.T) {
-	ctx := context.Background()
-	key := keys.NewMasterKeys()
-	backend := &storagetest.Backend{Password: "2fa"}
-	created, err := Create(ctx, backend, key, local(t), "Album", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The Content Store was handed but the Journal Store's Hand never ran.
-	if err := backend.Hand(ctx, created.content, "@guest", []byte("2fa")); err != nil {
-		t.Fatal(err)
-	}
-	if err := created.Drive.Journal.Append(ctx, journal.Change{Kind: journal.Handed, Email: "guest@example.com", Store: created.content, To: "@guest"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, kept := created.Keeper(); kept {
-		t.Fatal("a Keeper after half a Hand")
-	}
-	if err := created.Hand(ctx, backend, "guest@example.com", "@guest", []byte("2fa")); err != nil { // handing the Content Store again would be refused
-		t.Fatal(err)
-	}
-	if _, kept := created.Keeper(); !kept {
-		t.Fatal("no Keeper after the retry")
-	}
-}
-
 // local keeps Staging in the test's temporary directory.
 func local(t *testing.T) Local {
 	dir := t.TempDir()
@@ -223,7 +181,7 @@ func TestShred(t *testing.T) {
 	backend := &storagetest.Backend{Password: "2fa"}
 	here := local(t)
 
-	// Without a Keeper, the Storage Account deletes both channels.
+	// The Storage Account deletes both channels.
 	unshared, err := Create(ctx, backend, key, here, "Unshared", false)
 	if err != nil {
 		t.Fatal(err)
@@ -238,13 +196,15 @@ func TestShred(t *testing.T) {
 		t.Errorf("local directory left: %v", err)
 	}
 
-	// With a Keeper, both channels stay, emptied.
+	// Channels handed over before Keepers were removed (#485) stay, emptied.
 	kept, err := Create(ctx, backend, key, here, "Kept", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := kept.Hand(ctx, backend, "keeper@example.com", "@keeper", []byte("2fa")); err != nil {
-		t.Fatal(err)
+	for _, id := range []string{kept.content, kept.journalID} {
+		if err := backend.Hand(ctx, id, "@keeper", []byte("2fa")); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := kept.Shred(ctx, backend, here.Dir); err != nil {
 		t.Fatal(err)
@@ -276,7 +236,7 @@ func TestAShredInTheStorageBackendIsNoticed(t *testing.T) {
 	contentStore, _ := backend.Open(ctx, opened.content)
 	contentStore.Put(ctx, "chunk", strings.NewReader("x"), 1)
 
-	backend.Remove(opened.journalID) // the Keeper deletes the Journal channel
+	backend.Remove(opened.journalID) // someone deletes the Journal channel
 	if gone, err := opened.Gone(ctx, backend); !gone || err != nil {
 		t.Fatalf("Gone = %v, %v", gone, err)
 	}

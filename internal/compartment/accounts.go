@@ -24,10 +24,6 @@ import (
 // the Journal Accounts (#361), so Find opens only those.
 const AccountsJournalSuffix = ".journal"
 
-// ErrOnAccounts means a Compartment on the Storage Accounts was to be handed
-// to a Keeper, which only a Telegram one can be (#361; #182 drops Keepers).
-var ErrOnAccounts = errors.New("compartment: a Compartment on the Storage Accounts can't be handed to a Keeper")
-
 // errHanded keeps a Compartment with a Store handed to a Guest on Telegram.
 var errHanded = errors.New("a Store was handed to a Guest")
 

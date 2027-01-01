@@ -9,11 +9,9 @@ import (
 	"io"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/telegram/downloader"
 	"github.com/gotd/td/telegram/query"
 	"github.com/gotd/td/telegram/query/dialogs"
@@ -153,38 +151,6 @@ func (backend *Backend) Create(ctx context.Context, title string) (storage.Store
 		}
 	}
 	return storage.StoreInfo{}, nil, errors.New("telegram: created channel " + title + " but the reply doesn't name it")
-}
-
-// Hand implements storage.Sharing: messages.editChatCreator makes the
-// Telegram user @to the channel's owner, confirmed with the Storage
-// Account's 2FA password. Telegram keeps the Storage Account on as an admin.
-func (backend *Backend) Hand(ctx context.Context, id, to string, password []byte) error {
-	api := backend.client.API()
-	found, err := backend.channelByID(ctx, id)
-	if err != nil {
-		return err
-	}
-	resolved, err := api.ContactsResolveUsername(ctx, &tg.ContactsResolveUsernameRequest{Username: strings.TrimPrefix(to, "@")})
-	if err != nil {
-		return refused(err)
-	}
-	var user *tg.User
-	if peer, ok := resolved.Peer.(*tg.PeerUser); ok {
-		user = resolved.MapUsers().UserToMap()[peer.UserID]
-	}
-	if user == nil {
-		return fmt.Errorf("%w: telegram: %s is not a user", storage.ErrRefused, to)
-	}
-	current, err := api.AccountGetPassword(ctx)
-	if err != nil {
-		return err
-	}
-	check, err := auth.PasswordHash(password, current.SRPID, current.SRPB, current.SecureRandom, current.CurrentAlgo)
-	if err != nil {
-		return fmt.Errorf("%w: telegram: %v", storage.ErrRefused, err) // no 2FA password set
-	}
-	_, err = api.MessagesEditChatCreator(ctx, &tg.MessagesEditChatCreatorRequest{Peer: found.AsInputPeer(), UserID: user.AsInput(), Password: check})
-	return refused(err)
 }
 
 // Drop implements storage.Sharing: only the channel's creator may delete it.

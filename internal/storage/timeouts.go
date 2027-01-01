@@ -84,12 +84,6 @@ func (backend timedSharing) Create(ctx context.Context, title string) (StoreInfo
 	return info, timed, err
 }
 
-func (backend timedSharing) Hand(ctx context.Context, id, to string, password []byte) error {
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
-	defer cancel()
-	return backend.sharing.Hand(ctx, id, to, password)
-}
-
 func (backend timedSharing) Drop(ctx context.Context, id string) error {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()

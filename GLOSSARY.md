@@ -122,10 +122,6 @@ _Avoid_: Important folder, protected folder, pinned folder
 A person the Owner lets into a Compartment, recognised by the email they sign in to Cloudflare Access with. A Guest never Unlocks and never sees anything outside that Compartment. Inside it, a Guest sees everything, adds, and renames, moves, replaces, moves to Trash or restores only what they added. A file counts as added by whoever saved its newest Version, and a folder by whoever made it.
 _Avoid_: User, member, collaborator, subscriber
 
-**Keeper**:
-The one Guest of a Compartment whom its Stores were handed to in the Storage Backend, so they can Shred it there without the Owner or the Gateway. A Compartment has at most one, chosen by the Owner, and handing over can't be undone. Other Guests have no part in the Storage Backend.
-_Avoid_: Owner (that is the drive's Owner), admin, creator
-
 **Compartment**:
 A top-level part of the drive with its own Content Store and Journal Store, so it can be destroyed without touching the rest. The rest of the drive never mentions it. A Compartment with a Guest is how the Owner shares. Its name is sealed under the Master Key, and its Stores have a random title (ADR-0015).
 _Avoid_: Shared channel, shared album, shared folder, vault
@@ -135,7 +131,7 @@ A Compartment marked secure when it is made, for life: everything in it is seale
 _Avoid_: Private Compartment, locked Compartment, vault
 
 **Shred**:
-Destroying a Compartment by deleting its Stores, either through the Gateway or directly in the Storage Backend by the Keeper. The rest of the drive keeps working.
+Destroying a Compartment by deleting its Stores, by the Owner through the Gateway, or by someone deleting its Journal Store directly in the Storage Backend. The rest of the drive keeps working.
 _Avoid_: Wipe, purge, delete
 
 ### File lifecycle
