@@ -1,7 +1,7 @@
 // The Shared tab: Compartments (ADR-0010), each opened like a folder, and
 // the sheets that share, hand over and Shred one.
 import { Fragment, useState } from "react";
-import { GatewayError, sameScheme, schemeName, spaceUse, spread, survivesNow, namesOf, placeable, survives, type Compartment, type Scheme, type Session } from "./gateway";
+import { GatewayError, sameScheme, schemeName, spaceUse, spread, survivesNow, namesOf, survives, type Compartment, type Scheme, type Session } from "./gateway";
 import {
   useAddGuest,
   useAllCompartments,
@@ -20,6 +20,7 @@ import {
 } from "./queries";
 import { MakePhraseC, OpenSecure, phraseCFirst } from "./Secure";
 import { useFlip } from "./useFlip";
+import { WhereSheet, whereAccounts } from "./WhereSheet";
 import { Confirm, Icon, Sheet, explain, formatSize, useNotice, type IconName } from "./ui";
 
 /** Names are compared as the Gateway compares file names: NFC, case-folded. */
@@ -221,59 +222,37 @@ export function ProtectionSheet({ session, spaceKey, title, space, onClose }: { 
   );
 }
 
-/** Which accounts a Compartment keeps its files on, as a two-line sheet item, where it can choose (#424). */
-function AccountsItem({ session, spaceKey, onOpen }: { session: Session; spaceKey: string; onOpen: () => void }) {
+/** Where a Compartment's files go, as a two-line sheet item, where it can choose (#424, #573). */
+function WhereItem({ session, spaceKey, onOpen }: { session: Session; spaceKey: string; onOpen: () => void }) {
   const { data } = useProtection(session, spaceKey);
   const names = namesOf(useStatus().data?.accounts);
   if (!data?.accounts) return null;
   return (
     <button className="sheet-item two-line" onClick={onOpen}>
-      Accounts
+      Goes to
       <span className="sheet-reason">{data.accounts.length === 0 ? "Every Storage Account" : data.accounts.map(names).join(", ")}</span>
     </button>
   );
 }
 
-/** Choosing the only accounts a Compartment keeps its files on (#424): every one checked means every one, added later too. */
-function AccountsSheet({ session, spaceKey, title, onClose }: { session: Session; spaceKey: string; title: string; onClose: () => void }) {
+/** Choosing the only accounts a Compartment keeps its files on (#424, #573): none or every one checked means every one, added later too. */
+function CompartmentWhere({ session, spaceKey, title, onClose }: { session: Session; spaceKey: string; title: string; onClose: () => void }) {
   const { data } = useProtection(session, spaceKey);
   const gateway = useStatus();
   const set = useSetAccounts(session, spaceKey);
   const notice = useNotice();
-  const all = (gateway.data?.accounts ?? []).filter(placeable).map((account) => account.id);
-  const names = namesOf(gateway.data?.accounts);
-  const [picked, setPicked] = useState<string[] | null>(null);
-  const chosen = picked ?? (data?.accounts?.length ? data.accounts : all);
-  const busy = set.isPending || set.isSuccess;
-  const flip = (id: string) => setPicked(chosen.includes(id) ? chosen.filter((each) => each !== id) : [...chosen, id]);
-  const save = () =>
-    set.mutateAsync(all.every((id) => chosen.includes(id)) ? [] : chosen).then(
-      () => (notice({ text: "Accounts saved. Files elsewhere move in the background." }), onClose()),
-      (err) => notice({ text: explain(err) }),
-    );
+  if (!data?.accounts || !gateway.data) return null;
+  const checked = data.accounts;
   return (
-    <Sheet title={title} onClose={onClose}>
-      <p className="sheet-body quiet">New files go only to the accounts checked; files already elsewhere move onto them in the background.</p>
-      <div className="sheet-list" role="group" aria-label="Accounts">
-        {all.map((id) => {
-          const on = chosen.includes(id);
-          return (
-            <button key={id} className="sheet-item" role="checkbox" aria-checked={on} disabled={busy} onClick={() => flip(id)}>
-              <span className="sheet-text">{names(id)}</span>
-              {on && <Icon name="check" size={20} />}
-            </button>
-          );
-        })}
-      </div>
-      <div className="sheet-actions">
-        <button className="button" onClick={onClose}>
-          Cancel
-        </button>
-        <button className="button primary" disabled={busy || chosen.length === 0} aria-busy={busy} onClick={save}>
-          {busy ? "Saving…" : chosen.length === 0 ? "Check at least one" : "Save"}
-        </button>
-      </div>
-    </Sheet>
+    <WhereSheet
+      title={title}
+      about="New files go only to the accounts checked, and files already elsewhere move onto them in the background. None checked means every account, added later too."
+      accounts={whereAccounts(gateway.data.accounts ?? [], checked)}
+      checked={checked}
+      everyAsNone
+      save={(accounts) => set.mutateAsync(accounts).then(() => notice({ text: "Accounts saved. Files elsewhere move in the background." }))}
+      onClose={onClose}
+    />
   );
 }
 
@@ -301,7 +280,7 @@ function MirrorSwitch({ session, compartment }: { session: Session; compartment:
 }
 
 function CompartmentActions({ session, compartment }: { session: Session; compartment: Compartment }) {
-  const [sheet, setSheet] = useState<"menu" | "guests" | "shred" | "details" | "rename" | "protection" | "accounts" | null>(null);
+  const [sheet, setSheet] = useState<"menu" | "guests" | "shred" | "details" | "rename" | "protection" | "where" | null>(null);
   const close = () => setSheet(null);
   const owner = session.role === "owner";
   return (
@@ -322,7 +301,7 @@ function CompartmentActions({ session, compartment }: { session: Session; compar
             )}
             {owner && <AskingToggle session={session.in(compartment.id)} spaceKey={compartment.id} />}
             {owner && <ProtectionItem session={session.in(compartment.id)} spaceKey={compartment.id} onOpen={() => setSheet("protection")} />}
-            {owner && <AccountsItem session={session.in(compartment.id)} spaceKey={compartment.id} onOpen={() => setSheet("accounts")} />}
+            {owner && <WhereItem session={session.in(compartment.id)} spaceKey={compartment.id} onOpen={() => setSheet("where")} />}
             {owner && <MirrorSwitch session={session} compartment={compartment} />}
             {owner && compartment.stores && (
               <button className="sheet-item" onClick={() => setSheet("details")}>
@@ -341,7 +320,7 @@ function CompartmentActions({ session, compartment }: { session: Session; compar
       )}
       {sheet === "guests" && <GuestsSheet session={session} compartment={compartment} onClose={close} />}
       {sheet === "protection" && <ProtectionSheet session={session.in(compartment.id)} spaceKey={compartment.id} title={`Protection for ${compartment.name}`} space={compartment.name} onClose={close} />}
-      {sheet === "accounts" && <AccountsSheet session={session.in(compartment.id)} spaceKey={compartment.id} title={`Accounts for ${compartment.name}`} onClose={close} />}
+      {sheet === "where" && <CompartmentWhere session={session.in(compartment.id)} spaceKey={compartment.id} title={`Where ${compartment.name}'s files go`} onClose={close} />}
       {sheet === "shred" && <ShredSheet session={session} compartment={compartment} onClose={close} />}
       {sheet === "details" && <DetailsSheet session={session} compartment={compartment} onClose={close} />}
       {sheet === "rename" && <RenameSheet session={session} compartment={compartment} onClose={close} />}
