@@ -48,7 +48,7 @@ func (store *store) PutHashed(ctx context.Context, name string, data io.Reader, 
 // RefIsName implements storage.NamedStore.
 func (store *store) RefIsName() {}
 
-const hashMetadata = "sha256" // sent as x-amz-meta-sha256
+const hashMetadata = "sha256"
 
 // Hash implements storage.Hashing with one HEAD request.
 func (store *store) Hash(ctx context.Context, ref string) (string, error) {
@@ -118,7 +118,7 @@ func (store *store) List(ctx context.Context) ([]storage.Object, error) {
 	var failed error
 	for object := range store.client.ListObjects(ctx, store.bucket, minio.ListObjectsOptions{Prefix: store.prefix, Recursive: true}) {
 		if object.Err != nil {
-			failed = cmp.Or(failed, object.Err) // keep draining, as minio-go requires
+			failed = cmp.Or(failed, object.Err)
 			continue
 		}
 		name := strings.TrimPrefix(object.Key, store.prefix)
