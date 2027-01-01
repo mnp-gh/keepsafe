@@ -94,6 +94,7 @@ type Vault struct {
 	disconnect func()            // ends the Storage Backend connection, nil while Locked
 	connection string            // "disconnected", "connecting", "connected as ..." or an error
 	throttled  storage.Throttled // this Unlocked period's Backend, if it can be told to slow down (#474)
+	browsing   browsing          // when a file was last opened, for the repair pass to keep out of the way (#473)
 	drive      *drive.Drive      // the opened drive, nil until the Index is rebuilt
 	files      *files.Files      // the drive with its Staged Versions, nil with drive
 	uploads    *upload.Table     // the uploads in progress, nil with drive
@@ -742,6 +743,7 @@ const repairEvery = 24 * time.Hour
 func (vault *Vault) keepRepaired(ctx context.Context, space string, kept *files.Files, changed func() <-chan struct{}) {
 	defer vault.setRepaired(space, nil)
 	kept.Counted = func(report files.Report) { vault.setRepaired(space, &report) }
+	kept.Yield = vault.browsing.quiet
 	wait := time.After(vault.repairSettle)
 	for {
 		select {

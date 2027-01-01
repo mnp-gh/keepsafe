@@ -322,3 +322,23 @@ func TestRepairCountsBeforeItMoves(t *testing.T) {
 		t.Errorf("before %+v, after %+v", before[0], after)
 	}
 }
+
+// A repair pass waits on Yield before each Chunk, and stops if it fails
+// (#473).
+func TestRepairYields(t *testing.T) {
+	f := newFiles(t)
+	withAccounts(f)
+	f.newFile(t, "", "big.bin", randomText(3<<20))
+	f.storeAll(t)
+	yields := 0
+	f.Yield = func(context.Context) error { yields++; return nil }
+	f.repair(t, 0)
+	if yields == 0 {
+		t.Error("Repair didn't yield")
+	}
+	stop := errors.New("stop")
+	f.Yield = func(context.Context) error { return stop }
+	if _, err := f.Repair(t.Context()); !errors.Is(err, stop) {
+		t.Errorf("Repair went on past a failed Yield: %v", err)
+	}
+}
