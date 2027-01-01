@@ -460,7 +460,7 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
     return (
       <Confirm
         title={`Drain ${name}?`}
-        body={`${name} takes nothing new, and the repair pass moves what Obsignet keeps there${account.used ? ` (${size(account.used)})` : ""} onto your other accounts, a batch at a time. It stays connected: Compartments handed to a Keeper, and a Compartment's Journal kept on Telegram, stay there.`}
+        body={`${name} takes nothing new, and the repair pass moves what Obsignet keeps there${account.used ? ` (${size(account.used)})` : ""} onto your other accounts, a batch at a time. It stays connected, and a Compartment's Journal kept on Telegram stays there for now.`}
         action="Drain"
         working="Draining…"
         onConfirm={() => drain(true).catch((err) => notice({ text: explain(err) }))}
