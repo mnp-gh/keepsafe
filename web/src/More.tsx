@@ -187,7 +187,7 @@ function AccountsSection({ session, accounts, moving, archived, mirrored, mirror
   const notice = useNotice();
   const live = accounts.filter((account) => !account.removed);
   const removable = live.filter((account) => account.id !== "");
-  const remove = (account: Account) => removal.mutateAsync(account.id).then((answer) => notice({ text: removed(account, answer.unreached) }), (err) => notice({ text: explain(err) }));
+  const remove = (account: Account) => removal.mutateAsync({ account: account.id }).then((answer) => notice({ text: removed(account, answer.unreached) }), (err) => notice({ text: explain(err) }));
   const scheme: Scheme = data?.scheme ?? { data: 4, parity: 2 };
   const archive = live.find((account) => account.archive);
   return (
@@ -335,7 +335,7 @@ function AccountsSection({ session, accounts, moving, archived, mirrored, mirror
       </div>
       {removing === "list" && (
         <Sheet title="Remove an account" onClose={() => setRemoving(null)}>
-          <p className="sheet-body">Obsignet stops using it for good and deletes what it keeps there, and its sign-in on the Gateway. An account can be removed once it's drained and empty.</p>
+          <p className="sheet-body">Obsignet stops using it for good and deletes what it keeps there, and its sign-in on the Gateway. An account can be removed once it's drained and empty, or at once while it's failing.</p>
           <div className="sheet-list">
             {live.map((account) => {
               const barred = removeBarred(account, moving);
@@ -350,8 +350,8 @@ function AccountsSection({ session, accounts, moving, archived, mirrored, mirror
           </div>
         </Sheet>
       )}
-      {removing && removing !== "list" && removing.id === "" && <RemoveTelegramSheet session={session} account={removing} onClose={() => setRemoving(null)} />}
-      {removing && removing !== "list" && removing.id !== "" && (
+      {removing && removing !== "list" && (removing.id === "" || removing.state !== "ok") && <RemoveByNameSheet session={session} account={removing} onClose={() => setRemoving(null)} />}
+      {removing && removing !== "list" && removing.id !== "" && removing.state === "ok" && (
         <Confirm
           title={`Remove ${accountLabel(removing)}?`}
           body={`Nothing of yours is left on it. Obsignet deletes ${keptThere(removing)} and its sign-in on the Gateway, and stops using it; close the account whenever you like.`}
@@ -402,14 +402,18 @@ function removed(account: Account, unreached?: boolean): string {
 
 function removeBarred(account: Account, moving: boolean): string {
   if (account.journal) return "Holds the Journal. Mark a third account journal in config.json first.";
+  if (account.id !== "" && account.state !== "ok") return "";
   if (!account.draining || account.left !== 0) return account.draining ? "Draining. It can be removed once it's empty." : "Drain it from its sheet first, and wait until it's empty.";
   return account.id === "" && moving ? "Still holds a Journal or files being moved. Wait until nothing is left to move." : "";
 }
 
-/** Removes Telegram, the drive's own, confirmed by typing its name, as Shred is (#545). */
-function RemoveTelegramSheet({ session, account, onClose }: { session: Session; account: Account; onClose: () => void }) {
+/** Removes Telegram, the drive's own, or an account that is failing, confirmed by typing its name, as Shred is (#545). */
+function RemoveByNameSheet({ session, account, onClose }: { session: Session; account: Account; onClose: () => void }) {
   const [typed, setTyped] = useState("");
-  const removing = useRemoveBackend(session);
+  const backend = useRemoveBackend(session);
+  const other = useRemoveAccount(session);
+  const telegram = account.id === "";
+  const removing = telegram ? backend : other;
   const busy = removing.isPending || removing.isSuccess;
   const error = removing.error ? explain(removing.error) : "";
   const notice = useNotice();
@@ -417,7 +421,7 @@ function RemoveTelegramSheet({ session, account, onClose }: { session: Session; 
 
   function remove(event: React.FormEvent) {
     event.preventDefault();
-    removing.mutateAsync(typed).then(
+    (telegram ? backend.mutateAsync(typed) : other.mutateAsync({ account: account.id, name: typed })).then(
       (answer) => (notice({ text: removed(account, answer.unreached) }), onClose()),
       () => undefined,
     );
@@ -425,17 +429,24 @@ function RemoveTelegramSheet({ session, account, onClose }: { session: Session; 
 
   return (
     <Sheet title={`Remove ${name}?`} onClose={onClose}>
-      <p className="sheet-body">
-        Nothing of yours is left on it. Obsignet deletes its channels, the old Journal channel too, and forgets its login on the Gateway. The drive then runs
-        on the other accounts alone.
-      </p>
+      {telegram ? (
+        <p className="sheet-body">
+          Nothing of yours is left on it. Obsignet deletes its channels, the old Journal channel too, and forgets its login on the Gateway. The drive then runs
+          on the other accounts alone.
+        </p>
+      ) : (
+        <p className="sheet-body">
+          It isn't answering, so Obsignet can't drain it or delete {keptThere(account)}. What it holds is rebuilt on your other accounts from their pieces, and
+          files kept as one copy there are lost. Its sign-in on the Gateway is deleted.
+        </p>
+      )}
       <form className="name-form" onSubmit={remove}>
-        <label htmlFor="remove-telegram-name">
+        <label htmlFor="remove-account-name">
           Type <b>{name}</b> to confirm
         </label>
-        <input id="remove-telegram-name" value={typed} onChange={(event) => setTyped(event.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby="remove-telegram-error" />
+        <input id="remove-account-name" value={typed} onChange={(event) => setTyped(event.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby="remove-account-error" />
         {error && (
-          <p id="remove-telegram-error" className="error" role="alert">
+          <p id="remove-account-error" className="error" role="alert">
             {error}
           </p>
         )}

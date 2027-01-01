@@ -31,10 +31,19 @@ type removal struct {
 // RemoveAccount removes a Storage Account for good (#363), for the Owner,
 // from the drive: the drive's Journal records it, the repair pass rebuilds
 // elsewhere what it held, and Obsignet's data on it is deleted, with its
-// sealed secrets (#545). Only a drained, empty account is removed; one that
-// can't be reached to delete is removed all the same, and the answer says so.
+// sealed secrets (#545). A working account is removed only once drained and
+// empty. A failing one is removed without, confirmed by its name as typed,
+// as Shred is, and what it holds is left alone; the answer says so, as it
+// does for one that can't be reached to delete.
 func (vault *Vault) RemoveAccount(ctx context.Context, request Request, account string) ([]byte, error) {
-	return vault.respond(request, nil, func(session opened) (any, error) {
+	var body struct {
+		Name string `json:"name"`
+	}
+	var in any
+	if len(request.Body) > 0 {
+		in = &body
+	}
+	return vault.respond(request, in, func(session opened) (any, error) {
 		vault.mu.Lock()
 		u := vault.current()
 		open, held := u.accounts, u.accountHeld(account)
@@ -49,22 +58,37 @@ func (vault *Vault) RemoveAccount(ctx context.Context, request Request, account 
 		case !open.Listed(account):
 			return removal{}, nil
 		}
-		for _, state := range open.States() {
-			if state.ID == account && state.Journal {
-				return nil, ErrJournalAccount
-			}
-		}
-		if held != nil {
-			return nil, held
+		failing, err := refuseRemoving(open.States(), account, cmp(session.files.Names()[account], account), body.Name, held)
+		if err != nil {
+			return nil, err
 		}
 		if err := session.files.RemoveAccount(ctx, account); err != nil {
 			return nil, err
 		}
 		vault.setRemoved(open, session.files.Removed())
+		if failing {
+			return removal{Unreached: true}, open.Forget(account)
+		}
 		ctx, cancel := context.WithTimeout(ctx, deleteWithin)
 		defer cancel()
 		return removal{Unreached: open.DeleteAll(ctx, account) != nil}, nil
 	})
+}
+
+func refuseRemoving(states []accounts.State, account, shown, typed string, held error) (failing bool, err error) {
+	for _, state := range states {
+		switch {
+		case state.ID != account:
+		case state.Journal:
+			return false, ErrJournalAccount
+		case state.State != "ok":
+			if !name.Same(typed, shown) {
+				return true, ErrConflict
+			}
+			return true, nil
+		}
+	}
+	return false, held
 }
 
 // RemoveBackend removes Telegram, the drive's own, for good (#545), for the

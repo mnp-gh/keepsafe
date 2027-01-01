@@ -172,7 +172,7 @@ export interface Removal {
 }
 
 /** Removes a Storage Account for good (#363), deleting Obsignet's data on it (#545). */
-export const removeAccount = (session: Session, account: string) => session.call<Removal>("POST", `/accounts/${account}/remove`);
+export const removeAccount = (session: Session, account: string, name?: string) => session.call<Removal>("POST", `/accounts/${account}/remove`, name === undefined ? undefined : { name });
 
 /** Removes Telegram, the drive's own, for good (#545); name is its name as typed to confirm. */
 export const removeBackend = (session: Session, name: string) => session.call<Removal>("POST", "/backend/remove", { name });

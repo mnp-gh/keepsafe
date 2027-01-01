@@ -29,6 +29,7 @@ type sidecarForTest struct {
 	starts  int
 	stopped int
 	deleted []string
+	broken  string
 	stores  map[string]*storagetest.Named
 	notes   map[string]string
 }
@@ -65,7 +66,12 @@ func (p poolForTest) Store(account, name string) storage.Store {
 	}
 	return p.sidecar.stores[key]
 }
-func (p poolForTest) Room(context.Context, string, int64, bool) (int64, error) {
+func (p poolForTest) Room(_ context.Context, account string, _ int64, _ bool) (int64, error) {
+	p.sidecar.mu.Lock()
+	defer p.sidecar.mu.Unlock()
+	if account == p.sidecar.broken {
+		return 0, errors.New("rclone: operations/about: 401 Unauthorized")
+	}
 	return 5 << 30, nil
 }
 func (p poolForTest) Options(context.Context, string) (map[string]string, error) { return nil, nil }
@@ -382,8 +388,8 @@ func TestRemovingAnAccount(t *testing.T) {
 	v := newVault(t)
 	unlock := withTwoAccounts(t, v)
 	runner := v.accountsRunner
-	runner.Listed = append(runner.Listed, config.Account{ID: "plain", Type: "koofr", Secrets: []string{"password"}}, config.Account{ID: "unreached", Type: "koofr", Secrets: []string{"password"}})
-	for _, id := range []string{"plain", "unreached"} {
+	runner.Listed = append(runner.Listed, config.Account{ID: "plain", Type: "koofr", Secrets: []string{"password"}}, config.Account{ID: "unreached", Type: "koofr", Secrets: []string{"password"}}, config.Account{ID: "broken", Type: "koofr", Secrets: []string{"password"}})
+	for _, id := range []string{"plain", "unreached", "broken"} {
 		if err := runner.Secrets.Login(id, []string{"password"}, v.master.BackendKeys(accounts.BackendName(id)), io.Discard, func() (string, error) { return "p", nil }); err != nil {
 			t.Fatal(err)
 		}
@@ -433,6 +439,26 @@ func TestRemovingAnAccount(t *testing.T) {
 	if err := remove("unreached"); err != nil || !answer.Unreached {
 		t.Errorf("an account that can't be reached: %v, %+v", err, answer)
 	}
+	sidecar.mu.Lock()
+	sidecar.broken = "broken"
+	sidecar.mu.Unlock()
+	v.mu.Lock()
+	open := v.current().accounts
+	v.mu.Unlock()
+	open.Refresh(t.Context())
+	removeTyping := func(account, name string) error {
+		answer = removal{}
+		return b.call(t, "POST", "/accounts/"+account+"/remove", map[string]string{"name": name}, func(r Request) ([]byte, error) { return v.RemoveAccount(t.Context(), r, account) }, &answer)
+	}
+	if err := removeTyping("broken", "brokn"); !errors.Is(err, ErrConflict) {
+		t.Errorf("a failing account, its name mistyped: %v", err)
+	}
+	if err := removeTyping("broken", "Broken"); err != nil || !answer.Unreached {
+		t.Errorf("a failing account, not drained: %v, %+v", err, answer)
+	}
+	if _, err := runner.Secrets.Read("broken", v.master.BackendKeys(accounts.BackendName("broken"))); !errors.Is(err, accounts.ErrNotLoggedIn) {
+		t.Errorf("a failing account's secrets: %v", err)
+	}
 	states := others(v.Status().Accounts)
 	if !states[2].Removed || states[0].Removed {
 		t.Errorf("states %+v", states)
@@ -440,7 +466,7 @@ func TestRemovingAnAccount(t *testing.T) {
 	v.mu.Lock()
 	rooms, removed := v.current().accounts.Rooms(), v.current().files.Removed()
 	v.mu.Unlock()
-	if len(rooms) != 3 || !slices.Equal(removed, []string{"plain", "unreached"}) || states[2].State != "ok" {
+	if len(rooms) != 3 || !slices.Equal(removed, []string{"broken", "plain", "unreached"}) || states[2].State != "ok" {
 		t.Errorf("rooms %+v, removed %v", rooms, removed)
 	}
 }

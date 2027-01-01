@@ -22,7 +22,14 @@ func (open *Open) DeleteAll(ctx context.Context, id string) error {
 	if pool != nil && slices.ContainsFunc(started, func(account config.Account) bool { return account.ID == id }) {
 		err = pool.DeleteAll(ctx, id)
 	}
-	err = errors.Join(err, open.runner.Secrets.Delete(id))
+	return errors.Join(err, open.Forget(id))
+}
+
+// Forget deletes a removed account's sealed secrets and stops it, leaving
+// what it holds alone (#545): for a failing one, which DeleteAll couldn't
+// reach.
+func (open *Open) Forget(id string) error {
+	err := open.runner.Secrets.Delete(id)
 	open.mu.Lock()
 	open.started = slices.DeleteFunc(slices.Clone(open.started), func(account config.Account) bool { return account.ID == id })
 	open.mu.Unlock()

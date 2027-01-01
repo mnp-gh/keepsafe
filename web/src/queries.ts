@@ -237,7 +237,7 @@ export function useRefreshStatus() {
 /** Removes a Storage Account for good; done once the status is fetched again, whether it worked or not. */
 export function useRemoveAccount(session: Session) {
   const client = useQueryClient();
-  return useMutation({ mutationFn: (account: string) => removeAccount(session.in(), account), onSettled: () => refreshStatus(client) });
+  return useMutation({ mutationFn: ({ account, name }: { account: string; name?: string }) => removeAccount(session.in(), account, name), onSettled: () => refreshStatus(client) });
 }
 
 /** Removes Telegram, the drive's own, confirmed by its name as typed; the status is fetched again after. */
