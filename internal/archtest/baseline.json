@@ -6,8 +6,6 @@
     "internal/accounts/accounts_test.go": 4,
     "internal/accounts/added.go": 5,
     "internal/accounts/secrets_test.go": 3,
-    "internal/index/index.go": 59,
-    "internal/index/index_test.go": 2,
     "internal/staging/staging.go": 30,
     "internal/staging/staging_test.go": 1,
     "internal/storage/rclone/accounts.go": 2,
@@ -59,7 +57,7 @@
   "fileLines": {
     "internal/accounts/accounts.go": 578,
     "internal/compartment/compartment.go": 790,
-    "internal/index/index.go": 845,
+    "internal/index/index.go": 825,
     "internal/vault/entries.go": 557
   },
   "functionLines": {
