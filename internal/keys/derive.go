@@ -11,11 +11,7 @@ import (
 	"obsignet/internal/seal"
 )
 
-// Each purpose's keys on a two-root drive: its label with "/aes" under A for
-// the AES-256-GCM layer, and with "/xchacha" under B for the XChaCha20-Poly1305
-// layer. V1, today's derivation from A, opens what was sealed before (#246).
 const (
-	// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 	journalKeyLabelV2     = "keepsafe/v2/journal"
 	wrapKeyLabelV2        = "keepsafe/v2/data-key-wrap"
 	backendKeyLabelV2     = "keepsafe/v2/backend/"
@@ -23,15 +19,9 @@ const (
 	compartmentHeaderV2   = "keepsafe/v2/compartment-header"
 	compartmentJournalV2  = "keepsafe/v2/compartment-journal/"
 	wrappedDataKeysFormat = 2
-	// wrappedSecureFormat adds a Keccak wrap under C for a secure
-	// Compartment's Version (#300).
-	wrappedSecureFormat = 3
+	wrappedSecureFormat   = 3
 )
 
-// sealKeys derives one purpose's seal keys: both layers on a two-root drive,
-// which then writes format 2, and V1 for reading what came before. With C,
-// for a secure Compartment, the label with "/keccak" under C adds the Keccak
-// layer, so it writes suite 2.
 func (roots MasterKeys) sealKeys(v1Label, v2Label string) seal.Keys {
 	keys := seal.Keys{V1: roots.A.derive(v1Label)}
 	if roots.Two() {
@@ -145,7 +135,7 @@ func UnwrapDataKeys(roots MasterKeys, versionID, wrapped []byte) (seal.Keys, err
 	}
 	secure := wrapped[0] == wrappedSecureFormat
 	if !roots.Two() || secure != roots.Three() {
-		return seal.Keys{}, seal.ErrUnsupported // a secure Version opens only with C, and only it does
+		return seal.Keys{}, seal.ErrUnsupported
 	}
 	aesWrap, xChaChaWrap := wrapCiphers(roots)
 	aesSize := aesWrap.NonceSize() + 32 + aesWrap.Overhead()
@@ -179,7 +169,7 @@ func UnwrapDataKeys(roots MasterKeys, versionID, wrapped []byte) (seal.Keys, err
 func wrapCiphers(roots MasterKeys) (cipher.AEAD, cipher.AEAD) {
 	block, err := aes.NewCipher(roots.A.derive(wrapKeyLabelV2 + "/aes"))
 	if err != nil {
-		panic(err) // a 32-byte key always makes a cipher
+		panic(err)
 	}
 	aesGCM, err := cipher.NewGCM(block)
 	if err != nil {
@@ -192,7 +182,6 @@ func wrapCiphers(roots MasterKeys) (cipher.AEAD, cipher.AEAD) {
 	return aesGCM, xChaCha
 }
 
-// sealWrap appends a random nonce and key sealed under aead to out.
 func sealWrap(aead cipher.AEAD, out, key, context []byte) []byte {
 	nonce := make([]byte, aead.NonceSize())
 	rand.Read(nonce)

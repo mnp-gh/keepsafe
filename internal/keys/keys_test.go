@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// bip39Vectors are the 256-bit-entropy cases from the published BIP39 test
-// vectors (trezor/python-mnemonic vectors.json).
 var bip39Vectors = []struct{ entropy, phrase string }{
 	{
 		"0000000000000000000000000000000000000000000000000000000000000000",
@@ -81,7 +79,6 @@ func TestDerivedKeysAreDistinct(t *testing.T) {
 	if !bytes.Equal(journal.XChaCha, roots.JournalKeys().XChaCha) {
 		t.Fatal("derivation must be deterministic")
 	}
-	// Each layer's key comes from its own root alone.
 	other := MasterKeys{A: roots.A, B: NewMasterKey(), Roots: 2}
 	if !bytes.Equal(other.JournalKeys().AES, journal.AES) || bytes.Equal(other.JournalKeys().XChaCha, journal.XChaCha) {
 		t.Fatal("the AES key depends on B, or the XChaCha key doesn't")
@@ -124,8 +121,6 @@ func TestWrapDataKeys(t *testing.T) {
 		}
 	}
 
-	// A drive not yet migrated wraps one key as before, and still unwraps
-	// once it has B.
 	old := MasterKeys{A: roots.A, Roots: 1}
 	dk = NewDataKeys(old)
 	wrapped, err = WrapDataKeys(old, []byte("version-1"), dk)
@@ -146,7 +141,6 @@ func TestMasterKeysBytes(t *testing.T) {
 			t.Errorf("Bytes starts with %d, want the root count %d", stored[0], roots.Roots)
 		}
 	}
-	// A length that doesn't match the root count is refused, not guessed at.
 	for _, stored := range [][]byte{append([]byte{1}, make([]byte, 64)...), append([]byte{2}, make([]byte, 32)...), append([]byte{3}, make([]byte, 96)...)} {
 		func() {
 			defer func() {
@@ -249,7 +243,6 @@ func TestRecoveryPhrases(t *testing.T) {
 func TestKeyChecks(t *testing.T) {
 	roots := NewMasterKeys()
 	checks := SealKeyChecks(roots)
-	// Each is one AEAD's nonce, the constant and one tag: single-cipher.
 	if len(checks.A) != 12+len(keyCheckPlaintext)+16 || len(checks.B) != 24+len(keyCheckPlaintext)+16 || checks.Phrases() != 2 {
 		t.Fatalf("checks are %d and %d bytes", len(checks.A), len(checks.B))
 	}
@@ -272,7 +265,6 @@ func TestKeyChecks(t *testing.T) {
 		t.Errorf("ErrWrongKeyB = %q", ErrWrongKeyB)
 	}
 
-	// A drive not yet migrated checks A alone against its old check.
 	v1, _ := sealKeyCheckV1(roots.A)
 	old := KeyChecks{V1: v1}
 	if err := old.Verify(MasterKeys{A: roots.A, Roots: 1}); err != nil || old.Phrases() != 1 || old.Empty() {

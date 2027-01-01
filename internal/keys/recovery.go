@@ -9,17 +9,12 @@ import (
 	"strings"
 )
 
-// english.txt is the official BIP39 English wordlist, unmodified
-// (sha256 2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda).
-//
 //go:embed english.txt
 var englishWordlist string
 
 const (
 	wordlistSize = 2048
 
-	// 24 words × 11 bits = 264 bits: the 256-bit key plus an 8-bit checksum
-	// (the first byte of the key's SHA-256), so typos are caught.
 	phraseLength = 24
 	phraseBytes  = 33
 )
@@ -27,7 +22,7 @@ const (
 var (
 	wordlist     = strings.Fields(englishWordlist)
 	wordPosition = indexWordlist(wordlist)
-	base         = big.NewInt(wordlistSize) // each word is one base-2048 digit
+	base         = big.NewInt(wordlistSize)
 )
 
 func indexWordlist(words []string) map[string]int {
@@ -54,7 +49,6 @@ func (key MasterKey) RecoveryPhrase() string {
 	checksum := sha256.Sum256(key[:])
 	number := new(big.Int).SetBytes(append(key[:], checksum[0]))
 
-	// Peel off base-2048 digits from the right, so the last word comes first.
 	words := make([]string, phraseLength)
 	digit := new(big.Int)
 	for wordNumber := phraseLength - 1; wordNumber >= 0; wordNumber-- {
@@ -64,7 +58,6 @@ func (key MasterKey) RecoveryPhrase() string {
 	return strings.Join(words, " ")
 }
 
-// parseWords turns 24 lowercase words into the Master Key they encode.
 func parseWords(words [][]byte) (MasterKey, error) {
 	number := new(big.Int)
 	for wordNumber, word := range words {
