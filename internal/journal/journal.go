@@ -119,6 +119,8 @@ type Journal struct {
 	snapshotAt     uint64
 	uncovered      int
 	firstUncovered time.Time
+	snapshotting   bool
+	uploads        sync.WaitGroup
 }
 
 type batch struct {

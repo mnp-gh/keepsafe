@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/hpke"
 	"errors"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"obsignet/internal/drive"
 	"obsignet/internal/files"
 	"obsignet/internal/guard"
+	"obsignet/internal/journal"
 	"obsignet/internal/keys"
 	"obsignet/internal/placement"
 	"obsignet/internal/session"
@@ -374,8 +376,33 @@ func (vault *Vault) Lock() {
 		vault.newKeyC.Destroy()
 		vault.newKeyC = nil
 	}
+	vault.settleSnapshots()
 	vault.closeSecure()
 	vault.closeDrive()
+}
+
+const snapshotSettle = 30 * time.Second
+
+func (vault *Vault) settleSnapshots() {
+	u := vault.unlocked
+	if u == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), snapshotSettle)
+	defer cancel()
+	var journals []*journal.Journal
+	if u.drive != nil {
+		journals = append(journals, u.drive.Journal)
+	}
+	for _, each := range u.compartments {
+		journals = append(journals, each.Drive.Journal)
+	}
+	for _, each := range journals {
+		if err := each.SnapshotSettled(ctx); err != nil {
+			log.Printf("Lock: a Snapshot still uploading is left to be taken again: %v", err)
+			return
+		}
+	}
 }
 
 func (vault *Vault) closeDrive() {

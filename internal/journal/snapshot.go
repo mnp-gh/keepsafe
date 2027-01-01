@@ -47,11 +47,55 @@ func (journal *Journal) restoreNewestSnapshot(ctx context.Context, parsed []name
 func (journal *Journal) snapshotIfDue(ctx context.Context) {
 	due := journal.uncovered >= SnapshotChanges ||
 		journal.uncovered > 0 && journal.now().Sub(journal.firstUncovered) >= SnapshotAge
-	if !due {
+	if !due || journal.snapshotting {
 		return
 	}
-	if err := journal.snapshot(ctx); err != nil {
+	sealed, err := journal.sealSnapshot()
+	if err != nil {
 		log.Printf("Journal: Snapshot: %v", err)
+		return
+	}
+	sequence, covered := journal.sequence, journal.uncovered
+	journal.snapshotting, journal.uncovered = true, 0
+	journal.uploads.Add(1)
+	go journal.upload(context.WithoutCancel(ctx), sequence, covered, sealed)
+}
+
+func (journal *Journal) upload(ctx context.Context, sequence uint64, covered int, sealed []byte) {
+	defer journal.uploads.Done()
+	_, err := journal.store.Put(ctx, snapshotName(sequence), bytes.NewReader(sealed), int64(len(sealed)))
+	journal.writeMu.Lock()
+	previous := journal.snapshotAt
+	if err != nil {
+		log.Printf("Journal: Snapshot: %v", err)
+		journal.uncovered += covered
+	} else {
+		journal.snapshotAt = sequence
+	}
+	journal.writeMu.Unlock()
+	if err == nil {
+		if err := journal.trimBefore(ctx, previous); err != nil {
+			log.Printf("Journal: trimming before Snapshot %d: %v", sequence, err)
+		}
+	}
+	journal.writeMu.Lock()
+	journal.snapshotting = false
+	journal.writeMu.Unlock()
+}
+
+// SnapshotSettled returns once no Snapshot is uploading in the
+// background, or when ctx ends (#191).
+func (journal *Journal) SnapshotSettled(ctx context.Context) error {
+	settled := make(chan struct{})
+	go func() {
+		journal.uploads.Wait()
+		close(settled)
+	}()
+	select {
+	case <-settled:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
@@ -102,7 +146,16 @@ func (journal *Journal) Outdated(ctx context.Context) (bool, error) {
 // come since the last one, so it never reuses that one's name. Twice in a
 // row, it trims every record and Snapshot from before the first.
 func (journal *Journal) Snapshot(ctx context.Context) error {
-	journal.writeMu.Lock()
+	for {
+		journal.writeMu.Lock()
+		if !journal.snapshotting {
+			break
+		}
+		journal.writeMu.Unlock()
+		if err := journal.SnapshotSettled(ctx); err != nil {
+			return err
+		}
+	}
 	defer journal.writeMu.Unlock()
 	if journal.sequence == journal.snapshotAt {
 		if err := journal.writeLocked(ctx, nil); err != nil {
