@@ -4,7 +4,7 @@ import { useState } from "react";
 import { accountLabel, GatewayError, movedBy, namesOf, placeable, sameLogin, schemeName, serviceOf, survives, survivesNow, type Account, type Moving, type Scheme, type Session } from "./gateway";
 import { KeptPasswords, type Kept } from "./Password";
 import { Barred, ProtectionSheet, useAskingToggle } from "./Shared";
-import { useAddGoogle, useAddKoofr, useProtection, useRemoveAccount, useRenameAccount, useSetAccountOrder, useSetDraining, useSetLimit, useStatus } from "./queries";
+import { useAddGoogle, useAddKoofr, useProtection, useRemoveAccount, useRenameAccount, useSetAccountOrder, useSetArchive, useSetDraining, useSetLimit, useStatus } from "./queries";
 import { pinned } from "./pins";
 import { Confirm, Fingerprint, Icon, Sheet, explain, useNotice } from "./ui";
 import { PasskeySection } from "./PasskeyUnlock";
@@ -138,6 +138,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
   const [ordering, setOrdering] = useState(false);
   const [limiting, setLimiting] = useState<Account | null>(null);
   const [removing, setRemoving] = useState<"list" | Account | null>(null);
+  const [archiving, setArchiving] = useState(false);
   const removal = useRemoveAccount(session);
   const notice = useNotice();
   const live = accounts.filter((account) => !account.removed);
@@ -145,6 +146,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
   const removable = live.filter((account) => account.id !== "");
   const remove = (account: Account) => removal.mutateAsync(account.id).then(() => notice({ text: `${account.id} removed` }), (err) => notice({ text: explain(err) }));
   const scheme: Scheme = data?.scheme ?? { data: 4, parity: 2 };
+  const archive = live.find((account) => account.archive);
   return (
     <>
       <h2 className="section">Storage Accounts</h2>
@@ -187,6 +189,8 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
               </dd>
             </div>
           )}
+          <dt>Archive account</dt>
+          <dd>{archive ? accountLabel(archive) : <span className="quiet">None</span>}</dd>
           <dt>Protected room</dt>
           <dd>
             {protectedRoom > 0 ? (
@@ -227,6 +231,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
                   </>
                 ) : account.state === "starting" ? <span className="quiet">Starting…</span> : <span className="error">{withCode(account.state.replace(/^error: /, ""))}</span>}
                 {account.journal && <span className="quiet"> · Journal</span>}
+                {account.archive && <span className="quiet"> · Archive</span>}
                 {twin.length > 0 && <span className="error"> · Same {serviceOf(account.type)} account as {twin.join(", ")}</span>}
                 {account.waits && <span className="quiet"> · {slowDowns(account.waits)}</span>}
               </>
@@ -273,6 +278,11 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
           </button>
         )}
         {removable.length > 0 && (
+          <button className="button wide" onClick={() => setArchiving(true)}>
+            Change archive account
+          </button>
+        )}
+        {removable.length > 0 && (
           <button className="button wide" onClick={() => setRemoving("list")}>
             Remove an account
           </button>
@@ -309,6 +319,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
           onClose={() => setRemoving(null)}
         />
       )}
+      {archiving && <ArchiveSheet session={session} accounts={live} onClose={() => setArchiving(false)} />}
       {limiting && <LimitSheet session={session} account={limiting} onClose={() => setLimiting(null)} />}
       {ordering && <OrderSheet session={session} accounts={accounts.filter(placeable)} onClose={() => setOrdering(false)} />}
       {adding === "choose" && (
@@ -374,6 +385,62 @@ function OrderSheet({ session, accounts, onClose }: { session: Session; accounts
         <button className="button primary" disabled={busy} aria-busy={busy} onClick={save}>
           {busy ? "Saving…" : "Save"}
         </button>
+      </div>
+    </Sheet>
+  );
+}
+
+function ArchiveSheet({ session, accounts, onClose }: { session: Session; accounts: Account[]; onClose: () => void }) {
+  const set = useSetArchive(session);
+  const notice = useNotice();
+  const busy = set.isPending || set.isSuccess;
+  const current = accounts.find((account) => account.archive);
+  const [confirming, setConfirming] = useState<Account | null>(null);
+  const choose = (account: Account | null) => {
+    if (account === (current ?? null)) return onClose();
+    if (account && account !== confirming) return setConfirming(account);
+    return set.mutateAsync(account ? account.id : null).then(
+      () => (notice({ text: account ? `${accountLabel(account)} is the archive account` : "No archive account" }), onClose()),
+      (err) => notice({ text: explain(err) }),
+    );
+  };
+  if (confirming) {
+    const name = accountLabel(confirming);
+    return (
+      <Confirm
+        title={`Make ${name} the archive account?`}
+        body={`${name} then holds only archived copies. It takes nothing new, and the repair pass moves what Obsignet keeps there${confirming.used ? ` (${size(confirming.used)})` : ""} onto your other accounts, a batch at a time.`}
+        action="Make archive"
+        working="Saving…"
+        onConfirm={() => choose(confirming)}
+        onClose={() => setConfirming(null)}
+      />
+    );
+  }
+  const item = (label: string, reason: string, account: Account | null) => {
+    const chosen = account === (current ?? null);
+    return (
+      <button key={account?.id ?? "none"} className="sheet-item" role="radio" aria-checked={chosen} disabled={busy} onClick={() => choose(account)}>
+        <span className="sheet-text">
+          {label}
+          {reason && <span className="sheet-reason">{reason}</span>}
+        </span>
+        {chosen && <Icon name="check" size={20} />}
+      </button>
+    );
+  };
+  return (
+    <Sheet title="Archive account" onClose={onClose}>
+      <p className="sheet-body quiet">It holds only archived copies. New files go to the other accounts, and what it already holds moves to them in the background.</p>
+      <div className="sheet-list" role="radiogroup" aria-label="Archive account">
+        {item("None", "Every account takes new files.", null)}
+        {accounts.map((account) =>
+          account.journal ? (
+            <Barred key={account.id} label={accountLabel(account)} reason="Holds the Journal, so it can't be the archive." />
+          ) : (
+            item(accountLabel(account), "", account)
+          ),
+        )}
       </div>
     </Sheet>
   );

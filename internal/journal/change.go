@@ -52,6 +52,10 @@ const (
 	// when empty, as Where says; when none of them has room, to the
 	// highest other account with room (#550).
 	OneCopyAccounts Kind = "one-copy-accounts"
+	// ArchiveAccount makes the Storage Account Account, "" for Telegram,
+	// the drive's archive account when Archive is set, or leaves the drive
+	// with none when it isn't (#546).
+	ArchiveAccount Kind = "archive-account"
 
 	// Only in a Compartment's Journal (ADR-0010):
 	Guest  Kind = "guest"  // lets Email into the Compartment
@@ -110,12 +114,14 @@ type Change struct {
 	Where string `json:"where,omitempty"`
 	// Chunk is for Replace.
 	Chunk *content.Chunk `json:"chunk,omitempty"`
-	// Account is for RemoveAccount and Limit.
+	// Account is for RemoveAccount, Limit and ArchiveAccount.
 	Account string `json:"account,omitempty"`
 	// Bytes is for Limit.
 	Bytes int64 `json:"bytes,omitempty"`
 	// Draining is for DrainAccount.
 	Draining bool `json:"draining,omitempty"`
+	// Archive is for ArchiveAccount.
+	Archive bool `json:"archive,omitempty"`
 	// Accounts is for UseAccounts, CompartmentAccounts, AccountOrder and OneCopyAccounts.
 	Accounts []string `json:"accounts,omitempty"`
 	// Email is for Guest and Handed.

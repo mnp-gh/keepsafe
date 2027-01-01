@@ -64,6 +64,10 @@ _Avoid_: Auto-unlock, biometric unlock, remember me
 The account in the Storage Backend that the drive is stored in: in v1, a dedicated Telegram account, never the Owner's personal one.
 _Avoid_: Telegram user, bot
 
+**Archive account**:
+The one Storage Account of a drive, or none, that the Owner chooses in More to hold only archived copies, such as the Mirror when it is the Mirror's target. Ordinary placement puts nothing new on it, and moves off what it held (#546).
+_Avoid_: Backup account, cold account
+
 **Index**:
 The Gateway's local, disposable record of what is stored where. It can always be rebuilt from the Storage Backend alone.
 _Avoid_: Database, catalog, metadata store

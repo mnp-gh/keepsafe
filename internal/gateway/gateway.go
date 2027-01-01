@@ -452,6 +452,9 @@ func accountStatus(status vault.Status, at int) map[string]any {
 	if waits, ok := status.Waits[account.ID]; ok && waits.Count > 0 {
 		each["waits"] = map[string]any{"count": waits.Count, "last_seconds": int(waits.Last.Seconds()), "at": waits.At.UnixMilli()}
 	}
+	if account.Archive {
+		each["archive"] = true
+	}
 	if account.Draining {
 		each["draining"] = true
 		if status.Held != nil {

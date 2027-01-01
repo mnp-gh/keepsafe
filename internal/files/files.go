@@ -241,6 +241,15 @@ func (files *Files) SetDraining(ctx context.Context, account string, draining bo
 // Drained are the Storage Accounts draining from the drive (#438).
 func (files *Files) Drained() []string { return files.drive.Index.Drained() }
 
+// SetArchive records the drive's archive account, "" for Telegram, or
+// none when archive is false (#546).
+func (files *Files) SetArchive(ctx context.Context, account string, archive bool) error {
+	return files.drive.Record(ctx, journal.Change{Kind: journal.ArchiveAccount, Account: account, Archive: archive})
+}
+
+// Archive is the drive's archive account and whether it has one (#546).
+func (files *Files) Archive() (string, bool) { return files.drive.Index.Archive() }
+
 // SetName records the name a Storage Account shows as, "" for its ID
 // again (#457).
 func (files *Files) SetName(ctx context.Context, account, name string) error {

@@ -82,6 +82,7 @@ type State struct {
 	Type     string
 	Journal  bool
 	Draining bool
+	Archive  bool
 	Removed  bool
 	Room     int64
 	Limit    int64
@@ -107,6 +108,7 @@ type Open struct {
 
 	throttles storage.Throttles
 	drained   []string
+	archive   *string
 	used      map[string]int64
 	order     []string
 }
@@ -158,20 +160,6 @@ func (open *Open) SetUsed(used map[string]int64) {
 	open.mu.Lock()
 	defer open.mu.Unlock()
 	open.used = maps.Clone(used)
-}
-
-// BackendRoom is what the Storage Backend may still take: Unlimited without a limit.
-func (open *Open) BackendRoom() int64 {
-	open.mu.Lock()
-	defer open.mu.Unlock()
-	return open.withinLimit(placement.Overflow, placement.Unlimited)
-}
-
-// BackendLimit is the Storage Backend's limit, 0 for none.
-func (open *Open) BackendLimit() int64 {
-	open.mu.Lock()
-	defer open.mu.Unlock()
-	return open.limits[placement.Overflow]
 }
 
 func (open *Open) withinLimit(id string, room int64) int64 {
@@ -466,10 +454,11 @@ func (open *Open) find(id string) (config.Account, bool) {
 }
 
 // Draining says whether account is marked draining in the config, or, as
-// for Telegram, in the drive's Journal (#438).
+// for Telegram, in the drive's Journal (#438), or is the archive account,
+// which is emptied of ordinary pieces the same way (#546).
 func (open *Open) Draining(account string) bool {
 	open.mu.Lock()
-	drained := slices.Contains(open.drained, account)
+	drained := slices.Contains(open.drained, account) || open.archived(account)
 	open.mu.Unlock()
 	if drained {
 		return true
@@ -479,17 +468,18 @@ func (open *Open) Draining(account string) bool {
 }
 
 // Rooms are the accounts that can take pieces now, Telegram among them:
-// ok, with room, and not draining, in the drive's order (#543).
+// ok, with room, not draining and not the archive account, in the drive's
+// order (#543, #546).
 func (open *Open) Rooms() []placement.Account {
 	open.mu.Lock()
 	defer open.mu.Unlock()
 	var rooms []placement.Account
-	if room := open.withinLimit(placement.Overflow, placement.Unlimited); room > 0 && !slices.Contains(open.drained, placement.Overflow) {
+	if room := open.withinLimit(placement.Overflow, placement.Unlimited); room > 0 && !slices.Contains(open.drained, placement.Overflow) && !open.archived(placement.Overflow) {
 		rooms = append(rooms, placement.Account{ID: placement.Overflow, Room: room})
 	}
 	for _, account := range open.started {
 		state := open.states[account.ID]
-		if room := open.withinLimit(account.ID, state.Room); state.State == "ok" && room > 0 && !account.Draining && !state.Removed {
+		if room := open.withinLimit(account.ID, state.Room); state.State == "ok" && room > 0 && !account.Draining && !state.Removed && !open.archived(account.ID) {
 			rooms = append(rooms, placement.Account{ID: account.ID, Room: room})
 		}
 	}
@@ -554,7 +544,7 @@ func (open *Open) States() []State {
 	var states []State
 	for _, listed := range open.listed {
 		state := open.states[listed.ID]
-		state.Type, state.Room, state.Limit = listed.Type, open.withinLimit(listed.ID, state.Room), open.limits[listed.ID]
+		state.Type, state.Room, state.Limit, state.Archive = listed.Type, open.withinLimit(listed.ID, state.Room), open.limits[listed.ID], open.archived(listed.ID)
 		states = append(states, state)
 	}
 	return slices.Clip(states)

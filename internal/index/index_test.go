@@ -676,3 +676,29 @@ func TestHomeReadsTheOldStoreName(t *testing.T) {
 		t.Errorf("written as %s", written)
 	}
 }
+
+// The archive account, Telegram's "" too, survives a Snapshot, and can be
+// cleared (#546).
+func TestArchiveSurvivesASnapshot(t *testing.T) {
+	built := New()
+	archive := func(account string, on bool) {
+		if err := built.Apply(journal.Record{Time: time.Now(), Changes: []journal.Change{{Kind: journal.ArchiveAccount, Account: account, Archive: on}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, ok := built.Archive(); ok {
+		t.Fatal("an archive account before any was chosen")
+	}
+	archive("tg", true)
+	archive("", true)
+	snapshot, _ := built.Snapshot()
+	restored := New()
+	restored.Restore(snapshot)
+	if account, ok := restored.Archive(); !ok || account != "" {
+		t.Errorf("archive %q, %v", account, ok)
+	}
+	archive("", false)
+	if _, ok := built.Archive(); ok {
+		t.Error("cleared, still an archive account")
+	}
+}

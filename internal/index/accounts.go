@@ -23,6 +23,17 @@ func (index *Index) Drained() []string {
 	return slices.Clone(index.drained)
 }
 
+// Archive is the drive's archive account, Telegram's as "", and whether
+// it has one (#546).
+func (index *Index) Archive() (string, bool) {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	if index.archive == nil {
+		return "", false
+	}
+	return *index.archive, true
+}
+
 // Names are the names Storage Accounts show as, by ID, Telegram's under
 // "" (#457).
 func (index *Index) Names() map[string]string {
@@ -144,6 +155,14 @@ func (index *Index) applyLimits(change journal.Change) (bool, error) {
 			return true, errors.New("no account, or removed already")
 		}
 		index.removed = slices.Sorted(slices.Values(append(slices.Clone(index.removed), change.Account)))
+		return true, nil
+	}
+	if change.Kind == journal.ArchiveAccount {
+		index.archive = nil
+		if change.Archive {
+			account := change.Account
+			index.archive = &account
+		}
 		return true, nil
 	}
 	return false, nil

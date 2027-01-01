@@ -127,6 +127,8 @@ export interface Account {
   state: string;
   /** Marked draining in config.json: it takes no new pieces, and the repair pass empties it (#363). */
   draining?: boolean;
+  /** The drive's archive account (#546): it holds only archived copies, takes no new pieces, and the repair pass moves its ordinary ones off. */
+  archive?: boolean;
   /** What it shows as, if the Owner renamed it (#457); its ID otherwise. */
   name?: string;
   /** The slow-downs it answered with since Unlock (#474): how many, the last wait asked for (0 if it didn't say), and when, in ms. */
@@ -706,8 +708,8 @@ export function sameLogin(accounts: Account[], account: Account): string[] {
 /** How One copy files go among a folder's ticked accounts (#550). */
 export type OneCopyRule = "order" | "spread";
 
-/** Whether an account can be picked to take new files: for a Compartment, a folder's One copy files, or the order (#543). */
-export const placeable = (account: Account) => !account.removed;
+/** Whether an account can be picked to take new files: for a Compartment, a folder's One copy files, or the order (#543); never the archive account (#546). */
+export const placeable = (account: Account) => !account.removed && !account.archive;
 
 /** ids with the one at index moved by one place, up for -1 and down for 1; unchanged at either end (#543). */
 export function movedBy(ids: string[], index: number, by: -1 | 1): string[] {

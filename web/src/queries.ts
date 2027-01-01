@@ -20,6 +20,7 @@ import {
   restoreVersion,
   setAccountOrder,
   setAccounts,
+  setArchive,
   setAsking,
   setDraining,
   setLimit,
@@ -237,6 +238,12 @@ export function useAddKoofr(session: Session) {
 export function useSetDraining(session: Session) {
   const client = useQueryClient();
   return useMutation({ mutationFn: (on: boolean) => setDraining(session.in(), on), onSuccess: () => void refreshStatus(client) });
+}
+
+/** Chooses the drive's archive account, or none; the status is fetched again after. */
+export function useSetArchive(session: Session) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (account: string | null) => setArchive(session.in(), account), onSuccess: () => void refreshStatus(client) });
 }
 
 /** Sets an account's limit; the status is fetched again after. */

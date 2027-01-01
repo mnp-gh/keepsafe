@@ -330,3 +330,42 @@ func TestAnAccountLeftOutFails(t *testing.T) {
 		t.Errorf("Stores %v", stores)
 	}
 }
+
+// The archive account takes no new pieces, and the repair pass empties it
+// of ordinary ones as if it were draining (#546); Telegram can be it.
+func TestArchiveTakesNoPieces(t *testing.T) {
+	key := keys.NewMasterKeys()
+	runner, sidecar := runner(t, key)
+	open := runner.Start(t.Context(), key)
+	sidecar.pool.room["gdrive"] = 5 << 30
+	sidecar.pool.room["b2-free"] = 5 << 30
+	open.Refresh(t.Context())
+	changed := open.Changed()
+	open.SetArchive("b2-free", true)
+	select {
+	case <-changed:
+	default:
+		t.Error("choosing an archive account isn't a change")
+	}
+	ids := func() []string {
+		var ids []string
+		for _, room := range open.Rooms() {
+			ids = append(ids, room.ID)
+		}
+		return ids
+	}
+	if got := ids(); slices.Contains(got, "b2-free") || len(got) != 2 {
+		t.Errorf("Rooms %v", got)
+	}
+	if !open.Draining("b2-free") || open.States()[1].Draining || !open.States()[1].Archive {
+		t.Errorf("the archive account: %+v", open.States()[1])
+	}
+	open.SetArchive(placement.Overflow, true)
+	if got := ids(); slices.Contains(got, placement.Overflow) || len(got) != 2 || !open.Draining(placement.Overflow) {
+		t.Errorf("Telegram as the archive: Rooms %v", got)
+	}
+	open.SetArchive("", false)
+	if _, ok := open.Archive(); ok || len(ids()) != 3 {
+		t.Errorf("none chosen: Rooms %v", ids())
+	}
+}

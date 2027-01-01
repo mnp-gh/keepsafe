@@ -1,0 +1,72 @@
+package index
+
+import (
+	"encoding/json"
+
+	"obsignet/internal/content"
+	"obsignet/internal/journal"
+)
+
+type withSettings struct {
+	Entries map[journal.EntryID]*Entry `json:"entries"`
+	Asking  string                     `json:"asking"`
+	Root    *journal.Totals            `json:"root,omitempty"`
+	Scheme  *content.Scheme            `json:"scheme,omitempty"`
+	Removed []string                   `json:"removed,omitempty"`
+	Limits  map[string]int64           `json:"limits,omitempty"`
+	Emails  map[string]string          `json:"emails,omitempty"`
+	Names   map[string]string          `json:"names,omitempty"`
+	Drained []string                   `json:"drained,omitempty"`
+	Archive *string                    `json:"archive,omitempty"`
+	Chosen  []string                   `json:"chosen,omitempty"`
+	Order   []string                   `json:"order,omitempty"`
+	Homes   map[string]Home            `json:"homes,omitempty"`
+}
+
+func (index *Index) Restore(snapshot []byte) error {
+	var restored withSettings
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(snapshot, &probe); err != nil {
+		return err
+	}
+	var err error
+	if _, withSettingsForm := probe["asking"]; withSettingsForm {
+		err = json.Unmarshal(snapshot, &restored)
+	} else {
+		err = json.Unmarshal(snapshot, &restored.Entries)
+	}
+	if err != nil {
+		return err
+	}
+	if restored.Entries == nil {
+		restored.Entries = map[journal.EntryID]*Entry{}
+	}
+	index.mu.Lock()
+	defer index.mu.Unlock()
+	index.entries, index.asking, index.scheme, index.removed, index.limits, index.emails, index.names, index.drained, index.archive, index.chosen, index.order, index.homes = restored.Entries, restored.Asking, restored.Scheme, restored.Removed, restored.Limits, restored.Emails, restored.Names, restored.Drained, restored.Archive, restored.Chosen, restored.Order, restored.Homes
+	if restored.Root != nil {
+		index.root = *restored.Root
+	} else {
+		index.total()
+	}
+	return nil
+}
+
+func (index *Index) total() {
+	index.root = journal.Totals{}
+	for _, entry := range index.entries {
+		entry.Totals = journal.Totals{}
+	}
+	for _, entry := range index.entries {
+		if !entry.Folder && entry.Trashed.IsZero() {
+			index.add(entry, entry.own(), nil)
+		}
+	}
+}
+
+func (index *Index) Snapshot() ([]byte, error) {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	root := index.root
+	return json.Marshal(withSettings{Entries: index.entries, Asking: index.asking, Root: &root, Scheme: index.scheme, Removed: index.removed, Limits: index.limits, Emails: index.emails, Names: index.names, Drained: index.drained, Archive: index.archive, Chosen: index.chosen, Order: index.order, Homes: index.homes})
+}
