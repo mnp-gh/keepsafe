@@ -99,8 +99,6 @@ func TestReconcileReplacesATornCopy(t *testing.T) {
 	}
 }
 
-// hashingStore keeps each object's SHA-256 beside it, as R2 does in its
-// metadata, and counts the HEADs.
 type hashingStore struct {
 	*storagetest.Store
 	hashes map[string]string
@@ -137,15 +135,15 @@ func TestReconcileComparesHashes(t *testing.T) {
 		object.SHA256 = sum(string(from.Data(object.Ref)))
 	}
 	to.PutHashed(ctx, "good", strings.NewReader("alpha"), 5, good.SHA256)
-	wrongCopy, _ := to.PutHashed(ctx, "wrong", strings.NewReader("BRAVO"), 5, sum("BRAVO")) // same size, other bytes
-	to.Put(ctx, "old", strings.NewReader("charlie"), 7)                                     // put before #228: no hash
+	wrongCopy, _ := to.PutHashed(ctx, "wrong", strings.NewReader("BRAVO"), 5, sum("BRAVO"))
+	to.Put(ctx, "old", strings.NewReader("charlie"), 7)
 	to.Put(ctx, "plain", strings.NewReader("echo"), 4)
 
 	behind, err := Reconcile(ctx, from, to, []Object{good, wrong, old, fresh, plain})
 	if err != nil || behind != 0 {
 		t.Fatalf("behind %d, %v", behind, err)
 	}
-	if to.heads != 3 { // good, wrong and old; plain has no known hash
+	if to.heads != 3 {
 		t.Errorf("%d HEADs, want 3", to.heads)
 	}
 	if to.Data(wrongCopy) != nil {

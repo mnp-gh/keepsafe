@@ -69,11 +69,10 @@ func Restore(ctx context.Context, key keys.MasterKeys, fromContent, fromJournal,
 			}
 		}
 	}
-	state.Relocate(func(chunk content.Chunk) string { return refs[chunk.ID] }) // "" for a lost one, which no Store holds
+	state.Relocate(func(chunk content.Chunk) string { return refs[chunk.ID] })
 	return damaged, opened.SnapshotTo(ctx, toJournal)
 }
 
-// byName maps each object's name in store to its ref.
 func byName(ctx context.Context, store storage.Store) (map[string]string, error) {
 	listed, err := store.List(ctx)
 	refs := map[string]string{}
@@ -83,8 +82,6 @@ func byName(ctx context.Context, store storage.Store) (map[string]string, error)
 	return refs, err
 }
 
-// readOnly keeps journal.Open from writing a Snapshot into the Mirror while
-// restoring from it; the Gateway's next pass copies the new Journal there.
 type readOnly struct{ storage.Store }
 
 var errReadOnly = errors.New("mirror: read-only while restoring")
