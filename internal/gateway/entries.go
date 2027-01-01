@@ -30,11 +30,6 @@ type Entries interface {
 	Stored(request vault.Request, entry string) ([]byte, error)
 	Settings(request vault.Request) ([]byte, error)
 	SetSettings(ctx context.Context, request vault.Request) ([]byte, error)
-	RemoveAccount(ctx context.Context, request vault.Request, account string) ([]byte, error)
-	SetLimit(ctx context.Context, request vault.Request, account string) ([]byte, error)
-	SetAccountName(ctx context.Context, request vault.Request, account string) ([]byte, error)
-	SetBackendDraining(ctx context.Context, request vault.Request) ([]byte, error)
-	StartGoogle(request vault.Request) ([]byte, error)
 }
 
 // Compartments is what the Compartment routes need (ADR-0010).
@@ -145,27 +140,6 @@ func entryRoutes(handle func(string, http.HandlerFunc), v Entries) {
 	})
 	route("PUT /entries/{entry}/one-copy", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.SetOneCopy(r.Context(), q, r.PathValue("entry"))
-	})
-	route("POST /accounts/google", func(r *http.Request, q vault.Request) ([]byte, error) {
-		return v.StartGoogle(q)
-	})
-	route("POST /accounts/{account}/remove", func(r *http.Request, q vault.Request) ([]byte, error) {
-		return v.RemoveAccount(r.Context(), q, r.PathValue("account"))
-	})
-	route("PUT /accounts/{account}/limit", func(r *http.Request, q vault.Request) ([]byte, error) {
-		return v.SetLimit(r.Context(), q, r.PathValue("account"))
-	})
-	route("PUT /accounts/{account}/name", func(r *http.Request, q vault.Request) ([]byte, error) {
-		return v.SetAccountName(r.Context(), q, r.PathValue("account"))
-	})
-	route("PUT /backend/draining", func(r *http.Request, q vault.Request) ([]byte, error) {
-		return v.SetBackendDraining(r.Context(), q)
-	})
-	route("PUT /backend/name", func(r *http.Request, q vault.Request) ([]byte, error) {
-		return v.SetAccountName(r.Context(), q, "")
-	})
-	route("PUT /backend/limit", func(r *http.Request, q vault.Request) ([]byte, error) {
-		return v.SetLimit(r.Context(), q, "")
 	})
 	route("POST /settings", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.Settings(q)

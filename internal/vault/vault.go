@@ -10,6 +10,7 @@ import (
 	"crypto/hpke"
 	"errors"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -270,6 +271,18 @@ type Progress struct {
 	Done, Total int
 }
 
+func inOrder(states []accounts.State, order []string) []accounts.State {
+	rooms := make([]placement.Account, len(states))
+	for i, state := range states {
+		rooms[i] = placement.Account{ID: state.ID, Room: state.Room}
+	}
+	ordered := make([]accounts.State, 0, len(states))
+	for _, room := range placement.Ordered(rooms, order) {
+		ordered = append(ordered, states[slices.IndexFunc(states, func(state accounts.State) bool { return state.ID == room.ID })])
+	}
+	return ordered
+}
+
 func (vault *Vault) Status() Status {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
@@ -298,6 +311,7 @@ func (vault *Vault) Status() Status {
 		}
 		status.Accounts = append([]accounts.State{backend}, u.accounts.States()...)
 		if u.files != nil {
+			status.Accounts = inOrder(status.Accounts, u.files.Order())
 			emails, names := u.files.Emails(), u.files.Names()
 			for i := range status.Accounts {
 				status.Accounts[i].Email = emails[status.Accounts[i].ID]

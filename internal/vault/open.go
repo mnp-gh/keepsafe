@@ -146,6 +146,7 @@ func (vault *Vault) placeOnAccounts(ctx context.Context, open *accounts.Open, op
 	open.SetRemoved(opened.Index.Removed())
 	open.SetLimits(opened.Index.Limits())
 	open.SetDrained(opened.Index.Drained())
+	open.SetOrder(opened.Index.Order())
 	if vault.google != nil {
 		go vault.knowEmails(ctx, open, withStaging)
 	}

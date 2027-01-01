@@ -72,6 +72,9 @@ func (f *fakeEntries) StartGoogle(vault.Request) ([]byte, error) { return f.did(
 func (f *fakeEntries) SetAccountName(_ context.Context, _ vault.Request, account string) ([]byte, error) {
 	return f.did("SetAccountName", account)
 }
+func (f *fakeEntries) SetAccountOrder(context.Context, vault.Request) ([]byte, error) {
+	return f.did("SetAccountOrder")
+}
 
 func (f *fakeEntries) SetBackendDraining(_ context.Context, _ vault.Request) ([]byte, error) {
 	return f.did("SetBackendDraining")
@@ -140,6 +143,7 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"PUT /accounts/old/limit":             "SetLimit old",
 		"PUT /accounts/old/name":              "SetAccountName old",
 		"PUT /backend/name":                   "SetAccountName",
+		"PUT /accounts/order":                 "SetAccountOrder",
 		"PUT /backend/draining":               "SetBackendDraining",
 		"PUT /backend/limit":                  "SetLimit",
 		"POST /accounts/google":               "StartGoogle",

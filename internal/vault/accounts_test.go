@@ -107,7 +107,7 @@ func TestAccountsFollowUnlockAndLock(t *testing.T) {
 	}
 	eventually(t, "ready", func() bool { return v.Status().Index == "ready" })
 	eventually(t, "room read", func() bool {
-		states := v.Status().Accounts[1:]
+		states := others(v.Status().Accounts)
 		return len(states) == 1 && states[0].State == "ok" && states[0].Room == 5<<30
 	})
 	v.mu.Lock()
@@ -151,7 +151,7 @@ func withTwoAccounts(t *testing.T, v *testVault) (unlock func()) {
 		eventually(t, "rooms read", func() bool {
 			v.mu.Lock()
 			defer v.mu.Unlock()
-			return v.current().accounts != nil && len(v.current().accounts.Rooms()) == len(v.accountsRunner.Listed)
+			return v.current().accounts != nil && len(slices.DeleteFunc(v.current().accounts.Rooms(), func(room placement.Account) bool { return room.ID == placement.Overflow })) == len(v.accountsRunner.Listed)
 		})
 	}
 }
@@ -199,7 +199,7 @@ func TestSettingTheScheme(t *testing.T) {
 		return b.call(t, "PUT", "/settings", map[string]any{"scheme": scheme}, func(r Request) ([]byte, error) { return v.SetSettings(t.Context(), r) }, nil)
 	}
 	got := settings(o)
-	if got.Scheme == nil || *got.Scheme != placement.Default || len(got.Offered) != 6 || got.Places != 2 || !got.BackendPiece || got.Asking != "always" {
+	if got.Scheme == nil || *got.Scheme != placement.Default || len(got.Offered) != 6 || got.Places != 3 || got.Asking != "always" {
 		t.Fatalf("drive settings = %+v", got)
 	}
 	if err := set(o, content.Scheme{Data: 6, Parity: 2}); err != nil {
@@ -229,8 +229,8 @@ func TestSettingTheScheme(t *testing.T) {
 	}
 }
 
-// The Owner limits a Compartment to some accounts (#424); the drive can't
-// be, and an unknown account is refused.
+// The Owner limits a Compartment to some accounts (#424), Telegram among
+// them or not (#543); the drive can't be, and an unknown account is refused.
 func TestChoosingACompartmentsAccounts(t *testing.T) {
 	v := newVault(t)
 	unlock := withTwoAccounts(t, v)
@@ -259,11 +259,11 @@ func TestChoosingACompartmentsAccounts(t *testing.T) {
 	if err := set(c, []string{"nowhere"}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("an unknown account = %v", err)
 	}
-	if err := set(c, []string{"jb"}); err != nil {
+	if err := set(c, []string{"jb", placement.Overflow}); err != nil {
 		t.Fatal(err)
 	}
 	got := settings(c)
-	if got.Accounts == nil || !slices.Equal(*got.Accounts, []string{"jb"}) {
+	if got.Accounts == nil || !slices.Equal(*got.Accounts, []string{placement.Overflow, "jb"}) {
 		t.Errorf("after: %+v", got)
 	}
 	if on := v.space(id).JournalOn(); !slices.Equal(on, []string{"jb", ""}) {
@@ -357,14 +357,14 @@ func TestRemovingAnAccount(t *testing.T) {
 	if err := remove("plain"); err != nil {
 		t.Errorf("removing it again: %v", err)
 	}
-	states := v.Status().Accounts[1:]
+	states := others(v.Status().Accounts)
 	if !states[2].Removed || states[0].Removed {
 		t.Errorf("states %+v", states)
 	}
 	v.mu.Lock()
 	rooms, removed := v.current().accounts.Rooms(), v.current().files.Removed()
 	v.mu.Unlock()
-	if len(rooms) != 2 || !slices.Equal(removed, []string{"plain"}) {
+	if len(rooms) != 3 || !slices.Equal(removed, []string{"plain"}) {
 		t.Errorf("rooms %+v, removed %v", rooms, removed)
 	}
 }
@@ -448,7 +448,7 @@ func TestAddingGoogleDrive(t *testing.T) {
 		t.Error("a state was used twice")
 	}
 	eventually(t, "the account ok", func() bool {
-		states := v.Status().Accounts[1:]
+		states := others(v.Status().Accounts)
 		return len(states) == 1 && states[0].State == "ok" && states[0].Journal
 	})
 	v.mu.Lock()
@@ -462,7 +462,7 @@ func TestAddingGoogleDrive(t *testing.T) {
 		t.Errorf("the same ID again: %v", err)
 	}
 
-	eventually(t, "its Google account known", func() bool { return v.Status().Accounts[1].Email == "me@example.com" })
+	eventually(t, "its Google account known", func() bool { return others(v.Status().Accounts)[0].Email == "me@example.com" })
 	sidecar.mu.Lock()
 	note := sidecar.notes["gdrive-1/obsignet-account.txt"]
 	sidecar.mu.Unlock()
@@ -482,13 +482,59 @@ func TestAddingGoogleDrive(t *testing.T) {
 	}
 }
 
-// Telegram is listed first, an account with unlimited room (#438).
+func others(states []accounts.State) []accounts.State {
+	return slices.DeleteFunc(slices.Clone(states), func(state accounts.State) bool { return state.ID == placement.Overflow })
+}
+
+// Telegram is listed, an account with unlimited room (#438), and last
+// until the Owner orders the accounts (#543).
 func TestTelegramIsListed(t *testing.T) {
 	v := newVault(t)
 	withTwoAccounts(t, v)()
 	states := v.Status().Accounts
-	if len(states) != 3 || states[0].ID != placement.Overflow || states[0].Room != placement.Unlimited || states[0].State != "ok" {
+	if len(states) != 3 || states[2].ID != placement.Overflow || states[2].Room != placement.Unlimited || states[2].State != "ok" {
 		t.Errorf("accounts %+v", states)
+	}
+}
+
+// The Owner orders the accounts from More: the drive's Journal keeps the
+// order across Unlocks, new pieces go to the highest, and More lists them
+// in it (#543).
+func TestOrderingTheAccounts(t *testing.T) {
+	v := newVault(t)
+	unlock := withTwoAccounts(t, v)
+	unlock()
+	order := func(accounts ...string) error {
+		return v.browser(t).call(t, "PUT", "/accounts/order", map[string][]string{"accounts": accounts}, func(r Request) ([]byte, error) { return v.SetAccountOrder(t.Context(), r) }, nil)
+	}
+	if err := order("jb", "jb"); !errors.Is(err, ErrBadRequest) {
+		t.Errorf("an account twice: %v", err)
+	}
+	if err := order("nowhere"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an unknown account: %v", err)
+	}
+	if err := order(placement.Overflow, "jb", "ja"); err != nil {
+		t.Fatal(err)
+	}
+	ids := func() (listed, rooms []string) {
+		for _, state := range v.Status().Accounts {
+			listed = append(listed, state.ID)
+		}
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		for _, room := range v.current().accounts.Rooms() {
+			rooms = append(rooms, room.ID)
+		}
+		return listed, rooms
+	}
+	want := []string{placement.Overflow, "jb", "ja"}
+	if listed, rooms := ids(); !slices.Equal(listed, want) || !slices.Equal(rooms, want) {
+		t.Errorf("listed %q, rooms %q", listed, rooms)
+	}
+	v.Lock()
+	unlock()
+	if listed, rooms := ids(); !slices.Equal(listed, want) || !slices.Equal(rooms, want) {
+		t.Errorf("after the next Unlock: listed %q, rooms %q", listed, rooms)
 	}
 }
 
@@ -540,7 +586,7 @@ func TestLimitingAnAccount(t *testing.T) {
 	if states[0].Limit != 1<<30 || states[0].Room != 1<<30 || limits["ja"] != 1<<30 {
 		t.Errorf("states %+v, limits %v", states, limits)
 	}
-	if len(rooms) != 1 || rooms[0].ID != "jb" {
+	if len(rooms) != 2 || rooms[0].ID != "jb" || rooms[1].ID != "" {
 		t.Errorf("ja at its limit still takes pieces: %+v", rooms)
 	}
 	if err := limit("ja", 0); err != nil {
@@ -549,9 +595,24 @@ func TestLimitingAnAccount(t *testing.T) {
 	v.mu.Lock()
 	rooms, limits = v.current().accounts.Rooms(), v.current().files.Limits()
 	v.mu.Unlock()
-	if len(rooms) != 2 || len(limits) != 0 {
+	if len(rooms) != 3 || len(limits) != 0 {
 		t.Errorf("no limit: rooms %+v, limits %v", rooms, limits)
 	}
+}
+
+func telegramState(v *testVault) accounts.State {
+	for _, state := range v.Status().Accounts {
+		if state.ID == placement.Overflow {
+			return state
+		}
+	}
+	return accounts.State{}
+}
+
+func telegramTakes(v *testVault) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return slices.ContainsFunc(v.current().accounts.Rooms(), func(room placement.Account) bool { return room.ID == placement.Overflow })
 }
 
 // Telegram can have a limit too (#451): its room in the status is what the
@@ -563,14 +624,13 @@ func TestLimitingTelegram(t *testing.T) {
 	if err := b.call(t, "PUT", "/backend/limit", map[string]int64{"bytes": 1 << 30}, func(r Request) ([]byte, error) { return v.SetLimit(t.Context(), r, "") }, nil); err != nil {
 		t.Fatal(err)
 	}
-	if telegram := v.Status().Accounts[0]; telegram.Limit != 1<<30 || telegram.Room != 1<<30 {
+	if telegram := telegramState(v); telegram.Limit != 1<<30 || telegram.Room != 1<<30 {
 		t.Errorf("Telegram %+v", telegram)
 	}
 	v.mu.Lock()
 	v.current().accounts.SetUsed(map[string]int64{"": 1 << 30})
-	takes := v.current().accounts.BackendPiece()
 	v.mu.Unlock()
-	if takes {
+	if telegramTakes(v) {
 		t.Error("Telegram at its limit still takes objects")
 	}
 }
@@ -654,23 +714,18 @@ func TestDrainingTelegram(t *testing.T) {
 	if err := drain(true); err != nil {
 		t.Fatal(err)
 	}
-	takes := func() bool {
-		v.mu.Lock()
-		defer v.mu.Unlock()
-		return v.current().accounts.BackendPiece()
-	}
-	if telegram := v.Status().Accounts[0]; !telegram.Draining || takes() {
-		t.Errorf("draining: %+v, takes new objects %v", telegram, takes())
+	if telegram := telegramState(v); !telegram.Draining || telegramTakes(v) {
+		t.Errorf("draining: %+v, takes new objects %v", telegram, telegramTakes(v))
 	}
 	v.Lock()
 	unlock()
-	if telegram := v.Status().Accounts[0]; !telegram.Draining {
+	if telegram := telegramState(v); !telegram.Draining {
 		t.Errorf("after the next Unlock: %+v", telegram)
 	}
 	if err := drain(false); err != nil {
 		t.Fatal(err)
 	}
-	if telegram := v.Status().Accounts[0]; telegram.Draining || !takes() {
+	if telegram := telegramState(v); telegram.Draining || !telegramTakes(v) {
 		t.Errorf("stopped: %+v", telegram)
 	}
 }

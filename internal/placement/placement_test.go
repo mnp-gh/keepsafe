@@ -18,32 +18,32 @@ func rooms(rooms ...int64) []Account {
 	return accounts
 }
 
+var telegram = Account{ID: Overflow, Room: Unlimited}
+
 func TestChoose(t *testing.T) {
 	big := []int64{128 << 20, 128 << 20, 10 << 20}
 	for _, tc := range []struct {
 		name     string
 		sizes    []int64
 		accounts []Account
-		overflow bool
 		scheme   string
 		where    []string
 	}{
-		{"no accounts: one copy on Telegram", big, nil, true, "1 copies", []string{""}},
-		{"six accounts, most room first: Telegram still takes the last parity piece", big, rooms(5*GB, 9*GB, 7*GB, 6*GB, 8*GB, 4*GB, 1*GB), true, "4+2", []string{"b", "e", "c", "d", "a", ""}},
-		{"six accounts, no Telegram", big, rooms(5*GB, 9*GB, 7*GB, 6*GB, 8*GB, 4*GB, 1*GB), false, "4+2", []string{"b", "e", "c", "d", "a", "f"}},
-		{"five accounts: Telegram takes the last parity piece", big, rooms(5*GB, 5*GB, 5*GB, 5*GB, 5*GB), true, "4+2", []string{"a", "b", "c", "d", "e", ""}},
-		{"five accounts, no Telegram: one holds two", big, rooms(5*GB, 5*GB, 5*GB, 5*GB, 5*GB), false, "4+2", []string{"a", "b", "c", "d", "e", "a"}},
-		{"four accounts: Telegram, then one doubled", big, rooms(5*GB, 5*GB, 5*GB, 5*GB), true, "4+2", []string{"a", "b", "c", "d", "a", ""}},
-		{"four accounts, no Telegram: 2+2+1+1", big, rooms(5*GB, 5*GB, 5*GB, 5*GB), false, "4+2", []string{"a", "b", "c", "d", "a", "b"}},
-		{"three accounts, no Telegram: 2+2+2", big, rooms(5*GB, 5*GB, 5*GB), false, "4+2", []string{"a", "b", "c", "a", "b", "c"}},
-		{"two accounts: a copy each, and Telegram", big, rooms(5*GB, 5*GB), true, "3 copies", []string{"a", "b", ""}},
-		{"one account: a copy, and Telegram", big, rooms(5 * GB), true, "2 copies", []string{"a", ""}},
-		{"full accounts are left out", big, rooms(5*GB, 1<<20, 5*GB), true, "3 copies", []string{"a", "c", ""}},
-		{"a small file: three copies, Telegram holding one", []int64{1000}, rooms(1*GB, 3*GB, 2*GB, 4*GB), true, "3 copies", []string{"d", "b", ""}},
-		{"a small file, two accounts: Telegram holds one", []int64{1000}, rooms(1*GB, 3*GB), true, "3 copies", []string{"b", "a", ""}},
-		{"a small file, no Telegram", []int64{1000}, rooms(1*GB, 3*GB), false, "2 copies", []string{"b", "a"}},
+		{"only Telegram: one copy on it", big, []Account{telegram}, "1 copies", []string{""}},
+		{"the highest accounts take the pieces, Telegram none", big, append(rooms(5*GB, 9*GB, 7*GB, 6*GB, 8*GB, 4*GB, 1*GB), telegram), "4+2", []string{"a", "b", "c", "d", "e", "f"}},
+		{"five accounts: Telegram, last, takes the sixth piece", big, append(rooms(5*GB, 5*GB, 5*GB, 5*GB, 5*GB), telegram), "4+2", []string{"a", "b", "c", "d", "e", ""}},
+		{"Telegram ordered first takes the first piece", big, append([]Account{telegram}, rooms(5*GB, 5*GB, 5*GB, 5*GB, 5*GB)...), "4+2", []string{"", "a", "b", "c", "d", "e"}},
+		{"five accounts, no Telegram: one holds two", big, rooms(5*GB, 5*GB, 5*GB, 5*GB, 5*GB), "4+2", []string{"a", "b", "c", "d", "e", "a"}},
+		{"four accounts, no Telegram: 2+2+1+1", big, rooms(5*GB, 5*GB, 5*GB, 5*GB), "4+2", []string{"a", "b", "c", "d", "a", "b"}},
+		{"three accounts, no Telegram: 2+2+2", big, rooms(5*GB, 5*GB, 5*GB), "4+2", []string{"a", "b", "c", "a", "b", "c"}},
+		{"two accounts and Telegram: 2+2+2", big, append(rooms(5*GB, 5*GB), telegram), "4+2", []string{"a", "b", "", "a", "b", ""}},
+		{"one account and Telegram: a copy each", big, append(rooms(5*GB), telegram), "2 copies", []string{"a", ""}},
+		{"full accounts are left out", big, append(rooms(5*GB, 1<<20, 5*GB), telegram), "4+2", []string{"a", "c", "", "a", "c", ""}},
+		{"a small file: three copies on the highest", []int64{1000}, append(rooms(1*GB, 3*GB, 2*GB, 4*GB), telegram), "3 copies", []string{"a", "b", "c"}},
+		{"a small file, two accounts: Telegram holds the third", []int64{1000}, append(rooms(1*GB, 3*GB), telegram), "3 copies", []string{"a", "b", ""}},
+		{"a small file, no Telegram", []int64{1000}, rooms(1*GB, 3*GB), "2 copies", []string{"a", "b"}},
 	} {
-		plan, err := Choose(tc.sizes, tc.accounts, tc.overflow, Default)
+		plan, err := Choose(tc.sizes, tc.accounts, Default)
 		if err != nil {
 			t.Errorf("%s: %v", tc.name, err)
 			continue
@@ -61,12 +61,31 @@ func TestChoose(t *testing.T) {
 		}
 	}
 
-	plan, err := Choose(big, rooms(5*GB, 100<<20, 100<<20, 100<<20), false, Default)
+	plan, err := Choose(big, rooms(5*GB, 100<<20, 100<<20, 100<<20), Default)
 	if err != nil || plan.Scheme == nil || plan.Scheme.Copies != 1 || !slices.Equal(plan.Accounts, []string{"a"}) {
 		t.Errorf("no room to double: %+v, %v", plan, err)
 	}
-	if _, err := Choose(big, rooms(1<<20), false, Default); !errors.Is(err, ErrNoRoom) {
+	if _, err := Choose(big, rooms(1<<20), Default); !errors.Is(err, ErrNoRoom) {
 		t.Errorf("nowhere at all: %v", err)
+	}
+}
+
+// Until the Owner orders them, accounts go most room first and Unlimited
+// last; an order puts the accounts it names first, in it (#543).
+func TestOrdered(t *testing.T) {
+	ids := func(accounts []Account) []string {
+		var ids []string
+		for _, account := range accounts {
+			ids = append(ids, account.ID)
+		}
+		return ids
+	}
+	accounts := append([]Account{telegram}, rooms(1*GB, 3*GB, 2*GB)...)
+	if got := ids(Ordered(accounts, nil)); !slices.Equal(got, []string{"b", "c", "a", ""}) {
+		t.Errorf("no order: %q", got)
+	}
+	if got := ids(Ordered(accounts, []string{"", "a", "gone"})); !slices.Equal(got, []string{"", "a", "b", "c"}) {
+		t.Errorf("ordered: %q", got)
 	}
 }
 
@@ -75,20 +94,15 @@ func TestChoose(t *testing.T) {
 func TestAnyOneLostAccountLeavesEnough(t *testing.T) {
 	for _, scheme := range coded {
 		Data, Parity := scheme.Data, scheme.Parity
-		for n := Needs(scheme, true); n <= Data+Parity+1; n++ {
-			for _, overflow := range []bool{false, true} {
-				if n < Needs(scheme, overflow) {
-					continue
-				}
-				plan, err := Choose([]int64{128 << 20}, rooms(slices.Repeat([]int64{5 * GB}, n)...), overflow, scheme)
-				if err != nil || plan.Scheme == nil || *plan.Scheme != scheme {
-					t.Fatalf("%v, %d accounts: %+v, %v", scheme, n, plan, err)
-				}
-				checkLoss(t, plan, Data, Parity, n)
+		for n := Needs(scheme); n <= Data+Parity+1; n++ {
+			plan, err := Choose([]int64{128 << 20}, rooms(slices.Repeat([]int64{5 * GB}, n)...), scheme)
+			if err != nil || plan.Scheme == nil || *plan.Scheme != scheme {
+				t.Fatalf("%v, %d accounts: %+v, %v", scheme, n, plan, err)
 			}
+			checkLoss(t, plan, Data, Parity, n)
 		}
-		least := Needs(scheme, true)
-		plan, err := Choose([]int64{128 << 20}, rooms(slices.Repeat([]int64{5 * GB}, least-1)...), true, scheme)
+		least := Needs(scheme)
+		plan, err := Choose([]int64{128 << 20}, rooms(slices.Repeat([]int64{5 * GB}, least-1)...), scheme)
 		if err != nil || plan.Scheme == nil || plan.Scheme.Copies == 0 {
 			t.Errorf("%v with %d accounts: %+v, %v", scheme, least-1, plan, err)
 		}
@@ -98,19 +112,13 @@ func TestAnyOneLostAccountLeavesEnough(t *testing.T) {
 func checkLoss(t *testing.T, plan Plan, Data, Parity, n int) {
 	t.Helper()
 	count := map[string]int{}
-	for i, id := range plan.Accounts {
+	for _, id := range plan.Accounts {
 		count[id]++
-		if id == Overflow && i < Data {
-			t.Errorf("%d+%d, %d accounts: Telegram holds data piece %d", Data, Parity, n, i)
-		}
 	}
 	for id, held := range count {
 		if held > Parity {
 			t.Errorf("%d+%d, %d accounts: losing %q loses %d pieces", Data, Parity, n, id, held)
 		}
-	}
-	if count[Overflow] > 1 {
-		t.Errorf("%d+%d, %d accounts: Telegram holds %d pieces", Data, Parity, n, count[Overflow])
 	}
 }
 
@@ -148,15 +156,15 @@ func TestProtectedRoomOfOtherSchemes(t *testing.T) {
 
 func TestOneCopy(t *testing.T) {
 	for _, sizes := range [][]int64{{128 << 20}, {1000}} {
-		plan, err := Choose(sizes, rooms(1*GB, 3*GB, 2*GB), true, OneCopy)
-		if err != nil || plan.Scheme == nil || plan.Scheme.Copies != 1 || !slices.Equal(plan.Accounts, []string{"b"}) {
+		plan, err := Choose(sizes, rooms(1*GB, 3*GB, 2*GB), OneCopy)
+		if err != nil || plan.Scheme == nil || plan.Scheme.Copies != 1 || !slices.Equal(plan.Accounts, []string{"a"}) {
 			t.Errorf("%v: %+v, %v", sizes, plan, err)
 		}
 	}
-	if plan, err := Choose([]int64{1000}, nil, true, OneCopy); err != nil || plan.Scheme == nil || *plan.Scheme != OneCopy || !slices.Equal(plan.Accounts, []string{Overflow}) {
-		t.Errorf("no accounts: %+v, %v", plan, err)
+	if plan, err := Choose([]int64{1000}, []Account{telegram}, OneCopy); err != nil || plan.Scheme == nil || *plan.Scheme != OneCopy || !slices.Equal(plan.Accounts, []string{Overflow}) {
+		t.Errorf("only Telegram: %+v, %v", plan, err)
 	}
-	if _, err := Choose([]int64{1000}, nil, false, OneCopy); !errors.Is(err, ErrNoRoom) {
+	if _, err := Choose([]int64{1000}, nil, OneCopy); !errors.Is(err, ErrNoRoom) {
 		t.Errorf("nowhere: %v", err)
 	}
 }
@@ -167,10 +175,10 @@ func TestOffered(t *testing.T) {
 	}
 }
 
-// With 5 accounts and no Telegram, 4+1 and 3+2 put one piece on each (#434).
+// With 5 accounts, 4+1 and 3+2 put one piece on each (#434).
 func TestNarrowSchemesUseFiveAccounts(t *testing.T) {
 	for _, scheme := range []content.Scheme{{Data: 4, Parity: 1}, {Data: 3, Parity: 2}} {
-		plan, err := Choose([]int64{8 << 20}, rooms(GB, GB, GB, GB, GB), false, scheme)
+		plan, err := Choose([]int64{8 << 20}, rooms(GB, GB, GB, GB, GB), scheme)
 		if err != nil || plan.Scheme == nil || *plan.Scheme != scheme || len(plan.Accounts) != 5 || slices.Contains(plan.Accounts, Overflow) {
 			t.Errorf("%v: %+v, %v", scheme, plan, err)
 			continue
@@ -187,13 +195,13 @@ func TestNarrowSchemesUseFiveAccounts(t *testing.T) {
 }
 
 // One copy files go to a chosen account while it has room, or spread to
-// the account holding the least; both fall back to the most room (#482).
+// the account holding the least; both fall back to the highest (#482).
 func TestOneCopyOn(t *testing.T) {
 	accounts := []Account{{ID: "a", Room: 10 << 30}, {ID: "b", Room: 5 << 30}, {ID: "c", Room: 1 << 20}}
 	used := map[string]int64{"a": 9 << 30, "b": 2 << 30, "c": 0}
 	on := func(where string, size int64) string {
 		t.Helper()
-		plan, err := OneCopyOn([]int64{size}, accounts, true, where, used)
+		plan, err := OneCopyOn([]int64{size}, accounts, where, used)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -205,7 +213,7 @@ func TestOneCopyOn(t *testing.T) {
 		}
 	}
 	if got := on("account:c", 2<<20); got != "a" {
-		t.Errorf("the chosen account full: on %s, want the most room", got)
+		t.Errorf("the chosen account full: on %s, want the highest", got)
 	}
 	if got := on("spread", 2<<20); got != "b" {
 		t.Errorf("spread, the least-held full: on %s, want b", got)

@@ -181,13 +181,13 @@ export function ProtectionSheet({ session, spaceKey, title, space, onClose }: { 
       (err) => notice({ text: explain(err) }),
     );
   if (confirming && data) {
-    const now = confirming.copies ? null : spread(confirming, data.places, data.backend_piece);
+    const now = confirming.copies ? null : spread(confirming, data.places);
     return (
       <Confirm
         title={`Change to ${schemeName(confirming)}?`}
         body={
           <>
-            New files in {space} will be kept as {schemeName(confirming)}: {survivesNow(confirming, data.places, data.backend_piece).toLowerCase()}, and each takes {spaceUse(confirming).replace(" the space", "")} its size.
+            New files in {space} will be kept as {schemeName(confirming)}: {survivesNow(confirming, data.places).toLowerCase()}, and each takes {spaceUse(confirming).replace(" the space", "")} its size.
             {now && now.short > 0 && !now.copies && ` Some accounts hold more than one piece until then, so those files count as less protected.`} Files already stored keep the protection they have.
           </>
         }
@@ -209,7 +209,7 @@ export function ProtectionSheet({ session, spaceKey, title, space, onClose }: { 
               <span className="sheet-text">
                 {schemeName(scheme)}
                 <span className="sheet-reason">
-                  {survivesNow(scheme, data.places, data.backend_piece)} · {spaceUse(scheme)}
+                  {survivesNow(scheme, data.places)} · {spaceUse(scheme)}
                 </span>
               </span>
               {current && <Icon name="check" size={20} />}
@@ -224,11 +224,12 @@ export function ProtectionSheet({ session, spaceKey, title, space, onClose }: { 
 /** Which accounts a Compartment keeps its files on, as a two-line sheet item, where it can choose (#424). */
 function AccountsItem({ session, spaceKey, onOpen }: { session: Session; spaceKey: string; onOpen: () => void }) {
   const { data } = useProtection(session, spaceKey);
+  const names = namesOf(useStatus().data?.accounts);
   if (!data?.accounts) return null;
   return (
     <button className="sheet-item two-line" onClick={onOpen}>
       Accounts
-      <span className="sheet-reason">{data.accounts.length === 0 ? "Every Storage Account" : data.accounts.join(", ")}</span>
+      <span className="sheet-reason">{data.accounts.length === 0 ? "Every Storage Account" : data.accounts.map(names).join(", ")}</span>
     </button>
   );
 }
@@ -239,7 +240,7 @@ function AccountsSheet({ session, spaceKey, title, onClose }: { session: Session
   const gateway = useStatus();
   const set = useSetAccounts(session, spaceKey);
   const notice = useNotice();
-  const all = (gateway.data?.accounts ?? []).filter((account) => account.id !== "" && !account.removed).map((account) => account.id);
+  const all = (gateway.data?.accounts ?? []).filter((account) => !account.removed).map((account) => account.id);
   const names = namesOf(gateway.data?.accounts);
   const [picked, setPicked] = useState<string[] | null>(null);
   const chosen = picked ?? (data?.accounts?.length ? data.accounts : all);
@@ -252,7 +253,7 @@ function AccountsSheet({ session, spaceKey, title, onClose }: { session: Session
     );
   return (
     <Sheet title={title} onClose={onClose}>
-      <p className="sheet-body quiet">New files go only to the accounts checked; files already elsewhere move onto them in the background. Telegram keeps one piece of each, as for every file.</p>
+      <p className="sheet-body quiet">New files go only to the accounts checked; files already elsewhere move onto them in the background.</p>
       <div className="sheet-list" role="group" aria-label="Accounts">
         {all.map((id) => {
           const on = chosen.includes(id);
