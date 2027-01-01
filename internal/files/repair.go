@@ -24,12 +24,26 @@ import (
 // than their scheme. A draining account's pieces and copies are moved to
 // other accounts too (#363).
 func (files *Files) Repair(ctx context.Context) (Report, error) {
+	return files.pass(ctx, true)
+}
+
+// RepairUnlisted is a repair pass that lists no account, so every piece
+// counts as there: for the passes that only go on moving old Chunks and
+// draining accounts, which need no listing (#538).
+func (files *Files) RepairUnlisted(ctx context.Context) (Report, error) {
+	return files.pass(ctx, false)
+}
+
+func (files *Files) pass(ctx context.Context, list bool) (Report, error) {
 	if !files.Placing() {
 		return Report{}, nil
 	}
-	listed, err := files.drive.Content.ListAll(ctx)
-	if err != nil {
-		return Report{}, err
+	var listed []content.Listed
+	if list {
+		var err error
+		if listed, err = files.drive.Content.ListAll(ctx); err != nil {
+			return Report{}, err
+		}
 	}
 	seen := seen{stored: map[content.Place]bool{}, answered: map[string]bool{}, delisted: func(account string) bool {
 		return account != placement.Overflow && !files.Placement.Listed(account)

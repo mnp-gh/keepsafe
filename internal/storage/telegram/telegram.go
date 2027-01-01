@@ -107,8 +107,8 @@ func (settings Settings) New(credentialKey seal.Keys) (*Backend, error) {
 	return backend, nil
 }
 
-func (backend *Backend) noted(wait time.Duration) {
-	log.Printf("Telegram: asked to wait %s (FLOOD_WAIT)", wait)
+func (backend *Backend) noted(call string, wait time.Duration) {
+	log.Printf("Telegram: asked to wait %s (FLOOD_WAIT) on %s", wait, call)
 	backend.mu.Lock()
 	defer backend.mu.Unlock()
 	backend.waits.Count++

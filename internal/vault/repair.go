@@ -15,31 +15,45 @@ func (vault *Vault) keepRepaired(ctx context.Context, space string, kept *files.
 	kept.Counted = func(report files.Report) { vault.setRepaired(space, &report) }
 	kept.Yield = vault.browsing.quiet
 	wait := time.After(vault.repairSettle)
+	pass := kept.Repair
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-wait:
 		}
-		report, err := kept.Repair(ctx)
+		report, err := pass(ctx)
 		if err != nil && ctx.Err() == nil {
 			log.Printf("Repair: %v", err)
 		} else if err == nil {
 			vault.setRepaired(space, &report)
 		}
-		next := repairEvery
-		if err == nil && report.Moved > 0 && report.Old > 0 {
+		next, then := repairEvery, kept.Repair
+		if soon, unlisted := vault.nextRepair(report, err); soon {
 			next = vault.repairSettle
+			if unlisted {
+				then = kept.RepairUnlisted
+			}
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-changed():
-			wait = time.After(vault.repairSettle)
+			wait, pass = time.After(vault.repairSettle), kept.Repair
 		case <-time.After(next):
-			wait = time.After(0)
+			wait, pass = time.After(0), then
 		}
 	}
+}
+
+func (vault *Vault) nextRepair(report files.Report, err error) (soon, unlisted bool) {
+	switch {
+	case err != nil:
+		return true, false
+	case report.Moved > 0 && report.Old > 0:
+		return true, true
+	}
+	return false, false
 }
 
 func (u *unlocked) moving() *Moving {
