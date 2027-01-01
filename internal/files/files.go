@@ -55,6 +55,9 @@ type Files struct {
 	// Source finds the Content Store a Staged copy comes from: the drive's
 	// for "", or a Compartment's. Set it before Run if there can be copies.
 	Source func(space string) (content.Stores, error)
+	// Counted, if set, is given each repair pass's figures before it moves
+	// anything, so they show while it works (#461).
+	Counted func(Report)
 	// Placement, if set, says where new Versions go among the Storage
 	// Accounts (#359); nil keeps every object whole in the drive's own
 	// Content Store, as before them. Set it before Run.

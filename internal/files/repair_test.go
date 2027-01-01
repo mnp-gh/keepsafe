@@ -304,3 +304,21 @@ func TestTelegramAtItsLimitTakesNothing(t *testing.T) {
 		t.Errorf("stored with nowhere to go: %v", err)
 	}
 }
+
+// A repair pass gives its figures before it moves anything, then returns
+// them as they are after (#461).
+func TestRepairCountsBeforeItMoves(t *testing.T) {
+	f := newFiles(t)
+	f.newFile(t, "", "old.bin", randomText(2<<20))
+	f.storeAll(t)
+	withAccounts(f)
+	var before []Report
+	f.Counted = func(report Report) { before = append(before, report) }
+	after, err := f.Repair(t.Context())
+	if err != nil || len(before) != 1 {
+		t.Fatalf("Repair: %d counts, %v", len(before), err)
+	}
+	if before[0].Old != 1 || before[0].Moved != 0 || after.Old != 0 || after.Moved != 1 {
+		t.Errorf("before %+v, after %+v", before[0], after)
+	}
+}

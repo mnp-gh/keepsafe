@@ -285,7 +285,7 @@ func (vault *Vault) Status() Status {
 		status.ProtectedRoom = vault.accounts.ProtectedRoom(scheme)
 	}
 	status.AddGoogle = vault.google != nil && vault.accounts != nil
-	if len(vault.repaired) > 0 {
+	if vault.allReported() {
 		total := 0
 		status.Held = map[string]int64{}
 		for _, report := range vault.repaired {
@@ -695,6 +695,7 @@ const repairEvery = 24 * time.Hour
 // state changes, until this Unlocked period, or the space, ends.
 func (vault *Vault) keepRepaired(ctx context.Context, space string, kept *files.Files, changed func() <-chan struct{}) {
 	defer vault.setRepaired(space, nil)
+	kept.Counted = func(report files.Report) { vault.setRepaired(space, &report) }
 	wait := time.After(vault.repairSettle)
 	for {
 		select {
@@ -764,6 +765,24 @@ func (vault *Vault) setRepaired(space string, report *files.Report) {
 		}
 		vault.accounts.SetUsed(used) // what a limit counts against (#443)
 	}
+}
+
+// allReported says whether every space on the Storage Accounts has had a
+// repair pass count it, so their figures add up to the whole (#461):
+// until then Status shows none. Callers hold mu.
+func (vault *Vault) allReported() bool {
+	if len(vault.repaired) == 0 {
+		return false
+	}
+	if _, ok := vault.repaired[""]; !ok && vault.files != nil && vault.files.Placing() {
+		return false
+	}
+	for _, each := range vault.compartments {
+		if _, ok := vault.repaired[each.ID]; !ok && each.files.Placing() {
+			return false
+		}
+	}
+	return true
 }
 
 // keepMirror connects to the Mirror and reconciles it with the drive

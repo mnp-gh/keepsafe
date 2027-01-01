@@ -45,7 +45,10 @@ func (files *Files) Repair(ctx context.Context) (Report, error) {
 		}
 	}
 
-	report := Report{Held: map[string]int64{}}
+	if files.Counted != nil {
+		files.Counted(files.count(seen)) // the figures before this pass moves anything (#461)
+	}
+	movedOld := 0
 	chunks, targets := files.chunksAndSchemes()
 	var moving int64 // bytes of old Chunks moved this pass
 	for _, chunk := range chunks {
@@ -63,10 +66,18 @@ func (files *Files) Repair(ctx context.Context) (Report, error) {
 			log.Printf("Repair: Chunk %s: %v", chunk.ID, err)
 		}
 		if moved && old(chunk) {
-			report.Moved++
+			movedOld++
 		}
 	}
 
+	report := files.count(seen)
+	report.Moved = movedOld
+	return report, nil
+}
+
+// count is what the Index and one listing say of the space, Moved aside.
+func (files *Files) count(seen seen) Report {
+	report := Report{Held: map[string]int64{}}
 	for _, entry := range files.drive.Index.Entries() {
 		target := files.schemeIn(entry.Parent)
 		for _, version := range entry.Versions {
@@ -81,7 +92,7 @@ func (files *Files) Repair(ctx context.Context) (Report, error) {
 			}
 		}
 	}
-	chunks, _ = files.chunksAndSchemes()
+	chunks, _ := files.chunksAndSchemes()
 	for _, chunk := range chunks {
 		if chunk.Stored() {
 			report.Bytes += chunk.Size
@@ -100,7 +111,7 @@ func (files *Files) Repair(ctx context.Context) (Report, error) {
 			report.Held[place.Account] += size // Telegram's under "" (#438)
 		}
 	}
-	return report, nil
+	return report
 }
 
 // moveBatch is about how many bytes of old Chunks one repair pass moves
