@@ -567,9 +567,9 @@ func TestOnlyTheOwnerSeesStorageDetails(t *testing.T) {
 	three := 3
 	v := &fakeVault{status: vault.Status{Storage: "connected as @someone", Index: "rebuilding", Mirror: "up to date", Phrases: 2, Secure: "closed", Building: vault.Progress{Step: "journal", Done: 40, Total: 120}, Staged: staging.Usage{Versions: 3, Bytes: 2048, Cap: 4096},
 		Accounts: []accounts.State{{ID: "gdrive", Journal: true, Room: 5, State: "ok"}, {ID: "old", Draining: true, State: "ok"}}, ProtectedRoom: 40, LessProtected: &three, Held: map[string]int64{"gdrive": 9, "old": 7}, Bytes: 11,
-		Waits: &storage.Waits{Count: 2, Last: 30 * time.Second, At: time.UnixMilli(1000)}}}
+		Waits: map[string]storage.Waits{"gdrive": {Count: 2, Last: 30 * time.Second, At: time.UnixMilli(1000)}}}}
 	for email, want := range map[string]string{
-		owner:                  `{"accounts":[{"id":"gdrive","journal":true,"room":5,"state":"ok","used":9},{"draining":true,"id":"old","journal":false,"left":7,"room":0,"state":"ok","used":7}],"building":{"done":40,"step":"journal","total":120},"files_bytes":11,"index":"rebuilding","less_protected":3,"mirror":"up to date","phrases":2,"protected_room":40,"secure":"closed","staging":{"bytes":2048,"cap":4096,"files":3},"state":"unlocked","storage":"connected as @someone","stuck":0,"waits":{"at":1000,"count":2,"last_seconds":30}}`,
+		owner:                  `{"accounts":[{"id":"gdrive","journal":true,"room":5,"state":"ok","used":9,"waits":{"at":1000,"count":2,"last_seconds":30}},{"draining":true,"id":"old","journal":false,"left":7,"room":0,"state":"ok","used":7}],"building":{"done":40,"step":"journal","total":120},"files_bytes":11,"index":"rebuilding","less_protected":3,"mirror":"up to date","phrases":2,"protected_room":40,"secure":"closed","staging":{"bytes":2048,"cap":4096,"files":3},"state":"unlocked","storage":"connected as @someone","stuck":0}`,
 		guest:                  `{"phrases":2,"state":"unlocked"}`,
 		"stranger@example.com": `{"phrases":2,"state":"unlocked"}`,
 	} {

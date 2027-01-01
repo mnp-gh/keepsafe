@@ -381,11 +381,11 @@ func TestStatusSaysHowOftenTheBackendWaited(t *testing.T) {
 	v.newBackend = func(keys.MasterKeys) storage.Backend { return throttledBackend{fake} }
 	v.unlock(v.master.RecoveryPhrases(), "a")
 	<-fake.connected
-	if got := v.Status().Waits; got == nil || got.Count != 3 {
-		t.Errorf("waits %+v, want 3", got)
+	if got := v.Status().Waits[""]; got.Count != 3 {
+		t.Errorf("Telegram's waits %+v, want 3", got)
 	}
 	v.Lock()
-	if got := v.Status().Waits; got != nil {
+	if got := v.Status().Waits; len(got) != 0 {
 		t.Errorf("after Lock: %+v", got)
 	}
 }

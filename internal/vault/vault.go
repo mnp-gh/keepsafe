@@ -211,9 +211,9 @@ type Status struct {
 	Index   string
 	Mirror  string
 	Stuck   int // Staged Versions Storing has set aside, drive and Compartments (#199)
-	// Waits are the slow-downs the Storage Backend has waited out this
-	// Unlocked period, or nil if it can't be told to slow down (#474).
-	Waits *storage.Waits
+	// Waits are the slow-downs each account was answered with this
+	// Unlocked period, by account ID, Telegram's under "" (#474).
+	Waits map[string]storage.Waits
 	// Staged is what Staging holds, drive and Compartments together; Cap is
 	// each one's (#342).
 	Staged  staging.Usage
@@ -272,9 +272,14 @@ func (vault *Vault) Status() Status {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
 	status := Status{Locked: vault.key == nil, Phrases: vault.keyChecks.Phrases(), Storage: vault.connection, Index: vault.index, Mirror: vault.mirror, Reseal: vault.resealing, Secure: vault.secureState()}
+	status.Waits = map[string]storage.Waits{}
+	if vault.accounts != nil {
+		status.Waits = vault.accounts.Waits()
+	}
 	if vault.throttled != nil {
-		waits := vault.throttled.Waits()
-		status.Waits = &waits
+		if waits := vault.throttled.Waits(); waits.Count > 0 {
+			status.Waits[placement.Overflow] = waits
+		}
 	}
 	if vault.index == "rebuilding" {
 		status.Building = vault.building

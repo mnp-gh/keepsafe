@@ -108,7 +108,9 @@ type Open struct {
 	changed chan struct{}    // closed, and replaced, when an account's state changes
 	removed []string         // accounts removed for good (#363)
 	limits  map[string]int64 // the most Obsignet uses of each account with a limit (#443)
-	used    map[string]int64 // what Obsignet keeps on each, as the repair pass last counted, plus what was put since
+
+	throttles storage.Throttles // each account's slow-downs this Unlocked period (#474)
+	used      map[string]int64  // what Obsignet keeps on each, as the repair pass last counted, plus what was put since
 }
 
 // SetRemoved notes the accounts removed for good, as the drive's Journal
@@ -301,6 +303,10 @@ func (open *Open) running() (Pool, []config.Account) {
 // account added later joins them (#431).
 func (open *Open) Stores(name string) content.AccountStores { return liveStores{open, name} }
 
+// Waits are the slow-downs each account answered with this Unlocked
+// period, by account ID (#474).
+func (open *Open) Waits() map[string]storage.Waits { return open.throttles.All() }
+
 type liveStores struct {
 	open *Open
 	name string
@@ -311,14 +317,14 @@ func (live liveStores) Store(id string) storage.Store {
 	if pool == nil || !slices.ContainsFunc(started, func(account config.Account) bool { return account.ID == id }) {
 		return nil
 	}
-	return storage.StoreWithTimeouts(pool.Store(id, live.name))
+	return live.open.throttles.Watch(id, storage.StoreWithTimeouts(pool.Store(id, live.name)))
 }
 
 func (live liveStores) All() map[string]storage.Store {
 	pool, started := live.open.running()
 	stores := map[string]storage.Store{}
 	for _, account := range started {
-		stores[account.ID] = storage.StoreWithTimeouts(pool.Store(account.ID, live.name))
+		stores[account.ID] = live.open.throttles.Watch(account.ID, storage.StoreWithTimeouts(pool.Store(account.ID, live.name)))
 	}
 	return stores
 }
@@ -330,7 +336,7 @@ func (open *Open) JournalStores(name string) map[string]storage.Store {
 	stores := map[string]storage.Store{}
 	for _, account := range started {
 		if account.Journal {
-			stores[account.ID] = storage.StoreWithTimeouts(pool.Store(account.ID, name))
+			stores[account.ID] = open.throttles.Watch(account.ID, storage.StoreWithTimeouts(pool.Store(account.ID, name)))
 		}
 	}
 	return stores
@@ -438,7 +444,7 @@ func (open *Open) Touch(ctx context.Context) {
 		if state := open.state(account.ID); state.State != "ok" || state.Removed {
 			continue
 		}
-		store := storage.StoreWithTimeouts(pool.Store(account.ID, ActivityStore))
+		store := open.throttles.Watch(account.ID, storage.StoreWithTimeouts(pool.Store(account.ID, ActivityStore)))
 		ref, err := store.Put(ctx, "touch", strings.NewReader("obsignet"), int64(len("obsignet")))
 		if err == nil {
 			err = store.Delete(ctx, ref)

@@ -90,7 +90,6 @@ export interface Status {
   staging?: { files: number; bytes: number; cap: number };
   /** Staged Versions that keep failing to Store, set aside so others go first (#199). */
   stuck?: number;
-  waits?: { count: number; last_seconds: number; at: number }; // Telegram's slow-downs this Unlocked period (#474)
   /** The re-seal into format 2 after phrase B is added (#266): what is left, or "done". */
   reseal?: string;
   /** The secure Compartments (#250): "open", "closed", or absent until phrase C is made. */
@@ -128,6 +127,8 @@ export interface Account {
   state: string;
   /** Marked draining in config.json: it takes no new pieces, and the repair pass empties it (#363). */
   draining?: boolean;
+  /** The slow-downs it answered with since Unlock (#474): how many, the last wait asked for (0 if it didn't say), and when, in ms. */
+  waits?: { count: number; last_seconds: number; at: number };
   /** A draining account's bytes still on it, once a repair pass has counted. */
   left?: number;
   /** What Obsignet keeps there, drive and Compartments, in bytes, as the daily repair pass last counted (#439); absent until it has run. */
