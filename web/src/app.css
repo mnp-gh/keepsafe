@@ -1471,6 +1471,11 @@ audio.player-media {
 video.player-media {
   width: 100%;
 }
+.stored-on {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 /* A Store's ID under its title in More details. */
 .facts .row-meta {
   display: block;

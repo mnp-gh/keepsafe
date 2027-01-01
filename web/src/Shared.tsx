@@ -345,7 +345,7 @@ function CompartmentActions({ session, compartment }: { session: Session; compar
       {sheet === "protection" && <ProtectionSheet session={session.in(compartment.id)} spaceKey={compartment.id} title={`Protection for ${compartment.name}`} space={compartment.name} onClose={close} />}
       {sheet === "accounts" && <AccountsSheet session={session.in(compartment.id)} spaceKey={compartment.id} title={`Accounts for ${compartment.name}`} onClose={close} />}
       {sheet === "shred" && <ShredSheet session={session} compartment={compartment} onClose={close} />}
-      {sheet === "details" && <DetailsSheet compartment={compartment} onClose={close} />}
+      {sheet === "details" && <DetailsSheet session={session} compartment={compartment} onClose={close} />}
       {sheet === "rename" && <RenameSheet session={session} compartment={compartment} onClose={close} />}
     </>
   );
@@ -355,10 +355,12 @@ function CompartmentActions({ session, compartment }: { session: Session; compar
 /** Where a Journal Store on the accounts is kept (#424): two accounts, or one and Telegram. */
 const journalOn = (on: string[] | undefined, names: (id: string) => string) => (on?.length ? `On ${on.map(names).join(" and ")}` : "On both Journal Accounts");
 
-function DetailsSheet({ compartment, onClose }: { compartment: Compartment; onClose: () => void }) {
+function DetailsSheet({ session, compartment: listed, onClose }: { session: Session; compartment: Compartment; onClose: () => void }) {
+  const compartment = useAllCompartments(session).data?.find((each) => each.id === listed.id) ?? listed;
   const stores = compartment.stores ?? [];
   const legacy = stores.some((store) => store.role === "content" && store.title === compartment.name);
   const gateway = useStatus();
+  const names = namesOf(gateway.data?.accounts);
   return (
     <Sheet title={compartment.name} onClose={onClose}>
       <p className="sheet-body quiet">
@@ -367,17 +369,53 @@ function DetailsSheet({ compartment, onClose }: { compartment: Compartment; onCl
           : "The Storage Backend sees only these titles. The name is sealed under your Recovery Phrase."}
       </p>
       <dl className="facts">
+        {compartment.on_accounts && <StoredFacts session={session} compartment={compartment} names={names} />}
         {stores.map((store) => (
           <Fragment key={store.id}>
             <dt>{store.role === "content" ? "Content Store" : "Journal Store"}</dt>
             <dd>
               <code>{store.title}</code>
-              <span className="row-meta">{store.id ? `ID ${store.id}` : journalOn(store.on, namesOf(gateway.data?.accounts))}</span>
+              <span className="row-meta">{store.id ? `ID ${store.id}` : journalOn(store.on, names)}</span>
             </dd>
           </Fragment>
         ))}
       </dl>
     </Sheet>
+  );
+}
+
+function StoredFacts({ session, compartment, names }: { session: Session; compartment: Compartment; names: (id: string) => string }) {
+  const { data } = useProtection(session.in(compartment.id), compartment.id);
+  const held = compartment.held && Object.entries(compartment.held).sort(([a, x], [b, y]) => y - x || a.localeCompare(b));
+  return (
+    <>
+      {data && (
+        <div className="facts-row">
+          <dt>Protection</dt>
+          <dd>
+            {schemeName(data.scheme)} <span className="quiet">· {survivesNow(data.scheme, data.places).toLowerCase()}</span>
+          </dd>
+        </div>
+      )}
+      <div className="facts-row">
+        <dt>Stored on</dt>
+        {!held ? (
+          <dd className="quiet">Counting…</dd>
+        ) : held.length === 0 ? (
+          <dd className="quiet">Nothing stored yet</dd>
+        ) : (
+          <dd>
+            <ul className="stored-on">
+              {held.map(([account, bytes]) => (
+                <li key={account}>
+                  {names(account)} <span className="figure quiet">{formatSize(bytes)}</span>
+                </li>
+              ))}
+            </ul>
+          </dd>
+        )}
+      </div>
+    </>
   );
 }
 
