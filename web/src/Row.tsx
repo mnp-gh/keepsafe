@@ -8,12 +8,13 @@ import { fillable, useThumbnail } from "./useThumbnail";
 
 export function facts(entry: Entry): string {
   const meta = entry.folder
-    ? ["Folder", entry.size > 0 && formatSize(entry.size), entry.mirror && "Mirrored", entry.one_copy && "One copy"]
+    ? ["Folder", entry.size > 0 && formatSize(entry.size), entry.mirror && "Mirrored", entry.archive ? "Archive" : entry.one_copy && "One copy"]
     : [
         entry.protected && "File Password",
         formatSize(entry.protected ? plaintextSize(entry.size) : entry.size),
         formatDate(entry.trashed ?? entry.modified),
         entry.name.includes("(Conflict Copy") && "Conflict Copy",
+        entry.archive && "Archived",
       ];
   return meta.filter(Boolean).join(" · ");
 }

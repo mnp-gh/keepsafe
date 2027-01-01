@@ -215,6 +215,7 @@ interface EntryFields {
   /** Where its One copy files go (#550): only to one_copy_accounts while they have room, Telegram's as "", or every account when absent; "order" to the highest in the account order, "spread" to the one holding the least. */
   one_copy_where?: OneCopyRule;
   one_copy_accounts?: string[];
+  archive?: boolean;
   trashed?: string;
   protected: boolean; // the newest Version has a File Password
   thumbnail: boolean; // the newest Version has a thumbnail

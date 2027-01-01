@@ -116,6 +116,9 @@ export const setOneCopy = (session: Session, entry: string, on: boolean) => sess
 /** Where a folder's One copy files go (#482). */
 export const setOneCopyWhere = (session: Session, entry: string, accounts: string[], where: OneCopyRule) => session.send("PUT", `/entries/${entry}/one-copy-where`, { accounts, where });
 
+/** Whether a folder's files go to the archive account (#547); turning it off with leave keeps those already archived there. */
+export const setArchived = (session: Session, entry: string, archive: boolean, leave = false) => session.send("PUT", `/entries/${entry}/archive`, { archive, leave_archived: leave });
+
 /** What each account holds of an Entry (#470), by account ID, "" for Telegram. */
 export async function stored(session: Session, entry: string): Promise<Record<string, Holding>> {
   return (await session.call<{ held: Record<string, Holding> }>("POST", `/entries/${entry}/stored`)).held;
