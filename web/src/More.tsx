@@ -50,7 +50,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
       </dl>
 
       {owner && ((gateway.data?.accounts?.length ?? 0) > 0 || gateway.data?.add_google) && (
-        <AccountsSection session={session} accounts={gateway.data!.accounts ?? []} protectedRoom={gateway.data!.protected_room ?? 0} lessProtected={gateway.data!.less_protected} addGoogle={!!gateway.data!.add_google} />
+        <AccountsSection session={session} accounts={gateway.data!.accounts ?? []} protectedRoom={gateway.data!.protected_room ?? 0} lessProtected={gateway.data!.less_protected} filesBytes={gateway.data!.files_bytes} addGoogle={!!gateway.data!.add_google} />
       )}
       {gateway.data?.moving && <MovingSection moving={gateway.data.moving} />}
 
@@ -131,7 +131,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
 }
 
 /** The Storage Accounts (#359): the drive's protection (#362) and the room left under it, then each account's room or why it is left out. */
-function AccountsSection({ session, accounts, protectedRoom, lessProtected, addGoogle }: { session: Session; accounts: Account[]; protectedRoom: number; lessProtected?: number; addGoogle: boolean }) {
+function AccountsSection({ session, accounts, protectedRoom, lessProtected, filesBytes, addGoogle }: { session: Session; accounts: Account[]; protectedRoom: number; lessProtected?: number; filesBytes?: number; addGoogle: boolean }) {
   const { data } = useProtection(session.in(), "drive");
   const [choosing, setChoosing] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -171,8 +171,9 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, addG
             <div className="facts-row">
               <dt>Stored</dt>
               <dd>
+                {filesBytes !== undefined && <span className="figure">{size(filesBytes)} of files · </span>}
                 <span className="figure">{size(live.reduce((total, account) => total + (account.used ?? 0), 0))}</span>
-                <span className="quiet"> · on {live.length === 1 ? "1 account" : `${live.length} accounts`}</span>
+                <span className="quiet"> on {live.length === 1 ? "1 account" : `${live.length} accounts`}</span>
               </dd>
             </div>
           )}

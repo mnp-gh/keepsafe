@@ -232,3 +232,19 @@ func TestRepairKeepsAnOldChunkWhoseNewPiecesFail(t *testing.T) {
 		t.Error("the pieces put weren't deleted")
 	}
 }
+
+// The report counts old whole Chunks as Telegram's, and what the files
+// take before coding (#445).
+func TestRepairCountsOldFilesOnTelegram(t *testing.T) {
+	f := newFiles(t)
+	id := f.newFile(t, "", "old.bin", randomText(2<<20))
+	f.storeAll(t)
+	withAccounts(f)
+	defer func(was int64) { moveBatch = was }(moveBatch)
+	moveBatch = 0 // nothing moves this pass
+	size := f.chunk(t, id).Size
+	report, err := f.Repair(t.Context())
+	if err != nil || report.Held[placement.Overflow] != size || report.Bytes != size {
+		t.Fatalf("Repair: %+v, %v; want %d on Telegram", report, err, size)
+	}
+}
