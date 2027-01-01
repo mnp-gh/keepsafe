@@ -31,7 +31,6 @@ type Locking interface {
 	// redirect (#431).
 	FinishGoogle(ctx context.Context, state, code string) (string, error)
 	UnlockWrapped(wrapped []byte, identity, caller string) error
-	Unlock(phrase []byte, caller string) error
 	UnlockPublicKey() ([]byte, error)
 	TransportPublicKey() ([]byte, error)
 	Lock()
@@ -40,13 +39,20 @@ type Locking interface {
 	RemoveUnlockPasskey(request vault.Request) ([]byte, error)
 	NewKeyB(request vault.Request) ([]byte, error)
 	ConfirmKeyB(request vault.Request) ([]byte, error)
-	NewKeyBLocal() (string, error)
-	ConfirmKeyBLocal(words map[int]string) error
 	NewKeyC(request vault.Request) ([]byte, error)
 	ConfirmKeyC(request vault.Request) ([]byte, error)
 	OpenSecure(request vault.Request) ([]byte, error)
 	SecureKeys(request vault.Request) ([]byte, error)
 	CloseSecure(request vault.Request) ([]byte, error)
+}
+
+// Control is what the control socket's handlers need.
+type Control interface {
+	Unlock(phrase []byte, caller string) error
+	Lock()
+	TransportPublicKey() ([]byte, error)
+	NewKeyBLocal() (string, error)
+	ConfirmKeyBLocal(words map[int]string) error
 	NewKeyCLocal() (string, error)
 	ConfirmKeyCLocal(words map[int]string) error
 	OpenSecureLocal(phrase []byte, caller string) error
@@ -86,7 +92,7 @@ func Handler(v Vault, app fs.FS) http.Handler {
 	mux.HandleFunc("GET /identity", identity(v))
 	owner("POST /unlock", locking.unlock)
 	owner("GET /unlock-key", locking.unlockPublicKey)
-	owner("POST /lock", locking.lock)
+	owner("POST /lock", noContent(v.Lock))
 	// The passkey-sealed Recovery Phrase (ADR-0013): read while Locked,
 	// changed only from an Unlocked session.
 	owner("GET /unlock-passkey", locking.unlockPasskey)
@@ -102,7 +108,7 @@ func Handler(v Vault, app fs.FS) http.Handler {
 	guests("POST /secure/keys", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.SecureKeys(q) }))
 	owner("POST /secure/close", sealed(func(r *http.Request, q vault.Request) ([]byte, error) { return v.CloseSecure(q) }))
 	owner("GET /oauth/google", locking.google)
-	guests("GET /transport-key", locking.transportKey)
+	guests("GET /transport-key", transportKey(v.TransportPublicKey))
 	guests("POST /session", sessions.open)
 	guests("DELETE /session", sessions.end)
 	fileRoutes := func(handle func(string, http.HandlerFunc)) {
@@ -223,22 +229,24 @@ func appFiles(app fs.FS, next http.HandlerFunc) http.HandlerFunc {
 // the Gateway runs as. It can Unlock with a plain Recovery Phrase, Lock, show
 // the transport public key, add Master Keys B and C, and open or close the
 // secure Compartments.
-func ControlHandler(v Locking) http.Handler {
-	locking := lockingHandlers{v}
+func ControlHandler(v Control) http.Handler {
+	control := controlHandlers{v}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /unlock", locking.localUnlock)
-	mux.HandleFunc("POST /lock", locking.lock)
-	mux.HandleFunc("GET /transport-key", locking.transportKey)
-	mux.HandleFunc("POST /key-b", locking.newKeyB)
-	mux.HandleFunc("POST /key-b/confirm", locking.confirmKeyB)
-	mux.HandleFunc("POST /key-c", locking.newKeyC)
-	mux.HandleFunc("POST /key-c/confirm", locking.confirmKeyC)
-	mux.HandleFunc("POST /secure/open", locking.openSecure)
-	mux.HandleFunc("POST /secure/close", locking.closeSecure)
+	mux.HandleFunc("POST /unlock", control.localUnlock)
+	mux.HandleFunc("POST /lock", noContent(v.Lock))
+	mux.HandleFunc("GET /transport-key", transportKey(v.TransportPublicKey))
+	mux.HandleFunc("POST /key-b", control.newKeyB)
+	mux.HandleFunc("POST /key-b/confirm", control.confirmKeyB)
+	mux.HandleFunc("POST /key-c", control.newKeyC)
+	mux.HandleFunc("POST /key-c/confirm", control.confirmKeyC)
+	mux.HandleFunc("POST /secure/open", control.openSecure)
+	mux.HandleFunc("POST /secure/close", noContent(v.CloseSecureLocal))
 	return markControl(mux)
 }
 
 type lockingHandlers struct{ vault Locking }
+
+type controlHandlers struct{ vault Control }
 
 // status answers the Gateway's state; only the Owner also sees the Storage
 // Backend, Index and Mirror, which name accounts and carry raw errors (#202).
@@ -326,23 +334,23 @@ func (h lockingHandlers) unlock(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	h.unlocked(w, r, h.vault.UnlockWrapped(wrapped, auth.Verified(r).Email, caller(r)))
+	unlocked(w, r, h.vault.UnlockWrapped(wrapped, auth.Verified(r).Email, caller(r)))
 }
 
 // localUnlock takes the Recovery Phrase as plain text, from `obsignet unlock`
 // over the control socket, which never passes through the reverse proxy.
-func (h lockingHandlers) localUnlock(w http.ResponseWriter, r *http.Request) {
+func (h controlHandlers) localUnlock(w http.ResponseWriter, r *http.Request) {
 	phrase, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
 	if err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	h.unlocked(w, r, h.vault.Unlock(phrase, caller(r)))
+	unlocked(w, r, h.vault.Unlock(phrase, caller(r)))
 	clear(phrase)
 }
 
 // unlocked answers an Unlock attempt.
-func (h lockingHandlers) unlocked(w http.ResponseWriter, r *http.Request, err error) {
+func unlocked(w http.ResponseWriter, r *http.Request, err error) {
 	if err != nil {
 		fail(w, r, err)
 		return
@@ -356,14 +364,16 @@ func caller(r *http.Request) string {
 	return host
 }
 
-func (h lockingHandlers) lock(w http.ResponseWriter, r *http.Request) {
-	h.vault.Lock()
-	w.WriteHeader(http.StatusNoContent)
+func noContent(do func()) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		do()
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // newKeyB answers a new phrase B as plain text, for `obsignet migrate` over
 // the control socket.
-func (h lockingHandlers) newKeyB(w http.ResponseWriter, r *http.Request) {
+func (h controlHandlers) newKeyB(w http.ResponseWriter, r *http.Request) {
 	phrase, err := h.vault.NewKeyBLocal()
 	if err != nil {
 		fail(w, r, err)
@@ -375,13 +385,13 @@ func (h lockingHandlers) newKeyB(w http.ResponseWriter, r *http.Request) {
 
 // confirmKeyB takes the words of phrase B typed back at `obsignet migrate`,
 // as JSON by position.
-func (h lockingHandlers) confirmKeyB(w http.ResponseWriter, r *http.Request) {
+func (h controlHandlers) confirmKeyB(w http.ResponseWriter, r *http.Request) {
 	h.confirmWords(w, r, h.vault.ConfirmKeyBLocal)
 }
 
 // newKeyC answers a new phrase C, C1 and C2 one per line, as plain text,
 // for `obsignet key-c` over the control socket.
-func (h lockingHandlers) newKeyC(w http.ResponseWriter, r *http.Request) {
+func (h controlHandlers) newKeyC(w http.ResponseWriter, r *http.Request) {
 	phrase, err := h.vault.NewKeyCLocal()
 	if err != nil {
 		fail(w, r, err)
@@ -392,12 +402,12 @@ func (h lockingHandlers) newKeyC(w http.ResponseWriter, r *http.Request) {
 }
 
 // confirmKeyC takes the words of phrase C typed back at `obsignet key-c`.
-func (h lockingHandlers) confirmKeyC(w http.ResponseWriter, r *http.Request) {
+func (h controlHandlers) confirmKeyC(w http.ResponseWriter, r *http.Request) {
 	h.confirmWords(w, r, h.vault.ConfirmKeyCLocal)
 }
 
 // confirmWords reads words typed back, as JSON by position, for confirm.
-func (h lockingHandlers) confirmWords(w http.ResponseWriter, r *http.Request, confirm func(map[int]string) error) {
+func (h controlHandlers) confirmWords(w http.ResponseWriter, r *http.Request, confirm func(map[int]string) error) {
 	var words map[int]string
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&words); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
@@ -411,7 +421,7 @@ func (h lockingHandlers) confirmWords(w http.ResponseWriter, r *http.Request, co
 }
 
 // openSecure takes phrase C as plain text, from `obsignet open-secure`.
-func (h lockingHandlers) openSecure(w http.ResponseWriter, r *http.Request) {
+func (h controlHandlers) openSecure(w http.ResponseWriter, r *http.Request) {
 	phrase, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
 	if err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
@@ -423,11 +433,6 @@ func (h lockingHandlers) openSecure(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (h lockingHandlers) closeSecure(w http.ResponseWriter, r *http.Request) {
-	h.vault.CloseSecureLocal()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -455,14 +460,16 @@ func (h lockingHandlers) unlockPasskey(w http.ResponseWriter, r *http.Request) {
 }
 
 // transportKey serves the transport public key, raw.
-func (h lockingHandlers) transportKey(w http.ResponseWriter, r *http.Request) {
-	key, err := h.vault.TransportPublicKey()
-	if err != nil {
-		http.Error(w, "locked", http.StatusLocked)
-		return
+func transportKey(publicKey func() ([]byte, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		key, err := publicKey()
+		if err != nil {
+			http.Error(w, "locked", http.StatusLocked)
+			return
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Write(key)
 	}
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Write(key)
 }
 
 func (h lockingHandlers) notFound(w http.ResponseWriter, r *http.Request) {
