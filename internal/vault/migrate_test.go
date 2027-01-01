@@ -17,8 +17,8 @@ type reopenedBackend struct {
 	opened chan struct{}
 }
 
-func (backend reopenedBackend) Run(ctx context.Context, connected func(account string)) error {
-	connected("storage_account")
+func (backend reopenedBackend) Run(ctx context.Context, connected func(account, user string)) error {
+	connected("storage_account", "1")
 	backend.opened <- struct{}{}
 	<-ctx.Done()
 	return nil

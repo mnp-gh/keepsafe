@@ -78,6 +78,7 @@ type Index struct {
 	removed       []string
 	limits        map[string]int64
 	emails        map[string]string
+	logins        map[string]Login
 	names         map[string]string
 	drained       []string
 	archive       *string
@@ -148,14 +149,6 @@ func (index *Index) Scheme() *content.Scheme {
 	index.mu.RLock()
 	defer index.mu.RUnlock()
 	return index.scheme
-}
-
-// Homes are where each Compartment's Journal is kept, by Compartment ID,
-// for those that moved for their accounts (#424).
-func (index *Index) Homes() map[string]Home {
-	index.mu.RLock()
-	defer index.mu.RUnlock()
-	return maps.Clone(index.homes)
 }
 
 // Fits reports whether changes would all apply, in order, without applying

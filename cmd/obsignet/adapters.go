@@ -88,7 +88,7 @@ func newMirror(cfg config.Config) (func(keys.MasterKeys) (storage.Backend, error
 
 type failedBackend struct{ err error }
 
-func (backend failedBackend) Run(context.Context, func(string)) error { return backend.err }
+func (backend failedBackend) Run(context.Context, func(string, string)) error { return backend.err }
 func (backend failedBackend) Store(context.Context, string) (storage.Store, error) {
 	return nil, backend.err
 }

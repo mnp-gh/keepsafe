@@ -1,7 +1,10 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
+  accountCode,
+  accountPassword,
   addGoogle,
   addKoofr,
+  addTelegram,
   addGuest,
   asking,
   closeSecure,
@@ -32,6 +35,7 @@ import {
   shredCompartment,
   stored,
   versions,
+  type AccountStep,
 } from "./api";
 import { status, unlockPasskey, type Asking, type Compartment, type Entry, type OneCopyRule, type Scheme, type Session } from "./gateway";
 import { setUp } from "./passkey";
@@ -233,6 +237,17 @@ export function useAddGoogle(session: Session) {
 export function useAddKoofr(session: Session) {
   const client = useQueryClient();
   return useMutation({ mutationFn: ({ id, email, password }: { id: string; email: string; password: string }) => addKoofr(session.in(), id, email, password), onSuccess: () => void refreshStatus(client) });
+}
+
+/** The steps of adding a Telegram account (#544); the status is fetched again once one is added. */
+export function useAddTelegram(session: Session) {
+  const client = useQueryClient();
+  const added = (step: AccountStep) => (step.id && void refreshStatus(client), step);
+  return {
+    start: useMutation({ mutationFn: ({ id, phone }: { id: string; phone: string }) => addTelegram(session.in(), id, phone) }),
+    code: useMutation({ mutationFn: ({ token, code }: { token: string; code: string }) => accountCode(session.in(), token, code).then(added) }),
+    password: useMutation({ mutationFn: ({ token, password }: { token: string; password: string }) => accountPassword(session.in(), token, password).then(added) }),
+  };
 }
 
 /** Marks Telegram draining, or not; the status is fetched again after. */

@@ -232,6 +232,14 @@ func (files *Files) SetEmail(ctx context.Context, account, email string) error {
 	return files.drive.Record(ctx, journal.Change{Kind: journal.AccountEmail, Account: account, Email: email})
 }
 
+// SetLogin records who a Storage Account signs in as (#544).
+func (files *Files) SetLogin(ctx context.Context, account string, login index.Login) error {
+	return files.drive.Record(ctx, journal.Change{Kind: journal.AccountLogin, Account: account, User: login.User, Login: login.Login})
+}
+
+// Logins are who each Storage Account signs in as, by ID (#544).
+func (files *Files) Logins() map[string]index.Login { return files.drive.Index.Logins() }
+
 // SetDraining records whether a Storage Account, "" for Telegram, is
 // draining (#438).
 func (files *Files) SetDraining(ctx context.Context, account string, draining bool) error {

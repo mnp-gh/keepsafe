@@ -78,6 +78,16 @@ func (open *Open) Check(ctx context.Context, account config.Account, secrets map
 // to the pair at the next Unlock. An account that saved but couldn't start
 // shows as failing, and is tried again at the next Unlock.
 func (open *Open) Add(ctx context.Context, key keys.MasterKeys, account config.Account, secrets map[string]string) error {
+	return open.add(ctx, key, account, secrets, true)
+}
+
+// AddWithoutJournal adds an account as Add does, but never as a Journal
+// Account (#544).
+func (open *Open) AddWithoutJournal(ctx context.Context, key keys.MasterKeys, account config.Account, secrets map[string]string) error {
+	return open.add(ctx, key, account, secrets, false)
+}
+
+func (open *Open) add(ctx context.Context, key keys.MasterKeys, account config.Account, secrets map[string]string, journal bool) error {
 	open.adding.Lock()
 	defer open.adding.Unlock()
 	if err := open.Free(account.ID); err != nil {
@@ -91,7 +101,7 @@ func (open *Open) Add(ctx context.Context, key keys.MasterKeys, account config.A
 		}
 	}
 	open.mu.Unlock()
-	account.Journal = journals < 2
+	account.Journal = journal && journals < 2
 
 	backendKeys := key.BackendKeys(BackendName(account.ID))
 	if err := open.runner.Secrets.Save(account.ID, backendKeys, secrets); err != nil {

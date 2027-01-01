@@ -93,7 +93,7 @@ func (backend *Backend) connect(key accessKey) (*minio.Client, error) {
 }
 
 // Run implements storage.Backend.
-func (backend *Backend) Run(ctx context.Context, connected func(account string)) error {
+func (backend *Backend) Run(ctx context.Context, connected func(account, user string)) error {
 	plain, err := seal.ReadFile(backend.accessKeyPath(), backend.key, keys.Epoch, accessKeyContext)
 	if errors.Is(err, os.ErrNotExist) {
 		return ErrNotLoggedIn
@@ -120,7 +120,7 @@ func (backend *Backend) Run(ctx context.Context, connected func(account string))
 		backend.client = nil
 		backend.mu.Unlock()
 	}()
-	connected(backend.settings.bucket)
+	connected(backend.settings.bucket, "")
 	<-ctx.Done()
 	return nil
 }

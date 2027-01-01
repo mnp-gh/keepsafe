@@ -78,6 +78,7 @@ type Vault interface {
 	Files
 	Uploads
 	Entries
+	SignIns
 	Accounts
 	Compartments
 }
@@ -116,6 +117,7 @@ func Handler(v Vault, app fs.FS) http.Handler {
 		handle("PATCH /uploads/{upload}", uploads.part)
 		handle("DELETE /uploads/{upload}", uploads.cancel)
 		entryRoutes(handle, v)
+		signInRoutes(handle, v)
 		accountRoutes(handle, v)
 	}
 	fileRoutes(owner)

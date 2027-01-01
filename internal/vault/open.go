@@ -13,6 +13,7 @@ import (
 	"obsignet/internal/content"
 	"obsignet/internal/drive"
 	"obsignet/internal/files"
+	"obsignet/internal/index"
 	"obsignet/internal/keys"
 	"obsignet/internal/progress"
 	"obsignet/internal/staging"
@@ -33,8 +34,9 @@ func (vault *Vault) connect(key keys.MasterKeys) {
 	u.connection = "connecting"
 	go func() {
 		defer func() { key = keys.MasterKeys{} }()
-		err := backend.Run(ctx, func(account string) {
+		err := backend.Run(ctx, func(account, user string) {
 			vault.setConnection(ctx, "connected as "+account)
+			vault.setBackendAs(ctx, index.Login{User: user, Login: account})
 			vault.openDrive(ctx, backend, key)
 			key = keys.MasterKeys{}
 		})

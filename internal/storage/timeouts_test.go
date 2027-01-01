@@ -37,7 +37,7 @@ func (s recordingStore) List(ctx context.Context) ([]Object, error) {
 
 type recordingBackend struct{ d deadlines }
 
-func (b recordingBackend) Run(ctx context.Context, connected func(string)) error {
+func (b recordingBackend) Run(ctx context.Context, connected func(string, string)) error {
 	b.d.note(ctx, "Run")
 	return nil
 }
@@ -95,7 +95,7 @@ func TestEveryStoreCallHasItsDeadline(t *testing.T) {
 	store.Get(ctx, "r", 0, 128<<20)
 	store.Delete(ctx, make([]string, 250)...)
 	store.List(ctx)
-	backend.Run(ctx, func(string) {})
+	backend.Run(ctx, func(string, string) {})
 
 	for call, want := range map[string]time.Duration{
 		"Store":  2 * time.Minute,

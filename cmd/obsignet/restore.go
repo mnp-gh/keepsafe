@@ -37,8 +37,8 @@ func restore(cfg config.Config) error {
 	defer cancel()
 	ran := false
 	var restoreErr error
-	err = backend.Run(ctx, func(string) {
-		err := mirrored.Run(ctx, func(string) {
+	err = backend.Run(ctx, func(string, string) {
+		err := mirrored.Run(ctx, func(string, string) {
 			ran = true
 			restoreErr = restoreStores(ctx, key, backend, mirrored)
 			cancel()

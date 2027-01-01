@@ -12,10 +12,11 @@ import (
 
 // Backend is a connection to the Storage Backend.
 type Backend interface {
-	// Run connects, calls connected with the account it is connected as, and
-	// then blocks until ctx ends or the connection fails. A backend with no
+	// Run connects, calls connected with the account it is connected as,
+	// as shown, and the user that is, as a stable ID or "" (#544), and then
+	// blocks until ctx ends or the connection fails. A backend with no
 	// lasting connection calls connected at once and waits for ctx.
-	Run(ctx context.Context, connected func(account string)) error
+	Run(ctx context.Context, connected func(account, user string)) error
 
 	// Store finds the Store with this name, creating it if there is none. It
 	// works only while Run is connected.

@@ -109,7 +109,7 @@ export interface Status {
   counting?: boolean; // repair passes' figures still to come after Unlock (#461)
   /** What the files, drive and Compartments, take before coding, as the repair pass last counted; beside the accounts' `used`, which includes parity. */
   files_bytes?: number;
-  /** The types of account that can be added from the browser: "drive" with a Google OAuth client (#431), "koofr" (#555). */
+  /** The types of account that can be added from the browser: "drive" with a Google OAuth client (#431), "koofr" (#555), and "telegram" with its sidecar (#544). */
   add_types?: string[];
   /** What is still to move onto the Storage Accounts (#445); absent once everything is there. */
   moving?: Moving;
@@ -143,9 +143,9 @@ export interface Account {
   used?: number;
   /** Removed for good from More (#363), though config.json still lists it. */
   removed?: boolean;
-  /** The rclone type it runs as, such as "drive" or "koofr" (#555); absent for Telegram. */
+  /** The type it runs as, such as "drive", "koofr" or "telegram" (#555, #544); absent for today's Telegram. */
   type?: string;
-  /** The login it signs in as: its Google account once Obsignet has asked (#452), its Koofr email (#555). */
+  /** The login it signs in as: its Google account once Obsignet has asked (#452), its Koofr email (#555), or a Telegram account's @username or phone (#544). */
   email?: string;
   /** The most Obsignet uses of it, in bytes, set from More (#443); room is already cut to it. */
   limit?: number;
@@ -700,7 +700,7 @@ export function storedOn(held: Record<string, Holding>, file: boolean, size: (by
 export const accountLabel = (account: Pick<Account, "id" | "name">) => account.name || account.id || "Telegram";
 
 /** The service an account type signs in to, as its login is worded: "Google" for "drive" (#555). */
-export const serviceOf = (type?: string) => (type === "koofr" ? "Koofr" : "Google");
+export const serviceOf = (type?: string) => (type === "koofr" ? "Koofr" : !type || type === "telegram" ? "Telegram" : "Google");
 
 /** The other listed accounts of the same type on the same login as account, by label: added twice before #489 refused it. */
 export function sameLogin(accounts: Account[], account: Account): string[] {

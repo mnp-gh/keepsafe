@@ -43,7 +43,7 @@ func TestLoginThenStore(t *testing.T) {
 	credentialKey := keys.NewMasterKeys().BackendKeys("r2")
 	backend, _ := settings.New(credentialKey)
 
-	if err := backend.Run(ctx, func(string) {}); !errors.Is(err, ErrNotLoggedIn) {
+	if err := backend.Run(ctx, func(string, string) {}); !errors.Is(err, ErrNotLoggedIn) {
 		t.Fatalf("Run before login: %v", err)
 	}
 	secret := func() (string, error) { return "the secret", nil }
@@ -56,7 +56,7 @@ func TestLoginThenStore(t *testing.T) {
 	}
 
 	connected := make(chan struct{})
-	go backend.Run(ctx, func(string) { close(connected) })
+	go backend.Run(ctx, func(string, string) { close(connected) })
 	<-connected
 	content, err := backend.Store(ctx, "content")
 	if err != nil {
@@ -100,7 +100,7 @@ func TestLoginThenStore(t *testing.T) {
 	}
 
 	other, _ := Settings{dataDir: settings.dataDir}.New(keys.NewMasterKeys().BackendKeys("r2"))
-	if err := other.Run(ctx, func(string) {}); err == nil {
+	if err := other.Run(ctx, func(string, string) {}); err == nil {
 		t.Error("another drive's key opened the access key")
 	}
 }

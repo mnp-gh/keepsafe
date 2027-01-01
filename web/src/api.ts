@@ -171,6 +171,22 @@ export async function addGoogle(session: Session, id: string, redirect: string):
 /** Adds a Koofr account once its login works (#555): 422 for a login Koofr refuses, 409 for an ID taken or a Koofr email already added. */
 export const addKoofr = (session: Session, id: string, email: string, password: string) => session.send("POST", "/accounts", { type: "koofr", id, email, password });
 
+/** A step of adding an account that signs in in steps (#544): the sign-in's token, whether a password comes next, or the account added. */
+export interface AccountStep {
+  token?: string;
+  password?: boolean;
+  id?: string;
+}
+
+/** Starts adding a Telegram account as id (#544): Telegram sends phone a code. */
+export const addTelegram = (session: Session, id: string, phone: string) => session.call<AccountStep>("POST", "/accounts", { type: "telegram", id, phone });
+
+/** Answers the code the service sent for the sign-in token names. */
+export const accountCode = (session: Session, token: string, code: string) => session.call<AccountStep>("POST", `/accounts/${token}/code`, { code });
+
+/** Answers the password for the sign-in token names. */
+export const accountPassword = (session: Session, token: string, password: string) => session.call<AccountStep>("POST", `/accounts/${token}/password`, { password });
+
 /** Marks Telegram draining, or not (#438). */
 export const setDraining = (session: Session, on: boolean) => session.send("PUT", "/backend/draining", { draining: on });
 

@@ -32,11 +32,13 @@ type accountBody struct {
 	ID       string `json:"id"`
 	Email    string `json:"email"`
 	Password string `json:"password"`
+	Phone    string `json:"phone"`
 }
 
 // AddAccount adds a Storage Account of the body's type, for the Owner,
-// from the drive, once its login is checked (#555). Only "koofr" is added
-// this way: an ID, the Koofr email and an app password.
+// from the drive, once its login is checked (#555): "koofr" with an ID,
+// the Koofr email and an app password. For "telegram", with an ID and a
+// phone number, it begins a sign-in and answers its token (#544).
 func (vault *Vault) AddAccount(ctx context.Context, request Request) ([]byte, error) {
 	var body accountBody
 	return vault.respond(request, &body, func(session opened) (any, error) {
@@ -49,6 +51,8 @@ func (vault *Vault) AddAccount(ctx context.Context, request Request) ([]byte, er
 			return nil, ErrForbidden
 		case session.compartment, open == nil:
 			return nil, ErrRefused
+		case body.Type == telegramType:
+			return vault.startTelegram(ctx, open, body.ID, strings.TrimSpace(body.Phone))
 		case body.Type != "koofr" || email == "" || body.Password == "":
 			return nil, ErrBadRequest
 		}

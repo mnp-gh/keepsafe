@@ -26,7 +26,7 @@ func (vault *Vault) keepMirror(ctx context.Context, backend storage.Backend, con
 		}
 		vault.setMirror(ctx, "connecting")
 		connected, stop := context.WithCancel(ctx)
-		err := backend.Run(connected, func(string) {
+		err := backend.Run(connected, func(string, string) {
 			go func() {
 				for !opened.Index.MirrorToArchive() {
 					behind, err := reconcileOn(connected, backend, contentName, journalName, opened, journal)
