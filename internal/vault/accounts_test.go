@@ -201,7 +201,7 @@ func TestSettingTheScheme(t *testing.T) {
 		return b.call(t, "PUT", "/settings", map[string]any{"scheme": scheme}, func(r Request) ([]byte, error) { return v.SetSettings(t.Context(), r) }, nil)
 	}
 	got := settings(o)
-	if got.Scheme == nil || *got.Scheme != placement.Default || len(got.Offered) != 6 || got.Places != 2 || !got.Telegram || got.Asking != "always" {
+	if got.Scheme == nil || *got.Scheme != placement.Default || len(got.Offered) != 6 || got.Places != 2 || !got.BackendPiece || got.Asking != "always" {
 		t.Fatalf("drive settings = %+v", got) // every scheme, over two accounts and Telegram (#465)
 	}
 	if err := set(o, content.Scheme{Data: 6, Parity: 2}); err != nil {
@@ -566,7 +566,7 @@ func TestLimitingTelegram(t *testing.T) {
 	}
 	v.mu.Lock()
 	v.accounts.SetUsed(map[string]int64{"": 1 << 30})
-	takes := v.accounts.Telegram()
+	takes := v.accounts.BackendPiece()
 	v.mu.Unlock()
 	if takes {
 		t.Error("Telegram at its limit still takes objects")
@@ -655,7 +655,7 @@ func TestDrainingTelegram(t *testing.T) {
 	takes := func() bool {
 		v.mu.Lock()
 		defer v.mu.Unlock()
-		return v.accounts.Telegram()
+		return v.accounts.BackendPiece()
 	}
 	if telegram := v.Status().Accounts[0]; !telegram.Draining || takes() {
 		t.Errorf("draining: %+v, takes new objects %v", telegram, takes())

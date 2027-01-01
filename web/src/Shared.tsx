@@ -196,13 +196,13 @@ export function ProtectionSheet({ session, spaceKey, title, space, onClose }: { 
     }
   };
   if (confirming && data) {
-    const now = confirming.copies ? null : spread(confirming, data.places, data.telegram);
+    const now = confirming.copies ? null : spread(confirming, data.places, data.backend_piece);
     return (
       <Confirm
         title={`Change to ${schemeName(confirming)}?`}
         body={
           <>
-            New files in {space} will be kept as {schemeName(confirming)}: {survivesNow(confirming, data.places, data.telegram).toLowerCase()}, and each takes {spaceUse(confirming).replace(" the space", "")} its size.
+            New files in {space} will be kept as {schemeName(confirming)}: {survivesNow(confirming, data.places, data.backend_piece).toLowerCase()}, and each takes {spaceUse(confirming).replace(" the space", "")} its size.
             {now && now.short > 0 && !now.copies && ` Some accounts hold more than one piece until then, so those files count as less protected.`} Files already stored keep the protection they have.
           </>
         }
@@ -224,7 +224,7 @@ export function ProtectionSheet({ session, spaceKey, title, space, onClose }: { 
               <span className="sheet-text">
                 {schemeName(scheme)}
                 <span className="sheet-reason">
-                  {survivesNow(scheme, data.places, data.telegram)} · {spaceUse(scheme)}
+                  {survivesNow(scheme, data.places, data.backend_piece)} · {spaceUse(scheme)}
                 </span>
               </span>
               {current && <Icon name="check" size={20} />}

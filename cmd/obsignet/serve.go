@@ -20,7 +20,6 @@ import (
 	"obsignet/internal/keys"
 	"obsignet/internal/staging"
 	"obsignet/internal/storage"
-	"obsignet/internal/storage/rclone"
 	"obsignet/internal/vault"
 	"obsignet/web"
 )
@@ -57,10 +56,14 @@ func serve(cfg config.Config) error {
 	}
 	var storageAccounts *accounts.Runner
 	if password := os.Getenv("RCLONE_RC_PASS"); password != "" {
+		sidecar, err := newSidecar(cfg, "obsignet", password)
+		if err != nil {
+			return err
+		}
 		storageAccounts = &accounts.Runner{
 			Listed:  cfg.Accounts,
 			Secrets: accounts.Secrets{DataDir: cfg.DataDir},
-			Sidecar: rclone.Sidecar{RC: cfg.Rclone.RC, S3: cfg.Rclone.S3, User: "obsignet", Password: password},
+			Sidecar: sidecar,
 		}
 	} else if len(cfg.Accounts) > 0 {
 		return errors.New("config lists accounts, but RCLONE_RC_PASS isn't set: see docs/setup.md")

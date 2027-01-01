@@ -319,3 +319,23 @@ func TestAnAccountThatCantMoveIsLeftOut(t *testing.T) {
 		t.Errorf("accounts %v, remotes %v", pool.accounts, rc.remotes)
 	}
 }
+
+func TestConfigure(t *testing.T) {
+	sidecar, err := Configure(nil, "obsignet", "pass")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sidecar.RC != "http://obsignet-rclone:5572" || sidecar.S3 != "obsignet-rclone:8080" || sidecar.User != "obsignet" || sidecar.Password != "pass" {
+		t.Errorf("defaults %+v", sidecar)
+	}
+	sidecar, err = Configure([]byte(`{"rc":"http://elsewhere:5572"}`), "obsignet", "pass")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sidecar.RC != "http://elsewhere:5572" || sidecar.S3 != "obsignet-rclone:8080" {
+		t.Errorf("moved %+v", sidecar)
+	}
+	if _, err := Configure([]byte(`[]`), "obsignet", "pass"); err == nil {
+		t.Error("configured from a bad section")
+	}
+}

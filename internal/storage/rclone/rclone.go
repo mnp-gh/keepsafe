@@ -39,6 +39,34 @@ type Sidecar struct {
 	Client   *http.Client // nil for http.DefaultClient
 }
 
+// Config is the "rclone" section of the Gateway's sidecar config, needed
+// only to move the sidecar.
+type Config struct {
+	// RC is the rc API's URL. It defaults to http://obsignet-rclone:5572.
+	RC string `json:"rc"`
+	// S3 is the host:port its S3 server listens on. It defaults to
+	// obsignet-rclone:8080.
+	S3 string `json:"s3"`
+}
+
+// Configure reads the config section, which may be empty, into a Sidecar
+// reached as user with the rc password.
+func Configure(section json.RawMessage, user, password string) (Sidecar, error) {
+	var cfg Config
+	if len(section) > 0 {
+		if err := json.Unmarshal(section, &cfg); err != nil {
+			return Sidecar{}, fmt.Errorf("rclone: config: %w", err)
+		}
+	}
+	if cfg.RC == "" {
+		cfg.RC = "http://obsignet-rclone:5572"
+	}
+	if cfg.S3 == "" {
+		cfg.S3 = "obsignet-rclone:8080"
+	}
+	return Sidecar{RC: cfg.RC, S3: cfg.S3, User: user, Password: password}, nil
+}
+
 // An account ID names its bucket, so it follows S3's bucket-name rules.
 var validID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
 

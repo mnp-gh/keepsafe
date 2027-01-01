@@ -13,9 +13,26 @@ import (
 // Guest is someone a Compartment is shared with. Its JSON form is part of
 // the Snapshot format.
 type Guest struct {
-	Email    string   `json:"email"`
-	Telegram string   `json:"telegram,omitempty"` // whom the Stores were handed to, once any were
-	Handed   []string `json:"handed,omitempty"`   // the IDs of the Stores handed to them
+	Email     string   `json:"email"`
+	BackendID string   `json:"backend_id,omitempty"` // whom the Stores were handed to, once any were
+	Handed    []string `json:"handed,omitempty"`     // the IDs of the Stores handed to them
+}
+
+// UnmarshalJSON also reads BackendID as Journals wrote it before, as "telegram".
+func (guest *Guest) UnmarshalJSON(raw []byte) error {
+	type plain Guest
+	var read struct {
+		plain
+		Before string `json:"telegram"`
+	}
+	if err := json.Unmarshal(raw, &read); err != nil {
+		return err
+	}
+	*guest = Guest(read.plain)
+	if guest.BackendID == "" {
+		guest.BackendID = read.Before
+	}
+	return nil
 }
 
 func (guest Guest) handed(id string) bool { return slices.Contains(guest.Handed, id) }
@@ -67,7 +84,7 @@ func (s *state) Apply(record journal.Record) error {
 			s.at(change.Email)
 		case journal.Handed:
 			guest := s.at(change.Email)
-			guest.Telegram = change.To
+			guest.BackendID = change.To
 			if !guest.handed(change.Store) {
 				guest.Handed = append(guest.Handed, change.Store)
 			}

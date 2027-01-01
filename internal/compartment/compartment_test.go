@@ -3,6 +3,7 @@ package compartment
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -261,5 +262,25 @@ func TestAShredInTheStorageBackendIsNoticed(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(here.Dir, opened.ID)); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("local directory left: %v", err)
+	}
+}
+
+func TestGuestReadsTheOldBackendIDName(t *testing.T) {
+	var guest Guest
+	if err := json.Unmarshal([]byte(`{"email":"a@example.com","telegram":"42","handed":["s1"]}`), &guest); err != nil {
+		t.Fatal(err)
+	}
+	if guest.Email != "a@example.com" || guest.BackendID != "42" || !slices.Equal(guest.Handed, []string{"s1"}) {
+		t.Errorf("old JSON read as %+v", guest)
+	}
+	written, err := json.Marshal(guest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(written), `"backend_id":"42"`) || strings.Contains(string(written), "telegram") {
+		t.Errorf("written as %s", written)
+	}
+	if err := json.Unmarshal([]byte(`{"email":"a@example.com","backend_id":"7"}`), &guest); err != nil || guest.BackendID != "7" {
+		t.Errorf("new JSON read as %+v, %v", guest, err)
 	}
 }

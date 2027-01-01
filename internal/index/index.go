@@ -93,15 +93,6 @@ type withSettings struct {
 	Homes   map[string]Home            `json:"homes,omitempty"`
 }
 
-// Home is where a Compartment's Journal is kept (#424): the Journal Store
-// Name on Accounts, and, when there is only one, on the Telegram Store
-// Telegram too.
-type Home struct {
-	Name     string   `json:"name"`
-	Accounts []string `json:"accounts"`
-	Telegram string   `json:"telegram,omitempty"`
-}
-
 func New() *Index { return &Index{entries: map[journal.EntryID]*Entry{}} }
 
 func (index *Index) Restore(snapshot []byte) error {
@@ -354,7 +345,7 @@ func (index *Index) applyEntries(change journal.Change, at time.Time, changed ma
 		}
 		delete(homes, change.Compartment)
 		if change.Name != "" {
-			homes[change.Compartment] = Home{Name: change.Name, Accounts: slices.Clone(change.Accounts), Telegram: change.Store}
+			homes[change.Compartment] = Home{Name: change.Name, Accounts: slices.Clone(change.Accounts), Store: change.Store}
 		}
 		index.homes = homes
 		return nil

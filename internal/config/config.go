@@ -35,12 +35,12 @@ type Config struct {
 	// CacheGB is the most the read cache keeps on disk, in GB. It defaults
 	// to 20.
 	CacheGB int64 `json:"cache_gb"`
-	// Accounts are the Storage Accounts, reached through the rclone sidecar
+	// Accounts are the Storage Accounts, reached through the sidecar
 	// (ADR-0017).
 	Accounts []Account `json:"accounts"`
-	// Rclone is where the sidecar listens. Its rc password is the
-	// RCLONE_RC_PASS environment variable.
-	Rclone Rclone `json:"rclone"`
+	// Sidecar optionally holds the sidecar's own section, which only its
+	// adapter reads, for example "sidecar": {"rclone": {"rc": "..."}}.
+	Sidecar Providers `json:"sidecar"`
 }
 
 // Account is one Storage Account. For example:
@@ -52,7 +52,8 @@ type Account struct {
 	// sidecar and is recorded with every piece put there, so it is never
 	// changed or reused. 3 to 63 lowercase letters, digits and hyphens.
 	ID string `json:"id"`
-	// Type is the rclone backend, such as drive or b2.
+	// Type is the Storage Account's backend type in the sidecar, such as
+	// drive or b2.
 	Type string `json:"type"`
 	// Options are the backend's options that aren't secret.
 	Options map[string]string `json:"options"`
@@ -72,15 +73,6 @@ type Account struct {
 }
 
 var accountID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
-
-// Rclone is the "rclone" section, needed only to move the sidecar.
-type Rclone struct {
-	// RC is the rc API's URL. It defaults to http://obsignet-rclone:5572.
-	RC string `json:"rc"`
-	// S3 is the host:port its S3 server listens on. It defaults to
-	// obsignet-rclone:8080.
-	S3 string `json:"s3"`
-}
 
 // Providers is a section holding exactly one provider's own section, named
 // after the provider, which only that provider's adapter reads. For example:
@@ -127,6 +119,9 @@ func Load(path string) (Config, error) {
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return Config{}, fmt.Errorf("parse %s: %w", path, err)
 	}
+	if err := cfg.moveOldSidecar(raw); err != nil {
+		return Config{}, err
+	}
 	if cfg.Listen == "" {
 		cfg.Listen = "127.0.0.1:8080"
 	}
@@ -136,13 +131,27 @@ func Load(path string) (Config, error) {
 	if cfg.CacheGB == 0 {
 		cfg.CacheGB = 20
 	}
-	if cfg.Rclone.RC == "" {
-		cfg.Rclone.RC = "http://obsignet-rclone:5572"
-	}
-	if cfg.Rclone.S3 == "" {
-		cfg.Rclone.S3 = "obsignet-rclone:8080"
-	}
 	return cfg, cfg.validate()
+}
+
+func (cfg *Config) moveOldSidecar(raw []byte) error {
+	const oldSection = "rclone"
+	var old map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &old); err != nil {
+		return err
+	}
+	section, ok := old[oldSection]
+	if !ok {
+		return nil
+	}
+	if _, twice := cfg.Sidecar[oldSection]; twice {
+		return fmt.Errorf("config: %q is given both on its own and under sidecar", oldSection)
+	}
+	if cfg.Sidecar == nil {
+		cfg.Sidecar = Providers{}
+	}
+	cfg.Sidecar[oldSection] = section
+	return nil
 }
 
 func (cfg Config) validate() error {
@@ -157,6 +166,8 @@ func (cfg Config) validate() error {
 		return fmt.Errorf("config: storage needs exactly one Storage Backend section, found %d", len(cfg.Storage))
 	case len(cfg.Mirror) > 1:
 		return fmt.Errorf("config: mirror holds at most one backend section, found %d", len(cfg.Mirror))
+	case len(cfg.Sidecar) > 1:
+		return fmt.Errorf("config: sidecar holds at most one section, found %d", len(cfg.Sidecar))
 	case cfg.StagingCapGB < 0:
 		return errors.New("config: staging_cap_gb must be positive")
 	case cfg.CacheGB < 0:
