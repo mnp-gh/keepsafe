@@ -6,6 +6,7 @@
 // a passkey tap gives the phrases back, and they then Unlock exactly as typed
 // ones do.
 import type { ObsignetCrypto } from "./crypto/obsignet";
+import { saveUnlockPasskey } from "./api";
 import { unlockKey, type Session } from "./gateway";
 
 /** The record the Gateway keeps, as GET /unlock-passkey answers it (base64 fields). */
@@ -114,7 +115,7 @@ async function save(session: Session, record: PasskeyRecord, tapped: Tapped, phr
   const credential = fromBase64(record.credential);
   const bound = boundTo(credential, session.identity, await sha256(await unlockKey()));
   record.sealed = base64(await session.crypto.passkeySeal(tapped.userID, tapped.prf, bound, phrases));
-  await session.send("PUT", "/unlock-passkey", { ...record, phrase: phrases });
+  await saveUnlockPasskey(session, { ...record, phrase: phrases });
 }
 
 /** What a record is bound to: its credential ID, the identity and the drive's Unlock Key hash, each length-prefixed. */

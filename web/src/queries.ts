@@ -1,0 +1,288 @@
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  addGoogle,
+  addGuest,
+  asking,
+  closeSecure,
+  compartments,
+  confirmKey,
+  emptyTrash,
+  makeCompartment,
+  newKeyB,
+  protection,
+  purgeEntry,
+  removeAccount,
+  removeUnlockPasskey,
+  renameAccount,
+  renameCompartment,
+  restoreEntry,
+  restoreVersion,
+  setAccounts,
+  setAsking,
+  setDraining,
+  setLimit,
+  setMirror,
+  setOneCopy,
+  setOneCopyWhere,
+  setScheme,
+  shredCompartment,
+  stored,
+  versions,
+} from "./api";
+import { status, unlockPasskey, type Asking, type Compartment, type Entry, type Scheme, type Session } from "./gateway";
+import { setUp } from "./passkey";
+
+/** Every query's key. A space is "drive" or a Compartment's ID, as Session.space gives it. */
+export const keys = {
+  status: ["status"] as const,
+  compartments: ["compartments"] as const,
+  passkey: ["passkey"] as const,
+  asking: (space: string) => ["settings", space] as const,
+  protection: (space: string) => ["protection", space] as const,
+  children: (space: string, folder: string) => ["children", space, folder] as const,
+  trash: (space: string) => ["trash", space] as const,
+  versions: (entry: string) => ["versions", entry] as const,
+  stored: (space: string, entry: string, version: string | undefined) => ["stored", space, entry, version] as const,
+  thumbnail: (entry: string, version: string) => ["thumbnail", entry, version] as const,
+};
+
+const refreshStatus = (client: QueryClient) => client.invalidateQueries({ queryKey: keys.status });
+const refreshCompartments = (client: QueryClient) => client.invalidateQueries({ queryKey: keys.compartments });
+
+/** The Gateway's status; enabled and refetchInterval as a screen needs them. */
+export function useStatus(options: { enabled?: boolean; refetchInterval?: number } = {}) {
+  return useQuery({ queryKey: keys.status, queryFn: status, ...options });
+}
+
+/** Every Compartment this session may see, closed secure ones included. */
+export function useAllCompartments(session: Session) {
+  return useQuery({ queryKey: keys.compartments, queryFn: () => compartments(session) });
+}
+
+/** The Compartments that can be opened: a closed secure one has no name until phrase C is typed. */
+export function useCompartments(session: Session) {
+  return useQuery({ queryKey: keys.compartments, queryFn: () => compartments(session), select: (all: Compartment[]) => all.filter((each) => !each.closed) });
+}
+
+/** How uploads in the session's space ask for a File Password. */
+export function useAsking(session: Session, space: string, enabled = true) {
+  return useQuery({ queryKey: keys.asking(space), queryFn: () => asking(session), enabled });
+}
+
+/** A space's protection (#362), for the Owner. */
+export function useProtection(session: Session, space: string, enabled = true) {
+  return useQuery({ queryKey: keys.protection(space), queryFn: () => protection(session), enabled });
+}
+
+/** The passkey-sealed record the Gateway keeps, or null (ADR-0013). */
+export function usePasskey() {
+  return useQuery({ queryKey: keys.passkey, queryFn: unlockPasskey });
+}
+
+/** A file's Versions, newest first. */
+export function useVersions(session: Session, entry: Entry) {
+  return useQuery({ queryKey: keys.versions(entry.id), queryFn: async () => (await versions(session, entry.id)).reverse() });
+}
+
+/** What each account holds of an Entry (#470). */
+export function useStored(session: Session, entry: Entry, enabled: boolean) {
+  return useQuery({ queryKey: keys.stored(session.space, entry.id, entry.version), queryFn: () => stored(session, entry.id), enabled });
+}
+
+/** Sets how uploads in a space ask for a File Password. */
+export function useSetAsking(session: Session, space: string) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (to: Asking) => setAsking(session, to), onSuccess: () => client.invalidateQueries({ queryKey: keys.asking(space) }) });
+}
+
+/** Sets how new files in a space are kept; done once its protection is fetched again. */
+export function useSetScheme(session: Session, space: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (to: Scheme) => setScheme(session, to),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: keys.protection(space) });
+      void refreshStatus(client);
+    },
+  });
+}
+
+/** Limits a Compartment to these accounts (#424); done once its protection is fetched again. */
+export function useSetAccounts(session: Session, space: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (accounts: string[]) => setAccounts(session, accounts),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: keys.protection(space) });
+      void refreshStatus(client);
+      void refreshCompartments(client);
+    },
+  });
+}
+
+/** Closes the secure Compartments; done once the status and Compartments are fetched again. */
+export function useCloseSecure(session: Session) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      await closeSecure(session.in());
+      session.forgetSecure();
+    },
+    onSuccess: () => Promise.all([refreshStatus(client), refreshCompartments(client)]),
+  });
+}
+
+/** Opens the secure Compartments with phrase C; done once the status and Compartments are fetched again. */
+export function useOpenSecure(session: Session) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (phrase: string) => session.openSecure(phrase), onSuccess: () => Promise.all([refreshStatus(client), refreshCompartments(client)]) });
+}
+
+/** Makes a Compartment, then sets it to offer a File Password if not always; done once the Compartments are fetched again. */
+export function useMakeCompartment(session: Session) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ name, secure, always }: { name: string; secure: boolean; always: boolean }) => {
+      const made = await makeCompartment(session.in(undefined, secure), name, secure);
+      if (!always) await setAsking(session.in(made, secure), "optional");
+    },
+    onSuccess: () => refreshCompartments(client),
+  });
+}
+
+/** Shares a Compartment with a Guest; done once the Compartments are fetched again. */
+export function useAddGuest(session: Session, compartment: Compartment) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (email: string) => addGuest(session.in(undefined, !!compartment.secure), compartment.id, email), onSuccess: () => refreshCompartments(client) });
+}
+
+/** Renames a Compartment; the Compartments are fetched again after. */
+export function useRenameCompartment(session: Session, compartment: Compartment) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => renameCompartment(session.in(undefined, !!compartment.secure), compartment.id, name),
+    onSuccess: () => void refreshCompartments(client),
+  });
+}
+
+/** Shreds a Compartment; the Compartments are fetched again after. */
+export function useShredCompartment(session: Session, compartment: Compartment) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => shredCompartment(session.in(undefined, !!compartment.secure), compartment.id, name),
+    onSuccess: () => void refreshCompartments(client),
+  });
+}
+
+/** Makes phrase B (#265), shown once. */
+export function useNewKeyB(session: Session) {
+  return useMutation({ mutationFn: () => newKeyB(session) });
+}
+
+/** Confirms phrase B or C with three of its words. */
+export function useConfirmKey(session: Session, letter: "b" | "c") {
+  return useMutation({ mutationFn: (words: Record<number, string>) => confirmKey(session, letter, words) });
+}
+
+/** Sets up Passkey Unlock over the phrases; the record is fetched again after. */
+export function useSetUpPasskey(session: Session) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ phrases, reuse }: { phrases: string; reuse?: Uint8Array<ArrayBuffer> }) => setUp(session, phrases, reuse),
+    onSuccess: () => void client.invalidateQueries({ queryKey: keys.passkey }),
+  });
+}
+
+/** Removes Passkey Unlock; the record is fetched again after. */
+export function useRemovePasskey(session: Session) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: () => removeUnlockPasskey(session), onSuccess: () => void client.invalidateQueries({ queryKey: keys.passkey }) });
+}
+
+/** After phrase B is added (#265): the status and passkey record are fetched again. */
+export function useRefreshAfterPhraseB() {
+  const client = useQueryClient();
+  return () => {
+    void refreshStatus(client);
+    void client.invalidateQueries({ queryKey: keys.passkey });
+  };
+}
+
+/** After phrase C is made: the status is fetched again, a promise of it done. */
+export function useRefreshStatus() {
+  const client = useQueryClient();
+  return () => refreshStatus(client);
+}
+
+/** Removes a Storage Account for good; done once the status is fetched again, whether it worked or not. */
+export function useRemoveAccount(session: Session) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (account: string) => removeAccount(session.in(), account), onSettled: () => refreshStatus(client) });
+}
+
+/** Starts adding a Google Drive account: the sign-in page to go to. */
+export function useAddGoogle(session: Session) {
+  return useMutation({ mutationFn: (id: string) => addGoogle(session.in(), id, `${location.origin}/oauth/google`) });
+}
+
+/** Marks Telegram draining, or not; the status is fetched again after. */
+export function useSetDraining(session: Session) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (on: boolean) => setDraining(session.in(), on), onSuccess: () => void refreshStatus(client) });
+}
+
+/** Sets an account's limit; the status is fetched again after. */
+export function useSetLimit(session: Session, account: string) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (bytes: number) => setLimit(session.in(), account, bytes), onSuccess: () => void refreshStatus(client) });
+}
+
+/** Renames an account; the status is fetched again after. */
+export function useRenameAccount(session: Session, account: string) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (name: string) => renameAccount(session.in(), account, name), onSuccess: () => void refreshStatus(client) });
+}
+
+const refreshAll = (client: QueryClient) => client.invalidateQueries();
+
+/** Turns a folder's Mirror on or off; everything is fetched again after. */
+export function useSetMirror(session: Session, entry: Entry) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (on: boolean) => setMirror(session, entry.id, on), onSuccess: () => void refreshAll(client) });
+}
+
+/** Whether a folder's new files keep one copy; everything is fetched again after. */
+export function useSetOneCopy(session: Session, entry: Entry) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (on: boolean) => setOneCopy(session, entry.id, on), onSuccess: () => void refreshAll(client) });
+}
+
+/** Where a folder's One copy files go; everything is fetched again after. */
+export function useSetOneCopyWhere(session: Session, entry: Entry) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (where: string) => setOneCopyWhere(session, entry.id, where), onSuccess: () => void refreshAll(client) });
+}
+
+/** Makes an earlier Version the newest again; everything is fetched again after, whether it worked or not. */
+export function useRestoreVersion(session: Session, entry: Entry) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (version: string) => restoreVersion(session, entry.id, version), onSettled: () => void refreshAll(client) });
+}
+
+/** Brings an Entry back from the Trash; done once everything is fetched again, whether it worked or not. */
+export function useRestoreEntry(session: Session) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (entry: string) => restoreEntry(session, entry), onSettled: () => refreshAll(client) });
+}
+
+/** Deletes an Entry in the Trash for good; done once everything is fetched again, whether it worked or not. */
+export function usePurgeEntry(session: Session) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (entry: string) => purgeEntry(session, entry), onSettled: () => refreshAll(client) });
+}
+
+/** Empties the space's Trash; done once everything is fetched again, whether it worked or not. */
+export function useEmptyTrash(session: Session) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: () => emptyTrash(session), onSettled: () => refreshAll(client) });
+}

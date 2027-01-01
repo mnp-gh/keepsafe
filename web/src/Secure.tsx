@@ -1,10 +1,10 @@
 // Secure Compartments (#250): sealed under Recovery Phrase C too, a third
 // key of 48 words, C1 then C2. Making phrase C shows it once and asks for
 // three words back, as phrase B does; opening takes all 48 in one box.
-import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { GatewayError, type Session } from "./gateway";
 import { CheckPhrase, pickPositions } from "./PhraseB";
+import { useOpenSecure, useRefreshStatus } from "./queries";
 import { Sheet, explain } from "./ui";
 
 /** Where word position (1 to 48) falls: its half and its number there. */
@@ -21,7 +21,7 @@ export function phraseCFirst(session: Session, state?: "open" | "closed"): Promi
 
 /** Makes phrase C: waits for making, shows it once, then takes three words back. */
 export function MakePhraseC({ session, making, onMade, onClose }: { session: Session; making: Promise<string>; onMade: () => void; onClose: () => void }) {
-  const client = useQueryClient();
+  const refreshStatus = useRefreshStatus();
   const [phrase, setPhrase] = useState<string>();
   const [positions, setPositions] = useState<number[]>();
   const [error, setError] = useState("");
@@ -102,7 +102,7 @@ export function MakePhraseC({ session, making, onMade, onClose }: { session: Ses
       onClose={onClose}
       onConfirmed={() => {
         setPhrase(undefined);
-        client.invalidateQueries({ queryKey: ["status"] });
+        void refreshStatus();
         onMade();
       }}
     />
@@ -123,25 +123,18 @@ function openError(err: unknown): string {
 
 /** Opens every secure Compartment with phrase C, typed in one box. */
 export function OpenSecure({ session, onOpened, onClose }: { session: Session; onOpened: () => void; onClose: () => void }) {
-  const client = useQueryClient();
   const [phrase, setPhrase] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const opening = useOpenSecure(session);
+  const busy = opening.isPending || opening.isSuccess;
+  const error = opening.error ? openError(opening.error) : "";
   const count = phrase.trim() ? phrase.trim().split(/\s+/).length : 0;
 
-  async function submit(event: React.FormEvent) {
+  function submit(event: React.FormEvent) {
     event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      await session.openSecure(phrase);
-      setPhrase("");
-      await Promise.all([client.invalidateQueries({ queryKey: ["status"] }), client.invalidateQueries({ queryKey: ["compartments"] })]);
-      onOpened();
-    } catch (err) {
-      setError(openError(err));
-      setBusy(false);
-    }
+    opening.mutateAsync(phrase).then(
+      () => (setPhrase(""), onOpened()),
+      () => undefined,
+    );
   }
 
   return (

@@ -1,10 +1,10 @@
 // The More tab: the Gateway's state, the File Passwords set this session, the
 // pinned fingerprints, Log out and, for the Owner, Lock.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { accountLabel, namesOf, schemeName, status, survives, survivesNow, type Account, type Moving, type Scheme, type Session } from "./gateway";
+import { accountLabel, namesOf, schemeName, survives, survivesNow, type Account, type Moving, type Scheme, type Session } from "./gateway";
 import { KeptPasswords, type Kept } from "./Password";
-import { Barred, ProtectionSheet, useAsking, useProtection } from "./Shared";
+import { Barred, ProtectionSheet, useAskingToggle } from "./Shared";
+import { useAddGoogle, useProtection, useRemoveAccount, useRenameAccount, useSetDraining, useSetLimit, useStatus } from "./queries";
 import { pinned } from "./pins";
 import { Confirm, Fingerprint, Icon, Sheet, explain, useNotice } from "./ui";
 import { PasskeySection } from "./PasskeyUnlock";
@@ -14,10 +14,10 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
   const { session, onLocked, onLoggedOut } = props;
   const [locking, setLocking] = useState(false);
   const notice = useNotice();
-  const gateway = useQuery({ queryKey: ["status"], queryFn: status, refetchInterval: 10_000 });
+  const gateway = useStatus({ refetchInterval: 10_000 });
   const waiting = <span className="quiet">{gateway.isError ? `Can't ask: ${explain(gateway.error)}` : "Checking…"}</span>;
   const owner = session.role === "owner";
-  const uploads = useAsking(session.in(), "drive", owner);
+  const uploads = useAskingToggle(session.in(), "drive", owner);
 
   return (
     <>
@@ -137,17 +137,12 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
   const [adding, setAdding] = useState(false);
   const [limiting, setLimiting] = useState<Account | null>(null);
   const [removing, setRemoving] = useState<"list" | Account | null>(null);
-  const client = useQueryClient();
+  const removal = useRemoveAccount(session);
   const notice = useNotice();
   const live = accounts.filter((account) => !account.removed);
   // Telegram, listed first with ID "" (#438), can't be removed from here yet.
   const removable = live.filter((account) => account.id !== "");
-  const remove = (account: Account) =>
-    session
-      .in()
-      .send("POST", `/accounts/${account.id}/remove`)
-      .then(() => notice({ text: `${account.id} removed` }), (err) => notice({ text: explain(err) }))
-      .finally(() => client.invalidateQueries({ queryKey: ["status"] }));
+  const remove = (account: Account) => removal.mutateAsync(account.id).then(() => notice({ text: `${account.id} removed` }), (err) => notice({ text: explain(err) }));
   const scheme: Scheme = data?.scheme ?? { data: 4, parity: 2 };
   return (
     <>
@@ -321,24 +316,20 @@ function AddGoogleSheet({ session, taken, onClose }: { session: Session; taken: 
     return `gdrive-${n}`;
   });
   const [error, setError] = useState("");
-  const [sending, setSending] = useState(false);
+  const adding = useAddGoogle(session);
+  const sending = adding.isPending || adding.isSuccess;
   const valid = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(id);
   const start = (event: React.FormEvent) => {
     event.preventDefault();
     if (!valid) return setError("Use 3 to 63 lowercase letters, digits and hyphens, starting and ending with a letter or digit.");
-    setSending(true);
     setError("");
-    session
-      .in()
-      .call<{ url: string }>("POST", "/accounts/google", { id, redirect: `${location.origin}/oauth/google` })
-      .then(
-        (answer) => location.assign(answer.url),
-        (err) => {
-          setSending(false);
-          const status = (err as { status?: number }).status;
-          setError(status === 409 ? `${id} is taken: an account ID is never used twice. Choose another.` : explain(err));
-        },
-      );
+    adding.mutateAsync(id).then(
+      (url) => location.assign(url),
+      (err) => {
+        const status = (err as { status?: number }).status;
+        setError(status === 409 ? `${id} is taken: an account ID is never used twice. Choose another.` : explain(err));
+      },
+    );
   };
   return (
     <Sheet title="Add Google Drive" onClose={onClose}>
@@ -416,38 +407,30 @@ function MovingSection({ moving, counting, names }: { moving: Moving; counting: 
 
 /** Sets the most Obsignet uses of an account, recorded in the drive's Journal (#443): at the limit it takes no new pieces. */
 function LimitSheet({ session, account, onClose }: { session: Session; account: Account; onClose: () => void }) {
-  const client = useQueryClient();
   const notice = useNotice();
   const [gb, setGb] = useState(account.limit ? String(+(account.limit / 2 ** 30).toFixed(1)) : "");
   const [error, setError] = useState("");
-  const [sending, setSending] = useState(false);
+  const limiting = useSetLimit(session, account.id);
+  const sending = limiting.isPending || limiting.isSuccess;
+  const drainer = useSetDraining(session);
   const telegram = account.id === "";
   const name = accountLabel(account);
   const [renaming, setRenaming] = useState(false);
   const [draining, setDraining] = useState(false);
   const drain = (on: boolean) =>
-    session
-      .in()
-      .send("PUT", "/backend/draining", { draining: on })
-      .then(() => {
-        notice({ text: on ? `${name} is draining: nothing new goes there` : `${name} takes new pieces again` });
-        client.invalidateQueries({ queryKey: ["status"] });
-        onClose();
-      });
+    drainer.mutateAsync(on).then(() => {
+      notice({ text: on ? `${name} is draining: nothing new goes there` : `${name} takes new pieces again` });
+      onClose();
+    });
   const send = (bytes: number) => {
-    setSending(true);
     setError("");
-    session
-      .in()
-      .send("PUT", telegram ? "/backend/limit" : `/accounts/${account.id}/limit`, { bytes })
-      .then(
-        () => {
-          notice({ text: bytes ? `${name}: Obsignet uses at most ${size(bytes)}` : `${name}: no limit` });
-          client.invalidateQueries({ queryKey: ["status"] });
-          onClose();
-        },
-        (err) => (setSending(false), setError(explain(err))),
-      );
+    limiting.mutateAsync(bytes).then(
+      () => {
+        notice({ text: bytes ? `${name}: Obsignet uses at most ${size(bytes)}` : `${name}: no limit` });
+        onClose();
+      },
+      (err) => setError(explain(err)),
+    );
   };
   const save = (event: React.FormEvent) => {
     event.preventDefault();
@@ -572,26 +555,21 @@ function slowDowns({ count, last_seconds, at }: { count: number; last_seconds: n
  * empty name shows the ID again.
  */
 function RenameAccount({ session, account, onClose }: { session: Session; account: Account; onClose: () => void }) {
-  const client = useQueryClient();
   const notice = useNotice();
   const id = account.id || "Telegram";
   const [name, setName] = useState(account.name ?? "");
   const [error, setError] = useState("");
-  const [sending, setSending] = useState(false);
+  const renaming = useRenameAccount(session, account.id);
+  const sending = renaming.isPending || renaming.isSuccess;
   const send = (to: string) => {
-    setSending(true);
     setError("");
-    session
-      .in()
-      .send("PUT", account.id === "" ? "/backend/name" : `/accounts/${account.id}/name`, { name: to })
-      .then(
-        () => {
-          notice({ text: to ? `${id} is now ${to}` : `${id} shows as its ID again` });
-          client.invalidateQueries({ queryKey: ["status"] });
-          onClose();
-        },
-        (err) => (setSending(false), setError(explain(err))),
-      );
+    renaming.mutateAsync(to).then(
+      () => {
+        notice({ text: to ? `${id} is now ${to}` : `${id} shows as its ID again` });
+        onClose();
+      },
+      (err) => setError(explain(err)),
+    );
   };
   return (
     <Sheet title={`Rename ${accountLabel(account)}`} onClose={onClose}>

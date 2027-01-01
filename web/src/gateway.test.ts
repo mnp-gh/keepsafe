@@ -8,7 +8,9 @@ import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ObsignetCrypto, UPLOAD_PART_SIZE } from "./crypto/obsignet";
 import { serve } from "./crypto/serve";
-import { Cancelled, Session, alreadyThere, byteBudget, clutter, folderFinder, folderMaker } from "./gateway";
+import * as api from "./api";
+import { folderMaker } from "./api";
+import { Cancelled, Session, alreadyThere, byteBudget, clutter, folderFinder } from "./gateway";
 import { plaintext, protect, unlockFile } from "./protection";
 
 const repo = join(import.meta.dirname, "../..");
@@ -345,4 +347,71 @@ describe("Session", () => {
       expect(new Uint8Array(await source.slice(start, end).arrayBuffer())).toEqual(file.subarray(start, end));
     }
   }, 30_000); // seals and opens over 16 MiB through the Go peer: about 5 s on CI (#231)
+});
+
+describe("api", () => {
+  const answer = { id: "c9", phrase: "p", versions: [], held: {}, url: "https://google", asking: "always", scheme: {}, compartments: [], entries: [], cursor: null, failed: [], left_out: [], entry: "f1", name: "n" };
+  const routes: [string, (session: Session) => Promise<unknown>, string, unknown][] = [
+    ["compartments", (s) => api.compartments(s), "POST /compartments/list", null],
+    ["makeCompartment", (s) => api.makeCompartment(s, "Family", false), "POST /compartments", { name: "Family", secure: false }],
+    ["addGuest", (s) => api.addGuest(s, "c1", "g@example.com"), "POST /compartments/c1/guests", { email: "g@example.com" }],
+    ["renameCompartment", (s) => api.renameCompartment(s, "c1", "Kin"), "POST /compartments/c1/rename", { name: "Kin" }],
+    ["shredCompartment", (s) => api.shredCompartment(s, "c1", "Kin"), "DELETE /compartments/c1", { name: "Kin" }],
+    ["closeSecure", (s) => api.closeSecure(s), "POST /secure/close", null],
+    ["protection", (s) => api.protection(s), "POST /settings", null],
+    ["setScheme", (s) => api.setScheme(s, { copies: 1 }), "PUT /settings", { scheme: { copies: 1 } }],
+    ["setAccounts", (s) => api.setAccounts(s, ["a1"]), "PUT /settings", { accounts: ["a1"] }],
+    ["asking", (s) => api.asking(s), "POST /settings", null],
+    ["setAsking", (s) => api.setAsking(s, "optional"), "PUT /settings", { asking: "optional" }],
+    ["children", (s) => api.children(s, "root"), "POST /entries/root/children", { cursor: null, limit: 1000 }],
+    ["trash", (s) => api.trash(s), "POST /trash", { cursor: null, limit: 1000 }],
+    ["newFolder", (s) => api.newFolder(s, "root", "Photos", "keep_both"), "POST /entries/root/folders", { name: "Photos", on_clash: "keep_both" }],
+    ["renameEntry", (s) => api.renameEntry(s, "e1", "b.txt", "skip"), "POST /entries/e1/rename", { name: "b.txt", on_clash: "skip" }],
+    ["moveEntry", (s) => api.moveEntry(s, "e1", "f1", ""), "POST /entries/e1/move", { parent: "f1", on_clash: "" }],
+    [
+      "copyEntry",
+      (s) => api.copyEntry(s, { compartment: "", entry: "e1" }, { compartment: "c1", parent: "" }, "keep_both"),
+      "POST /copies",
+      { from: { compartment: "", entry: "e1" }, to: { compartment: "c1", parent: "" }, on_clash: "keep_both" },
+    ],
+    ["trashEntries", (s) => api.trashEntries(s, ["e1"]), "POST /entries/trash", { entries: ["e1"] }],
+    ["restoreEntries", (s) => api.restoreEntries(s, ["e1"]), "POST /entries/restore", { entries: ["e1"] }],
+    ["restoreEntry", (s) => api.restoreEntry(s, "e1"), "POST /entries/e1/restore", null],
+    ["purgeEntry", (s) => api.purgeEntry(s, "e1"), "POST /entries/e1/purge", null],
+    ["emptyTrash", (s) => api.emptyTrash(s), "DELETE /trash", null],
+    ["versions", (s) => api.versions(s, "e1"), "GET /entries/e1/versions", null],
+    ["restoreVersion", (s) => api.restoreVersion(s, "e1", "v1"), "POST /entries/e1/versions/v1/restore", null],
+    ["setMirror on", (s) => api.setMirror(s, "f1", true), "PUT /entries/f1/mirror", null],
+    ["setMirror off", (s) => api.setMirror(s, "f1", false), "DELETE /entries/f1/mirror", null],
+    ["setOneCopy", (s) => api.setOneCopy(s, "f1", true), "PUT /entries/f1/one-copy", { one_copy: true }],
+    ["setOneCopyWhere", (s) => api.setOneCopyWhere(s, "f1", "spread"), "PUT /entries/f1/one-copy-where", { where: "spread" }],
+    ["stored", (s) => api.stored(s, "e1"), "POST /entries/e1/stored", null],
+    ["newKeyB", (s) => api.newKeyB(s), "POST /key-b", null],
+    ["confirmKey", (s) => api.confirmKey(s, "c", { 3: "word" }), "POST /key-c/confirm", { words: { 3: "word" } }],
+    ["removeUnlockPasskey", (s) => api.removeUnlockPasskey(s), "DELETE /unlock-passkey", null],
+    ["removeAccount", (s) => api.removeAccount(s, "a1"), "POST /accounts/a1/remove", null],
+    ["addGoogle", (s) => api.addGoogle(s, "gdrive-1", "https://back"), "POST /accounts/google", { id: "gdrive-1", redirect: "https://back" }],
+    ["setDraining", (s) => api.setDraining(s, true), "PUT /backend/draining", { draining: true }],
+    ["setLimit on Telegram", (s) => api.setLimit(s, "", 5), "PUT /backend/limit", { bytes: 5 }],
+    ["setLimit on an account", (s) => api.setLimit(s, "a1", 5), "PUT /accounts/a1/limit", { bytes: 5 }],
+    ["renameAccount on Telegram", (s) => api.renameAccount(s, "", "TG"), "PUT /backend/name", { name: "TG" }],
+    ["renameAccount on an account", (s) => api.renameAccount(s, "a1", "Box"), "PUT /accounts/a1/name", { name: "Box" }],
+  ];
+
+  for (const [name, run, route, body] of routes)
+    it(`${name} calls ${route}`, async () => {
+      const sent: unknown[] = [];
+      const fake = gateway((method, path, raw) => {
+        const text = new TextDecoder().decode(raw);
+        sent.push(text ? JSON.parse(text) : null);
+        return answer;
+      });
+      const faked = fetch;
+      vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => (path === "/status" ? new Response(JSON.stringify({ state: "unlocked", phrases: 2 })) : faked(path, init)));
+      const session = newSession();
+      await session.open();
+      await run(session);
+      expect(fake.calls.at(-1)).toBe(route);
+      expect(sent.at(-1)).toEqual(body);
+    });
 });
