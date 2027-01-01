@@ -66,16 +66,14 @@ func ParseRecoveryPhraseC(phrase []byte) (MasterKeyC, error) {
 	return key, nil
 }
 
-// derive is HKDF-SHA3-512 of C for label: a 512-bit Keccak key.
 func (key MasterKeyC) derive(label string) []byte {
 	derived, err := hkdf.Key(sha3.New512, key[:], nil, label, seal.KeccakKeySize)
 	if err != nil {
-		panic(err) // HKDF-Expand can't fail for 64 bytes of SHA3-512
+		panic(err)
 	}
 	return derived
 }
 
-// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 const checkKeyCLabel = "keepsafe/v2/key-check-c"
 
 // ErrWrongKeyC means phrase C is well-formed but not this drive's.

@@ -45,7 +45,6 @@ func (keys MasterKeys) WithC(c MasterKeyC) MasterKeys {
 	return keys
 }
 
-// drive is keys without C, for what stays under A and B alone.
 func (keys MasterKeys) drive() MasterKeys {
 	if keys.Three() {
 		keys.C, keys.Roots = MasterKeyC{}, 2
@@ -111,7 +110,6 @@ var (
 )
 
 const (
-	// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 	checkKeyALabel = "keepsafe/v2/key-check-a"
 	checkKeyBLabel = "keepsafe/v2/key-check-b"
 )
@@ -153,7 +151,7 @@ func (checks KeyChecks) Verify(keys MasterKeys) error {
 func aesGCM(a MasterKey) cipher.AEAD {
 	block, err := aes.NewCipher(a.derive(checkKeyALabel))
 	if err != nil {
-		panic(err) // a 32-byte key always makes a cipher
+		panic(err)
 	}
 	aead, err := cipher.NewGCM(block)
 	if err != nil {
@@ -230,7 +228,6 @@ const (
 	transportSeedBLabel = "keepsafe/v2/transport-seed-b"
 )
 
-// Says keepsafe, the name before #185, on purpose: it derives the pinned transport key.
 var transportSeedContext = []byte("keepsafe transport seed")
 
 // NewTransportSeeds makes the seeds of a two-root drive's transport key
@@ -260,7 +257,7 @@ func OpenTransportSeeds(keys MasterKeys, sealedA, sealedB []byte) ([]byte, error
 
 func transportAEAD(aead cipher.AEAD, err error) cipher.AEAD {
 	if err != nil {
-		panic(err) // a 32-byte key always makes a cipher
+		panic(err)
 	}
 	return aead
 }

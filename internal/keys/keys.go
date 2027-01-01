@@ -35,7 +35,6 @@ import (
 const Epoch uint32 = 1
 
 const (
-	// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 	journalKeyLabel = "keepsafe/v1/journal"
 	wrapKeyLabel    = "keepsafe/v1/data-key-wrap"
 	backendKeyLabel = "keepsafe/v1/backend/"
@@ -64,7 +63,6 @@ func NewMasterKey() MasterKey {
 }
 
 func (key MasterKey) derive(label string) []byte {
-	// HKDF-Expand cannot fail for a 32-byte output from SHA-256.
 	derived, err := hkdf.Key(sha256.New, key[:], nil, label, seal.KeySize)
 	if err != nil {
 		panic(err)
@@ -128,8 +126,6 @@ func Fingerprint(publicKey []byte) string {
 	return strings.Join(groups, "-")
 }
 
-// keyCheckPlaintext is public on purpose: the check proves the key, not a secret.
-// Says keepsafe, the name before #185, on purpose: key checks on disk hold it.
 var keyCheckPlaintext = []byte("keepsafe key check")
 
 // ErrWrongKey means the key does not open the key check.
