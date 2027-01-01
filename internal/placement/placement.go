@@ -9,6 +9,7 @@ import (
 	"cmp"
 	"errors"
 	"slices"
+	"strings"
 
 	"obsignet/internal/content"
 )
@@ -136,6 +137,28 @@ func fitting(accounts []Account, size int64, times int64) []string {
 		}
 	}
 	return ids
+}
+
+// OneCopyOn is Choose for One copy files a folder sends somewhere (#482):
+// where is journal.WhereSpread, for the account holding the least of
+// used, or "account:" and an ID, for that account while it has room. Both
+// fall back to the account with the most room, then Telegram.
+func OneCopyOn(sizes []int64, accounts []Account, overflow bool, where string, used map[string]int64) (Plan, error) {
+	var total int64
+	for _, size := range sizes {
+		total += size
+	}
+	accounts = slices.Clone(accounts)
+	slices.SortStableFunc(accounts, func(a, b Account) int { return cmp.Compare(b.Room, a.Room) })
+	ids := fitting(accounts, total, 1)
+	if chosen, ok := strings.CutPrefix(where, "account:"); ok {
+		if at := slices.Index(ids, chosen); at > 0 {
+			ids = append([]string{chosen}, slices.Delete(ids, at, at+1)...)
+		}
+	} else if where == "spread" {
+		slices.SortStableFunc(ids, func(a, b string) int { return cmp.Compare(used[a], used[b]) })
+	}
+	return oneCopy(ids, overflow)
 }
 
 // oneCopy puts the one copy on the account with the most room, or whole on

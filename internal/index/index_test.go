@@ -568,3 +568,30 @@ func TestStoredVersions(t *testing.T) {
 		t.Errorf("missing: %v", got)
 	}
 }
+
+// Where One copy files go follows the nearest folder that chose (#482).
+func TestOneCopyWhereFollowsItsFolder(t *testing.T) {
+	index := New()
+	apply := func(changes ...journal.Change) error {
+		return index.Apply(journal.Record{Time: time.Now(), Changes: changes})
+	}
+	if err := apply(
+		journal.Change{Kind: journal.Create, Entry: "top", Name: "Top", Folder: true},
+		journal.Change{Kind: journal.Create, Entry: "sub", Parent: "top", Name: "Sub", Folder: true},
+		journal.Change{Kind: journal.OneCopyWhere, Entry: "top", Where: journal.WhereAccount + "gdrive-3"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if got := index.OneCopyWhere("sub"); got != "account:gdrive-3" {
+		t.Errorf("sub follows top: %q", got)
+	}
+	if err := apply(journal.Change{Kind: journal.OneCopyWhere, Entry: "sub", Where: journal.WhereSpread}); err != nil {
+		t.Fatal(err)
+	}
+	if got := index.OneCopyWhere("sub"); got != "spread" {
+		t.Errorf("sub's own: %q", got)
+	}
+	if err := apply(journal.Change{Kind: journal.OneCopyWhere, Entry: "sub", Where: "somewhere"}); err == nil {
+		t.Error("an unknown place was taken")
+	}
+}

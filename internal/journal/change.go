@@ -30,6 +30,7 @@ const (
 	Protect       Kind = "scheme"         // how new files are kept on the Storage Accounts: Scheme says how (#362)
 	UseAccounts   Kind = "accounts"       // a Compartment keeps its files only on the Storage Accounts Accounts lists, or on every one when empty (#424)
 	Keep          Kind = "keep"           // a folder's own choice for new files in it and below: Keep says which (#362)
+	OneCopyWhere  Kind = "one-copy-where" // where a folder's One copy files go, in it and below: Where says (#482)
 	Replace       Kind = "replace"        // a Chunk kept anew by the repair pass: every Version with it takes Chunk's Scheme and Places (#362)
 	RemoveAccount Kind = "remove-account" // the Storage Account Account is gone for good, though config.json may still list it (#363)
 	AccountEmail  Kind = "account-email"  // the Storage Account Account is the Google account Email (#452)
@@ -59,7 +60,12 @@ const (
 // scheme.
 const (
 	KeepOneCopy = "one-copy" // each Chunk whole, on one account
-	KeepCoded   = "coded"    // by the scheme, inside a folder that keeps one copy
+
+	// Where a OneCopyWhere Change sends One copy files (#482); empty is
+	// the account with the most room, or what the folder above says.
+	WhereSpread  = "spread"   // the account holding the least
+	WhereAccount = "account:" // then an account ID: that one while it has room
+	KeepCoded    = "coded"    // by the scheme, inside a folder that keeps one copy
 )
 
 // Change is one alteration to the drive. Its JSON form is part of the stored
@@ -80,6 +86,7 @@ type Change struct {
 	Asking    string           `json:"asking,omitempty"`     // Ask: AskAlways or AskOptional
 	Scheme    *content.Scheme  `json:"scheme,omitempty"`     // Protect
 	Keep      string           `json:"keep,omitempty"`       // Keep: KeepOneCopy, KeepCoded, or empty to follow its folder
+	Where     string           `json:"where,omitempty"`      // OneCopyWhere: WhereSpread, WhereAccount and an ID, or empty to follow its folder
 	Chunk     *content.Chunk   `json:"chunk,omitempty"`      // Replace
 	Account   string           `json:"account,omitempty"`    // RemoveAccount, Limit
 	Bytes     int64            `json:"bytes,omitempty"`      // Limit

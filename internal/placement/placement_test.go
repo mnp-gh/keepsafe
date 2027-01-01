@@ -190,3 +190,29 @@ func TestNarrowSchemesUseFiveAccounts(t *testing.T) {
 		}
 	}
 }
+
+// One copy files go to a chosen account while it has room, or spread to
+// the account holding the least; both fall back to the most room (#482).
+func TestOneCopyOn(t *testing.T) {
+	accounts := []Account{{ID: "a", Room: 10 << 30}, {ID: "b", Room: 5 << 30}, {ID: "c", Room: 1 << 20}}
+	used := map[string]int64{"a": 9 << 30, "b": 2 << 30, "c": 0}
+	on := func(where string, size int64) string {
+		t.Helper()
+		plan, err := OneCopyOn([]int64{size}, accounts, true, where, used)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return plan.Accounts[0]
+	}
+	for where, want := range map[string]string{"account:b": "b", "account:gone": "a", "spread": "c"} {
+		if got := on(where, 1<<10); got != want {
+			t.Errorf("%s: on %s, want %s", where, got, want)
+		}
+	}
+	if got := on("account:c", 2<<20); got != "a" {
+		t.Errorf("the chosen account full: on %s, want the most room", got)
+	}
+	if got := on("spread", 2<<20); got != "b" {
+		t.Errorf("spread, the least-held full: on %s, want b", got)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,6 +27,7 @@ type Entry struct {
 	Trashed  time.Time       `json:"trashed,omitzero"`   // when it went to the Trash; zero if it isn't there
 	Mirrored bool            `json:"mirrored,omitempty"` // marked as a Mirrored Folder, which covers its whole subtree
 	Keep     string          `json:"keep,omitempty"`     // a folder's own journal.KeepOneCopy or journal.KeepCoded; empty follows its folder
+	Where    string          `json:"where,omitempty"`    // a folder's own choice of where One copy files go (#482); empty follows its folder
 	By       string          `json:"by,omitempty"`       // the Guest who created it; empty for the Owner
 	Totals   journal.Totals  `json:"totals,omitzero"`    // a folder's: what is inside it, the Trash left out
 }
@@ -519,6 +521,14 @@ func (index *Index) applyEntries(change journal.Change, at time.Time, changed ma
 			return errors.New("unknown way of keeping")
 		}
 		entry.Keep = change.Keep
+	case journal.OneCopyWhere:
+		if !entry.Folder {
+			return errors.New("only a folder chooses where One copy files go")
+		}
+		if change.Where != "" && change.Where != journal.WhereSpread && (!strings.HasPrefix(change.Where, journal.WhereAccount) || change.Where == journal.WhereAccount) {
+			return errors.New("unknown place for One copy files")
+		}
+		entry.Where = change.Where
 	case journal.Unmirror:
 		if !entry.Mirrored {
 			return errors.New("not a Mirrored Folder; a folder inside one can't be unmarked on its own")
@@ -699,6 +709,26 @@ func (index *Index) KeptAs(id journal.EntryID) string {
 		return kept == ""
 	})
 	return kept
+}
+
+// OneCopyWhere is where One copy files in folder id go (#482): the choice
+// of the nearest folder from it upward that made one, or "" for the
+// account with the most room.
+func (index *Index) OneCopyWhere(id journal.EntryID) string {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	entry := index.entries[id]
+	if entry == nil {
+		return ""
+	}
+	where := entry.Where
+	index.ancestors(entry, func(ancestor *Entry) bool {
+		if where == "" {
+			where = ancestor.Where
+		}
+		return where == ""
+	})
+	return where
 }
 
 // Entry returns a copy of one Entry.

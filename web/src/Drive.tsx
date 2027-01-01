@@ -6,7 +6,7 @@ import { makeZip } from "client-zip";
 import { Camera } from "./Camera";
 import { UPLOAD_PART_SIZE, overheadOf, plaintextSize, protectedSize, type Source } from "./crypto/obsignet";
 import { download, downloadStream, play, sourceStream } from "./download";
-import { Cancelled, GatewayError, ROOM_WAIT, byteBudget, alreadyThere, asking, clutter, folderFinder, folderMaker, namesOf, schemeName, sleep, status, storedOn, type Building, type Compartment, type Copied, type Entry, type Holding, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
+import { accountLabel, Cancelled, GatewayError, ROOM_WAIT, byteBudget, alreadyThere, asking, clutter, folderFinder, folderMaker, namesOf, schemeName, sleep, status, storedOn, type Building, type Compartment, type Copied, type Account, type Entry, type Holding, type LeftAlone, type Listed, type OnClash, type Protection, type Session, type Version } from "./gateway";
 import { More } from "./More";
 import { KeptPasswords, PasswordSheet, UploadSheet, type Kept, type PasswordQuestion } from "./Password";
 import { Player, imageURL } from "./Player";
@@ -1200,7 +1200,7 @@ function EntryActions(props: {
   onDelete: () => void;
 }) {
   const { session, entry, inCompartment, each, ops, onMove, onCopy, onDelete } = props;
-  const [sheet, setSheet] = useState<"menu" | "rename" | "versions" | null>(null);
+  const [sheet, setSheet] = useState<"menu" | "rename" | "versions" | "where" | null>(null);
   const reason = barred(session, entry);
   // An action only whoever added the Entry, or the Owner, may take.
   const action = (icon: IconName, label: string, run: () => void, danger?: boolean) => (
@@ -1227,7 +1227,8 @@ function EntryActions(props: {
     queryFn: async () => (await session.call<{ held: Record<string, Holding> }>("POST", `/entries/${entry.id}/stored`))!.held,
     enabled: sheet === "menu",
   });
-  const accounts = useQuery({ queryKey: ["status"], queryFn: status, enabled: sheet === "menu" && owner }); // for the accounts' names (#457)
+  const accounts = useQuery({ queryKey: ["status"], queryFn: status, enabled: (sheet === "menu" || sheet === "where") && owner }); // for the accounts' names (#457)
+  const accountNames = namesOf(accounts.data?.accounts);
 
   return (
     <>
@@ -1267,7 +1268,7 @@ function EntryActions(props: {
                 <Icon name="accounts" size={20} />
                 <span className="sheet-text">
                   Stored on
-                  {(stored.data ? storedOn(stored.data, !entry.folder, formatSize, namesOf(accounts.data?.accounts)) : ["Looking…"]).map((line) => (
+                  {(stored.data ? storedOn(stored.data, !entry.folder, formatSize, accountNames) : ["Looking…"]).map((line) => (
                     <span key={line} className="sheet-reason">
                       {line}
                     </span>
@@ -1286,6 +1287,16 @@ function EntryActions(props: {
                 {oneCopy.on ? "Stored once, to save space. Losing that account loses them." : `Coded ${schemeName(protection.data!.scheme)}, like the rest of the drive.`}
               </SwitchItem>
             )}
+            {showOneCopy && oneCopy.on && (
+              <button className="sheet-item setting" onClick={() => setSheet("where")}>
+                <Icon name="accounts" size={20} />
+                <span className="sheet-text">
+                  Goes to
+                  <span className="sheet-reason">{oneCopyWhere(entry.one_copy_where, accountNames)}</span>
+                </span>
+                <Icon name="chevron" size={20} />
+              </button>
+            )}
             {theirs("trash", "Move to Trash", () => (close(), onDelete()), true)}
           </div>
         </Sheet>
@@ -1302,6 +1313,7 @@ function EntryActions(props: {
         </Sheet>
       )}
       {sheet === "versions" && <Versions session={session} entry={entry} ops={ops} onClose={close} />}
+      {sheet === "where" && <WhereSheet session={session} entry={entry} accounts={(accounts.data?.accounts ?? []).filter((account) => account.id !== "" && !account.removed && !account.draining)} onClose={close} />}
     </>
   );
 }
@@ -1698,5 +1710,54 @@ function SwitchItem({ icon, label, on, onFlip, children }: { icon: IconName; lab
       </span>
       <span className="switch" aria-hidden="true" />
     </button>
+  );
+}
+
+/** Where a folder's One copy files go, in words (#482). */
+function oneCopyWhere(where: string | undefined, names: (id: string) => string): string {
+  if (where === "spread") return "Spread evenly over the accounts";
+  if (where?.startsWith("account:")) return `${names(where.slice("account:".length))}, while it has room`;
+  return "The account with the most room";
+}
+
+/** Chooses where a folder's One copy files go (#482). */
+function WhereSheet({ session, entry, accounts, onClose }: { session: Session; entry: Entry; accounts: Account[]; onClose: () => void }) {
+  const client = useQueryClient();
+  const notice = useNotice();
+  const [busy, setBusy] = useState(false);
+  const current = entry.one_copy_where ?? "";
+  const choose = (where: string) => {
+    if (where === current) return onClose();
+    setBusy(true);
+    session
+      .call("PUT", `/entries/${entry.id}/one-copy-where`, { where })
+      .then(
+        () => {
+          client.invalidateQueries(); // the listing, wherever it is
+          onClose();
+        },
+        (err) => (setBusy(false), notice({ text: explain(err) })),
+      );
+  };
+  const choices: { where: string; label: string; reason: string }[] = [
+    { where: "", label: "The most room", reason: "Each file goes to the account with the most room left." },
+    { where: "spread", label: "Spread evenly", reason: "Each file goes to the account holding the least." },
+    ...accounts.map((account) => ({ where: `account:${account.id}`, label: accountLabel(account), reason: "While it has room; then the one with the most room." })),
+  ];
+  return (
+    <Sheet title={`Where ${entry.name}'s files go`} onClose={onClose}>
+      <p className="sheet-body quiet">For new files kept as a single copy. Files already stored stay where they are.</p>
+      <div className="sheet-list" role="radiogroup" aria-label="Where One copy files go">
+        {choices.map((choice) => (
+          <button key={choice.where} className="sheet-item" role="radio" aria-checked={choice.where === current} disabled={busy} onClick={() => choose(choice.where)}>
+            <span className="sheet-text">
+              {choice.label}
+              <span className="sheet-reason">{choice.reason}</span>
+            </span>
+            {choice.where === current && <Icon name="check" size={20} />}
+          </button>
+        ))}
+      </div>
+    </Sheet>
   );
 }
