@@ -53,8 +53,10 @@ export function keeper(max: number, forget: (key: readonly unknown[]) => void) {
   };
 }
 
-/** One session's thumbnails: those kept, and the Versions this browser gave one or couldn't. */
-export type Thumbnails = { kept: ReturnType<typeof keeper>; made: Set<string>; unmakeable: Set<string> };
+/** One session's thumbnails: their fetch and make queues, those kept, and the Versions this browser gave one or couldn't. */
+export type Thumbnails = { fetching: ReturnType<typeof queue>; making: ReturnType<typeof queue>; kept: ReturnType<typeof keeper>; made: Set<string>; unmakeable: Set<string> };
+
+const MADE_AT_ONCE = 2;
 
 const sessions = new WeakMap<QueryClient, Thumbnails>();
 
@@ -65,7 +67,13 @@ const sessions = new WeakMap<QueryClient, Thumbnails>();
 export function thumbnailsOf(client: QueryClient): Thumbnails {
   let thumbnails = sessions.get(client);
   if (!thumbnails) {
-    thumbnails = { kept: keeper(THUMBNAILS_KEPT, (old) => client.removeQueries({ queryKey: old, exact: true })), made: new Set(), unmakeable: new Set() };
+    thumbnails = {
+      fetching: queue(THUMBNAILS_AT_ONCE),
+      making: queue(MADE_AT_ONCE),
+      kept: keeper(THUMBNAILS_KEPT, (old) => client.removeQueries({ queryKey: old, exact: true })),
+      made: new Set(),
+      unmakeable: new Set(),
+    };
     sessions.set(client, thumbnails);
   }
   return thumbnails;

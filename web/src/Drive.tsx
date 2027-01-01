@@ -13,7 +13,7 @@ import { Player, imageURL } from "./Player";
 import { Barred, NewCompartment, SharedList, sameEmail, useCompartments, useProtection } from "./Shared";
 import { plaintext, protect, unlockFile, type Stored } from "./protection";
 import { makeThumbnail, mediaType, thumbnailURL, videoThumbnail } from "./thumbnails";
-import { Skipped, THUMBNAILS_AT_ONCE, queue, thumbnailsOf, type Thumbnails } from "./thumbnailQueue";
+import { Skipped, thumbnailsOf, type Thumbnails } from "./thumbnailQueue";
 import { Confirm, Header, Icon, Notices, Seal, Sheet, explain, formatDate, formatSize, useNotice, type IconName } from "./ui";
 import { useWakeLock } from "./wakeLock";
 import { useRowWindow } from "./rowWindow";
@@ -1082,12 +1082,9 @@ function Row({ entry, session, selected, onOpen, actions }: { entry: Entry; sess
   );
 }
 
-const thumbnails = queue(THUMBNAILS_AT_ONCE);
-
 // Photos and videos Stored without a thumbnail get one from the Owner's
 // browser when their row comes near (#339): it reads the file, a video only
 // up to a frame, and sends the thumbnail to the Gateway.
-const making = queue(2);
 const MAKE_FRAME_WAIT_MS = 20_000; // the video's first ranges may come from Telegram
 const MAKE_IMAGE_MAX = 64 << 20; // larger photos are left with the icon
 
@@ -1157,7 +1154,7 @@ function Thumbnail({ session, entry }: { session: Session; entry: Entry }) {
     queryFn: async () => {
       try {
         const missing = !entry.thumbnail && !mine.made.has(entry.version!);
-        const jpeg = missing ? await making(() => makeMissing(session, entry, mine), () => near.current) : await thumbnails(() => session.thumbnail(entry.id, entry.version!), () => near.current);
+        const jpeg = missing ? await mine.making(() => makeMissing(session, entry, mine), () => near.current) : await mine.fetching(() => session.thumbnail(entry.id, entry.version!), () => near.current);
         return thumbnailURL(jpeg);
       } catch (err) {
         if (err instanceof Skipped) setWanted(false); // scrolled away before its turn: fetched when it comes near again
