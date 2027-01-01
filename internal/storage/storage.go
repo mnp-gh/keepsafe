@@ -103,9 +103,12 @@ type Store interface {
 	// returns its ref.
 	Put(ctx context.Context, name string, data io.Reader, size int64) (ref string, err error)
 	// Get returns length bytes of an object starting at offset, fetching only
-	// that range. A missing object gives ErrNotFound.
+	// that range. A missing object, or a ref that isn't one of this Store's,
+	// gives ErrNotFound. A read outside the object, past its end or with a
+	// negative offset or length, gives io.ErrUnexpectedEOF.
 	Get(ctx context.Context, ref string, offset, length int64) ([]byte, error)
-	// Delete removes objects. Refs that are already gone are ignored.
+	// Delete removes objects. Refs that are already gone, or that aren't
+	// this Store's, are ignored.
 	Delete(ctx context.Context, refs ...string) error
 	// List returns every object in the Store, in no particular order.
 	List(ctx context.Context) ([]Object, error)

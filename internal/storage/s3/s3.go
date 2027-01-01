@@ -7,7 +7,9 @@ package s3
 import (
 	"cmp"
 	"context"
+	"errors"
 	"io"
+	"net/http"
 	"strings"
 
 	"github.com/minio/minio-go/v7"
@@ -77,7 +79,7 @@ func (store *store) Get(ctx context.Context, ref string, offset, length int64) (
 	defer object.Close()
 	data := make([]byte, length)
 	if _, err := io.ReadFull(object, data); err != nil {
-		return nil, notFound(err)
+		return nil, outOfRange(notFound(err))
 	}
 	return data, nil
 }
@@ -85,6 +87,14 @@ func (store *store) Get(ctx context.Context, ref string, offset, length int64) (
 func notFound(err error) error {
 	if minio.ToErrorResponse(err).Code == minio.NoSuchKey {
 		return storage.ErrNotFound
+	}
+	return err
+}
+
+func outOfRange(err error) error {
+	response := minio.ToErrorResponse(err)
+	if errors.Is(err, io.EOF) || response.Code == "InvalidRange" || response.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+		return io.ErrUnexpectedEOF
 	}
 	return err
 }
