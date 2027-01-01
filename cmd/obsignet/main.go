@@ -5,6 +5,7 @@
 //	obsignet login <config.json>
 //	obsignet login mirror <config.json>
 //	obsignet restore <config.json>
+//	obsignet restore account <id|telegram> <config.json>
 //	obsignet unlock <config.json>
 //	obsignet lock  <config.json>
 //	obsignet fingerprint <config.json>
@@ -28,6 +29,7 @@ const usage = `usage:
   obsignet login mirror <config.json>
   obsignet login account <id> <config.json>
   obsignet restore <config.json>
+  obsignet restore account <id|telegram> <config.json>
   obsignet unlock <config.json>
   obsignet lock  <config.json>
   obsignet migrate <config.json>
@@ -46,6 +48,7 @@ func commands(accountID string) map[string]func(config.Config) error {
 		"login mirror":      func(cfg config.Config) error { return login(cfg, newMirror) },
 		"login account":     func(cfg config.Config) error { return loginAccount(cfg, accountID) },
 		"restore":           restore,
+		"restore account":   func(cfg config.Config) error { return restoreAccount(cfg, accountID) },
 		"unlock":            unlock,
 		"lock":              lock,
 		"migrate":           migrate,
@@ -71,8 +74,8 @@ func main() {
 		command, args = "login mirror", args[1:]
 	}
 	var accountID string
-	if command == "login" && len(args) > 1 && args[0] == "account" {
-		command, accountID, args = "login account", args[1], args[2:]
+	if (command == "login" || command == "restore") && len(args) > 1 && args[0] == "account" {
+		command, accountID, args = command+" account", args[1], args[2:]
 	}
 	if len(args) != 1 {
 		fmt.Fprintln(os.Stderr, usage)

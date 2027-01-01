@@ -9,8 +9,10 @@ import (
 
 	"obsignet/internal/content"
 	"obsignet/internal/drive"
+	"obsignet/internal/index"
 	"obsignet/internal/journal"
 	"obsignet/internal/keys"
+	"obsignet/internal/placement"
 	"obsignet/internal/storage/storagetest"
 )
 
@@ -51,7 +53,7 @@ func TestRestoreIntoANewStorageAccount(t *testing.T) {
 	}
 
 	restore := func() (int, error) {
-		return Restore(ctx, key, mirror.Named(contentName), mirror.Named(journalName), fresh.Named(contentName), fresh.Named(journalName))
+		return Restore(ctx, key, mirror.Named(contentName), mirror.Named(journalName), Whole(fresh.Named(contentName)), fresh.Named(journalName))
 	}
 	damaged, err := restore()
 	if err != nil || damaged != 1 {
@@ -81,6 +83,60 @@ func TestRestoreIntoANewStorageAccount(t *testing.T) {
 	}
 	if _, err := restore(); err == nil {
 		t.Error("restored over an existing Journal")
+	}
+}
+
+// A restore from an account puts each Chunk whole on the highest account
+// in order with room, as One copy (#546).
+func TestRestoreOntoTheAccounts(t *testing.T) {
+	ctx := context.Background()
+	key := keys.NewMasterKeys()
+	contentName, journalName := key.ContentStoreName(), key.JournalStoreName()
+	lost, mirror, fresh := &storagetest.Backend{}, &storagetest.Backend{}, &storagetest.Backend{}
+	old, err := openDrive(ctx, lost, key, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := "in a Mirrored Folder"
+	version, err := contenttest.Store(ctx, old.Content, key, strings.NewReader(text), int64(len(text)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = old.Record(ctx,
+		journal.Change{Kind: journal.Create, Entry: "photos", Name: "Photos", Folder: true},
+		journal.Change{Kind: journal.Create, Entry: "a", Parent: "photos", Name: "a.jpg"},
+		journal.Change{Kind: journal.NewVersion, Entry: "a", Version: &version},
+		journal.Change{Kind: journal.Mirror, Entry: "photos"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Reconcile(ctx, old.Content, mirror.Named(contentName), Chunks(old.Content, old.Index.MirroredVersions())); err != nil {
+		t.Fatal(err)
+	}
+	listed, _ := lost.Named(journalName).List(ctx)
+	if _, err := Reconcile(ctx, lost.Named(journalName), mirror.Named(journalName), All(listed)); err != nil {
+		t.Fatal(err)
+	}
+	stores := storagetest.Fixed{"full": &storagetest.Named{}, "roomy": &storagetest.Named{}}
+	rooms := []placement.Account{{ID: "full", Room: 1}, {ID: "roomy", Room: 1 << 20}}
+	to := func(*index.Index) (Target, error) {
+		return OneCopy(rooms, func(id string) storage.Store { return stores[id] }), nil
+	}
+	if damaged, err := Restore(ctx, key, mirror.Named(contentName), mirror.Named(journalName), to, fresh.Named(journalName)); err != nil || damaged != 0 {
+		t.Fatalf("damaged %d, %v", damaged, err)
+	}
+	journalStore, _ := fresh.Store(ctx, journalName)
+	restored, err := drive.OpenWithAccounts(ctx, fresh, stores, journalStore, key, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, _ := restored.Index.Entry("a")
+	got := entry.Versions[0].Version
+	if chunk := got.Chunks[0]; chunk.Scheme == nil || chunk.Scheme.Copies != 1 || len(chunk.Places) != 1 || chunk.Places[0].Account != "roomy" {
+		t.Errorf("restored Chunk %+v", chunk)
+	}
+	if plaintext, err := content.ReadFrom(content.FromStore(ctx, restored.Content), key, got, 0, got.Size); err != nil || string(plaintext) != text {
+		t.Errorf("restored file reads %q, %v", plaintext, err)
 	}
 }
 
