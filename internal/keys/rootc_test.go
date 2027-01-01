@@ -22,17 +22,26 @@ func TestMasterKeyCPhrases(t *testing.T) {
 	}
 
 	words := key.Words()
-	swap := func(i, j int) string {
-		w := append([]string(nil), words...)
-		w[i], w[j] = w[j], w[i]
-		return strings.Join(w, " ")
+	// swapIn swaps two neighbouring words of one half, the first pair from
+	// `from` that its checksum refuses: an 8-bit checksum lets about 1 swap
+	// in 256 through, and equal words swap to the same phrase.
+	swapIn := func(from int) string {
+		for i := from; i < from+23; i++ {
+			w := append([]string(nil), words...)
+			w[i], w[i+1] = w[i+1], w[i]
+			if _, err := ParseRecoveryPhrase([]byte(strings.Join(w[from:from+24], " "))); err != nil {
+				return strings.Join(w, " ")
+			}
+		}
+		t.Fatal("no swap the checksum refuses")
+		return ""
 	}
 	for name, test := range map[string]struct {
 		phrase string
 		half   string
 	}{
-		"C1 words swapped": {swap(0, 1), "phrase C1"},
-		"C2 words swapped": {swap(30, 31), "phrase C2"},
+		"C1 words swapped": {swapIn(0), "phrase C1"},
+		"C2 words swapped": {swapIn(24), "phrase C2"},
 		"24 words":         {lines[0], "48 words"},
 	} {
 		if _, err := ParseRecoveryPhraseC([]byte(test.phrase)); err == nil || !strings.Contains(err.Error(), test.half) {
