@@ -15,6 +15,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
   const { session, onLocked, onLoggedOut } = props;
   const [locking, setLocking] = useState(false);
   const [targeting, setTargeting] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const notice = useNotice();
   const gateway = useStatus({ refetchInterval: 10_000 });
   const waiting = <span className="quiet">{gateway.isError ? `Can't ask: ${explain(gateway.error)}` : "Checking…"}</span>;
@@ -91,7 +92,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
           <h2 className="section">Uploads to the drive</h2>
           <div className="stack">
             <label className="check">
-              <input type="checkbox" checked={uploads.always} disabled={!uploads.ready} onChange={uploads.toggle} />
+              <input type="checkbox" checked={uploads.always} disabled={!uploads.ready} aria-busy={uploads.pending} onChange={uploads.toggle} />
               Ask for a File Password on every upload
             </label>
             <p className="quiet">{uploads.always ? "Skipping it takes a second tap." : "A File Password is offered, not asked for."} Each Compartment has its own setting, in its ⋯ menu.</p>
@@ -130,8 +131,8 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
         </dd>
       </dl>
       <div className="stack">
-        <button className="button wide" onClick={() => session.end().then(onLoggedOut)}>
-          Log out
+        <button className="button wide" aria-busy={loggingOut} onClick={() => loggingOut || (setLoggingOut(true), session.end().then(onLoggedOut, (err) => (setLoggingOut(false), notice({ text: explain(err) }))))}>
+          {loggingOut ? "Logging out…" : "Log out"}
         </button>
         <p className="quiet">Ends this browser's session. The Gateway stays Unlocked.</p>
         {owner && (
@@ -521,7 +522,14 @@ function MirrorTargetSheet({ session, archive, toArchive, onClose }: { session: 
           (err) => notice({ text: explain(err) }),
         );
   const item = (label: string, reason: string, archived: boolean) => (
-    <button className="sheet-item" role="radio" aria-checked={archived === toArchive} disabled={busy} onClick={() => choose(archived)}>
+    <button
+      className="sheet-item"
+      role="radio"
+      aria-checked={archived === toArchive}
+      aria-busy={busy && set.variables === archived}
+      disabled={busy && set.variables !== archived}
+      onClick={() => busy || choose(archived)}
+    >
       <span className="sheet-text">
         {label}
         <span className="sheet-reason">{reason}</span>
@@ -569,8 +577,9 @@ function ArchiveSheet({ session, accounts, mirrorArchive, onClose }: { session: 
   }
   const item = (label: string, reason: string, account: Account | null) => {
     const chosen = account === (current ?? null);
+    const saving = busy && set.variables === (account ? account.id : null);
     return (
-      <button key={account?.id ?? "none"} className="sheet-item" role="radio" aria-checked={chosen} disabled={busy} onClick={() => choose(account)}>
+      <button key={account?.id ?? "none"} className="sheet-item" role="radio" aria-checked={chosen} aria-busy={saving} disabled={busy && !saving} onClick={() => busy || choose(account)}>
         <span className="sheet-text">
           {label}
           {reason && <span className="sheet-reason">{reason}</span>}
@@ -815,9 +824,9 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
           Rename
         </button>
         {account.draining ? (
-            <button className="sheet-item" onClick={() => drain(false).catch((err) => setError(explain(err)))}>
+            <button className="sheet-item" aria-busy={drainer.isPending} onClick={() => drainer.isPending || drain(false).catch((err) => setError(explain(err)))}>
               <Icon name="upload" />
-              Stop draining
+              {drainer.isPending ? "Stopping…" : "Stop draining"}
             </button>
           ) : (
             <button className="sheet-item" onClick={() => setDraining(true)}>

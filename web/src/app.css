@@ -106,7 +106,8 @@ button {
   cursor: pointer;
 }
 /* Working on it (#440): kept legible, unlike a button that can't be used. */
-button[aria-busy="true"] {
+button[aria-busy="true"],
+input[aria-busy="true"] {
   cursor: progress;
 }
 button:disabled {
@@ -1031,6 +1032,13 @@ button.account-row {
   background: var(--on-ink);
   transform: translateX(18px);
 }
+/* A setting the Gateway is still saving (#577): what shows its state breathes, as a skeleton row does, until the save settles. */
+[aria-busy="true"] > .switch,
+.sheet-item.two-line[aria-busy="true"] > .sheet-reason,
+.sheet-item[role="radio"][aria-busy="true"] > .sheet-text,
+.check input[aria-busy="true"] {
+  animation: breathe 1.4s ease-in-out infinite alternate;
+}
 /* A choice among several, or each of several checked (#424): the chosen ones checked. */
 .sheet-item[role="radio"],
 .sheet-item[role="checkbox"] {
@@ -1168,6 +1176,12 @@ button.account-row {
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+  [aria-busy="true"] > .switch,
+  .sheet-item.two-line[aria-busy="true"] > .sheet-reason,
+  .sheet-item[role="radio"][aria-busy="true"] > .sheet-text,
+  .check input[aria-busy="true"] {
+    opacity: 0.6;
   }
 }
 

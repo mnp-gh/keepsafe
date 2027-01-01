@@ -66,7 +66,7 @@ export function useChanges(session: Session, here: Session, space: string | unde
       const copied = await copyEntry(session.in(undefined, secure), { compartment: space ?? "", entry: entry.id }, { compartment: target.space ?? "", parent: parentID(target.folder) }, onClash);
       leftOut.push(...copied.left_out);
       if (!copied.skipped) started++;
-    });
+    }, { working: `Copying ${entries.length === 1 ? entries[0].name : `${entries.length.toLocaleString()} items`} to ${target.name}…` });
     if (!started) return;
     const what = entries.length === 1 ? entries[0].name : `${started} items`;
     notice({

@@ -36,8 +36,8 @@ export interface BatchHost {
   failed: (name: string, err: unknown) => void;
 }
 
-/** Runs one change per item, as runBatch does, on the Drive's behalf. */
-export type Each = <T extends { name: string }>(items: T[], choices: OnClash[], run: (item: T, onClash: OnClash) => Promise<unknown>) => Promise<void>;
+/** Runs one change per item, as runBatch does, on the Drive's behalf; working says what is under way while it runs ("Moving 3 items…", #577). */
+export type Each = <T extends { name: string }>(items: T[], choices: OnClash[], run: (item: T, onClash: OnClash) => Promise<unknown>, options?: { working?: string }) => Promise<void>;
 
 /**
  * Runs attempt until it succeeds. When the Gateway has no room (507), it says

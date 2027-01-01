@@ -119,7 +119,7 @@ export function useUploads(session: Session, here: Session, folderID: string, se
       );
       if (created.conflict) notice({ text: `${file.name} changed elsewhere, so it was saved as a Conflict Copy.` });
       finish(file);
-    }, { ...UPLOAD_PACE, weight: (file) => Math.min(storedSize(file), UPLOAD_PART_SIZE) }, stop.signal);
+    }, { pace: { ...UPLOAD_PACE, weight: (file) => Math.min(storedSize(file), UPLOAD_PART_SIZE) }, signal: stop.signal });
     stopper.current = null;
     setStopping(false);
     setFull(false);

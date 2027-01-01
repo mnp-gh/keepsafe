@@ -72,7 +72,7 @@ function Shell({ session, onLocked, onLoggedOut }: { session: Session; onLocked:
       {browsingFiles && !selecting && <Fab label="Upload or make a folder" onClick={() => sheets.setAdding(true)} />}
       {atList && tab === "shared" && owner && <Fab label="New Compartment" onClick={() => sheets.setMaking(true)} />}
       <FileInputs uploads={uploads} />
-      <Progress uploads={uploads} full={batch.full} trashing={changes.trashing} gathering={downloads.gathering} downloading={downloads.downloading} />
+      <Progress uploads={uploads} full={batch.full} working={batch.working} trashing={changes.trashing} gathering={downloads.gathering} downloading={downloads.downloading} />
       {selecting ? (
         <SelectionBar
           chosen={chosen}

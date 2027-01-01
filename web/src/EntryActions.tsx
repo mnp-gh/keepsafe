@@ -45,7 +45,7 @@ export function EntryActions(props: {
   const accounts = useStatus({ enabled: (sheet === "menu" || sheet === "where" || sheet === "unarchive") && owner });
   const accountNames = namesOf(accounts.data?.accounts);
   const archive = showMirror && session.space === "drive" ? accounts.data?.accounts?.find((account) => account.archive) : undefined;
-  const archiving = archive && { name: accountLabel(archive), on: archived.on, flip: () => (archived.on ? setSheet("unarchive") : archived.flip()) };
+  const archiving = archive && { name: accountLabel(archive), on: archived.on, pending: archived.pending, flip: () => (archived.on ? setSheet("unarchive") : archived.flip()) };
   const coding = oneCopy.on ? "as a single copy" : scheme ? `coded ${schemeName(scheme)}` : "like the rest of the drive";
   return (
     <>
@@ -101,7 +101,7 @@ function RenameSheet({ session, entry, each, onClose }: { session: Session; entr
         label="New name"
         initial={entry.name}
         action="Rename"
-        onSubmit={(name) => (onClose(), each([{ name }], ["keep_both", "skip"], (item, onClash) => renameEntry(session, entry.id, item.name, onClash)))}
+        onSubmit={(name) => (onClose(), each([{ name }], ["keep_both", "skip"], (item, onClash) => renameEntry(session, entry.id, item.name, onClash), { working: `Renaming ${entry.name}…` }))}
         onCancel={onClose}
       />
     </Sheet>
@@ -112,6 +112,7 @@ function Versions({ session, entry, ops, onClose }: { session: Session; entry: E
   const notice = useNotice();
   const versions = useVersions(session, entry);
   const restore = useRestoreVersion(session, entry);
+  const restoring = restore.isPending ? restore.variables : null;
   return (
     <Sheet title={`Versions of ${entry.name}`} onClose={onClose}>
       {versions.isPending && <p className="quiet">Loading…</p>}
@@ -138,13 +139,15 @@ function Versions({ session, entry, ops, onClose }: { session: Session; entry: E
               {i > 0 && session.role === "owner" && (
                 <button
                   className="button small"
+                  aria-busy={restoring === version.id}
                   onClick={() =>
+                    restoring === null &&
                     restore
                       .mutateAsync(version.id)
                       .then(() => (notice({ text: `Restored the Version from ${formatDate(version.added)}` }), onClose()), (err) => notice({ text: explain(err) }))
                   }
                 >
-                  Restore
+                  {restoring === version.id ? "Restoring…" : "Restore"}
                 </button>
               )}
             </span>
@@ -183,7 +186,7 @@ function StoredOn({ held, file, names }: { held: Record<string, Holding> | undef
 
 type Flip = ReturnType<typeof useFlip>;
 
-type Archiving = { name: string; on: boolean; flip: () => void };
+type Archiving = { name: string; on: boolean; pending: boolean; flip: () => void };
 
 function EntrySettings(props: {
   entry: Entry;
@@ -201,17 +204,17 @@ function EntrySettings(props: {
     <>
       {(showMirror || showOneCopy) && <div className="sheet-group">Settings</div>}
       {showMirror && (
-        <SwitchItem icon="mirror" label="Mirror" on={mirror.on} onFlip={mirror.flip}>
+        <SwitchItem icon="mirror" label="Mirror" on={mirror.on} pending={mirror.pending} onFlip={mirror.flip}>
           {mirror.on ? "Copied to the Mirror, so losing a Storage Account doesn't lose it." : "Not copied to the Mirror."}
         </SwitchItem>
       )}
       {archive && (
-        <SwitchItem icon="archive" label="Archive" on={archive.on} onFlip={archive.flip}>
+        <SwitchItem icon="archive" label="Archive" on={archive.on} pending={archive.pending} onFlip={archive.flip}>
           {archive.on ? `Kept as a single copy on ${archive.name}, the archive account. Files already here move there in the background.` : "Kept on your other accounts, like the rest of the drive."}
         </SwitchItem>
       )}
       {showOneCopy && (
-        <SwitchItem icon="file" label="Single copy of new files" on={oneCopy.on} onFlip={oneCopy.flip}>
+        <SwitchItem icon="file" label="Single copy of new files" on={oneCopy.on} pending={oneCopy.pending} onFlip={oneCopy.flip}>
           {archive?.on
             ? "Archive comes first while it's on."
             : oneCopy.on
@@ -270,9 +273,10 @@ function UnarchiveSheet(props: { entry: Entry; archive: string; coding: string; 
   );
 }
 
-function SwitchItem({ icon, label, on, onFlip, children }: { icon: IconName; label: string; on: boolean; onFlip: () => void; children: ReactNode }) {
+function SwitchItem(props: { icon: IconName; label: string; on: boolean; pending: boolean; onFlip: () => void; children: ReactNode }) {
+  const { icon, label, on, pending, onFlip, children } = props;
   return (
-    <button className="sheet-item setting" role="switch" aria-checked={on} onClick={onFlip}>
+    <button className="sheet-item setting" role="switch" aria-checked={on} aria-busy={pending} onClick={onFlip}>
       <Icon name={icon} size={20} />
       <span className="sheet-text">
         {label}
