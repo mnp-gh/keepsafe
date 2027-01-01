@@ -422,3 +422,61 @@ func TestRepairDrainsTelegram(t *testing.T) {
 		t.Error("the file reads back different")
 	}
 }
+
+type listCounting struct {
+	storage.Store
+	lists *int
+}
+
+func (l listCounting) List(ctx context.Context) ([]storage.Object, error) {
+	*l.lists++
+	return l.Store.List(ctx)
+}
+
+type namedListCounting struct {
+	*storagetest.Named
+	lists *int
+}
+
+func (l namedListCounting) List(ctx context.Context) ([]storage.Object, error) {
+	*l.lists++
+	return l.Named.List(ctx)
+}
+
+// A pass that only goes on moving lists no account, and still moves old
+// Chunks a batch at a time and empties a draining account (#538).
+func TestRepairUnlistedMovesWithoutListing(t *testing.T) {
+	f := newFiles(t)
+	var ids []journal.EntryID
+	for _, name := range []string{"a.bin", "b.bin"} {
+		ids = append(ids, f.newFile(t, "", name, randomText(2<<20)))
+	}
+	f.storeAll(t)
+	p, stores := withAccounts(f)
+	lists := 0
+	f.drive.Content.Store = listCounting{f.drive.Content.Store, &lists}
+	for id, store := range stores {
+		stores[id] = namedListCounting{store.(*storagetest.Named), &lists}
+	}
+	defer func(was int64) { moveBatch = was }(moveBatch)
+	moveBatch = 1
+
+	for left := 1; left >= 0; left-- {
+		report, err := f.RepairUnlisted(t.Context())
+		if err != nil || report.Moved != 1 || report.Old != left {
+			t.Fatalf("pass leaving %d: %+v, %v", left, report, err)
+		}
+	}
+	p.draining = map[string]bool{f.chunk(t, ids[0]).Places[0].Account: true}
+	if _, err := f.RepairUnlisted(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, place := range f.chunk(t, ids[0]).Places {
+		if p.draining[place.Account] {
+			t.Errorf("a piece is still on draining %s", place.Account)
+		}
+	}
+	if lists != 0 {
+		t.Errorf("listed %d times", lists)
+	}
+}

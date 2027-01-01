@@ -10,7 +10,7 @@ import (
 	"github.com/gotd/td/tgerr"
 )
 
-func waitOutFloodWait(sleep func(context.Context, time.Duration) error, noted func(time.Duration)) telegram.Middleware {
+func waitOutFloodWait(sleep func(context.Context, time.Duration) error, noted func(string, time.Duration)) telegram.Middleware {
 	return telegram.MiddlewareFunc(func(next tg.Invoker) telegram.InvokeFunc {
 		return func(ctx context.Context, input bin.Encoder, output bin.Decoder) error {
 			for {
@@ -19,7 +19,7 @@ func waitOutFloodWait(sleep func(context.Context, time.Duration) error, noted fu
 				if !isFloodWait {
 					return err
 				}
-				noted(wait)
+				noted(callName(input), wait)
 				if err := sleep(ctx, wait+time.Second); err != nil {
 					return err
 				}
@@ -37,4 +37,11 @@ func sleep(ctx context.Context, wait time.Duration) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+func callName(input bin.Encoder) string {
+	if named, ok := input.(interface{ TypeName() string }); ok {
+		return named.TypeName()
+	}
+	return "a call"
 }

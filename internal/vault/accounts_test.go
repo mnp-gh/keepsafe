@@ -666,3 +666,24 @@ func TestDrainingTelegram(t *testing.T) {
 		t.Errorf("stopped: %+v", telegram)
 	}
 }
+
+// After a failed pass the next comes soon, with a listing; while old
+// Chunks are still moving it comes soon without one; otherwise it waits
+// for the daily pass (#538).
+func TestWhichRepairPassComesNext(t *testing.T) {
+	v := newVault(t)
+	for name, c := range map[string]struct {
+		report         files.Report
+		err            error
+		soon, unlisted bool
+	}{
+		"failed":         {err: errors.New("unreachable"), soon: true},
+		"still moving":   {report: files.Report{Moved: 3, Old: 10}, soon: true, unlisted: true},
+		"moved the last": {report: files.Report{Moved: 3}},
+		"nothing moved":  {report: files.Report{Old: 10}},
+	} {
+		if soon, unlisted := v.nextRepair(c.report, c.err); soon != c.soon || unlisted != c.unlisted {
+			t.Errorf("%s: soon %v, unlisted %v", name, soon, unlisted)
+		}
+	}
+}
