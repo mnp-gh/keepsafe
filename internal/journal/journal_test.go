@@ -65,6 +65,13 @@ func (journal *testJournal) reopen(t *testing.T) (*testJournal, error) {
 	return open(t, journal.objects, journal.key)
 }
 
+func (journal *testJournal) settle(t *testing.T) {
+	t.Helper()
+	if err := journal.SnapshotSettled(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (journal *testJournal) create(t *testing.T, ids ...EntryID) {
 	t.Helper()
 	var changes []Change
@@ -188,8 +195,10 @@ func TestSnapshotsTrim(t *testing.T) {
 
 	journal.create(t, "before")
 	journal.create(t, many...)
+	journal.settle(t)
 	journal.create(t, "after")
 	journal.create(t, many...)
+	journal.settle(t)
 
 	names, _ := journal.names()
 	if want := []string{snapshotName(2), recordName(3), recordName(4), snapshotName(4)}; !slices.Equal(names, want) {
@@ -235,6 +244,7 @@ func TestSnapshotAfterADay(t *testing.T) {
 
 	now = now.Add(SnapshotAge)
 	journal.create(t, "b")
+	journal.settle(t)
 	if journal.snapshotAt == 0 {
 		t.Error("no Snapshot a day after the first uncovered Change")
 	}

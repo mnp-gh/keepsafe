@@ -63,6 +63,9 @@ func forceSnapshot(t *testing.T, drive *Drive) {
 		renames[i] = journal.Change{Kind: journal.Rename, Entry: "folder", Name: "Photos"}
 	}
 	record(t, drive, renames...)
+	if err := drive.Journal.SnapshotSettled(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // TestIndexRebuildsOnAnEmptyDisk is M3's own test: with only the Recovery
