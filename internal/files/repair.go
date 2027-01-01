@@ -49,6 +49,12 @@ func (files *Files) Repair(ctx context.Context) (Report, error) {
 		files.Counted(files.count(seen)) // the figures before this pass moves anything (#461)
 	}
 	movedOld := 0
+	var batch []putAnew
+	flush := func(ctx context.Context) {
+		movedOld += files.recordReplaced(ctx, batch)
+		batch = nil
+	}
+	defer func() { flush(context.WithoutCancel(ctx)) }() // what was put is recorded, even when the pass stops early
 	chunks, targets := files.chunksAndSchemes()
 	var moving int64 // bytes of old Chunks moved this pass
 	for _, chunk := range chunks {
@@ -66,14 +72,17 @@ func (files *Files) Repair(ctx context.Context) (Report, error) {
 				return Report{}, err
 			}
 		}
-		moved, err := files.repairChunk(ctx, chunk, targets[chunk.ID], seen)
+		done, err := files.repairChunk(ctx, chunk, targets[chunk.ID], seen)
 		if err != nil {
 			log.Printf("Repair: Chunk %s: %v", chunk.ID, err)
 		}
-		if moved && old(chunk) {
-			movedOld++
+		if done != nil {
+			if batch = append(batch, *done); len(batch) >= replaceBatch {
+				flush(ctx)
+			}
 		}
 	}
+	flush(ctx)
 
 	report := files.count(seen)
 	report.Moved = movedOld
@@ -225,14 +234,14 @@ func (files *Files) chunksAndSchemes() ([]content.Chunk, map[string]content.Sche
 // moves, and records the Replace. An old Chunk's new pieces are read back
 // first, so its Telegram copy goes only once they're sound (#445). It says
 // whether chunk moved.
-func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, target content.Scheme, seen seen) (bool, error) {
+func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, target content.Scheme, seen seen) (*putAnew, error) {
 	scheme, targets, from, ok := files.layout(chunk, target, seen)
 	if !ok {
-		return false, nil
+		return nil, nil
 	}
 	sealed, bad, err := files.drive.Content.ReadWhole(ctx, chunk)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	for i := range from {
 		if from[i] >= 0 && errors.Is(bad[from[i]], content.ErrHashMismatch) {
@@ -241,7 +250,7 @@ func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, target
 	}
 	replaced, err := content.RePlace(ctx, files.drive.Content, chunk, sealed, scheme, targets, from)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	referenced := map[content.Place]bool{}
 	for _, place := range chunk.Locations() {
@@ -262,16 +271,60 @@ func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, target
 		}
 	}
 	if old(chunk) {
-		err = files.drive.Content.Check(ctx, replaced)
+		if err := files.drive.Content.Check(ctx, replaced); err != nil {
+			_ = files.drive.Content.DeleteAt(context.WithoutCancel(ctx), put...) // what's left, Cleanup deletes once a day old
+			return nil, err
+		}
 	}
-	if err == nil {
-		err = files.drive.Record(ctx, journal.Change{Kind: journal.Replace, Chunk: &replaced}) // the drive deletes what it no longer uses
+	return &putAnew{change: journal.Change{Kind: journal.Replace, Chunk: &replaced}, put: put, old: old(chunk)}, nil
+}
+
+// replaceBatch is how many Chunks a repair pass keeps anew before it
+// records them, in one Journal record (#479): one record each piled up
+// records for the next Unlock to replay.
+const replaceBatch = 50
+
+// putAnew is a Chunk a repair pass has put anew, still to record.
+type putAnew struct {
+	change journal.Change // its Replace
+	put    []content.Place
+	old    bool // it was kept whole on Telegram, as before Storage Accounts (#445)
+}
+
+// recordReplaced records a batch of Replace Changes in one record, and the
+// drive deletes what they no longer use. If the batch can't be recorded
+// whole, say as a file went meanwhile, each is recorded alone, and what one
+// that fails put is deleted. It returns how many old Chunks it recorded.
+func (files *Files) recordReplaced(ctx context.Context, batch []putAnew) int {
+	if len(batch) == 0 {
+		return 0
 	}
-	if err != nil {
-		_ = files.drive.Content.DeleteAt(context.WithoutCancel(ctx), put...) // what's left, Cleanup deletes once a day old
-		return false, err
+	changes := make([]journal.Change, len(batch))
+	for i, each := range batch {
+		changes[i] = each.change
 	}
-	return true, nil
+	recorded := func(each putAnew) int {
+		if each.old {
+			return 1
+		}
+		return 0
+	}
+	oldOnes := 0
+	if files.drive.Record(ctx, changes...) == nil {
+		for _, each := range batch {
+			oldOnes += recorded(each)
+		}
+		return oldOnes
+	}
+	for _, each := range batch {
+		if err := files.drive.Record(ctx, each.change); err != nil {
+			log.Printf("Repair: Chunk %s: %v", each.change.Chunk.ID, err)
+			_ = files.drive.Content.DeleteAt(context.WithoutCancel(ctx), each.put...) // what's left, Cleanup deletes once a day old
+			continue
+		}
+		oldOnes += recorded(each)
+	}
+	return oldOnes
 }
 
 // layout is how chunk should be kept now, as RePlace takes it, and whether

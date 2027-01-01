@@ -342,3 +342,54 @@ func TestRepairYields(t *testing.T) {
 		t.Errorf("Repair went on past a failed Yield: %v", err)
 	}
 }
+
+// A pass records the Chunks it moves together, not a record each (#479).
+func TestRepairRecordsItsMovesTogether(t *testing.T) {
+	f := newFiles(t)
+	var ids []journal.EntryID
+	for _, name := range []string{"a.bin", "b.bin", "c.bin", "d.bin"} {
+		ids = append(ids, f.newFile(t, "", name, randomText(2<<20)))
+	}
+	f.storeAll(t)
+	withAccounts(f)
+	records := 0
+	f.drive.Recorded = func() { records++ }
+	report, err := f.Repair(t.Context())
+	if err != nil || report.Moved != 4 {
+		t.Fatalf("Repair: %+v, %v", report, err)
+	}
+	if records != 1 {
+		t.Errorf("%d records for 4 moves, want 1", records)
+	}
+	for _, id := range ids {
+		if !f.chunk(t, id).Placed() {
+			t.Errorf("%s didn't move", id)
+		}
+	}
+}
+
+// When a batch can't be recorded whole, as one of its files went
+// meanwhile, the rest are still recorded one by one (#479).
+func TestRepairRecordsTheRestOfABadBatch(t *testing.T) {
+	f := newFiles(t)
+	keep := f.newFile(t, "", "keep.bin", randomText(2<<20))
+	gone := f.newFile(t, "", "gone.bin", randomText(2<<20))
+	f.storeAll(t)
+	withAccounts(f)
+	batch := []putAnew{}
+	for _, id := range []journal.EntryID{keep, gone} {
+		chunk := f.chunk(t, id)
+		moved := chunk
+		moved.Ref = "elsewhere"
+		batch = append(batch, putAnew{change: journal.Change{Kind: journal.Replace, Chunk: &moved}, old: true})
+	}
+	if err := f.drive.Record(t.Context(), journal.Change{Kind: journal.Delete, Entry: gone}, journal.Change{Kind: journal.Purge, Entry: gone}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.recordReplaced(t.Context(), batch); got != 1 {
+		t.Errorf("recorded %d old Chunks, want 1", got)
+	}
+	if f.chunk(t, keep).Ref != "elsewhere" {
+		t.Error("the file still there wasn't recorded")
+	}
+}
