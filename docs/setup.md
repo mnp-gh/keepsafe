@@ -171,9 +171,13 @@ A Google Drive account can be added from More instead, while Unlocked, with no c
 
 1. In Google Cloud, make an OAuth client of type **Web application**, give it the `drive.file` scope, and publish it. Add the Gateway's `https://<gateway>/oauth/google` as an authorised redirect URI, as the browser reaches it.
 2. Put its ID and secret in `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then recreate the Gateway. Without them, More doesn't offer Google Drive.
-3. In More, choose **Add Google Drive**, type an ID for the account (one is suggested), and sign in to Google.
+3. In More, choose **Add account → Google Drive**, type an ID for the account (one is suggested), and sign in to Google.
 
 Google sends the browser back to the Gateway, which trades the sign-in for a token, seals it in `data_dir/account-<id>`, and starts the account at once. The accounts added this way are listed in `data_dir/accounts-added`, sealed too, and start again at each Unlock beside those in `config.json`. While fewer than two accounts are Journal Accounts, a new one becomes one; the Journal moves onto the pair at the next Unlock. An account ID can't be used twice. The sidecar runs whenever `RCLONE_RC_PASS` is set, even with no account listed.
+
+### Add Koofr in the browser
+
+A Koofr account needs no setup on the host (#555). In Koofr's web app, make an app password under **Preferences → Password → App passwords**. Then in More, choose **Add account → Koofr**, type an ID for the account (one is suggested), your Koofr email and the app password. The Gateway signs in through the sidecar and reads the free room first: if Koofr refuses, the sheet says so and nothing is saved. A Koofr email already used by another account is refused, naming that account. The app password is sealed like a Google token, and the email shows on the account's row.
 
 At each Unlock the Gateway opens each account's secrets and gives the sidecar the accounts it can. It reads their free room then and every 5 minutes, and seals any token rclone has refreshed. At Lock it seals the latest tokens and drops them all. The Owner's `GET /status` lists them under `"accounts"`, each with its `room` and `state`: `"ok"`, or the error that leaves it out, such as a missing login. A failing account never stops the drive from opening, and Cleanup counts nothing on an account it couldn't list as lost, so Versions aren't marked damaged and nothing there is deleted. `serve` refuses to start with accounts listed in `config.json` but no `RCLONE_RC_PASS`.
 

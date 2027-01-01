@@ -33,7 +33,7 @@ const (
 	OneCopyWhere  Kind = "one-copy-where" // where a folder's One copy files go, in it and below: Where says (#482)
 	Replace       Kind = "replace"        // a Chunk kept anew by the repair pass: every Version with it takes Chunk's Scheme and Places (#362)
 	RemoveAccount Kind = "remove-account" // the Storage Account Account is gone for good, though config.json may still list it (#363)
-	AccountEmail  Kind = "account-email"  // the Storage Account Account is the Google account Email (#452)
+	AccountEmail  Kind = "account-email"  // the Storage Account Account signs in as Email (#452)
 	DrainAccount  Kind = "drain-account"  // the Storage Account Account, "" for Telegram, is draining, or not, as Draining says (#438)
 	AccountName   Kind = "account-name"   // the Storage Account Account, "" for Telegram, shows as Name; no Name shows its ID again (#457)
 	AccountOrder  Kind = "account-order"  // new pieces go to the highest Storage Accounts with room, in the order Accounts lists them, "" for Telegram (#543)

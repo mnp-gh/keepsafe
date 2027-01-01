@@ -75,6 +75,7 @@ func (Sidecar) ValidID(id string) bool { return validID.MatchString(id) }
 const (
 	poolRemote    = "pool"
 	accountPrefix = "acct-"
+	checkPrefix   = "check-"
 )
 
 // Pool is the sidecar serving the Storage Accounts for one Unlocked period.
@@ -165,6 +166,19 @@ func (sidecar Sidecar) start(ctx context.Context, listed []accounts.Account) (*P
 	}
 	started = true
 	return pool, nil
+}
+
+// Check gives the sidecar an account as a remote of its own, reads its free
+// room, and deletes the remote (#555).
+func (sidecar Sidecar) Check(ctx context.Context, account accounts.Account) error {
+	name := checkPrefix + strings.ToLower(rand.Text())
+	if err := sidecar.call(ctx, "config/create", createRequest(name, account.Type, account.Options), nil); err != nil {
+		return err
+	}
+	defer func() {
+		_ = sidecar.call(context.WithoutCancel(ctx), "config/delete", map[string]string{"name": name}, nil)
+	}()
+	return sidecar.call(ctx, "operations/about", map[string]string{"fs": name + ":"}, nil)
 }
 
 func createRequest(name, kind string, options map[string]string) map[string]any {

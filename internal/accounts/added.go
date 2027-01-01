@@ -61,6 +61,17 @@ func (open *Open) Free(id string) error {
 	return nil
 }
 
+// Check signs in to an account not yet added, with its secrets, and reads
+// its free room (#555): nothing is saved.
+func (open *Open) Check(ctx context.Context, account config.Account, secrets map[string]string) error {
+	options := maps.Clone(account.Options)
+	if options == nil {
+		options = map[string]string{}
+	}
+	maps.Copy(options, secrets)
+	return open.runner.Sidecar.Check(ctx, Account{ID: account.ID, Type: account.Type, Options: options})
+}
+
 // Add adds an account while Unlocked (#431): its secrets are sealed, it
 // joins the accounts added in the browser, and the sidecar starts it at
 // once. While fewer than two are, it is a Journal Account; the Journal moves
@@ -121,4 +132,17 @@ func (open *Open) Add(ctx context.Context, key keys.MasterKeys, account config.A
 	}
 	open.Refresh(ctx)
 	return nil
+}
+
+// Google are the started Google Drive accounts, those whose Gateway signs
+// in (#431), by ID.
+func (open *Open) Google() []string {
+	_, started := open.running()
+	var ids []string
+	for _, account := range started {
+		if account.Type == "drive" && slices.Contains(account.Secrets, "token") {
+			ids = append(ids, account.ID)
+		}
+	}
+	return ids
 }

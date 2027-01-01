@@ -250,41 +250,16 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(status.Accounts) > 0 {
 			var listed []map[string]any
-			for _, account := range status.Accounts {
-				each := map[string]any{"id": account.ID, "journal": account.Journal, "room": account.Room, "state": account.State}
-				if account.Removed {
-					each["removed"] = true
-				}
-				if account.Email != "" {
-					each["email"] = account.Email
-				}
-				if account.Name != "" {
-					each["name"] = account.Name
-				}
-				if account.Limit > 0 {
-					each["limit"] = account.Limit
-				}
-				if status.Held != nil {
-					each["used"] = status.Held[account.ID]
-				}
-				if waits, ok := status.Waits[account.ID]; ok && waits.Count > 0 {
-					each["waits"] = map[string]any{"count": waits.Count, "last_seconds": int(waits.Last.Seconds()), "at": waits.At.UnixMilli()}
-				}
-				if account.Draining {
-					each["draining"] = true
-					if status.Held != nil {
-						each["left"] = status.Held[account.ID]
-					}
-				}
-				listed = append(listed, each)
+			for at := range status.Accounts {
+				listed = append(listed, accountStatus(status, at))
 			}
 			state["accounts"], state["protected_room"] = listed, status.ProtectedRoom
 			if status.Held != nil {
 				state["files_bytes"] = status.Bytes
 			}
 		}
-		if status.AddGoogle {
-			state["add_google"] = true
+		if len(status.AddTypes) > 0 {
+			state["add_types"] = status.AddTypes
 		}
 		if moving := status.Moving; moving != nil {
 			each := map[string]any{"journal": moving.JournalOn, "compartments": map[string]int{"on": moving.CompartmentsOn, "total": moving.Compartments}}
@@ -451,4 +426,37 @@ func (h lockingHandlers) google(w http.ResponseWriter, r *http.Request) {
 		outcome = "account-added=" + url.QueryEscape(id)
 	}
 	http.Redirect(w, r, "/#"+outcome, http.StatusSeeOther)
+}
+
+func accountStatus(status vault.Status, at int) map[string]any {
+	account := status.Accounts[at]
+	each := map[string]any{"id": account.ID, "journal": account.Journal, "room": account.Room, "state": account.State}
+	if account.Type != "" {
+		each["type"] = account.Type
+	}
+	if account.Removed {
+		each["removed"] = true
+	}
+	if account.Email != "" {
+		each["email"] = account.Email
+	}
+	if account.Name != "" {
+		each["name"] = account.Name
+	}
+	if account.Limit > 0 {
+		each["limit"] = account.Limit
+	}
+	if status.Held != nil {
+		each["used"] = status.Held[account.ID]
+	}
+	if waits, ok := status.Waits[account.ID]; ok && waits.Count > 0 {
+		each["waits"] = map[string]any{"count": waits.Count, "last_seconds": int(waits.Last.Seconds()), "at": waits.At.UnixMilli()}
+	}
+	if account.Draining {
+		each["draining"] = true
+		if status.Held != nil {
+			each["left"] = status.Held[account.ID]
+		}
+	}
+	return each
 }

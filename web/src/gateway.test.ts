@@ -391,6 +391,7 @@ describe("api", () => {
     ["removeUnlockPasskey", (s) => api.removeUnlockPasskey(s), "DELETE /unlock-passkey", null],
     ["removeAccount", (s) => api.removeAccount(s, "a1"), "POST /accounts/a1/remove", null],
     ["addGoogle", (s) => api.addGoogle(s, "gdrive-1", "https://back"), "POST /accounts/google", { id: "gdrive-1", redirect: "https://back" }],
+    ["addKoofr", (s) => api.addKoofr(s, "koofr-1", "me@example.com", "app"), "POST /accounts", { type: "koofr", id: "koofr-1", email: "me@example.com", password: "app" }],
     ["setDraining", (s) => api.setDraining(s, true), "PUT /backend/draining", { draining: true }],
     ["setLimit on Telegram", (s) => api.setLimit(s, "", 5), "PUT /backend/limit", { bytes: 5 }],
     ["setLimit on an account", (s) => api.setLimit(s, "a1", 5), "PUT /accounts/a1/limit", { bytes: 5 }],

@@ -48,6 +48,9 @@ type Account struct {
 type Sidecar interface {
 	Start(ctx context.Context, accounts []Account) (Pool, error)
 	ValidID(id string) bool
+	// Check signs in to an account and reads its free room, without
+	// starting it (#555).
+	Check(ctx context.Context, account Account) error
 }
 
 // Pool is the Storage Accounts a Sidecar serves.
@@ -76,6 +79,7 @@ type Runner struct {
 // State is one account as /status shows it.
 type State struct {
 	ID       string
+	Type     string
 	Journal  bool
 	Draining bool
 	Removed  bool
@@ -262,19 +266,6 @@ func (open *Open) Changed() <-chan struct{} {
 		open.changed = make(chan struct{})
 	}
 	return open.changed
-}
-
-// Google are the started Google Drive accounts, those whose Gateway signs
-// in (#431), by ID.
-func (open *Open) Google() []string {
-	_, started := open.running()
-	var ids []string
-	for _, account := range started {
-		if account.Type == "drive" && slices.Contains(account.Secrets, "token") {
-			ids = append(ids, account.ID)
-		}
-	}
-	return ids
 }
 
 // Secrets are a started account's secrets, as sealed on the Gateway: a
@@ -563,7 +554,7 @@ func (open *Open) States() []State {
 	var states []State
 	for _, listed := range open.listed {
 		state := open.states[listed.ID]
-		state.Room, state.Limit = open.withinLimit(listed.ID, state.Room), open.limits[listed.ID]
+		state.Type, state.Room, state.Limit = listed.Type, open.withinLimit(listed.ID, state.Room), open.limits[listed.ID]
 		states = append(states, state)
 	}
 	return slices.Clip(states)

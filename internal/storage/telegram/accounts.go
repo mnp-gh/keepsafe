@@ -63,6 +63,16 @@ func (sidecar Accounts) Start(ctx context.Context, listed []accounts.Account) (a
 	return pool, nil
 }
 
+// Check implements accounts.Sidecar: it connects the account on its own
+// and disconnects it.
+func (sidecar Accounts) Check(ctx context.Context, account accounts.Account) error {
+	pool, err := sidecar.Start(ctx, []accounts.Account{account})
+	if err != nil {
+		return err
+	}
+	return pool.Stop(ctx)
+}
+
 func errorsOf(left map[string]error) []error {
 	var all []error
 	for id, err := range left {

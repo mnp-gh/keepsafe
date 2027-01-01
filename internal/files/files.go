@@ -220,7 +220,8 @@ func (files *Files) SetLimit(ctx context.Context, account string, bytes int64) e
 	return files.drive.Record(ctx, journal.Change{Kind: journal.Limit, Account: account, Bytes: bytes})
 }
 
-// SetEmail records which Google account a Google Drive account is (#452).
+// SetEmail records the login a Storage Account signs in as: the Google
+// account of a Google Drive account (#452), the Koofr email (#555).
 func (files *Files) SetEmail(ctx context.Context, account, email string) error {
 	return files.drive.Record(ctx, journal.Change{Kind: journal.AccountEmail, Account: account, Email: email})
 }
@@ -264,7 +265,7 @@ func (files *Files) ForgetHome(ctx context.Context, id string) error {
 	return files.drive.Record(ctx, journal.Change{Kind: journal.CompartmentJournal, Compartment: id})
 }
 
-// Emails are the Google account each Google Drive account is, by ID.
+// Emails are the login each Storage Account signs in as, by ID.
 func (files *Files) Emails() map[string]string { return files.drive.Index.Emails() }
 
 // Limits are the most Obsignet uses of each Storage Account with a limit.

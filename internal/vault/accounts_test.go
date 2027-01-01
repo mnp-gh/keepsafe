@@ -35,6 +35,13 @@ func (*sidecarForTest) ValidID(id string) bool {
 	return id == strings.ToLower(id) && !strings.Contains(id, " ")
 }
 
+func (*sidecarForTest) Check(_ context.Context, account accounts.Account) error {
+	if account.Options["password"] != "app" {
+		return errors.New("rclone: operations/about: 401 Unauthorized")
+	}
+	return nil
+}
+
 func (s *sidecarForTest) Start(context.Context, []accounts.Account) (accounts.Pool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -410,7 +417,7 @@ func TestAddingGoogleDrive(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "ready", func() bool { return v.Status().Index == "ready" })
-	if !v.Status().AddGoogle || len(v.Status().Accounts) != 1 {
+	if !slices.Equal(v.Status().AddTypes, []string{"drive", "koofr"}) || len(v.Status().Accounts) != 1 {
 		t.Fatalf("status %+v", v.Status())
 	}
 	b := v.browser(t)
