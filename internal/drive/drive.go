@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"obsignet/internal/progress"
 	"obsignet/internal/seal"
 
 	"obsignet/internal/content"
@@ -34,12 +33,45 @@ type Drive struct {
 	// Content is where the drive's Chunks are: its own Content Store, and
 	// Storage Accounts once there are any (#356).
 	Content content.Stores
-	// Damaged lists the Versions with a Chunk missing from the Storage Backend.
-	Damaged []content.Version
 	// Recorded, if set before the drive is used, is called after each
 	// alteration reaches the Journal.
 	Recorded func()
+
+	staged    []content.Version // uploaded Chunks of Versions still Staged at open, which Check keeps
+	checkedMu sync.Mutex
+	damaged   []content.Version
+	checked   chan struct{} // closed once Check has run
 }
+
+// Check lists the drive's Stores, marks the Versions with a Chunk missing
+// as Damaged, and deletes orphaned Chunks (content.Cleanup). It runs once,
+// after open, in the background of an Unlock, so Unlock doesn't wait on
+// listing every account (#455).
+func (drive *Drive) Check(ctx context.Context) error {
+	damaged, err := content.Cleanup(ctx, drive.Content, append(drive.Index.Versions(), drive.staged...), time.Now())
+	drive.checkedMu.Lock()
+	defer drive.checkedMu.Unlock()
+	if err == nil {
+		drive.damaged = damaged
+	}
+	select {
+	case <-drive.checked:
+	default:
+		close(drive.checked)
+	}
+	return err
+}
+
+// Damaged are the Versions with a Chunk missing, as Check found: none
+// until it has run.
+func (drive *Drive) Damaged() []content.Version {
+	drive.checkedMu.Lock()
+	defer drive.checkedMu.Unlock()
+	return slices.Clone(drive.damaged)
+}
+
+// Checked is closed once Check has run.
+func (drive *Drive) Checked() <-chan struct{} { return drive.checked }
 
 // Open needs nothing but the Master Key and a connected Storage Backend, so
 // it works the same on an empty disk. On a new Storage Account it creates the
@@ -113,13 +145,9 @@ func JournalHome(ctx context.Context, backend storage.Backend, key keys.MasterKe
 // (ADR-0010). state is what replaying the Journal rebuilds: built itself,
 // or a State that keeps built in step along with more of its own.
 func OpenStores(ctx context.Context, contentStores content.Stores, journalStore storage.Store, journalKey seal.Keys, built *index.Index, state journal.State, staged []content.Version) (*Drive, error) {
-	drive := &Drive{Index: built, Content: contentStores}
+	drive := &Drive{Index: built, Content: contentStores, staged: uploaded(staged), checked: make(chan struct{})}
 	var err error
 	if drive.Journal, err = journal.Open(ctx, journalStore, journalKey, state); err != nil {
-		return nil, err
-	}
-	progress.Step(ctx, "files", 0, 0)
-	if drive.Damaged, err = content.Cleanup(ctx, drive.Content, append(drive.Index.Versions(), uploaded(staged)...), time.Now()); err != nil {
 		return nil, err
 	}
 	return drive, nil

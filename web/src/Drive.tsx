@@ -1010,7 +1010,6 @@ function useBuilding(waiting: boolean, refetch: () => unknown): Building | undef
 const BUILDING_STEPS: [Building["step"], string][] = [
   ["snapshot", "Reading the Snapshot"],
   ["journal", "Replaying the Journal"],
-  ["files", "Checking stored files"],
   ["compartments", "Opening Compartments"],
 ];
 

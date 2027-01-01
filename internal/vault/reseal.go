@@ -27,6 +27,11 @@ const (
 // from the objects themselves, so a Lock or restart only means it resumes
 // after the next Unlock.
 func (vault *Vault) keepResealing(ctx context.Context, opened *drive.Drive) {
+	select { // the damaged Versions, which can't be read, known first (#455)
+	case <-opened.Checked():
+	case <-ctx.Done():
+		return
+	}
 	for {
 		left := vault.resealPass(ctx, opened)
 		if ctx.Err() != nil {
@@ -113,7 +118,7 @@ func (vault *Vault) resealPass(ctx context.Context, opened *drive.Drive) int {
 // format 1, leaving out damaged ones, which can't be read.
 func outdated(opened *drive.Drive) []content.Version {
 	damaged := map[string]bool{}
-	for _, version := range opened.Damaged {
+	for _, version := range opened.Damaged() {
 		damaged[version.SealedID()] = true
 	}
 	var versions []content.Version
