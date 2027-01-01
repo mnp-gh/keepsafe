@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"time"
 
-	"obsignet/internal/cache"
 	"obsignet/internal/content"
 	"obsignet/internal/files"
 	"obsignet/internal/journal"
@@ -129,9 +128,9 @@ func (vault *Vault) Download(ctx context.Context, request DownloadRequest) (Down
 	if (errors.Is(err, seal.ErrAuth) || errors.Is(err, seal.ErrMalformed) || errors.Is(err, seal.ErrUnsupported)) && vault.cache != nil {
 		// A cached block may be bad: drop the Version's Chunks from the
 		// cache and read once more from the Storage Backend.
-		store := vault.cacheStore(session)
+		store := vault.cacheIDs(session)
 		for _, chunk := range version.Chunks {
-			vault.cache.Forget(cache.Key(store, chunk.Ref))
+			vault.cache.Forget(store.keys(chunk)...)
 		}
 		plaintext, err = content.ReadFrom(withStaging.Chunks(ctx, version.ID), masterKey, version, start, length)
 	}

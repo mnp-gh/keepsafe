@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 
 	"obsignet/internal/storage"
 )
@@ -124,48 +125,79 @@ func (stores Stores) GetChunk(ctx context.Context, chunk Chunk, offset, length i
 	return stores.getPieces(ctx, chunk, offset, length)
 }
 
-// getCopy reads from the first copy that answers.
+// getCopy asks every copy at once and takes the first sound answer, so a
+// slow account doesn't hold up a read another answers sooner (#463).
 func (stores Stores) getCopy(ctx context.Context, chunk Chunk, offset, length int64) ([]byte, error) {
-	var failed []error
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel() // the slower ones
+	type answer struct {
+		data []byte
+		err  error
+	}
+	answers := make(chan answer, len(chunk.Places))
 	for _, place := range chunk.Places {
-		store, err := stores.account(place.Account)
-		if err == nil {
+		store, err := stores.account(place.Account) // looked up here, not after a faster copy has answered
+		go func() {
 			var data []byte
-			if data, err = store.Get(ctx, place.Ref, offset, length); err == nil {
-				if offset == 0 && length == chunk.Size && !place.Matches(data) {
-					err = fmt.Errorf("content: copy at %s/%s: %w", place.Account, place.Ref, ErrHashMismatch)
-				} else {
-					return data, nil
-				}
+			if err == nil {
+				data, err = store.Get(ctx, place.Ref, offset, length)
 			}
+			if err == nil && offset == 0 && length == chunk.Size && !place.Matches(data) {
+				err = fmt.Errorf("content: copy at %s/%s: %w", place.Account, place.Ref, ErrHashMismatch)
+			}
+			answers <- answer{data, err}
+		}()
+	}
+	var failed []error
+	for range chunk.Places {
+		got := <-answers
+		if got.err == nil {
+			return got.data, nil
 		}
-		failed = append(failed, err)
+		failed = append(failed, got.err)
 	}
 	return nil, errors.Join(failed...)
 }
 
-// getPieces reads the range from the data pieces it falls in: they are
-// plain slices of the sealed Chunk, so a read needs no decoding.
+// getPieces reads the range from the data pieces it falls in, all at once
+// (#463): they are plain slices of the sealed Chunk, so a read needs no
+// decoding.
 func (stores Stores) getPieces(ctx context.Context, chunk Chunk, offset, length int64) ([]byte, error) {
 	if offset < 0 || length < 0 || offset+length > chunk.Size || len(chunk.Places) < chunk.Scheme.Data {
 		return nil, io.ErrUnexpectedEOF
 	}
 	pieceSize := chunk.PieceSize()
-	out := make([]byte, 0, length)
-	for int64(len(out)) < length {
-		position := offset + int64(len(out))
-		piece, within := position/pieceSize, position%pieceSize
-		want := min(length-int64(len(out)), pieceSize-within)
-		place := chunk.Places[piece]
+	type part struct {
+		piece, within, want int64
+		data                []byte
+		err                 error
+	}
+	var parts []*part
+	for done := int64(0); done < length; {
+		position := offset + done
+		each := &part{piece: position / pieceSize, within: position % pieceSize}
+		each.want = min(length-done, pieceSize-each.within)
+		parts = append(parts, each)
+		done += each.want
+	}
+	var fetching sync.WaitGroup
+	for _, each := range parts {
+		place := chunk.Places[each.piece]
 		store, err := stores.account(place.Account)
-		var data []byte
-		if err == nil {
-			data, err = store.Get(ctx, place.Ref, within, want)
+		fetching.Go(func() {
+			if err == nil {
+				each.data, err = store.Get(ctx, place.Ref, each.within, each.want)
+			}
+			each.err = err
+		})
+	}
+	fetching.Wait()
+	out := make([]byte, 0, length)
+	for _, each := range parts {
+		if each.err != nil {
+			return stores.rebuild(ctx, chunk, offset, length, each.err)
 		}
-		if err != nil {
-			return stores.rebuild(ctx, chunk, offset, length, err)
-		}
-		out = append(out, data...)
+		out = append(out, each.data...)
 	}
 	return out, nil
 }

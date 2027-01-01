@@ -442,6 +442,9 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 		vault.mu.Unlock()
 		go open.Run(ctx) // drops them from the sidecar at Lock
 		accountStores = open.Stores(key.ContentStoreName())
+		if vault.cache != nil {
+			accountStores = content.CachedAccounts(accountStores, key.ContentStoreName(), vault.cache.Store) // (#463)
+		}
 		journalAccounts = open.JournalStores(key.JournalStoreName())
 	}
 	journalHome, journalOn, err := drive.JournalHome(vault.reporting(ctx, ""), backend, key, journalAccounts)
@@ -481,18 +484,21 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	vault.openClosed(ctx)   // if phrase C was typed while the drive was opening
 	if vault.cache != nil { // a crash between a Purge and its cache removal leaves nothing behind
 		referenced := map[string]bool{}
-		keep := func(store string, versions []content.Version) {
+		keep := func(store cacheIDs, versions []content.Version) {
 			for _, version := range versions {
 				for _, chunk := range version.Objects() {
-					referenced[cache.Key(store, chunk.Ref)] = true
+					for _, key := range store.keys(chunk) {
+						referenced[key] = true
+					}
 				}
 			}
 		}
-		keep(key.ContentStoreName(), append(opened.Index.Versions(), stagedVersions...))
+		keep(cacheIDs{key.ContentStoreName(), key.ContentStoreName()}, append(opened.Index.Versions(), stagedVersions...))
 		for _, each := range found {
-			keep(each.ContentStore(), each.Drive.Index.Versions())
+			ids := cacheIDs{each.ContentStore(), each.PiecesName()}
+			keep(ids, each.Drive.Index.Versions())
 			for _, version := range each.Staging.Versions() {
-				keep(each.ContentStore(), []content.Version{version.Version})
+				keep(ids, []content.Version{version.Version})
 			}
 		}
 		vault.cache.Keep(referenced)
@@ -621,9 +627,10 @@ func (vault *Vault) dropSpace(each *space) {
 	each.Staging.Close()
 	if vault.cache != nil {
 		var keys []string
+		ids := cacheIDs{each.ContentStore(), each.PiecesName()}
 		for _, version := range each.Drive.Index.Versions() {
 			for _, chunk := range version.Objects() {
-				keys = append(keys, cache.Key(each.ContentStore(), chunk.Ref))
+				keys = append(keys, ids.keys(chunk)...)
 			}
 		}
 		vault.cache.Forget(keys...)

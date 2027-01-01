@@ -159,14 +159,14 @@ func (vault *Vault) page(session opened, entries []files.Entry, body listBody) p
 	}
 	listed, next := files.Page(entries, body.Cursor, min(limit, maxPage))
 	answer := pageBody{Entries: []item{}, Cursor: next}
-	store := vault.cacheStore(session)
+	store := vault.cacheIDs(session)
 	for _, entry := range listed {
 		answer.Entries = append(answer.Entries, vault.listItem(session.files, store, entry))
 	}
 	return answer
 }
 
-func (vault *Vault) listItem(f *files.Files, store string, entry files.Entry) item {
+func (vault *Vault) listItem(f *files.Files, store cacheIDs, entry files.Entry) item {
 	listed := item{ID: entry.ID, Name: entry.Name, Folder: entry.Folder, State: "stored", Mirror: f.Marked(entry), Trashed: entry.Trashed, AddedBy: entry.Adder()}
 	if entry.Folder {
 		listed.Size, listed.VersionsSize = entry.Totals.Size, &entry.Totals.VersionsSize
@@ -190,12 +190,16 @@ func (vault *Vault) listItem(f *files.Files, store string, entry files.Entry) it
 
 // cached is how much of a Stored Version's Chunks, in the Content Store with
 // ID store, the read cache holds: 0 to 1, and 1 with no Chunks to fetch.
-func (vault *Vault) cached(store string, version content.Version) float64 {
+func (vault *Vault) cached(store cacheIDs, version content.Version) float64 {
 	var size, held int64
 	for _, chunk := range version.Chunks {
 		size += chunk.Size
 		if vault.cache != nil {
-			held += vault.cache.Cached(cache.Key(store, chunk.Ref))
+			var chunkHeld int64
+			for _, key := range store.keys(chunk) {
+				chunkHeld += vault.cache.Cached(key)
+			}
+			held += min(chunkHeld, chunk.Size) // the pieces read, or one copy
 		}
 	}
 	if size == 0 {
@@ -214,6 +218,24 @@ func (vault *Vault) cacheStore(session opened) string {
 	vault.mu.Unlock()
 	defer masterKey.Clear()
 	return masterKey.ContentStoreName()
+}
+
+// cacheIDs are what the read cache knows a space's objects by: its Content
+// Store's ID, and its Stores' name on the accounts (#463).
+type cacheIDs struct{ store, accounts string }
+
+// keys are the read cache's keys for chunk's objects.
+func (ids cacheIDs) keys(chunk content.Chunk) []string {
+	return content.CacheKeys(chunk, ids.store, ids.accounts, cache.Key)
+}
+
+// cacheIDs are the session's space's, for the read cache.
+func (vault *Vault) cacheIDs(session opened) cacheIDs {
+	store := vault.cacheStore(session)
+	if session.pieces != "" {
+		return cacheIDs{store, session.pieces}
+	}
+	return cacheIDs{store, store} // the drive's Stores on the accounts share its Content Store's name
 }
 
 // MakeFolder makes a folder in parent.

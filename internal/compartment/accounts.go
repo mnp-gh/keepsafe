@@ -40,6 +40,10 @@ type Accounts interface {
 	JournalNames(ctx context.Context) ([]string, error)
 }
 
+// PiecesName is the name of its Stores on the Storage Accounts, or "" if
+// it isn't there.
+func (compartment *Compartment) PiecesName() string { return compartment.closed.header.Pieces }
+
 // OnAccounts says it lives on the Storage Accounts.
 func (compartment *Compartment) OnAccounts() bool { return compartment.closed.header.Pieces != "" }
 
