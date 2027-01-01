@@ -49,7 +49,6 @@ export function FolderView(props: {
               <EntryActions
                 session={here}
                 entry={entry}
-                inCompartment={inCompartment}
                 each={each}
                 ops={ops}
                 onMove={() => onMove([entry])}

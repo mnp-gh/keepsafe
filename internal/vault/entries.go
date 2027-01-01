@@ -485,12 +485,12 @@ func (vault *Vault) Stored(request Request, entry string) ([]byte, error) {
 // Mirror marks a folder as a Mirrored Folder, or unmarks it.
 func (vault *Vault) Mirror(ctx context.Context, request Request, entry string, marked bool) ([]byte, error) {
 	return vault.respond(request, nil, func(session opened) (any, error) {
-		switch {
-		case session.by != "":
+		if session.by != "" {
 			return nil, ErrForbidden
-		case session.compartment:
-			return nil, ErrRefused
 		}
-		return nil, session.files.Mirror(ctx, journal.EntryID(entry), marked)
+		if err := session.files.Mirror(ctx, journal.EntryID(entry), marked); err != nil || !session.compartment {
+			return nil, err
+		}
+		return nil, vault.markMirrored(ctx, session.files)
 	})
 }

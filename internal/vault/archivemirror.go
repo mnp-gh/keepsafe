@@ -23,7 +23,7 @@ func (vault *Vault) keepArchiveMirror(ctx context.Context, open *accounts.Open, 
 	for ctx.Err() == nil {
 		switch {
 		case opened.Index.MirrorToArchive():
-			archived, behind, err := mirrorToArchive(ctx, open, backend, key, opened, journalStore)
+			archived, behind, err := vault.mirrorToArchive(ctx, open, backend, key, opened, journalStore)
 			vault.setMirrored(ctx, behind, err)
 			vault.setArchived(ctx, archived)
 		case vault.newMirror == nil:
@@ -40,42 +40,26 @@ func (vault *Vault) keepArchiveMirror(ctx context.Context, open *accounts.Open, 
 	}
 }
 
-func mirrorToArchive(ctx context.Context, open *accounts.Open, backend storage.Backend, key keys.MasterKeys, opened *drive.Drive, journalStore storage.Store) (*Archived, int, error) {
+func (vault *Vault) mirrorToArchive(ctx context.Context, open *accounts.Open, backend storage.Backend, key keys.MasterKeys, opened *drive.Drive, journalStore storage.Store) (*Archived, int, error) {
 	id, ok := open.Archive()
 	if !ok {
 		return nil, 0, fmt.Errorf("no archive account is chosen")
 	}
-	toContent, toJournal, err := archiveStores(ctx, open, backend, key, id)
-	if err != nil {
-		return nil, 0, err
+	target := func(ctx context.Context, contentName, journalName string) (storage.Store, storage.Store, error) {
+		return archiveStores(ctx, open, backend, id, contentName, journalName)
 	}
-	behind, err := reconcile(ctx, toContent, toJournal, opened, journalStore)
+	archived, behind, err := vault.mirrorAll(ctx, key, [2]string{key.MirrorContentStoreName(), key.MirrorJournalStoreName()}, target, opened, journalStore)
 	if err != nil {
 		return nil, behind, err
 	}
-	archived := &Archived{Files: opened.Index.MirroredFiles()}
-	for _, store := range []storage.Store{toContent, toJournal} {
-		listed, err := store.List(ctx)
-		if err != nil {
-			return nil, behind, err
-		}
-		for _, object := range listed {
-			archived.Bytes += object.Size
-		}
-	}
-	return archived, behind, nil
+	return &archived, behind, nil
 }
 
-func archiveStores(ctx context.Context, open *accounts.Open, backend storage.Backend, key keys.MasterKeys, id string) (storage.Store, storage.Store, error) {
+func archiveStores(ctx context.Context, open *accounts.Open, backend storage.Backend, id, contentName, journalName string) (storage.Store, storage.Store, error) {
 	if id == placement.Overflow {
-		toContent, err := backend.Store(ctx, key.MirrorContentStoreName())
-		if err != nil {
-			return nil, nil, err
-		}
-		toJournal, err := backend.Store(ctx, key.MirrorJournalStoreName())
-		return toContent, toJournal, err
+		return bucketStores(ctx, backend, contentName, journalName)
 	}
-	toContent, toJournal := open.Stores(key.MirrorContentStoreName()).Store(id), open.Stores(key.MirrorJournalStoreName()).Store(id)
+	toContent, toJournal := open.Stores(contentName).Store(id), open.Stores(journalName).Store(id)
 	if toContent == nil || toJournal == nil {
 		return nil, nil, fmt.Errorf("the archive account %s isn't started", id)
 	}

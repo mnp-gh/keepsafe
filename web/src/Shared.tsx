@@ -8,6 +8,7 @@ import {
   useAsking,
   useCloseSecure,
   useMakeCompartment,
+  useMirrorCompartment,
   useProtection,
   useRefreshStatus,
   useRenameCompartment,
@@ -18,6 +19,7 @@ import {
   useStatus,
 } from "./queries";
 import { MakePhraseC, OpenSecure, phraseCFirst } from "./Secure";
+import { useFlip } from "./useFlip";
 import { Confirm, Icon, Sheet, explain, formatSize, useNotice, type IconName } from "./ui";
 
 /** Names are compared as the Gateway compares file names: NFC, case-folded. */
@@ -290,6 +292,16 @@ export function Barred({ label, reason, danger, icon }: { label: string; reason:
   );
 }
 
+function MirrorSwitch({ session, compartment }: { session: Session; compartment: Compartment }) {
+  const mirror = useFlip(!!compartment.mirrored, useMirrorCompartment(session, compartment).mutateAsync);
+  return (
+    <button className="sheet-item two-line" role="switch" aria-checked={mirror.on} onClick={mirror.flip}>
+      Mirror all of it
+      <span className="sheet-reason">{mirror.on ? "On: losing a Storage Account doesn't lose it." : "Off: only its Mirrored folders are copied."}</span>
+    </button>
+  );
+}
+
 function CompartmentActions({ session, compartment }: { session: Session; compartment: Compartment }) {
   const [sheet, setSheet] = useState<"menu" | "guests" | "shred" | "details" | "rename" | "protection" | "accounts" | null>(null);
   const close = () => setSheet(null);
@@ -313,6 +325,7 @@ function CompartmentActions({ session, compartment }: { session: Session; compar
             {owner && <AskingToggle session={session.in(compartment.id)} spaceKey={compartment.id} />}
             {owner && <ProtectionItem session={session.in(compartment.id)} spaceKey={compartment.id} onOpen={() => setSheet("protection")} />}
             {owner && <AccountsItem session={session.in(compartment.id)} spaceKey={compartment.id} onOpen={() => setSheet("accounts")} />}
+            {owner && <MirrorSwitch session={session} compartment={compartment} />}
             {owner && compartment.stores && (
               <button className="sheet-item" onClick={() => setSheet("details")}>
                 More details

@@ -60,6 +60,12 @@ const (
 	// MirrorTarget sends the drive's Mirror to its archive account when
 	// Archive is set, or to the bucket config.json names when it isn't (#546).
 	MirrorTarget Kind = "mirror-target"
+	// MirrorCompartment says Compartment Compartment has something in the
+	// Mirror (#546): all of it when Whole is set, else its Journal and its
+	// Mirrored Folders. UnmirrorCompartment drops it once the Mirror holds
+	// nothing of it.
+	MirrorCompartment   Kind = "mirror-compartment"
+	UnmirrorCompartment Kind = "unmirror-compartment"
 
 	// Only in a Compartment's Journal (ADR-0010):
 	Guest  Kind = "guest"  // lets Email into the Compartment
@@ -126,6 +132,8 @@ type Change struct {
 	Draining bool `json:"draining,omitempty"`
 	// Archive is for ArchiveAccount and MirrorTarget.
 	Archive bool `json:"archive,omitempty"`
+	// Whole is for MirrorCompartment.
+	Whole bool `json:"whole,omitempty"`
 	// Accounts is for UseAccounts, CompartmentAccounts, AccountOrder and OneCopyAccounts.
 	Accounts []string `json:"accounts,omitempty"`
 	// Email is for Guest and Handed.
@@ -138,7 +146,8 @@ type Change struct {
 	User string `json:"user,omitempty"`
 	// Login is for AccountLogin.
 	Login string `json:"login,omitempty"`
-	// Compartment is the Compartment a CompartmentJournal Change is about.
+	// Compartment is the Compartment a CompartmentJournal, MirrorCompartment
+	// or UnmirrorCompartment Change is about.
 	Compartment string `json:"compartment,omitempty"`
 	// Totals are the new Totals of every folder the Change altered, by ID,
 	// with "" for the root (ADR-0012).

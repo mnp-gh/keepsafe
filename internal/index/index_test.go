@@ -711,3 +711,24 @@ func TestArchiveSurvivesASnapshot(t *testing.T) {
 		t.Error("cleared, still an archive account")
 	}
 }
+
+// The drive keeps which Compartments have something in the Mirror, and
+// which whole, across a Snapshot (#546).
+func TestMirroredCompartmentsSurviveASnapshot(t *testing.T) {
+	built := New()
+	err := built.Apply(journal.Record{Time: time.Now(), Changes: []journal.Change{
+		{Kind: journal.MirrorCompartment, Compartment: "a", Whole: true},
+		{Kind: journal.MirrorCompartment, Compartment: "b"},
+		{Kind: journal.MirrorCompartment, Compartment: "c"},
+		{Kind: journal.UnmirrorCompartment, Compartment: "c"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, _ := built.Snapshot()
+	restored := New()
+	restored.Restore(snapshot)
+	if got := restored.MirroredCompartments(); len(got) != 2 || !got["a"] || got["b"] {
+		t.Errorf("mirrored %v", got)
+	}
+}

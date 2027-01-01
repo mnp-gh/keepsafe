@@ -18,6 +18,7 @@ import {
   removeAccount,
   removeUnlockPasskey,
   renameAccount,
+  mirrorCompartment,
   renameCompartment,
   restoreEntry,
   restoreVersion,
@@ -162,6 +163,15 @@ export function useMakeCompartment(session: Session) {
 export function useAddGuest(session: Session, compartment: Compartment) {
   const client = useQueryClient();
   return useMutation({ mutationFn: (email: string) => addGuest(session.in(undefined, !!compartment.secure), compartment.id, email), onSuccess: () => refreshCompartments(client) });
+}
+
+/** Mirrors a whole Compartment, or stops; the list is fetched again after. */
+export function useMirrorCompartment(session: Session, compartment: Compartment) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (on: boolean) => mirrorCompartment(session.in(undefined, !!compartment.secure), compartment.id, on),
+    onSuccess: () => void refreshCompartments(client),
+  });
 }
 
 /** Renames a Compartment; the Compartments are fetched again after. */

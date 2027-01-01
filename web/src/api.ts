@@ -36,6 +36,9 @@ export const addGuest = (session: Session, compartment: string, email: string) =
 /** Renames a Compartment. */
 export const renameCompartment = (session: Session, compartment: string, name: string) => session.send("POST", `/compartments/${compartment}/rename`, { name });
 
+/** Mirrors a whole Compartment, or stops (#546). */
+export const mirrorCompartment = (session: Session, compartment: string, on: boolean) => session.send(on ? "PUT" : "DELETE", `/compartments/${compartment}/mirror`);
+
 /** Shreds a Compartment; name is its name as typed to confirm. */
 export const shredCompartment = (session: Session, compartment: string, name: string) => session.send("DELETE", `/compartments/${compartment}`, { name });
 

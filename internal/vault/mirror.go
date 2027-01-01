@@ -8,13 +8,15 @@ import (
 	"log"
 	"time"
 
+	"obsignet/internal/content"
 	"obsignet/internal/drive"
 	"obsignet/internal/journal"
+	"obsignet/internal/keys"
 	"obsignet/internal/mirror"
 	"obsignet/internal/storage"
 )
 
-func (vault *Vault) keepMirror(ctx context.Context, backend storage.Backend, contentName, journalName string, opened *drive.Drive, journal storage.Store, wake <-chan struct{}) {
+func (vault *Vault) keepMirror(ctx context.Context, backend storage.Backend, key keys.MasterKeys, opened *drive.Drive, journal storage.Store, wake <-chan struct{}) {
 	for ctx.Err() == nil {
 		if opened.Index.MirrorToArchive() {
 			select {
@@ -29,7 +31,10 @@ func (vault *Vault) keepMirror(ctx context.Context, backend storage.Backend, con
 		err := backend.Run(connected, func(string, string) {
 			go func() {
 				for !opened.Index.MirrorToArchive() {
-					behind, err := reconcileOn(connected, backend, contentName, journalName, opened, journal)
+					target := func(ctx context.Context, contentName, journalName string) (storage.Store, storage.Store, error) {
+						return bucketStores(ctx, backend, contentName, journalName)
+					}
+					_, behind, err := vault.mirrorAll(connected, key, [2]string{key.ContentStoreName(), key.JournalStoreName()}, target, opened, journal)
 					vault.setMirrored(connected, behind, err)
 					select {
 					case <-connected.Done():
@@ -69,19 +74,16 @@ func (vault *Vault) setMirrored(ctx context.Context, behind int, err error) {
 	}
 }
 
-func reconcileOn(ctx context.Context, backend storage.Backend, contentName, journalName string, opened *drive.Drive, journalStore storage.Store) (int, error) {
+func bucketStores(ctx context.Context, backend storage.Backend, contentName, journalName string) (storage.Store, storage.Store, error) {
 	toContent, err := backend.Store(ctx, contentName)
 	if err != nil {
-		return 0, err
+		return nil, nil, err
 	}
 	toJournal, err := backend.Store(ctx, journalName)
-	if err != nil {
-		return 0, err
-	}
-	return reconcile(ctx, toContent, toJournal, opened, journalStore)
+	return toContent, toJournal, err
 }
 
-func reconcile(ctx context.Context, toContent, toJournal storage.Store, opened *drive.Drive, journalStore storage.Store) (int, error) {
+func reconcile(ctx context.Context, toContent, toJournal storage.Store, from content.Stores, versions []content.Version, journalStore storage.Store) (int, error) {
 	listed, err := journalStore.List(ctx)
 	if err != nil {
 		return 0, err
@@ -93,7 +95,7 @@ func reconcile(ctx context.Context, toContent, toJournal storage.Store, opened *
 	if err := mirrorFollows(ctx, journalStore, toJournal, listed, mirroredJournal); err != nil {
 		return 0, err
 	}
-	behind, err := mirror.Reconcile(ctx, opened.Content, toContent, mirror.Chunks(opened.Content, opened.Index.MirroredVersions()))
+	behind, err := mirror.Reconcile(ctx, from, toContent, mirror.Chunks(from, versions))
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return behind, err
 	}

@@ -36,6 +36,8 @@ type compartmentItem struct {
 	Closed bool `json:"closed,omitempty"`
 	// OnAccounts is a Compartment on the Storage Accounts (#361).
 	OnAccounts bool `json:"on_accounts,omitempty"`
+	// Mirrored is a Compartment Mirrored whole, for the Owner (#546).
+	Mirrored bool `json:"mirrored,omitempty"`
 }
 
 type storeItem struct {
@@ -171,6 +173,10 @@ func (vault *Vault) ListCompartments(request Request) ([]byte, error) {
 		vault.mu.Lock()
 		u := vault.current()
 		list, closed, opening, openErr := u.compartments, u.closed, u.opening, u.openErr
+		var mirrored map[string]bool
+		if u.drive != nil {
+			mirrored = u.drive.Index.MirroredCompartments()
+		}
 		vault.mu.Unlock()
 		switch {
 		case opening:
@@ -195,6 +201,7 @@ func (vault *Vault) ListCompartments(request Request) ([]byte, error) {
 			totals := listed.Drive.Index.Totals("")
 			item := compartmentItem{ID: listed.ID, Name: listed.Name(), Guests: []guestItem{}, Size: totals.Size, VersionsSize: totals.VersionsSize, Secure: listed.Secure(), OnAccounts: listed.OnAccounts()}
 			if request.Owner {
+				item.Mirrored = mirrored[listed.ID]
 				content, journal := listed.Stores()
 				item.Stores = []storeItem{{"content", content.ID, name.Strip(content.Title), nil}, {"journal", journal.ID, name.Strip(journal.Title), listed.JournalOn()}}
 			}
@@ -271,6 +278,7 @@ func (vault *Vault) ShredCompartment(ctx context.Context, request Request, id st
 		if err := found.Shred(ctx, sharing, vault.compartmentsDir); err != nil {
 			return nil, err
 		}
+		vault.shredMirror(found.ID)
 		vault.mu.Lock()
 		drive := vault.current().files
 		vault.mu.Unlock()

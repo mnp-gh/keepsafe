@@ -189,8 +189,14 @@ func TestGuestsChangeOnlyWhatTheyAdded(t *testing.T) {
 	if err := do(g, "/entries/"+theirs+"/restore", func(r Request) ([]byte, error) { return v.Restore(t.Context(), r, theirs) }); err != nil {
 		t.Errorf("a Guest restoring their own folder = %v", err)
 	}
-	if err := do(o, "/entries/"+mine+"/mirror", func(r Request) ([]byte, error) { return v.Mirror(t.Context(), r, mine, true) }); !errors.Is(err, ErrRefused) {
+	if err := do(g, "/entries/"+mine+"/mirror", func(r Request) ([]byte, error) { return v.Mirror(t.Context(), r, mine, true) }); !errors.Is(err, ErrForbidden) {
+		t.Errorf("a Guest Mirroring = %v", err)
+	}
+	if err := do(o, "/entries/"+mine+"/mirror", func(r Request) ([]byte, error) { return v.Mirror(t.Context(), r, mine, true) }); err != nil {
 		t.Errorf("Mirroring inside a Compartment = %v", err)
+	}
+	if whole, ok := v.current().drive.Index.MirroredCompartments()[o.in]; !ok || whole {
+		t.Errorf("the drive's Journal has the Compartment Mirrored %v, whole %v", ok, whole)
 	}
 
 	page := g.list(t, "root", nil, 10)

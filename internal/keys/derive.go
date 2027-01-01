@@ -75,6 +75,9 @@ func (roots MasterKeys) MirrorContentStoreName() string {
 func (roots MasterKeys) MirrorJournalStoreName() string {
 	return roots.A.MirrorJournalStoreName()
 }
+func (roots MasterKeys) CompartmentMirrorStoreNames(id string) (content, journal string) {
+	return roots.A.CompartmentMirrorStoreNames(id)
+}
 func (roots MasterKeys) TransportSeed() []byte { return roots.A.TransportSeed() }
 func (roots MasterKeys) TransportKey() (hpke.PrivateKey, error) {
 	return roots.A.TransportKey()

@@ -20,14 +20,13 @@ function barred(session: Session, entry: Entry): string {
 export function EntryActions(props: {
   session: Session;
   entry: Entry;
-  inCompartment: boolean;
   each: Each;
   ops: FileOps;
   onMove: () => void;
   onCopy: () => void;
   onDelete: () => void;
 }) {
-  const { session, entry, inCompartment, each, ops, onMove, onCopy, onDelete } = props;
+  const { session, entry, each, ops, onMove, onCopy, onDelete } = props;
   const [sheet, setSheet] = useState<"menu" | "rename" | "versions" | "where" | null>(null);
   const reason = barred(session, entry);
   const theirs = (icon: IconName, label: string, run: () => void, danger?: boolean) =>
@@ -37,7 +36,7 @@ export function EntryActions(props: {
   const protection = useProtection(session, session.space, entry.folder && owner);
   const mirror = useFlip(!!entry.mirror, useSetMirror(session, entry).mutateAsync);
   const oneCopy = useFlip(!!entry.one_copy, useSetOneCopy(session, entry).mutateAsync);
-  const showMirror = entry.folder && !inCompartment;
+  const showMirror = entry.folder && owner;
   const scheme = entry.folder && owner && protection.data && protection.data.offered.length > 0 ? protection.data.scheme : undefined;
   const stored = useStored(session, entry, sheet === "menu");
   const accounts = useStatus({ enabled: (sheet === "menu" || sheet === "where") && owner });

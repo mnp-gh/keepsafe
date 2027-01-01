@@ -242,6 +242,9 @@ func openHome(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys,
 	return opened, nil, err
 }
 
+// JournalStore is where its Journal is now, for the Mirror (#546).
+func (compartment *Compartment) JournalStore() storage.Store { return compartment.journalStore() }
+
 // JournalOn are the accounts its Journal is on, with "" for Telegram, or
 // nil if it isn't on the accounts.
 func (compartment *Compartment) JournalOn() []string {
