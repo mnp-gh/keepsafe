@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gotd/td/session"
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/telegram/dcs"
@@ -86,9 +87,13 @@ var (
 // New prepares a connection whose session on disk is sealed under
 // credentialKey.
 func (settings Settings) New(credentialKey seal.Keys) (*Backend, error) {
+	return settings.backend(sealedSession{filepath.Join(settings.dataDir, "telegram-session"), credentialKey})
+}
+
+func (settings Settings) backend(sessions session.Storage) (*Backend, error) {
 	backend := &Backend{}
 	options := telegram.Options{
-		SessionStorage: sealedSession{filepath.Join(settings.dataDir, "telegram-session"), credentialKey},
+		SessionStorage: sessions,
 		Middlewares:    []telegram.Middleware{waitOutFloodWait(sleep, backend.noted)},
 	}
 	if settings.proxy != "" {

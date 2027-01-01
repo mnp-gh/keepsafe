@@ -9,7 +9,7 @@
     "internal/vault.Vault.SetSettings": 21
   },
   "fileLines": {
-    "internal/accounts/accounts.go": 574,
+    "internal/accounts/accounts.go": 570,
     "internal/compartment/compartment.go": 790,
     "internal/index/index.go": 710,
     "internal/vault/entries.go": 529

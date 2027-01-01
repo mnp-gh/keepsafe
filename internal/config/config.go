@@ -39,8 +39,9 @@ type Config struct {
 	// Accounts are the Storage Accounts, reached through the sidecar
 	// (ADR-0017).
 	Accounts []Account `json:"accounts"`
-	// Sidecar optionally holds the sidecar's own section, which only its
-	// adapter reads, for example "sidecar": {"rclone": {"rc": "..."}}.
+	// Sidecar optionally holds a section for each sidecar, which only its
+	// adapter reads, for example "sidecar": {"rclone": {"rc": "..."},
+	// "telegram": {"proxy": "127.0.0.1:1080"}} (#544).
 	Sidecar Providers `json:"sidecar"`
 }
 
@@ -145,8 +146,8 @@ func (cfg *Config) moveOldSidecar(raw []byte) error {
 	if !ok {
 		return nil
 	}
-	if len(cfg.Sidecar) > 0 {
-		log.Printf("config: the sidecar section is given, so the old top-level %q section is ignored", oldSection)
+	if _, given := cfg.Sidecar[oldSection]; given {
+		log.Printf("config: the sidecar section has %q, so the old top-level one is ignored", oldSection)
 		return nil
 	}
 	if cfg.Sidecar == nil {
@@ -168,8 +169,6 @@ func (cfg Config) validate() error {
 		return fmt.Errorf("config: storage needs exactly one Storage Backend section, found %d", len(cfg.Storage))
 	case len(cfg.Mirror) > 1:
 		return fmt.Errorf("config: mirror holds at most one backend section, found %d", len(cfg.Mirror))
-	case len(cfg.Sidecar) > 1:
-		return fmt.Errorf("config: sidecar holds at most one section, found %d", len(cfg.Sidecar))
 	case cfg.StagingCapGB < 0:
 		return errors.New("config: staging_cap_gb must be positive")
 	case cfg.CacheGB < 0:

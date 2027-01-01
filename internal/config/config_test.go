@@ -152,7 +152,12 @@ func TestLoadMovesTheOldSidecarSection(t *testing.T) {
 	if strings.Count(logged.String(), "ignored") != 1 {
 		t.Errorf("logged %q", logged.String())
 	}
-	if _, err := Load(writeConfig(t, strings.TrimSuffix(valid, "}")+`,"sidecar":{"a":{},"b":{}}}`)); err == nil {
-		t.Error("loaded two sidecar sections")
+	withTelegram := strings.TrimSuffix(old, "}") + `,"sidecar":{"telegram":{"proxy":"127.0.0.1:1080"}}}`
+	cfg, err = Load(writeConfig(t, withTelegram))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(cfg.Sidecar["rclone"]), "elsewhere") || !strings.Contains(string(cfg.Sidecar["telegram"]), "1080") {
+		t.Errorf("the old section beside telegram's = %v", cfg.Sidecar)
 	}
 }
