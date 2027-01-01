@@ -20,7 +20,7 @@ func TestJournalHomeMovesTheJournalOnce(t *testing.T) {
 		t.Fatalf("without accounts: %T, %v", home, err)
 	}
 	one, two := &storagetest.Named{}, &storagetest.Named{}
-	accounts := map[string]storage.Store{"one": one, "two": two}
+	accounts := map[string]storage.NamedStore{"one": one, "two": two}
 
 	two.SetDown(true)
 	if home, _, err := JournalHome(ctx, backend, key, accounts); err != nil || isBoth(home) {

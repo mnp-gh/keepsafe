@@ -31,7 +31,7 @@ var errHanded = errors.New("a Store was handed to a Guest")
 type Accounts interface {
 	// JournalStores are the Stores called name on the started Journal
 	// Accounts, by account ID.
-	JournalStores(name string) map[string]storage.Store
+	JournalStores(name string) map[string]storage.NamedStore
 	// Stores are the Stores called name on every started account.
 	Stores(name string) content.AccountStores
 	// JournalNames are the names of the Stores on the Journal Accounts.
@@ -175,9 +175,9 @@ func moveIfDue(ctx context.Context, key keys.MasterKeys, local Local, closed *Cl
 // homeStore is the Store a Compartment's Journal is kept in at home: on
 // both its accounts, or on its account and its Telegram Store (#424).
 func homeStore(ctx context.Context, sharing storage.Sharing, accounts Accounts, home index.Home) (storage.Store, error) {
-	var sides []storage.Store
+	var sides []storage.NamedStore
 	for _, id := range home.Accounts {
-		var store storage.Store
+		var store storage.NamedStore
 		if accounts != nil {
 			store = accounts.Stores(home.Name).Store(id)
 		}

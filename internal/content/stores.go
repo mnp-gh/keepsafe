@@ -91,8 +91,8 @@ type Stores struct {
 // AccountStores are the Storage Accounts' Stores by ID, as they are now:
 // an account added while Unlocked joins them (#431).
 type AccountStores interface {
-	Store(id string) storage.Store // nil if there is no such account
-	All() map[string]storage.Store
+	Store(id string) storage.NamedStore // nil if there is no such account
+	All() map[string]storage.NamedStore
 }
 
 func (stores Stores) account(id string) (storage.Store, error) {
@@ -224,7 +224,7 @@ type Listed struct {
 // account that can't be listed is returned with its Err, so one failing
 // account doesn't stop the rest; the drive's own Store failing does.
 func (stores Stores) ListAll(ctx context.Context) ([]Listed, error) {
-	var accounts map[string]storage.Store
+	var accounts map[string]storage.NamedStore
 	if stores.Accounts != nil {
 		accounts = stores.Accounts.All()
 	}

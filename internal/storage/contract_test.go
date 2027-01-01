@@ -8,9 +8,9 @@ import (
 )
 
 func TestByNameKeepsTheContract(t *testing.T) {
-	storagetest.TestNamedStore(t, func(*testing.T) storage.Store { return storage.ByName(&storagetest.Store{}) })
+	storagetest.TestNamedStore(t, func(*testing.T) storage.NamedStore { return storage.ByName(&storagetest.Store{}) })
 }
 
 func TestBothKeepsTheContract(t *testing.T) {
-	storagetest.TestNamedStore(t, func(*testing.T) storage.Store { return storage.Both(&storagetest.Named{}, &storagetest.Named{}) })
+	storagetest.TestNamedStore(t, func(*testing.T) storage.NamedStore { return storage.Both(&storagetest.Named{}, &storagetest.Named{}) })
 }

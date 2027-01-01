@@ -23,6 +23,9 @@ type Named struct {
 	objects map[string][]byte
 }
 
+// RefIsName implements storage.NamedStore.
+func (store *Named) RefIsName() {}
+
 // SetDown makes every call fail with ErrDown, or work again.
 func (store *Named) SetDown(down bool) {
 	store.mu.Lock()

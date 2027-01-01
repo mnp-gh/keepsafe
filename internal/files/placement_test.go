@@ -89,8 +89,7 @@ func TestStoringPlacesVersionsOnTheAccounts(t *testing.T) {
 
 	// A drive reopened over the same accounts finds every piece: nothing
 	// damaged, nothing deleted as an orphan.
-	accounts := f.drive.Content.Accounts.All()
-	f.reopenWith(t, accounts)
+	f.reopenWith(t, f.drive.Content.Accounts)
 	if err := f.drive.Check(t.Context()); err != nil || len(f.drive.Damaged()) != 0 || f.read(t, bigID) != big {
 		t.Errorf("after reopening: %d damaged, %v", len(f.drive.Damaged()), err)
 	}
