@@ -7,13 +7,6 @@ import (
 	"obsignet/internal/seal"
 )
 
-// Phrase C (#250) travels sealed with seal suite 2, inside the session's own
-// sealing. Its keys come from two fresh export-only HPKE exchanges, one with
-// each transport key pair, using the SHAKE256 KDF: AES from A's, XChaCha from
-// B's, and the 512-bit Keccak key half from each. So a recording of the
-// handoff stays sealed after a break of AES and ChaCha, and of SHA-256, as
-// long as the key exchange holds.
-// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 const phraseCLabel = "keepsafe/v2/phrase-c"
 
 // NewPhraseCHandoff starts a phrase C handoff in the browser, with the two
@@ -61,13 +54,11 @@ func ReceivePhraseCHandoff(privateKeys []hpke.PrivateKey, encs []byte, identity 
 	return phraseCKeys(ends), nil
 }
 
-// phraseCKeys takes AES from A's exchange, XChaCha from B's, and half of
-// the Keccak key from each.
 func phraseCKeys(ends []exporter) seal.Keys {
 	export := func(end exporter, suffix string) []byte {
 		exported, err := end.Export(phraseCLabel+suffix, SecretSize)
 		if err != nil {
-			panic(err) // exporting 32 bytes can't fail
+			panic(err)
 		}
 		return exported
 	}

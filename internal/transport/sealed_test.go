@@ -31,7 +31,7 @@ func TestUploadPartOpensOnlyWhereItWasSealed(t *testing.T) {
 
 func TestDownloadOpensOnlyForItsRequest(t *testing.T) {
 	secret := bytes.Repeat([]byte{2}, SecretSize)
-	content := bytes.Repeat([]byte("video"), 30_000) // several segments
+	content := bytes.Repeat([]byte("video"), 30_000)
 	var sealed bytes.Buffer
 	writer, err := SealDownload(&sealed, secret, "/versions/v1", "v1", 4096)
 	if err != nil {

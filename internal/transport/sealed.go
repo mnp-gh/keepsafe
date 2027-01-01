@@ -12,8 +12,6 @@ import (
 // sealed.
 const UploadPartSize = 16 << 20
 
-// transportEpoch fills the header's Master Key epoch. Transport objects are
-// never stored, so they belong to no epoch.
 const transportEpoch = 0
 
 // SealUploadPart seals one Upload Part, as the browser does. It opens only

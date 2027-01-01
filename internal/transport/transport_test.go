@@ -73,7 +73,6 @@ func TestKeyKnownAnswer(t *testing.T) {
 	if bytes.Equal(up, Key(secret, Upload, []byte("object-2"))) {
 		t.Error("keys for different objects collide")
 	}
-	// Cross-checked with an independent HKDF-SHA256 in Python.
 	if got, want := hex.EncodeToString(up), "868eafa992acbb7d9fbcb4abf4b1192271052f1b7957b00cc8a696a10af238d1"; got != want {
 		t.Errorf("upload key = %s, want %s", got, want)
 	}
