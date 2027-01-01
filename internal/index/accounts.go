@@ -8,7 +8,7 @@ import (
 	"obsignet/internal/journal"
 )
 
-// Emails are the Google account each Google Drive account is, by ID (#452).
+// Emails are the login each Storage Account signs in as, by ID (#452).
 func (index *Index) Emails() map[string]string {
 	index.mu.RLock()
 	defer index.mu.RUnlock()

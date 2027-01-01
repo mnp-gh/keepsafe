@@ -92,6 +92,15 @@ func (router Router) Start(ctx context.Context, accounts []Account) (Pool, error
 	return pool, nil
 }
 
+// Check implements Sidecar on the Sidecar for the account's Type.
+func (router Router) Check(ctx context.Context, account Account) error {
+	sidecar := router.sidecar(account.Type)
+	if sidecar == nil {
+		return fmt.Errorf("accounts: nothing runs accounts of type %q", account.Type)
+	}
+	return sidecar.Check(ctx, account)
+}
+
 type routedPool struct {
 	router Router
 

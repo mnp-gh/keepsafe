@@ -1,10 +1,10 @@
 // The More tab: the Gateway's state, the File Passwords set this session, the
 // pinned fingerprints, Log out and, for the Owner, Lock.
 import { useState } from "react";
-import { accountLabel, movedBy, namesOf, placeable, sameGoogle, schemeName, survives, survivesNow, type Account, type Moving, type Scheme, type Session } from "./gateway";
+import { accountLabel, GatewayError, movedBy, namesOf, placeable, sameLogin, schemeName, serviceOf, survives, survivesNow, type Account, type Moving, type Scheme, type Session } from "./gateway";
 import { KeptPasswords, type Kept } from "./Password";
 import { Barred, ProtectionSheet, useAskingToggle } from "./Shared";
-import { useAddGoogle, useProtection, useRemoveAccount, useRenameAccount, useSetAccountOrder, useSetDraining, useSetLimit, useStatus } from "./queries";
+import { useAddGoogle, useAddKoofr, useProtection, useRemoveAccount, useRenameAccount, useSetAccountOrder, useSetDraining, useSetLimit, useStatus } from "./queries";
 import { pinned } from "./pins";
 import { Confirm, Fingerprint, Icon, Sheet, explain, useNotice } from "./ui";
 import { PasskeySection } from "./PasskeyUnlock";
@@ -49,8 +49,8 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
         )}
       </dl>
 
-      {owner && ((gateway.data?.accounts?.length ?? 0) > 0 || gateway.data?.add_google) && (
-        <AccountsSection session={session} accounts={gateway.data!.accounts ?? []} protectedRoom={gateway.data!.protected_room ?? 0} lessProtected={gateway.data!.less_protected} counting={!!gateway.data!.counting} filesBytes={gateway.data!.files_bytes} addGoogle={!!gateway.data!.add_google} />
+      {owner && ((gateway.data?.accounts?.length ?? 0) > 0 || (gateway.data?.add_types?.length ?? 0) > 0) && (
+        <AccountsSection session={session} accounts={gateway.data!.accounts ?? []} protectedRoom={gateway.data!.protected_room ?? 0} lessProtected={gateway.data!.less_protected} counting={!!gateway.data!.counting} filesBytes={gateway.data!.files_bytes} addTypes={gateway.data!.add_types ?? []} />
       )}
       {gateway.data?.moving && <MovingSection moving={gateway.data.moving} counting={!!gateway.data.counting} names={namesOf(gateway.data.accounts)} />}
 
@@ -131,10 +131,10 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
 }
 
 /** The Storage Accounts (#359): the drive's protection (#362) and the room left under it, then each account's room or why it is left out. */
-function AccountsSection({ session, accounts, protectedRoom, lessProtected, counting, filesBytes, addGoogle }: { session: Session; accounts: Account[]; protectedRoom: number; lessProtected?: number; counting: boolean; filesBytes?: number; addGoogle: boolean }) {
+function AccountsSection({ session, accounts, protectedRoom, lessProtected, counting, filesBytes, addTypes }: { session: Session; accounts: Account[]; protectedRoom: number; lessProtected?: number; counting: boolean; filesBytes?: number; addTypes: string[] }) {
   const { data } = useProtection(session.in(), "drive");
   const [choosing, setChoosing] = useState(false);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<"choose" | "drive" | "koofr" | null>(null);
   const [ordering, setOrdering] = useState(false);
   const [limiting, setLimiting] = useState<Account | null>(null);
   const [removing, setRemoving] = useState<"list" | Account | null>(null);
@@ -203,7 +203,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
         <ul className="account-rows">
           {accounts.map((account) => {
             const name = accountLabel(account);
-            const twin = sameGoogle(accounts, account);
+            const twin = sameLogin(accounts, account);
             const label = (
               <span>
                 {name}
@@ -227,7 +227,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
                   </>
                 ) : account.state === "starting" ? <span className="quiet">Starting…</span> : <span className="error">{withCode(account.state.replace(/^error: /, ""))}</span>}
                 {account.journal && <span className="quiet"> · Journal</span>}
-                {twin.length > 0 && <span className="error"> · Same Google account as {twin.join(", ")}</span>}
+                {twin.length > 0 && <span className="error"> · Same {serviceOf(account.type)} account as {twin.join(", ")}</span>}
                 {account.waits && <span className="quiet"> · {slowDowns(account.waits)}</span>}
               </>
             );
@@ -257,9 +257,9 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
         </ul>
       )}
       <div className="stack">
-        {addGoogle && (
-          <button className="button wide" onClick={() => setAdding(true)}>
-            Add Google Drive
+        {addTypes.length > 0 && (
+          <button className="button wide" onClick={() => setAdding("choose")}>
+            Add account
           </button>
         )}
         {data && data.offered.length > 1 && (
@@ -311,7 +311,24 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
       )}
       {limiting && <LimitSheet session={session} account={limiting} onClose={() => setLimiting(null)} />}
       {ordering && <OrderSheet session={session} accounts={accounts.filter(placeable)} onClose={() => setOrdering(false)} />}
-      {adding && <AddGoogleSheet session={session} taken={accounts.map((account) => account.id)} onClose={() => setAdding(false)} />}
+      {adding === "choose" && (
+        <Sheet title="Add account" onClose={() => setAdding(null)}>
+          <div className="sheet-list">
+            {addTypes.includes("drive") && (
+              <button className="sheet-item" onClick={() => setAdding("drive")}>
+                Google Drive
+              </button>
+            )}
+            {addTypes.includes("koofr") && (
+              <button className="sheet-item" onClick={() => setAdding("koofr")}>
+                Koofr
+              </button>
+            )}
+          </div>
+        </Sheet>
+      )}
+      {adding === "drive" && <AddGoogleSheet session={session} taken={accounts.map((account) => account.id)} onClose={() => setAdding(null)} />}
+      {adding === "koofr" && <AddKoofrSheet session={session} taken={accounts.map((account) => account.id)} onClose={() => setAdding(null)} />}
       {choosing && <ProtectionSheet session={session.in()} spaceKey="drive" title="Protection for the drive" space="the drive" onClose={() => setChoosing(false)} />}
     </>
   );
@@ -404,6 +421,69 @@ function AddGoogleSheet({ session, taken, onClose }: { session: Session; taken: 
           </button>
           <button className="button primary" disabled={sending || !id}>
             {sending ? "Opening Google…" : "Sign in to Google"}
+          </button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+function AddKoofrSheet({ session, taken, onClose }: { session: Session; taken: string[]; onClose: () => void }) {
+  const [id, setId] = useState(() => {
+    let n = 1;
+    while (taken.includes(`koofr-${n}`)) n++;
+    return `koofr-${n}`;
+  });
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const adding = useAddKoofr(session);
+  const valid = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(id);
+  const add = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!valid) return setError("Use 3 to 63 lowercase letters, digits and hyphens, starting and ending with a letter or digit.");
+    setError("");
+    adding.mutateAsync({ id, email: email.trim(), password }).then(onClose, (err) => {
+      const status = err instanceof GatewayError ? err.status : 0;
+      const message = err instanceof GatewayError ? err.message : "";
+      setError(
+        status === 422
+          ? "Koofr didn't accept this email and app password. Check both, or make a new app password. Nothing was saved."
+          : status === 409 && message.includes("already added")
+            ? `${message.charAt(0).toUpperCase()}${message.slice(1).trim()}. Each Koofr login can be added once.`
+            : status === 409
+              ? `${id} is taken: an account ID is never used twice. Choose another.`
+              : explain(err),
+      );
+    });
+  };
+  const edit = (set: (value: string) => void) => (event: React.ChangeEvent<HTMLInputElement>) => (set(event.target.value), setError(""));
+  return (
+    <Sheet title="Add Koofr" onClose={onClose}>
+      <form className="name-form" onSubmit={add}>
+        <label htmlFor="account-id">Account ID</label>
+        <input id="account-id" value={id} onChange={edit((value) => setId(value.trim()))} autoFocus autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby="account-id-note" />
+        <p id="account-id-note" className="quiet">
+          Names this account here and its folder in Koofr. It can't be changed later.
+        </p>
+        <label htmlFor="koofr-email">Koofr email</label>
+        <input id="koofr-email" type="email" inputMode="email" value={email} onChange={edit(setEmail)} autoComplete="off" autoCapitalize="none" spellCheck={false} />
+        <label htmlFor="koofr-password">App password</label>
+        <input id="koofr-password" type="password" value={password} onChange={edit(setPassword)} autoComplete="new-password" aria-describedby="koofr-password-note koofr-error" />
+        <p id="koofr-password-note" className="quiet">
+          Make an app password in Koofr under Preferences → Password → App passwords.
+        </p>
+        {error && (
+          <p id="koofr-error" className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="sheet-actions">
+          <button type="button" className="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="button primary" disabled={adding.isPending || !id || !email.trim() || !password}>
+            {adding.isPending ? "Checking…" : "Check and add"}
           </button>
         </div>
       </form>
@@ -509,7 +589,7 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
       {(account.name || account.email) && (
         <p className="sheet-body quiet">
           {account.name && <>Storage Account {account.id || "Telegram"}. </>}
-          {account.email && <>The Google account {account.email}</>}
+          {account.email && <>The {serviceOf(account.type)} account {account.email}</>}
         </p>
       )}
       <div className="sheet-list">

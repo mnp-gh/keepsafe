@@ -229,9 +229,10 @@ type Status struct {
 	// ProtectedRoom how much more can be Stored coded over them.
 	Accounts      []accounts.State
 	ProtectedRoom int64
-	// AddGoogle says whether Google Drive accounts can be added from the
-	// browser (#431): a Google OAuth client is set, and the sidecar runs.
-	AddGoogle bool
+	// AddTypes are the types of Storage Account that can be added from the
+	// browser while the sidecar runs: "drive" with a Google OAuth client
+	// set (#431), and "koofr" (#555).
+	AddTypes []string
 	// LessProtected is how many Versions, drive and Compartments, the
 	// repair pass last left less protected than their scheme (#362); nil
 	// until it has run.
@@ -320,7 +321,12 @@ func (vault *Vault) Status() Status {
 		}
 		status.ProtectedRoom = u.accounts.ProtectedRoom(scheme)
 	}
-	status.AddGoogle = vault.google != nil && u.accounts != nil
+	if u.accounts != nil {
+		if vault.google != nil {
+			status.AddTypes = append(status.AddTypes, "drive")
+		}
+		status.AddTypes = append(status.AddTypes, "koofr")
+	}
 	if u.allReported() {
 		total := 0
 		status.Held = map[string]int64{}

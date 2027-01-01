@@ -30,6 +30,23 @@ func (sidecar *throttledSidecar) Start(ctx context.Context, accounts []Account) 
 	return throttledPool{pool.(*fakePool), sidecar.waits}, nil
 }
 
+// Check goes to the Sidecar for the account's Type, as Start does (#555).
+func TestRouterChecksOnTheAccountsSidecar(t *testing.T) {
+	rclone, telegram := &fakeSidecar{}, &fakeSidecar{}
+	router := Router{ByType: map[string]Sidecar{"telegram": telegram}, Others: rclone}
+	for _, account := range []Account{{ID: "koofr-1", Type: "koofr"}, {ID: "tg-1", Type: "telegram"}} {
+		if err := router.Check(t.Context(), account); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(rclone.checked) != 1 || rclone.checked[0].ID != "koofr-1" || len(telegram.checked) != 1 || telegram.checked[0].ID != "tg-1" {
+		t.Errorf("rclone checked %+v, telegram %+v", rclone.checked, telegram.checked)
+	}
+	if err := (Router{ByType: map[string]Sidecar{"telegram": telegram}}).Check(t.Context(), Account{ID: "koofr-1", Type: "koofr"}); err == nil {
+		t.Error("an account nothing runs passed its check")
+	}
+}
+
 func TestRouterStartsEachAccountOnItsSidecar(t *testing.T) {
 	rclone, telegram := &fakeSidecar{}, &throttledSidecar{waits: map[string]storage.Waits{"tg-1": {Count: 2, Last: time.Second}}}
 	router := Router{ByType: map[string]Sidecar{"telegram": telegram}, Others: rclone}

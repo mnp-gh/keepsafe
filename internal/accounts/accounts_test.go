@@ -21,10 +21,16 @@ type fakeSidecar struct {
 	fail    error
 	left    map[string]error
 	started []Account
+	checked []Account
 	pool    *fakePool
 }
 
 func (*fakeSidecar) ValidID(id string) bool { return id == strings.ToLower(id) }
+
+func (sidecar *fakeSidecar) Check(_ context.Context, account Account) error {
+	sidecar.checked = append(sidecar.checked, account)
+	return nil
+}
 
 func (sidecar *fakeSidecar) Start(_ context.Context, accounts []Account) (Pool, error) {
 	if sidecar.fail != nil {

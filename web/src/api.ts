@@ -168,6 +168,9 @@ export async function addGoogle(session: Session, id: string, redirect: string):
   return (await session.call<{ url: string }>("POST", "/accounts/google", { id, redirect })).url;
 }
 
+/** Adds a Koofr account once its login works (#555): 422 for a login Koofr refuses, 409 for an ID taken or a Koofr email already added. */
+export const addKoofr = (session: Session, id: string, email: string, password: string) => session.send("POST", "/accounts", { type: "koofr", id, email, password });
+
 /** Marks Telegram draining, or not (#438). */
 export const setDraining = (session: Session, on: boolean) => session.send("PUT", "/backend/draining", { draining: on });
 

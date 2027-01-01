@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountLabel, namesOf, sameGoogle, storedOn } from "./gateway";
+import { accountLabel, namesOf, sameLogin, storedOn } from "./gateway";
 
 const size = (bytes: number) => `${bytes} B`;
 
@@ -33,15 +33,16 @@ describe("account names", () => {
   });
 });
 
-describe("sameGoogle", () => {
-  it("names the other listed accounts on the same Google account", () => {
+describe("sameLogin", () => {
+  it("names the other listed accounts of the same type on the same login", () => {
     const accounts = [
-      { id: "gdrive-1", email: "me@example.com", journal: false, room: 0, state: "ok" },
-      { id: "gdrive-2", name: "Photos", email: "Me@example.com", journal: false, room: 0, state: "ok" },
-      { id: "gdrive-3", email: "me@example.com", removed: true, journal: false, room: 0, state: "ok" },
-      { id: "gdrive-4", email: "you@example.com", journal: false, room: 0, state: "ok" },
-      { id: "gdrive-5", journal: false, room: 0, state: "ok" },
+      { id: "gdrive-1", type: "drive", email: "me@example.com", journal: false, room: 0, state: "ok" },
+      { id: "gdrive-2", type: "drive", name: "Photos", email: "Me@example.com", journal: false, room: 0, state: "ok" },
+      { id: "gdrive-3", type: "drive", email: "me@example.com", removed: true, journal: false, room: 0, state: "ok" },
+      { id: "gdrive-4", type: "drive", email: "you@example.com", journal: false, room: 0, state: "ok" },
+      { id: "gdrive-5", type: "drive", journal: false, room: 0, state: "ok" },
+      { id: "koofr-1", type: "koofr", email: "me@example.com", journal: false, room: 0, state: "ok" },
     ];
-    expect(accounts.map((account) => sameGoogle(accounts, account))).toEqual([["Photos"], ["gdrive-1"], [], [], []]);
+    expect(accounts.map((account) => sameLogin(accounts, account))).toEqual([["Photos"], ["gdrive-1"], [], [], [], []]);
   });
 });

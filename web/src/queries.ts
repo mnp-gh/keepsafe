@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   addGoogle,
+  addKoofr,
   addGuest,
   asking,
   closeSecure,
@@ -224,6 +225,12 @@ export function useRemoveAccount(session: Session) {
 /** Starts adding a Google Drive account: the sign-in page to go to. */
 export function useAddGoogle(session: Session) {
   return useMutation({ mutationFn: (id: string) => addGoogle(session.in(), id, `${location.origin}/oauth/google`) });
+}
+
+/** Adds a Koofr account; the status is fetched again after. */
+export function useAddKoofr(session: Session) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: ({ id, email, password }: { id: string; email: string; password: string }) => addKoofr(session.in(), id, email, password), onSuccess: () => void refreshStatus(client) });
 }
 
 /** Marks Telegram draining, or not; the status is fetched again after. */

@@ -12,6 +12,7 @@ import (
 // is sealed for its request.
 type Accounts interface {
 	StartGoogle(request vault.Request) ([]byte, error)
+	AddAccount(ctx context.Context, request vault.Request) ([]byte, error)
 	RemoveAccount(ctx context.Context, request vault.Request, account string) ([]byte, error)
 	SetLimit(ctx context.Context, request vault.Request, account string) ([]byte, error)
 	SetAccountName(ctx context.Context, request vault.Request, account string) ([]byte, error)
@@ -23,6 +24,9 @@ func accountRoutes(handle func(string, http.HandlerFunc), v Accounts) {
 	route := func(pattern string, do func(r *http.Request, request vault.Request) ([]byte, error)) {
 		handle(pattern, sealed(do))
 	}
+	route("POST /accounts", func(r *http.Request, q vault.Request) ([]byte, error) {
+		return v.AddAccount(r.Context(), q)
+	})
 	route("POST /accounts/google", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.StartGoogle(q)
 	})

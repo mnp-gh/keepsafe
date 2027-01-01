@@ -146,6 +146,23 @@ func TestAFailedStartCleansUp(t *testing.T) {
 	}
 }
 
+// Check signs in through a remote of its own and leaves none behind, whether
+// the account answers or not (#555).
+func TestCheckLeavesNoRemote(t *testing.T) {
+	account := accounts.Account{ID: "koofr-1", Type: "koofr", Options: map[string]string{"provider": "koofr", "user": "me@example.com", "password": "app"}}
+	for _, fail := range []string{"", "operations/about"} {
+		rc := &fakeRC{fail: fail}
+		err := sidecar(t, rc).Check(t.Context(), account)
+		if (err != nil) != (fail != "") || len(rc.remotes) != 0 {
+			t.Errorf("fail %q: err %v, remotes left %v", fail, err, rc.remotes)
+		}
+		name, _ := rc.inputs[0]["name"].(string)
+		if !slices.Equal(rc.calls, []string{"config/create", "operations/about", "config/delete"}) || !strings.HasPrefix(name, checkPrefix) || rc.inputs[1]["fs"] != name+":" {
+			t.Errorf("fail %q: calls %v, inputs %v", fail, rc.calls, rc.inputs)
+		}
+	}
+}
+
 func TestAWrongPasswordFails(t *testing.T) {
 	side := sidecar(t, &fakeRC{})
 	side.Password = "wrong"
