@@ -1,7 +1,7 @@
 // The More tab: the Gateway's state, the File Passwords set this session, the
 // pinned fingerprints, Log out and, for the Owner, Lock.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { schemeName, status, survives, survivesNow, type Account, type Moving, type Scheme, type Session } from "./gateway";
 import { KeptPasswords, type Kept } from "./Password";
 import { Barred, ProtectionSheet, useAsking, useProtection } from "./Shared";
@@ -29,6 +29,12 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
           <>
             <dt>Storage</dt>
             <dd>{gateway.data?.storage ?? waiting}</dd>
+            {gateway.data?.waits && (
+              <div className="facts-row">
+                <dt>Slow-downs</dt>
+                <dd>{slowDowns(gateway.data.waits)}</dd>
+              </div>
+            )}
             <dt>Index</dt>
             <dd>{gateway.data?.index ?? waiting}</dd>
             <dt>Mirror</dt>
@@ -505,4 +511,15 @@ function staged({ files, bytes, cap }: { files: number; bytes: number; cap: numb
   const gb = (n: number) => (n / 2 ** 30).toLocaleString(undefined, { maximumFractionDigits: 1 });
   const what = files === 0 ? "Uploads arriving" : `${files.toLocaleString()} ${files === 1 ? "file" : "files"} waiting`; // bytes held only by uploads in progress
   return `${what}, ${gb(bytes)} of ${gb(cap)} GB`;
+}
+
+/** Telegram's slow-downs since Unlock, in words (#474). */
+function slowDowns({ count, last_seconds, at }: { count: number; last_seconds: number; at: number }): ReactNode {
+  if (count === 0) return "None since Unlock";
+  const when = new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return (
+    <>
+      {count.toLocaleString()} since Unlock <span className="quiet">· Telegram last asked to wait {last_seconds.toLocaleString()} s, at {when}</span>
+    </>
+  );
 }

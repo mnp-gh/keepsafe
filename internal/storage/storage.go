@@ -28,6 +28,20 @@ type Interactive interface {
 	Login(ctx context.Context, in io.Reader, out io.Writer, readSecret func() (string, error)) error
 }
 
+// Throttled is a Backend that can be told to slow down, as Telegram's
+// FLOOD_WAIT does, and waits it out (#474).
+type Throttled interface {
+	Waits() Waits
+}
+
+// Waits are the slow-downs a Throttled Backend has waited out since it
+// started.
+type Waits struct {
+	Count int
+	Last  time.Duration // the latest wait asked for
+	At    time.Time     // when it was asked for
+}
+
 // ErrNotFound means an object is not in the Store, for example because it
 // was deleted.
 var ErrNotFound = errors.New("storage: object not found")

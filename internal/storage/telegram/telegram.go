@@ -12,12 +12,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"obsignet/internal/seal"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/auth"
@@ -68,20 +71,25 @@ func Configure(dataDir string, section json.RawMessage) (Settings, error) {
 // Backend is a Telegram connection for one Unlocked period.
 type Backend struct {
 	client *telegram.Client
+
+	mu    sync.Mutex
+	waits storage.Waits
 }
 
 var (
 	_ storage.Backend     = (*Backend)(nil)
 	_ storage.Interactive = (*Backend)(nil)
 	_ storage.Sharing     = (*Backend)(nil)
+	_ storage.Throttled   = (*Backend)(nil)
 )
 
 // New prepares a connection whose session on disk is sealed under
 // credentialKey.
 func (settings Settings) New(credentialKey seal.Keys) (*Backend, error) {
+	backend := &Backend{}
 	options := telegram.Options{
 		SessionStorage: sealedSession{filepath.Join(settings.dataDir, "telegram-session"), credentialKey},
-		Middlewares:    []telegram.Middleware{waitOutFloodWait(sleep)},
+		Middlewares:    []telegram.Middleware{waitOutFloodWait(sleep, backend.noted)},
 	}
 	if settings.proxy != "" {
 		dialer, err := proxy.SOCKS5("tcp", settings.proxy, nil, proxy.Direct)
@@ -95,7 +103,24 @@ func (settings Settings) New(credentialKey seal.Keys) (*Backend, error) {
 			},
 		})
 	}
-	return &Backend{client: telegram.NewClient(settings.appID, settings.appHash, options)}, nil
+	backend.client = telegram.NewClient(settings.appID, settings.appHash, options)
+	return backend, nil
+}
+
+// noted records and logs a slow-down Telegram asked for (#474).
+func (backend *Backend) noted(wait time.Duration) {
+	log.Printf("Telegram: asked to wait %s (FLOOD_WAIT)", wait)
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	backend.waits.Count++
+	backend.waits.Last, backend.waits.At = wait, time.Now()
+}
+
+// Waits implements storage.Throttled.
+func (backend *Backend) Waits() storage.Waits {
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	return backend.waits
 }
 
 func credentialsFromEnv() (int, string, error) {
