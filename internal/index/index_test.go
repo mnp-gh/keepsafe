@@ -536,6 +536,35 @@ func TestLimitsSurviveASnapshot(t *testing.T) {
 	}
 }
 
+// A Compartment's accounts recorded before Telegram could be left out
+// include it; those recorded since are as listed, and survive a Snapshot
+// (#543).
+func TestChosenAccountsFromBeforeIncludeTelegram(t *testing.T) {
+	built := New()
+	choose := func(kind journal.Kind, accounts ...string) []string {
+		t.Helper()
+		if err := built.Apply(journal.Record{Time: time.Now(), Changes: []journal.Change{{Kind: kind, Accounts: accounts}}}); err != nil {
+			t.Fatal(err)
+		}
+		return built.Chosen()
+	}
+	if got := choose(journal.UseAccounts, "b", "a"); !slices.Equal(got, []string{"", "a", "b"}) {
+		t.Errorf("from before: %q", got)
+	}
+	if got := choose(journal.UseAccounts); got != nil {
+		t.Errorf("every account, from before: %q", got)
+	}
+	if got := choose(journal.CompartmentAccounts, "b", "a"); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("since: %q", got)
+	}
+	snapshot, _ := built.Snapshot()
+	restored := New()
+	restored.Restore(snapshot)
+	if got := restored.Chosen(); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("restored: %q", got)
+	}
+}
+
 // Stored on shows a file's current Version, and every Version a folder's
 // files keep, out of the Trash (#470).
 func TestStoredVersions(t *testing.T) {

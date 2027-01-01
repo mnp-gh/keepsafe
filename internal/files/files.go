@@ -88,7 +88,7 @@ func (files *Files) Chosen() []string { return files.drive.Index.Chosen() }
 // SetChosen records the only Storage Accounts this space keeps its files
 // on, none for every one; the repair pass moves what is elsewhere (#424).
 func (files *Files) SetChosen(ctx context.Context, accounts []string) error {
-	return files.drive.Record(ctx, journal.Change{Kind: journal.UseAccounts, Accounts: accounts})
+	return files.drive.Record(ctx, journal.Change{Kind: journal.CompartmentAccounts, Accounts: accounts})
 }
 
 // Rooms are the accounts this space can put objects on now: those with
