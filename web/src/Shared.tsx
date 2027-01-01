@@ -2,9 +2,9 @@
 // the sheets that share, hand over and Shred one.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
-import { GatewayError, asking, compartments, keeper, protection, sameScheme, schemeName, setAccounts, setAsking, setScheme, spaceUse, status, survives, type Compartment, type Session } from "./gateway";
+import { GatewayError, asking, compartments, keeper, protection, sameScheme, schemeName, setAccounts, setAsking, setScheme, spaceUse, spread, survivesNow, status, survives, type Compartment, type Scheme, type Session } from "./gateway";
 import { MakePhraseC, OpenSecure } from "./Secure";
-import { Icon, Sheet, explain, formatSize, useNotice, type IconName } from "./ui";
+import { Confirm, Icon, Sheet, explain, formatSize, useNotice, type IconName } from "./ui";
 
 /** Names are compared as the Gateway compares file names: NFC, case-folded. */
 const same = (a: string, b: string) => a.normalize("NFC").toLowerCase() === b.normalize("NFC").toLowerCase();
@@ -179,13 +179,14 @@ function ProtectionItem({ session, spaceKey, onOpen }: { session: Session; space
 }
 
 /** Choosing how new files in a space are kept (#362). Files already stored keep theirs. */
-export function ProtectionSheet({ session, spaceKey, title, onClose }: { session: Session; spaceKey: string; title: string; onClose: () => void }) {
+export function ProtectionSheet({ session, spaceKey, title, space, onClose }: { session: Session; spaceKey: string; title: string; space: string; onClose: () => void }) {
   const { data } = useProtection(session, spaceKey);
   const client = useQueryClient();
   const notice = useNotice();
   const [busy, setBusy] = useState(false);
-  const choose = async (scheme: NonNullable<typeof data>["scheme"]) => {
-    if (!data || sameScheme(scheme, data.scheme)) return onClose();
+  const [confirming, setConfirming] = useState<Scheme | null>(null); // asked first (#465)
+  const choose = (scheme: Scheme) => (!data || sameScheme(scheme, data.scheme) ? onClose() : setConfirming(scheme));
+  const change = async (scheme: Scheme) => {
     setBusy(true);
     try {
       await setScheme(session, scheme);
@@ -197,6 +198,24 @@ export function ProtectionSheet({ session, spaceKey, title, onClose }: { session
       setBusy(false);
     }
   };
+  if (confirming && data) {
+    const now = confirming.copies ? null : spread(confirming, data.places, data.telegram);
+    return (
+      <Confirm
+        title={`Change to ${schemeName(confirming)}?`}
+        body={
+          <>
+            New files in {space} will be kept as {schemeName(confirming)}: {survivesNow(confirming, data.places, data.telegram).toLowerCase()}, and each takes {spaceUse(confirming).replace(" the space", "")} its size.
+            {now && now.short > 0 && !now.copies && ` Some accounts hold more than one piece until then, so those files count as less protected.`} Files already stored keep the protection they have.
+          </>
+        }
+        action="Change"
+        working="Changing…"
+        onConfirm={() => change(confirming)}
+        onClose={() => setConfirming(null)}
+      />
+    );
+  }
   return (
     <Sheet title={title} onClose={onClose}>
       <p className="sheet-body quiet">For new files. Files already stored keep the protection they have.</p>
@@ -208,7 +227,7 @@ export function ProtectionSheet({ session, spaceKey, title, onClose }: { session
               <span className="sheet-text">
                 {schemeName(scheme)}
                 <span className="sheet-reason">
-                  {survives(scheme)} · {spaceUse(scheme)}
+                  {survivesNow(scheme, data.places, data.telegram)} · {spaceUse(scheme)}
                 </span>
               </span>
               {current && <Icon name="check" size={20} />}
@@ -347,7 +366,7 @@ function CompartmentActions({ session, compartment }: { session: Session; compar
       )}
       {sheet === "guests" && <GuestsSheet session={session} compartment={compartment} onClose={close} />}
       {sheet === "keeper" && <KeeperSheet session={session} compartment={compartment} onClose={close} />}
-      {sheet === "protection" && <ProtectionSheet session={session.in(compartment.id)} spaceKey={compartment.id} title={`Protection for ${compartment.name}`} onClose={close} />}
+      {sheet === "protection" && <ProtectionSheet session={session.in(compartment.id)} spaceKey={compartment.id} title={`Protection for ${compartment.name}`} space={compartment.name} onClose={close} />}
       {sheet === "accounts" && <AccountsSheet session={session.in(compartment.id)} spaceKey={compartment.id} title={`Accounts for ${compartment.name}`} onClose={close} />}
       {sheet === "shred" && <ShredSheet session={session} compartment={compartment} onClose={close} />}
       {sheet === "details" && <DetailsSheet compartment={compartment} onClose={close} />}

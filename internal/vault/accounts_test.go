@@ -203,11 +203,11 @@ func TestSettingTheScheme(t *testing.T) {
 		return b.call(t, "PUT", "/settings", map[string]any{"scheme": scheme}, func(r Request) ([]byte, error) { return v.SetSettings(t.Context(), r) }, nil)
 	}
 	got := settings(o)
-	if got.Scheme == nil || *got.Scheme != placement.Default || !slices.Equal(got.Offered, []content.Scheme{placement.Default}) || got.Asking != "always" {
-		t.Fatalf("drive settings = %+v", got)
+	if got.Scheme == nil || *got.Scheme != placement.Default || len(got.Offered) != 6 || got.Places != 2 || !got.Telegram || got.Asking != "always" {
+		t.Fatalf("drive settings = %+v", got) // every scheme, over two accounts and Telegram (#465)
 	}
-	if err := set(o, content.Scheme{Data: 6, Parity: 2}); !errors.Is(err, ErrBadRequest) {
-		t.Errorf("6+2 over two accounts = %v", err)
+	if err := set(o, content.Scheme{Data: 6, Parity: 2}); err != nil {
+		t.Errorf("6+2 over two accounts and Telegram, pieces doubled = %v", err)
 	}
 	if err := set(o, placement.OneCopy); !errors.Is(err, ErrBadRequest) {
 		t.Errorf("the drive set to One copy = %v", err)

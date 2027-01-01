@@ -164,17 +164,8 @@ func TestOneCopy(t *testing.T) {
 }
 
 func TestOfferedAndValid(t *testing.T) {
-	if got := Offered(3); !slices.Equal(got, []content.Scheme{Default}) {
-		t.Errorf("Offered(3) = %v", got)
-	}
-	if got := Offered(5); !slices.Equal(got, []content.Scheme{{Data: 4, Parity: 1}, {Data: 3, Parity: 2}, Default}) {
-		t.Errorf("Offered(5) = %v", got)
-	}
-	if got := Offered(11); len(got) != 6 {
-		t.Errorf("Offered(11) = %v", got)
-	}
-	if got := Offered(8); !slices.Contains(got, content.Scheme{Data: 6, Parity: 2}) || slices.Contains(got, content.Scheme{Data: 8, Parity: 3}) {
-		t.Errorf("Offered(8) = %v", got)
+	if got := Offered(); len(got) != 6 || !slices.Contains(got, Default) || !slices.Contains(got, content.Scheme{Data: 8, Parity: 3}) {
+		t.Errorf("Offered() = %v", got) // every scheme, however few accounts (#465)
 	}
 	if Valid(OneCopy, false) || !Valid(OneCopy, true) || Valid(content.Scheme{Data: 5, Parity: 1}, true) || !Valid(Default, false) {
 		t.Error("Valid")
