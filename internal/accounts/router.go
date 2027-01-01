@@ -75,7 +75,7 @@ func (router Router) Start(ctx context.Context, accounts []Account) (Pool, error
 		for _, account := range group {
 			switch {
 			case err != nil:
-				pool.left[account.ID] = err
+				pool.left[account.ID] = leftFor(err, account.ID)
 			case started.Left()[account.ID] != nil:
 				pool.left[account.ID] = started.Left()[account.ID]
 			default:
@@ -87,7 +87,7 @@ func (router Router) Start(ctx context.Context, accounts []Account) (Pool, error
 		}
 	}
 	if len(pool.pools) == 0 && len(pool.left) > 0 {
-		return nil, errors.Join(slices.Collect(maps.Values(pool.left))...)
+		return nil, LeftOut(pool.left)
 	}
 	return pool, nil
 }

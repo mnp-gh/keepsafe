@@ -12,7 +12,6 @@ import (
 	"log"
 	"maps"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -49,6 +48,10 @@ type Runner struct {
 	Listed  []config.Account
 	Secrets Secrets
 	Sidecar Sidecar
+
+	mu    sync.Mutex
+	waits map[string]wait
+	now   func() time.Time
 }
 
 // State is one account as /status shows it.
@@ -64,6 +67,11 @@ type State struct {
 	Email    string
 	Name     string
 	State    string
+	// RetryAt is when an account whose login was refused is tried again,
+	// and TooMany says it was refused for too many tries (#598); State is
+	// then "refused".
+	RetryAt time.Time
+	TooMany bool
 }
 
 // Open is the accounts of one Unlocked period.
@@ -150,7 +158,8 @@ func (open *Open) isRemoved(id string) bool {
 }
 
 // Start opens each account's secrets and gives the sidecar those it can.
-// It never fails: what goes wrong shows in States.
+// It never fails: what goes wrong shows in States. An account whose login
+// was refused sits out until its wait is over (#598).
 func (runner *Runner) Start(ctx context.Context, key keys.MasterKeys) *Open {
 	open := &Open{runner: runner, keys: map[string]seal.Keys{}, states: map[string]State{}, listed: slices.Clone(runner.Listed)}
 	added, err := runner.readAdded(key)
@@ -172,13 +181,11 @@ func (runner *Runner) Start(ctx context.Context, key keys.MasterKeys) *Open {
 		secrets, err := runner.Secrets.Read(listed.ID, backendKeys)
 		if err != nil {
 			state.State = "error: " + err.Error()
+		} else if each, ok := runner.waiting(listed.ID); ok {
+			waitingState(each)(&state)
+			open.keys[listed.ID] = backendKeys
 		} else {
-			options := maps.Clone(listed.Options)
-			if options == nil {
-				options = map[string]string{}
-			}
-			maps.Copy(options, secrets)
-			accounts = append(accounts, Account{ID: listed.ID, Type: listed.Type, Options: options})
+			accounts = append(accounts, withSecrets(listed, secrets))
 			started = append(started, listed)
 			open.keys[listed.ID] = backendKeys
 		}
@@ -191,13 +198,13 @@ func (runner *Runner) Start(ctx context.Context, key keys.MasterKeys) *Open {
 	if err != nil {
 		log.Printf("Storage Accounts: %v", err)
 		for _, account := range started {
-			open.set(account.ID, func(state *State) { state.State = "error: " + err.Error() })
+			open.leave(account.ID, leftFor(err, account.ID))
 		}
 		return open
 	}
 	for id, err := range pool.Left() {
 		log.Printf("Storage Account %s: %v", id, err)
-		open.set(id, func(state *State) { state.State = "error: " + err.Error() })
+		open.leave(id, err)
 		started = slices.DeleteFunc(started, func(account config.Account) bool { return account.ID == id })
 	}
 	open.pool, open.started = pool, started
@@ -249,7 +256,10 @@ func (open *Open) Note(ctx context.Context, id, name string, text []byte) error 
 func (open *Open) running() (Pool, []config.Account) {
 	open.mu.Lock()
 	defer open.mu.Unlock()
-	return open.pool, slices.Clone(open.started)
+	return open.pool, slices.DeleteFunc(slices.Clone(open.started), func(account config.Account) bool {
+		_, waiting := open.runner.waiting(account.ID)
+		return waiting
+	})
 }
 
 // Stores are the started accounts' Stores called name, such as the drive's
@@ -319,90 +329,6 @@ func (open *Open) JournalNames(ctx context.Context) ([]string, error) {
 		return nil, errors.Join(failed...)
 	}
 	return slices.Sorted(maps.Keys(seen)), nil
-}
-
-// Refresh reads each started account's free room, and seals again any
-// secret the sidecar now holds differently, such as a refreshed OAuth token.
-func (open *Open) Refresh(ctx context.Context) {
-	pool, started := open.running()
-	for _, account := range started {
-		room, err := pool.Room(ctx, account.ID, account.SizeGB<<30, account.Journal)
-		if err == nil {
-			var options map[string]string
-			if options, err = pool.Options(ctx, account.ID); err == nil {
-				err = open.runner.Secrets.Keep(account.ID, open.backendKeys(account.ID), options)
-			}
-		}
-		open.set(account.ID, func(state *State) {
-			state.Room, state.State = room, "ok"
-			if err != nil {
-				state.State = "error: " + err.Error()
-			}
-		})
-		if err != nil {
-			log.Printf("Storage Account %s: %v", account.ID, err)
-		}
-	}
-}
-
-// Run refreshes at once and then every RefreshEvery until ctx ends, then
-// seals the latest tokens and drops the accounts from the sidecar.
-func (open *Open) Run(ctx context.Context) {
-	ticker := time.NewTicker(RefreshEvery)
-	defer ticker.Stop()
-	var touched time.Time
-	for {
-		open.Refresh(ctx)
-		if pool, _ := open.running(); pool != nil && time.Since(touched) >= TouchEvery {
-			open.Touch(ctx)
-			touched = time.Now()
-		}
-		select {
-		case <-ctx.Done():
-			open.close()
-			return
-		case <-ticker.C:
-		}
-	}
-}
-
-func (open *Open) close() {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	open.adding.Lock()
-	defer open.adding.Unlock()
-	pool, started := open.running()
-	if pool == nil {
-		return
-	}
-	for _, account := range started {
-		if options, err := pool.Options(ctx, account.ID); err == nil {
-			if err := open.runner.Secrets.Keep(account.ID, open.backendKeys(account.ID), options); err != nil {
-				log.Printf("Storage Account %s: sealing its token at Lock: %v", account.ID, err)
-			}
-		}
-	}
-	if err := pool.Stop(ctx); err != nil {
-		log.Printf("Storage Accounts: stopping at Lock: %v", err)
-	}
-}
-
-// Touch writes a small object to each account that is ok, and deletes it.
-func (open *Open) Touch(ctx context.Context) {
-	pool, started := open.running()
-	for _, account := range started {
-		if state := open.state(account.ID); state.State != "ok" || state.Removed {
-			continue
-		}
-		store := open.throttles.Watch(account.ID, storage.StoreWithTimeouts(pool.Store(account.ID, ActivityStore)))
-		ref, err := store.Put(ctx, "touch", strings.NewReader("obsignet"), int64(len("obsignet")))
-		if err == nil {
-			err = store.Delete(ctx, ref)
-		}
-		if err != nil {
-			log.Printf("Storage Account %s: the weekly activity write: %v", account.ID, err)
-		}
-	}
 }
 
 func (open *Open) state(id string) State {

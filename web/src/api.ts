@@ -204,6 +204,9 @@ export const accountPassword = (session: Session, token: string, password: strin
 /** Marks Telegram draining, or not (#438). */
 export const setDraining = (session: Session, account: string, on: boolean) => session.send("PUT", account === "" ? "/backend/draining" : `/accounts/${account}/draining`, { draining: on });
 
+/** Tries an account whose login was refused again at once, instead of when its wait is over (#598). */
+export const retryAccount = (session: Session, account: string) => session.send("POST", `/accounts/${account}/retry`);
+
 /** Makes an account, "" for Telegram, the drive's archive account, or leaves it with none for null (#546). */
 export const setArchive = (session: Session, account: string | null) => session.send("PUT", "/archive", { account });
 

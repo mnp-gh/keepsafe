@@ -980,3 +980,20 @@ func TestWhichRepairPassComesNext(t *testing.T) {
 		}
 	}
 }
+
+// The Owner tries an account again at once from the drive; an unknown one
+// isn't found (#598).
+func TestRetryingAnAccount(t *testing.T) {
+	v := newVault(t)
+	withTwoAccounts(t, v)()
+	b := v.browser(t)
+	retry := func(account string) error {
+		return b.call(t, "POST", "/accounts/"+account+"/retry", nil, func(r Request) ([]byte, error) { return v.RetryAccount(t.Context(), r, account) }, nil)
+	}
+	if err := retry("nowhere"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an unknown account: %v", err)
+	}
+	if err := retry("ja"); err != nil {
+		t.Errorf("a listed account: %v", err)
+	}
+}

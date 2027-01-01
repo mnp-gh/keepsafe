@@ -28,6 +28,7 @@ import {
   setArchive,
   setAsking,
   setDraining,
+  retryAccount,
   setLimit,
   setMirror,
   setMirrorTarget,
@@ -274,6 +275,12 @@ export function useAddTelegram(session: Session) {
 export function useSetDraining(session: Session, account: string) {
   const client = useQueryClient();
   return useMutation({ mutationFn: (on: boolean) => setDraining(session.in(), account, on), onSuccess: () => void refreshStatus(client) });
+}
+
+/** Tries an account whose login was refused again at once (#598); the status is fetched again after. */
+export function useRetryAccount(session: Session, account: string) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: () => retryAccount(session.in(), account), onSettled: () => void refreshStatus(client) });
 }
 
 /** Chooses the drive's archive account, or none; the status is fetched again after. */

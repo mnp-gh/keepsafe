@@ -581,6 +581,19 @@ textarea[aria-invalid="true"] {
 button.account-row {
   cursor: pointer;
 }
+.account-retrying > .account-row {
+  border-bottom: 0;
+}
+.account-retrying > .account-row > span {
+  padding-bottom: 0;
+}
+.account-action {
+  padding: 0 0 4px calc(9rem - 8px);
+  border-bottom: 1px solid var(--hair);
+}
+.account-action .link {
+  font-size: 14px;
+}
 .account-rows + .facts {
   border-top: 0;
 }
