@@ -107,7 +107,6 @@ func (settings Settings) New(credentialKey seal.Keys) (*Backend, error) {
 	return backend, nil
 }
 
-// noted records and logs a slow-down Telegram asked for (#474).
 func (backend *Backend) noted(wait time.Duration) {
 	log.Printf("Telegram: asked to wait %s (FLOOD_WAIT)", wait)
 	backend.mu.Lock()
@@ -193,7 +192,6 @@ func (backend *Backend) Login(ctx context.Context, in io.Reader, out io.Writer, 
 	})
 }
 
-// loginPrompts feeds the terminal's answers to gotd's login flow.
 type loginPrompts struct {
 	phone    string
 	code     func(context.Context, *tg.AuthSentCode) (string, error)

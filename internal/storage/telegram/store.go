@@ -23,12 +23,9 @@ import (
 )
 
 const (
-	// readAlign and readWindow are upload.getFile's rules for precise reads:
-	// offset and limit in whole KiB, and no request crossing a 1 MiB boundary.
 	readAlign  = 1 << 10
 	readWindow = 1 << 20
 
-	// deleteBatch is the most messages one channels.deleteMessages accepts.
 	deleteBatch = 100
 )
 
@@ -63,8 +60,6 @@ func (backend *Backend) channel(found *tg.Channel) *channel {
 	}
 }
 
-// findChannel returns the channel with this title that the Storage Account
-// created, or nil if there is none.
 func findChannel(ctx context.Context, api *tg.Client, title string) (*tg.Channel, error) {
 	var found *tg.Channel
 	err := eachChannel(ctx, api, func(candidate *tg.Channel) {
@@ -75,7 +70,6 @@ func findChannel(ctx context.Context, api *tg.Client, title string) (*tg.Channel
 	return found, err
 }
 
-// eachChannel calls fn with every channel in the Storage Account's dialogs.
 func eachChannel(ctx context.Context, api *tg.Client, fn func(*tg.Channel)) error {
 	return query.GetDialogs(api).ForEach(ctx, func(_ context.Context, dialog dialogs.Elem) error {
 		peer, ok := dialog.Peer.(*tg.InputPeerChannel)
@@ -89,9 +83,6 @@ func eachChannel(ctx context.Context, api *tg.Client, fn func(*tg.Channel)) erro
 	})
 }
 
-// usable says whether the Storage Account can hold a Store in a channel: it
-// created it, or administers it with the rights to post and delete, as after
-// Hand.
 func usable(candidate *tg.Channel) bool {
 	rights, _ := candidate.GetAdminRights()
 	return candidate.Creator || rights.PostMessages && rights.DeleteMessages
@@ -165,15 +156,13 @@ func (backend *Backend) Drop(ctx context.Context, id string) error {
 	return err
 }
 
-// channel is one private Telegram channel, holding a Store. Each object is a
-// document message, and its ref is the message ID.
 type channel struct {
 	api      *tg.Client
-	uploader *uploader.Uploader // sends parts over several connections in parallel
+	uploader *uploader.Uploader
 	input    *tg.InputChannel
 
 	mu        sync.Mutex
-	documents map[int]*tg.Document // by message ID, so reads skip looking the message up
+	documents map[int]*tg.Document
 }
 
 func (channel *channel) peer() *tg.InputPeerChannel {
@@ -224,7 +213,6 @@ func (channel *channel) send(ctx context.Context, name string, data io.Reader, s
 			MimeType:   "application/octet-stream",
 			Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeFilename{FileName: name}},
 		},
-		// The same RandomID on a retry lets Telegram drop the duplicate.
 		RandomID: randomID(),
 	})
 	if err != nil {
@@ -239,7 +227,6 @@ func randomID() int64 {
 	return int64(binary.LittleEndian.Uint64(id[:]))
 }
 
-// sentMessageID finds the new message's ID in Telegram's reply to a send.
 func sentMessageID(updates tg.UpdatesClass) (int, error) {
 	if updates, ok := updates.(*tg.Updates); ok {
 		for _, update := range updates.Updates {
@@ -254,15 +241,8 @@ func sentMessageID(updates tg.UpdatesClass) (int, error) {
 	return 0, errors.New("telegram: no message ID in the reply to a send")
 }
 
-// readsAtOnce is how many windows of one read are fetched at once (#472):
-// each is a round trip to Telegram, and one after another they add up.
 const readsAtOnce = 4
 
-// read fetches only the KiB-aligned windows that cover the range, a few
-// at once, and puts them together in order.
-//
-// shortcut: reads go to the home DC only, which is where this account's
-// uploads live; handle FILE_MIGRATE if a Chunk ever lives elsewhere.
 func (channel *channel) read(ctx context.Context, messageID int, offset, length int64) ([]byte, error) {
 	document, err := channel.document(ctx, messageID)
 	if err != nil {
@@ -291,14 +271,12 @@ func (channel *channel) read(ctx context.Context, messageID int, offset, length 
 		}
 		out = append(out, part[skip:min(int64(len(part)), skip+length-int64(len(out)))]...)
 		if int64(len(part)) < window[1]-window[0] && int64(len(out)) < length {
-			return nil, io.ErrUnexpectedEOF // the file ends before the range does
+			return nil, io.ErrUnexpectedEOF
 		}
 	}
 	return out, nil
 }
 
-// windowFetcher fetches the windows of one read, sharing its document: a
-// stale file reference is looked up again once for the whole read.
 type windowFetcher struct {
 	channel   *channel
 	messageID int
@@ -308,8 +286,6 @@ type windowFetcher struct {
 	refreshed bool
 }
 
-// all fetches every window, readsAtOnce at a time; the first error stops
-// the rest.
 func (fetcher *windowFetcher) all(ctx context.Context, windows [][2]int64) ([][]byte, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -335,7 +311,6 @@ func (fetcher *windowFetcher) all(ctx context.Context, windows [][2]int64) ([][]
 	return parts, errors.Join(errs...)
 }
 
-// one fetches the window [start, end).
 func (fetcher *windowFetcher) one(ctx context.Context, start, end int64) ([]byte, error) {
 	for {
 		fetcher.mu.Lock()
@@ -364,8 +339,6 @@ func (fetcher *windowFetcher) one(ctx context.Context, start, end int64) ([]byte
 	}
 }
 
-// refresh looks the message up again, as file references expire: once per
-// read, and not at all if another window already has since used failed.
 func (fetcher *windowFetcher) refresh(ctx context.Context, used *tg.Document, failed error) error {
 	fetcher.mu.Lock()
 	defer fetcher.mu.Unlock()
@@ -385,7 +358,6 @@ func (fetcher *windowFetcher) refresh(ctx context.Context, used *tg.Document, fa
 	return nil
 }
 
-// document returns the file a message holds, or storage.ErrNotFound.
 func (channel *channel) document(ctx context.Context, messageID int) (*tg.Document, error) {
 	channel.mu.Lock()
 	document := channel.documents[messageID]
@@ -469,7 +441,6 @@ func (channel *channel) List(ctx context.Context) ([]storage.Object, error) {
 	return list, err
 }
 
-// fileName is the name a document was sent with.
 func fileName(document *tg.Document) string {
 	for _, attribute := range document.Attributes {
 		if name, ok := attribute.(*tg.DocumentAttributeFilename); ok {

@@ -11,9 +11,6 @@ import (
 	"obsignet/internal/seal"
 )
 
-// sealedSession keeps the Telegram session on disk sealed under this
-// backend's credential key, so it is unreadable while the Gateway is Locked
-// (ADR-0005).
 type sealedSession struct {
 	path string
 	key  seal.Keys

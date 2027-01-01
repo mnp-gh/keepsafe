@@ -10,10 +10,6 @@ import (
 	"github.com/gotd/td/tgerr"
 )
 
-// waitOutFloodWait retries a request after the wait Telegram asks for
-// (FLOOD_WAIT_n), so a burst of uploads slows down instead of failing.
-// sleep returns early with an error when ctx ends, for example at Lock;
-// noted hears of each wait first (#474).
 func waitOutFloodWait(sleep func(context.Context, time.Duration) error, noted func(time.Duration)) telegram.Middleware {
 	return telegram.MiddlewareFunc(func(next tg.Invoker) telegram.InvokeFunc {
 		return func(ctx context.Context, input bin.Encoder, output bin.Decoder) error {

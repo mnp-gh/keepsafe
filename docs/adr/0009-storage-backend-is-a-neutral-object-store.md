@@ -14,6 +14,15 @@ We chose this so that no third-party service is built into the core: swapping Te
 - Each backend seals the credentials it keeps on disk under its own key, HKDF(Master Key, `keepsafe/v1/backend/<name>`), replacing the Telegram session key of [ADR-0005](./0005-telegram-session-sealed-under-master-key.md).
 - `config.json` names the backend by a section of its own, `"storage": {"telegram": {...}}`, which only that adapter reads. A backend that needs a one-time login at a terminal implements `storage.Interactive`, which `obsignet login` runs.
 
+## The Telegram adapter
+
+- A Store is a private channel titled with its name. Each object is a document message, and its ref is the message ID. The Storage Account may keep a Store in a channel it created, or in one it administers with the rights to post and delete messages.
+- A send carries a random `RandomID`, and a retry after a `FLOOD_WAIT` resends the same request, so Telegram drops a duplicate instead of posting the object twice.
+- Reads use `upload.getFile` with `precise`, whose offset and limit must be whole KiB, and no request may cross a 1 MiB boundary. A read is cut into such windows, a few fetched at once (#472).
+- Reads go only to the account's home data centre, where its uploads live. A `FILE_MIGRATE` answer is not followed; that is needed only if a Chunk ever lives elsewhere.
+- File references expire. A read whose reference has expired looks the message up again, once per read, and then fails.
+- Deletes go in batches of at most 100 messages, the most one `channels.deleteMessages` takes.
+
 ## What this does not change
 
 - The backend still learns nothing from names: Store names look random, Chunk names are random, and Journal names reveal only how many records and Snapshots exist, which a backend sees from the object count anyway.

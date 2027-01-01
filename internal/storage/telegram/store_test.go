@@ -23,32 +23,26 @@ import (
 	"obsignet/internal/storage/storagetest"
 )
 
-// fakeTelegram answers the calls a channel makes, holding one channel's
-// messages in memory. It fails the test on a precise read that breaks
-// upload.getFile's rules, and can make a file reference expire.
+const creationNotice = 1
+
 type fakeTelegram struct {
 	t *testing.T
 
-	mu       sync.Mutex
-	parts    map[int64]map[int][]byte // uploaded file parts, by file ID then part
-	messages map[int]*tg.Message
-	data     map[int64][]byte // document contents, by document ID
-	lastID   int
-	// expire makes the next n getFiles of a document fail with
-	// FILE_REFERENCE_EXPIRED, each giving it a new reference.
-	expire        map[int64]int
-	getMessages   int
-	deleteBatches []int
-	// reading counts getFiles in flight, and mostReading the most at once
-	// (#472); each takes a moment, as a round trip would.
+	mu                   sync.Mutex
+	parts                map[int64]map[int][]byte
+	messages             map[int]*tg.Message
+	data                 map[int64][]byte
+	lastID               int
+	expire               map[int64]int
+	getMessages          int
+	deleteBatches        []int
 	reading, mostReading atomic.Int32
 }
 
 func newFake(t *testing.T) (*fakeTelegram, *channel) {
 	fake := &fakeTelegram{t: t, parts: map[int64]map[int][]byte{}, messages: map[int]*tg.Message{}, data: map[int64][]byte{}, expire: map[int64]int{}}
-	// The notice Telegram posts when a channel is created.
-	fake.lastID = 1
-	fake.messages[1] = &tg.Message{ID: 1, PeerID: &tg.PeerChannel{ChannelID: 1}, Message: "channel created"}
+	fake.lastID = creationNotice
+	fake.messages[creationNotice] = &tg.Message{ID: creationNotice, PeerID: &tg.PeerChannel{ChannelID: 1}, Message: "channel created"}
 	api := tg.NewClient(fake)
 	return fake, &channel{api: api, uploader: uploader.NewUploader(api), input: &tg.InputChannel{ChannelID: 1}, documents: map[int]*tg.Document{}}
 }
@@ -104,7 +98,6 @@ func (fake *fakeTelegram) Invoke(_ context.Context, input bin.Encoder, output bi
 		}
 		answer = &tg.MessagesAffectedMessages{}
 	case *tg.MessagesGetHistoryRequest:
-		// Newest first, below OffsetID, at most Limit, as Telegram pages.
 		var page []tg.MessageClass
 		for id := fake.lastID; id > 0 && len(page) < request.Limit; id-- {
 			if message := fake.messages[id]; message != nil && (request.OffsetID == 0 || id < request.OffsetID) {
@@ -165,8 +158,6 @@ func (fake *fakeTelegram) document(id int64) *tg.Document {
 
 func (fake *fakeTelegram) reference(id int64) []byte { return fake.document(id).FileReference }
 
-// setReference replaces the stored message's document, so a channel still
-// holding the old one keeps the stale reference.
 func (fake *fakeTelegram) setReference(id int64, reference []byte) {
 	for _, message := range fake.messages {
 		if document := documentOf(message); document != nil && document.ID == id {
@@ -194,7 +185,7 @@ func put(t *testing.T, store *channel, name string, data []byte) string {
 
 func TestPutListGet(t *testing.T) {
 	_, store := newFake(t)
-	big := randomBytes(2*readWindow + 12345) // several upload parts and read windows
+	big := randomBytes(2*readWindow + 12345)
 	small := []byte("journal record")
 	bigRef := put(t, store, "chunk-1", big)
 	smallRef := put(t, store, "journal-1", small)
@@ -203,7 +194,6 @@ func TestPutListGet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Newest first; the creation notice is skipped.
 	if len(list) != 2 || list[0].Ref != smallRef || list[1].Ref != bigRef {
 		t.Fatalf("List = %+v, want %s then %s", list, smallRef, bigRef)
 	}
@@ -226,12 +216,12 @@ func TestGetRanges(t *testing.T) {
 	size := int64(len(data))
 	for _, r := range [][2]int64{
 		{0, 1},
-		{1, readAlign},                      // unaligned start and end
-		{readAlign - 1, 2},                  // across a KiB boundary
-		{readWindow - 3, 6},                 // across a window edge
-		{readWindow - 1000, readWindow + 2}, // spans three windows
-		{2*readWindow + 5, readWindow},      // into the unaligned tail
-		{size - 5, 5},                       // the very end
+		{1, readAlign},
+		{readAlign - 1, 2},
+		{readWindow - 3, 6},
+		{readWindow - 1000, readWindow + 2},
+		{2*readWindow + 5, readWindow},
+		{size - 5, 5},
 		{0, size},
 	} {
 		got, err := store.Get(t.Context(), ref, r[0], r[1])
@@ -264,7 +254,7 @@ func TestGetRefreshesAnExpiredReference(t *testing.T) {
 	fake, store := newFake(t)
 	data := randomBytes(5000)
 	ref := put(t, store, "chunk", data)
-	if _, err := store.Get(t.Context(), ref, 0, 10); err != nil { // caches the document
+	if _, err := store.Get(t.Context(), ref, 0, 10); err != nil {
 		t.Fatal(err)
 	}
 	id, _ := strconv.Atoi(ref)
@@ -279,7 +269,6 @@ func TestGetRefreshesAnExpiredReference(t *testing.T) {
 		t.Errorf("looked the message up %d times, want 2", fake.getMessages)
 	}
 
-	// A reference that stays bad fails after one refresh.
 	fake.expire[documentID] = 2
 	if _, err := store.Get(t.Context(), ref, 0, 10); err == nil {
 		t.Error("Get succeeded with a reference that never works")
@@ -291,7 +280,7 @@ func TestGetRefreshesAnExpiredReference(t *testing.T) {
 
 func TestGetMissing(t *testing.T) {
 	_, store := newFake(t)
-	for _, ref := range []string{"999", "1", "not-a-number"} { // 1 is the creation notice
+	for _, ref := range []string{"999", strconv.Itoa(creationNotice), "not-a-number"} {
 		if _, err := store.Get(t.Context(), ref, 0, 1); !errors.Is(err, storage.ErrNotFound) {
 			t.Errorf("Get %q: %v, want ErrNotFound", ref, err)
 		}
@@ -304,7 +293,7 @@ func TestDeleteInBatches(t *testing.T) {
 	for i := range 250 {
 		refs = append(refs, put(t, store, fmt.Sprint("o", i), []byte{byte(i)}))
 	}
-	if _, err := store.Get(t.Context(), refs[0], 0, 1); err != nil { // caches its document
+	if _, err := store.Get(t.Context(), refs[0], 0, 1); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Delete(t.Context(), refs...); err != nil {
