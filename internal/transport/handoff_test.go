@@ -111,7 +111,6 @@ func TestTwoKeyKeysKnownAnswer(t *testing.T) {
 		secret[i] = byte(i)
 	}
 	keys := keysFor(secret, Upload, []byte("object-1"))
-	// Cross-checked with an independent HKDF-SHA3-512 in Python (#309).
 	if got, want := hex.EncodeToString(keys.AES), "ce572dd7bc9aff76a1632ccaf536c5f677de0e8f5cb4d0a961a72ce25a6cba77"; got != want {
 		t.Errorf("AES key = %s, want %s", got, want)
 	}

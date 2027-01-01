@@ -18,7 +18,6 @@ import (
 // stays sealed after a break of AES and ChaCha, as long as the key exchange
 // holds.
 const (
-	// Labels say keepsafe, the name before #185, on purpose: they are stored formats.
 	secureLabel = "keepsafe/v3/secure-transport"
 	// SecureSecretSize is a secure transport secret's length: AES, XChaCha,
 	// then the two Keccak halves.
@@ -64,13 +63,11 @@ func OpenSecureHandoff(privateKeys []hpke.PrivateKey, sent []byte, identity stri
 	return secret, nil
 }
 
-// secureExports takes the secret (AES from A's exchange, XChaCha from B's,
-// a Keccak half from each) and a confirmation key from each.
 func secureExports(ends []exporter) (secret, confirm []byte) {
 	export := func(end exporter, suffix string) []byte {
 		exported, err := end.Export(secureLabel+suffix, SecretSize)
 		if err != nil {
-			panic(err) // exporting 32 bytes can't fail
+			panic(err)
 		}
 		return exported
 	}
@@ -81,14 +78,12 @@ func secureExports(ends []exporter) (secret, confirm []byte) {
 	return secret, confirm
 }
 
-// secureKeys derives suite 2 keys for one object from a secure transport
-// secret, each layer from its own part, with HKDF-SHA3-512.
 func secureKeys(secret []byte, direction Direction, objectID []byte) seal.Keys {
 	label := secureLabel + "/" + string(direction)
 	derive := func(part []byte, suffix string, size int) []byte {
 		key, err := hkdf.Key(sha3.New512, part, nil, string(seal.Context(label+suffix, objectID)), size)
 		if err != nil {
-			panic(err) // HKDF-Expand can't fail for these sizes
+			panic(err)
 		}
 		return key
 	}
