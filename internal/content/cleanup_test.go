@@ -76,24 +76,24 @@ func TestCleanupKeepsChunksOnlyARestoredVersionUses(t *testing.T) {
 // meeting is a Store whose List returns only once every other meeting
 // Store is listing too: it hangs unless they are listed at the same time.
 type meeting struct {
-	*storagetest.Store
+	*storagetest.Named
 	arrived *sync.WaitGroup
 }
 
 func (m meeting) List(ctx context.Context) ([]storage.Object, error) {
 	m.arrived.Done()
 	m.arrived.Wait()
-	return m.Store.List(ctx)
+	return m.Named.List(ctx)
 }
 
 // The drive's own Store and every account are listed at once (#455).
 func TestListAllListsEveryStoreAtOnce(t *testing.T) {
 	var arrived sync.WaitGroup
 	arrived.Add(4)
-	stores := Stores{Store: meeting{&storagetest.Store{}, &arrived}, Accounts: storagetest.Fixed{
-		"a": meeting{&storagetest.Store{}, &arrived},
-		"b": meeting{&storagetest.Store{}, &arrived},
-		"c": meeting{&storagetest.Store{}, &arrived},
+	stores := Stores{Store: meeting{&storagetest.Named{}, &arrived}, Accounts: storagetest.Fixed{
+		"a": meeting{&storagetest.Named{}, &arrived},
+		"b": meeting{&storagetest.Named{}, &arrived},
+		"c": meeting{&storagetest.Named{}, &arrived},
 	}}
 	done := make(chan []Listed, 1)
 	go func() {

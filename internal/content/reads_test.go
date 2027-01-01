@@ -16,7 +16,7 @@ import (
 )
 
 // slow is a Store whose Get waits until ctx ends: an account that never answers.
-type slow struct{ *storagetest.Store }
+type slow struct{ *storagetest.Named }
 
 func (slow) Get(ctx context.Context, _ string, _, _ int64) ([]byte, error) {
 	<-ctx.Done()
@@ -25,25 +25,25 @@ func (slow) Get(ctx context.Context, _ string, _, _ int64) ([]byte, error) {
 
 // gathering is a Store whose Get returns only once n Gets are waiting at once.
 type gathering struct {
-	*storagetest.Store
+	*storagetest.Named
 	arrived *sync.WaitGroup
 }
 
 func (g gathering) Get(ctx context.Context, ref string, offset, length int64) ([]byte, error) {
 	g.arrived.Done()
 	g.arrived.Wait()
-	return g.Store.Get(ctx, ref, offset, length)
+	return g.Named.Get(ctx, ref, offset, length)
 }
 
 // counting counts Gets.
 type counting struct {
-	storage.Store
+	storage.NamedStore
 	gets *atomic.Int64
 }
 
 func (c counting) Get(ctx context.Context, ref string, offset, length int64) ([]byte, error) {
 	c.gets.Add(1)
-	return c.Store.Get(ctx, ref, offset, length)
+	return c.NamedStore.Get(ctx, ref, offset, length)
 }
 
 func placed(t *testing.T, stores content.Stores, scheme *content.Scheme, accounts []string) ([]byte, content.Chunk) {
@@ -59,8 +59,8 @@ func placed(t *testing.T, stores content.Stores, scheme *content.Scheme, account
 
 // A copy that doesn't answer doesn't hold up one that does (#463).
 func TestCopiesAreRaced(t *testing.T) {
-	a := &storagetest.Store{}
-	stores := content.Stores{Store: &storagetest.Store{}, Accounts: storagetest.Fixed{"a": a, "b": &storagetest.Store{}}}
+	a := &storagetest.Named{}
+	stores := content.Stores{Store: &storagetest.Store{}, Accounts: storagetest.Fixed{"a": a, "b": &storagetest.Named{}}}
 	sealed, chunk := placed(t, stores, &content.Scheme{Copies: 2}, []string{"a", "b"})
 	stores.Accounts = storagetest.Fixed{"a": slow{a}, "b": stores.Accounts.Store("b")}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -74,7 +74,7 @@ func TestCopiesAreRaced(t *testing.T) {
 func TestPiecesAreFetchedAtOnce(t *testing.T) {
 	plain := storagetest.Fixed{}
 	for _, id := range []string{"a", "b", "c", "d", "e"} {
-		plain[id] = &storagetest.Store{}
+		plain[id] = &storagetest.Named{}
 	}
 	stores := content.Stores{Store: &storagetest.Store{}, Accounts: plain}
 	sealed, chunk := placed(t, stores, &content.Scheme{Data: 4, Parity: 2}, []string{"a", "b", "c", "d", "e", ""})
@@ -82,7 +82,7 @@ func TestPiecesAreFetchedAtOnce(t *testing.T) {
 	arrived.Add(4)
 	meeting := storagetest.Fixed{}
 	for id, store := range plain {
-		meeting[id] = gathering{store.(*storagetest.Store), &arrived}
+		meeting[id] = gathering{store.(*storagetest.Named), &arrived}
 	}
 	stores.Accounts = meeting
 	done := make(chan error, 1)
@@ -112,7 +112,7 @@ func TestAccountReadsAreCached(t *testing.T) {
 	var gets atomic.Int64
 	plain := storagetest.Fixed{}
 	for _, id := range []string{"a", "b", "c", "d", "e"} {
-		plain[id] = counting{&storagetest.Store{}, &gets}
+		plain[id] = counting{&storagetest.Named{}, &gets}
 	}
 	stores := content.Stores{Store: &storagetest.Store{}, Accounts: content.CachedAccounts(plain, "drive", c.Store)}
 	sealed, chunk := placed(t, stores, &content.Scheme{Data: 4, Parity: 2}, []string{"a", "b", "c", "d", "e", ""})

@@ -26,6 +26,14 @@ type Named struct {
 // RefIsName implements storage.NamedStore.
 func (store *Named) RefIsName() {}
 
+// Data returns an object's stored bytes, which a test may change in
+// place, or nil if it is gone.
+func (store *Named) Data(name string) []byte {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	return store.objects[name]
+}
+
 // SetDown makes every call fail with ErrDown, or work again.
 func (store *Named) SetDown(down bool) {
 	store.mu.Lock()
