@@ -64,8 +64,10 @@ func (store *Named) Get(ctx context.Context, ref string, offset, length int64) (
 	if !ok {
 		return nil, storage.ErrNotFound
 	}
-	end := min(offset+length, int64(len(body)))
-	return slices.Clone(body[offset:end]), nil
+	if offset < 0 || length < 0 || offset+length > int64(len(body)) {
+		return nil, io.ErrUnexpectedEOF
+	}
+	return slices.Clone(body[offset : offset+length]), nil
 }
 
 func (store *Named) Delete(ctx context.Context, refs ...string) error {

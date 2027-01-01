@@ -318,8 +318,18 @@ func TestDeleteInBatches(t *testing.T) {
 	if _, err := store.Get(t.Context(), refs[0], 0, 1); !errors.Is(err, storage.ErrNotFound) {
 		t.Errorf("Get a deleted object: %v, want ErrNotFound", err)
 	}
-	if err := store.Delete(t.Context(), "x"); err == nil {
-		t.Error("Delete accepted a ref that isn't a message ID")
+	if err := store.Delete(t.Context(), "x"); err != nil {
+		t.Errorf("Delete of a ref that isn't a message ID = %v, want it ignored", err)
+	}
+}
+
+func TestGetOutsideTheObject(t *testing.T) {
+	_, store := newFake(t)
+	ref := put(t, store, "object", []byte("0123456789"))
+	for _, read := range []struct{ offset, length int64 }{{9, 2}, {0, 11}, {10, 1}, {20, 5}, {-1, 2}, {2, -1}} {
+		if data, err := store.Get(t.Context(), ref, read.offset, read.length); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Errorf("Get [%d, +%d) = %q, %v; want io.ErrUnexpectedEOF", read.offset, read.length, data, err)
+		}
 	}
 }
 

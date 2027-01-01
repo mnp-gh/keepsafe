@@ -192,16 +192,19 @@ func (channel *channel) Get(ctx context.Context, ref string, offset, length int6
 	if err != nil {
 		return nil, storage.ErrNotFound
 	}
+	if offset < 0 || length < 0 {
+		return nil, io.ErrUnexpectedEOF
+	}
 	return channel.read(ctx, messageID, offset, length)
 }
 
-// Delete implements storage.Store.
+// Delete implements storage.Store. A ref that isn't a message ID is
+// ignored.
 func (channel *channel) Delete(ctx context.Context, refs ...string) error {
-	messageIDs := make([]int, len(refs))
-	for i, ref := range refs {
-		var err error
-		if messageIDs[i], err = strconv.Atoi(ref); err != nil {
-			return fmt.Errorf("telegram: %q is not a ref of this backend", ref)
+	var messageIDs []int
+	for _, ref := range refs {
+		if messageID, err := strconv.Atoi(ref); err == nil {
+			messageIDs = append(messageIDs, messageID)
 		}
 	}
 	return channel.deleteMessages(ctx, messageIDs...)
@@ -264,6 +267,9 @@ func (channel *channel) read(ctx context.Context, messageID int, offset, length 
 	document, err := channel.document(ctx, messageID)
 	if err != nil {
 		return nil, err
+	}
+	if offset+length > document.Size {
+		return nil, io.ErrUnexpectedEOF
 	}
 	var windows [][2]int64
 	last := (offset + length + readAlign - 1) / readAlign * readAlign

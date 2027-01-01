@@ -174,6 +174,12 @@ func (bucket *fakeBucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		var start, end int
 		fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-%d", &start, &end)
+		if start >= len(data) {
+			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+			fmt.Fprint(w, `<Error><Code>InvalidRange</Code><Message>not satisfiable</Message></Error>`)
+			return
+		}
+		end = min(end, len(data)-1)
 		w.Header().Set("Last-Modified", "Tue, 15 Dec 2026 00:00:00 GMT")
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(data)))
 		w.WriteHeader(http.StatusPartialContent)
