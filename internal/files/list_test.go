@@ -53,7 +53,7 @@ func TestChildrenAndTrash(t *testing.T) {
 	f.drive.Record(ctx,
 		journal.Change{Kind: journal.Create, Entry: "kept", Parent: old, Name: "kept.txt"},
 		journal.Change{Kind: journal.Create, Entry: "early", Parent: old, Name: "early.txt"})
-	f.Delete(ctx, "early") // deleted before its folder
+	f.Delete(ctx, "early")
 	f.Delete(ctx, old)
 
 	if root, _ := f.Children(""); len(root) != 1 || root[0].ID != docs {

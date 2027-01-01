@@ -46,7 +46,7 @@ func (files *Files) Repair(ctx context.Context) (Report, error) {
 	}
 
 	if files.Counted != nil {
-		files.Counted(files.count(seen)) // the figures before this pass moves anything (#461)
+		files.Counted(files.count(seen))
 	}
 	movedOld := 0
 	var batch []putAnew
@@ -54,16 +54,16 @@ func (files *Files) Repair(ctx context.Context) (Report, error) {
 		movedOld += files.recordReplaced(ctx, batch)
 		batch = nil
 	}
-	defer func() { flush(context.WithoutCancel(ctx)) }() // what was put is recorded, even when the pass stops early
+	defer func() { flush(context.WithoutCancel(ctx)) }()
 	chunks, targets := files.chunksAndSchemes()
-	var moving int64 // bytes of old Chunks moved this pass
+	var moving int64
 	for _, chunk := range chunks {
 		if ctx.Err() != nil {
 			return Report{}, ctx.Err()
 		}
 		if old(chunk) {
 			if moving >= moveBatch {
-				continue // the next pass, soon after
+				continue
 			}
 			moving += chunk.Size
 		}
@@ -89,7 +89,6 @@ func (files *Files) Repair(ctx context.Context) (Report, error) {
 	return report, nil
 }
 
-// count is what the Index and one listing say of the space, Moved aside.
 func (files *Files) count(seen seen) Report {
 	report := Report{Held: map[string]int64{}}
 	for _, entry := range files.drive.Index.Entries() {
@@ -112,7 +111,7 @@ func (files *Files) count(seen seen) Report {
 			report.Bytes += chunk.Size
 		}
 		if old(chunk) {
-			report.Held[placement.Overflow] += chunk.Size // whole on Telegram, still to move (#445)
+			report.Held[placement.Overflow] += chunk.Size
 		}
 		if !chunk.Placed() {
 			continue
@@ -122,19 +121,14 @@ func (files *Files) count(seen seen) Report {
 			size = chunk.PieceSize()
 		}
 		for _, place := range chunk.Places {
-			report.Held[place.Account] += size // Telegram's under "" (#438)
+			report.Held[place.Account] += size
 		}
 	}
 	return report
 }
 
-// moveBatch is about how many bytes of old Chunks one repair pass moves
-// onto the accounts (#445); the next pass follows soon after. A variable
-// for tests.
 var moveBatch int64 = 1 << 30
 
-// old says whether chunk is kept whole on Telegram as before Storage
-// Accounts, to be coded onto them (#445).
 func old(chunk content.Chunk) bool { return !chunk.Placed() && chunk.Ref != "" }
 
 // Report is what a repair pass leaves.
@@ -155,25 +149,17 @@ type Report struct {
 	Bytes int64
 }
 
-// seen is what one listing of the accounts says.
 type seen struct {
 	stored   map[content.Place]bool
-	answered map[string]bool // accounts that could be listed
+	answered map[string]bool
 	delisted func(account string) bool
 	draining func(account string) bool
 }
 
-// lost says whether the object at place is gone: its account was removed
-// from the config, or answers without it. One on an account that can't be
-// listed, or isn't started, is waited for.
 func (seen seen) lost(place content.Place) bool {
 	return seen.delisted(place.Account) || seen.answered[place.Account] && !seen.stored[content.Place{Account: place.Account, Ref: place.Ref}]
 }
 
-// fallback says whether chunk is kept as it is only for want of room when
-// it was stored: copies of a large Chunk, or its one copy on Telegram.
-// Telegram is an account like the others (#438), so a copy there among
-// others, as small files keep, is no fallback.
 func fallback(chunk content.Chunk, target content.Scheme) bool {
 	if !chunk.Placed() || chunk.Scheme.Copies == 0 {
 		return false
@@ -185,17 +171,13 @@ func fallback(chunk content.Chunk, target content.Scheme) bool {
 	return onlyOverflow || chunk.Scheme.Copies >= 2 && chunk.Size >= placement.SmallFile
 }
 
-// lessProtected says whether chunk is kept less well than target asks:
-// something of it lost, more than one piece on an account, or a fallback.
-// One piece on Telegram is as spread as one anywhere (#438).
-// A whole Chunk from before accounts stays as it is, and isn't counted.
 func (seen seen) lessProtected(chunk content.Chunk, target content.Scheme) bool {
 	if !chunk.Placed() {
 		return false
 	}
 	held := map[string]int{}
 	for _, place := range chunk.Places {
-		if seen.lost(place) || seen.draining(place.Account) { // a draining account, or one the space didn't choose (#424)
+		if seen.lost(place) || seen.draining(place.Account) {
 			return true
 		}
 		held[place.Account]++
@@ -206,8 +188,6 @@ func (seen seen) lessProtected(chunk content.Chunk, target content.Scheme) bool 
 	return unspread || fallback(chunk, target)
 }
 
-// chunksAndSchemes is every Chunk of a Version, once, and the scheme of
-// where it is: coded if any Entry holding it wants coding.
 func (files *Files) chunksAndSchemes() ([]content.Chunk, map[string]content.Scheme) {
 	entries := files.drive.Index.Entries()
 	slices.SortFunc(entries, func(a, b index.Entry) int { return cmp.Compare(a.ID, b.ID) })
@@ -230,10 +210,6 @@ func (files *Files) chunksAndSchemes() ([]content.Chunk, map[string]content.Sche
 	return chunks, targets
 }
 
-// repairChunk moves what of chunk needs it, reads it whole, puts what
-// moves, and records the Replace. An old Chunk's new pieces are read back
-// first, so its Telegram copy goes only once they're sound (#445). It says
-// whether chunk moved.
 func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, target content.Scheme, seen seen) (*putAnew, error) {
 	scheme, targets, from, ok := files.layout(chunk, target, seen)
 	if !ok {
@@ -245,7 +221,7 @@ func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, target
 	}
 	for i := range from {
 		if from[i] >= 0 && errors.Is(bad[from[i]], content.ErrHashMismatch) {
-			from[i] = -1 // bad where it is: put there again
+			from[i] = -1
 		}
 	}
 	replaced, err := content.RePlace(ctx, files.drive.Content, chunk, sealed, scheme, targets, from)
@@ -263,7 +239,7 @@ func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, target
 	var put []content.Place
 	for i, place := range replaced.Locations() {
 		if from[i] < 0 {
-			files.Placement.Use(place.Account, size) // Telegram's too, against its limit (#451)
+			files.Placement.Use(place.Account, size)
 			seen.stored[place] = true
 			if !referenced[place] {
 				put = append(put, place)
@@ -272,29 +248,21 @@ func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, target
 	}
 	if old(chunk) {
 		if err := files.drive.Content.Check(ctx, replaced); err != nil {
-			_ = files.drive.Content.DeleteAt(context.WithoutCancel(ctx), put...) // what's left, Cleanup deletes once a day old
+			_ = files.drive.Content.DeleteAt(context.WithoutCancel(ctx), put...)
 			return nil, err
 		}
 	}
 	return &putAnew{change: journal.Change{Kind: journal.Replace, Chunk: &replaced}, put: put, old: old(chunk)}, nil
 }
 
-// replaceBatch is how many Chunks a repair pass keeps anew before it
-// records them, in one Journal record (#479): one record each piled up
-// records for the next Unlock to replay.
 const replaceBatch = 50
 
-// putAnew is a Chunk a repair pass has put anew, still to record.
 type putAnew struct {
-	change journal.Change // its Replace
+	change journal.Change
 	put    []content.Place
-	old    bool // it was kept whole on Telegram, as before Storage Accounts (#445)
+	old    bool
 }
 
-// recordReplaced records a batch of Replace Changes in one record, and the
-// drive deletes what they no longer use. If the batch can't be recorded
-// whole, say as a file went meanwhile, each is recorded alone, and what one
-// that fails put is deleted. It returns how many old Chunks it recorded.
 func (files *Files) recordReplaced(ctx context.Context, batch []putAnew) int {
 	if len(batch) == 0 {
 		return 0
@@ -319,7 +287,7 @@ func (files *Files) recordReplaced(ctx context.Context, batch []putAnew) int {
 	for _, each := range batch {
 		if err := files.drive.Record(ctx, each.change); err != nil {
 			log.Printf("Repair: Chunk %s: %v", each.change.Chunk.ID, err)
-			_ = files.drive.Content.DeleteAt(context.WithoutCancel(ctx), each.put...) // what's left, Cleanup deletes once a day old
+			_ = files.drive.Content.DeleteAt(context.WithoutCancel(ctx), each.put...)
 			continue
 		}
 		oldOnes += recorded(each)
@@ -327,8 +295,6 @@ func (files *Files) recordReplaced(ctx context.Context, batch []putAnew) int {
 	return oldOnes
 }
 
-// layout is how chunk should be kept now, as RePlace takes it, and whether
-// that differs from how it is.
 func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen) (scheme content.Scheme, targets []string, from []int, ok bool) {
 	if !chunk.Placed() && !old(chunk) {
 		return
@@ -423,9 +389,6 @@ func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen
 	return *chunk.Scheme, targets, from, ok
 }
 
-// achieves says whether plan keeps a Chunk of size as target asks:
-// target's coding, or for a small file its copies, Telegram counted as an
-// account (#438) but not as the only one.
 func achieves(plan placement.Plan, target content.Scheme, size int64) bool {
 	if plan.Scheme == nil || slices.Equal(plan.Accounts, []string{placement.Overflow}) {
 		return false
