@@ -564,6 +564,15 @@ func TestChosenAccountsFromBeforeIncludeTelegram(t *testing.T) {
 	if got := restored.Chosen(); !slices.Equal(got, []string{"a", "b"}) {
 		t.Errorf("restored: %q", got)
 	}
+	if err := built.Apply(journal.Record{Time: time.Now(), Changes: []journal.Change{{Kind: journal.MirrorTarget, Archive: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, _ = built.Snapshot()
+	restored = New()
+	restored.Restore(snapshot)
+	if !restored.MirrorToArchive() {
+		t.Error("the Mirror's target isn't kept")
+	}
 }
 
 // Stored on shows a file's current Version, and every Version a folder's

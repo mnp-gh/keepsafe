@@ -34,6 +34,14 @@ func (index *Index) Archive() (string, bool) {
 	return *index.archive, true
 }
 
+// MirrorToArchive says the drive's Mirror goes to its archive account
+// rather than to the bucket (#546).
+func (index *Index) MirrorToArchive() bool {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	return index.mirrorArchive
+}
+
 // Names are the names Storage Accounts show as, by ID, Telegram's under
 // "" (#457).
 func (index *Index) Names() map[string]string {
@@ -163,6 +171,10 @@ func (index *Index) applyLimits(change journal.Change) (bool, error) {
 			account := change.Account
 			index.archive = &account
 		}
+		return true, nil
+	}
+	if change.Kind == journal.MirrorTarget {
+		index.mirrorArchive = change.Archive
 		return true, nil
 	}
 	return false, nil

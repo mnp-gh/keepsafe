@@ -56,6 +56,9 @@ const (
 	// the drive's archive account when Archive is set, or leaves the drive
 	// with none when it isn't (#546).
 	ArchiveAccount Kind = "archive-account"
+	// MirrorTarget sends the drive's Mirror to its archive account when
+	// Archive is set, or to the bucket config.json names when it isn't (#546).
+	MirrorTarget Kind = "mirror-target"
 
 	// Only in a Compartment's Journal (ADR-0010):
 	Guest  Kind = "guest"  // lets Email into the Compartment
@@ -120,7 +123,7 @@ type Change struct {
 	Bytes int64 `json:"bytes,omitempty"`
 	// Draining is for DrainAccount.
 	Draining bool `json:"draining,omitempty"`
-	// Archive is for ArchiveAccount.
+	// Archive is for ArchiveAccount and MirrorTarget.
 	Archive bool `json:"archive,omitempty"`
 	// Accounts is for UseAccounts, CompartmentAccounts, AccountOrder and OneCopyAccounts.
 	Accounts []string `json:"accounts,omitempty"`

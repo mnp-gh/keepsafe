@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"errors"
 	"obsignet/internal/content/contenttest"
 	"slices"
 	"strings"
@@ -143,4 +144,59 @@ func TestAMirrorOfAnotherDriveIsLeftAloneOnceTheJournalCatchesUp(t *testing.T) {
 	if len(listed) != 1 || string(toJournal.Data(listed[0].Ref)) != "sealed" {
 		t.Errorf("Mirror's Journal Store now holds %v", listed)
 	}
+}
+
+// The Mirror can go to the archive account, Telegram here, in its own
+// Stores (#546): it needs an archive account, the archive can't be cleared
+// while the Mirror goes there, and the status counts what it keeps.
+func TestMirrorOnTheArchiveAccount(t *testing.T) {
+	v := newVault(t)
+	withTwoAccounts(t, v)()
+	backend := v.newBackend(v.master).(reopenedBackend)
+	b := v.browser(t)
+	target := func(archive bool) error {
+		return b.call(t, "PUT", "/mirror-target", map[string]bool{"archive": archive}, func(r Request) ([]byte, error) { return v.SetMirrorTarget(t.Context(), r) }, nil)
+	}
+	archive := func(account *string) error {
+		return b.call(t, "PUT", "/archive", map[string]*string{"account": account}, func(r Request) ([]byte, error) { return v.SetArchive(t.Context(), r) }, nil)
+	}
+	if err := target(true); !errors.Is(err, ErrRefused) {
+		t.Errorf("without an archive account: %v", err)
+	}
+	telegram := ""
+	if err := archive(&telegram); err != nil {
+		t.Fatal(err)
+	}
+	if err := target(true); err != nil {
+		t.Fatal(err)
+	}
+	text := "in a Mirrored Folder"
+	version, err := contenttest.Store(t.Context(), v.current().drive.Content, v.master, strings.NewReader(text), int64(len(text)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = v.current().drive.Record(t.Context(),
+		journal.Change{Kind: journal.Create, Entry: "photos", Name: "Photos", Folder: true},
+		journal.Change{Kind: journal.Create, Entry: "a", Parent: "photos", Name: "a.jpg"},
+		journal.Change{Kind: journal.NewVersion, Entry: "a", Version: &version},
+		journal.Change{Kind: journal.Mirror, Entry: "photos"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	toContent, toJournal := backend.Named(v.master.MirrorContentStoreName()), backend.Named(v.master.MirrorJournalStoreName())
+	eventually(t, "the Mirror on the archive account", func() bool {
+		status := v.Status()
+		return len(mirrored(t, toContent)) == len(version.Objects()) && len(mirrored(t, toJournal)) > 0 &&
+			status.Mirror == "up to date" && status.MirrorArchive && status.Archived != nil && status.Archived.Files == 1 && status.Archived.Bytes > 0
+	})
+	if err := archive(nil); !errors.Is(err, ErrRefused) {
+		t.Errorf("clearing the archive the Mirror goes to: %v", err)
+	}
+	if err := target(false); err != nil {
+		t.Fatal(err)
+	}
+	if err := archive(nil); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the Mirror off again", func() bool { status := v.Status(); return status.Mirror == "off" && status.Archived == nil })
 }

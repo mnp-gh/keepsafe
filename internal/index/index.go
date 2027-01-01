@@ -71,20 +71,21 @@ var ErrDoesNotFit = errors.New("index: does not fit")
 
 // Index implements journal.State.
 type Index struct {
-	mu      sync.RWMutex
-	entries map[journal.EntryID]*Entry
-	asking  string
-	scheme  *content.Scheme
-	removed []string
-	limits  map[string]int64
-	emails  map[string]string
-	names   map[string]string
-	drained []string
-	archive *string
-	chosen  []string
-	order   []string
-	homes   map[string]Home
-	root    journal.Totals
+	mu            sync.RWMutex
+	entries       map[journal.EntryID]*Entry
+	asking        string
+	scheme        *content.Scheme
+	removed       []string
+	limits        map[string]int64
+	emails        map[string]string
+	names         map[string]string
+	drained       []string
+	archive       *string
+	mirrorArchive bool
+	chosen        []string
+	order         []string
+	homes         map[string]Home
+	root          journal.Totals
 }
 
 func New() *Index { return &Index{entries: map[journal.EntryID]*Entry{}} }
@@ -574,22 +575,6 @@ func (index *Index) StoredVersions(id journal.EntryID) []content.Version {
 		}
 		for _, version := range entry.Versions {
 			versions = append(versions, version.Version)
-		}
-	}
-	return versions
-}
-
-// MirroredVersions returns every Version under a Mirrored Folder, including
-// old ones and those in the Trash: what the Mirror keeps (ADR-0011).
-func (index *Index) MirroredVersions() []content.Version {
-	index.mu.RLock()
-	defer index.mu.RUnlock()
-	var versions []content.Version
-	for _, entry := range index.entries {
-		if index.mirrored(entry) {
-			for _, version := range entry.Versions {
-				versions = append(versions, version.Version)
-			}
 		}
 	}
 	return versions

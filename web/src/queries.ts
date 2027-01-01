@@ -25,6 +25,7 @@ import {
   setDraining,
   setLimit,
   setMirror,
+  setMirrorTarget,
   setOneCopy,
   setOneCopyWhere,
   setScheme,
@@ -244,6 +245,12 @@ export function useSetDraining(session: Session) {
 export function useSetArchive(session: Session) {
   const client = useQueryClient();
   return useMutation({ mutationFn: (account: string | null) => setArchive(session.in(), account), onSuccess: () => void refreshStatus(client) });
+}
+
+/** Sends the Mirror to the archive account or the bucket; the status is fetched again after. */
+export function useSetMirrorTarget(session: Session) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (archive: boolean) => setMirrorTarget(session.in(), archive), onSuccess: () => void refreshStatus(client) });
 }
 
 /** Sets an account's limit; the status is fetched again after. */

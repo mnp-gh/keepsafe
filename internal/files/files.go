@@ -250,6 +250,15 @@ func (files *Files) SetArchive(ctx context.Context, account string, archive bool
 // Archive is the drive's archive account and whether it has one (#546).
 func (files *Files) Archive() (string, bool) { return files.drive.Index.Archive() }
 
+// SetMirrorTarget records whether the drive's Mirror goes to its archive
+// account, or to the bucket (#546).
+func (files *Files) SetMirrorTarget(ctx context.Context, archive bool) error {
+	return files.drive.Record(ctx, journal.Change{Kind: journal.MirrorTarget, Archive: archive})
+}
+
+// MirrorToArchive says the drive's Mirror goes to its archive account.
+func (files *Files) MirrorToArchive() bool { return files.drive.Index.MirrorToArchive() }
+
 // SetName records the name a Storage Account shows as, "" for its ID
 // again (#457).
 func (files *Files) SetName(ctx context.Context, account, name string) error {

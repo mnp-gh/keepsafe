@@ -4,7 +4,7 @@ import { useState } from "react";
 import { accountLabel, GatewayError, movedBy, namesOf, placeable, sameLogin, schemeName, serviceOf, survives, survivesNow, type Account, type Moving, type Scheme, type Session } from "./gateway";
 import { KeptPasswords, type Kept } from "./Password";
 import { Barred, ProtectionSheet, useAskingToggle } from "./Shared";
-import { useAddGoogle, useAddKoofr, useProtection, useRemoveAccount, useRenameAccount, useSetAccountOrder, useSetArchive, useSetDraining, useSetLimit, useStatus } from "./queries";
+import { useAddGoogle, useAddKoofr, useProtection, useRemoveAccount, useRenameAccount, useSetAccountOrder, useSetArchive, useSetDraining, useSetMirrorTarget, useSetLimit, useStatus } from "./queries";
 import { pinned } from "./pins";
 import { Confirm, Fingerprint, Icon, Sheet, explain, useNotice } from "./ui";
 import { PasskeySection } from "./PasskeyUnlock";
@@ -13,11 +13,13 @@ import { PhraseBSection } from "./PhraseB";
 export function More(props: { session: Session; onLocked: () => void; onLoggedOut: () => void; kept: Kept[]; onClearKept: () => void }) {
   const { session, onLocked, onLoggedOut } = props;
   const [locking, setLocking] = useState(false);
+  const [targeting, setTargeting] = useState(false);
   const notice = useNotice();
   const gateway = useStatus({ refetchInterval: 10_000 });
   const waiting = <span className="quiet">{gateway.isError ? `Can't ask: ${explain(gateway.error)}` : "Checking…"}</span>;
   const owner = session.role === "owner";
   const uploads = useAskingToggle(session.in(), "drive", owner);
+  const archive = owner ? gateway.data?.accounts?.find((account) => account.archive && !account.removed) : undefined;
 
   return (
     <>
@@ -31,8 +33,32 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
             <dd>{gateway.data?.storage ?? waiting}</dd>
             <dt>Index</dt>
             <dd>{gateway.data?.index ?? waiting}</dd>
-            <dt>Mirror</dt>
-            <dd>{gateway.data?.mirror ?? waiting}</dd>
+            {!archive && (
+              <>
+                <dt>Mirror</dt>
+                <dd>{gateway.data?.mirror ?? waiting}</dd>
+              </>
+            )}
+          </>
+        )}
+      </dl>
+      {archive && (
+        <ul className="account-rows">
+          <li>
+            <button className="account-row" onClick={() => setTargeting(true)} aria-label="Mirror: choose where it goes">
+              <span>Mirror</span>
+              <span>
+                {gateway.data?.mirror ?? waiting}
+                <span className="quiet"> · to {gateway.data?.mirror_archive ? accountLabel(archive) : "the bucket"}</span>
+              </span>
+              <Icon name="chevron" size={20} />
+            </button>
+          </li>
+        </ul>
+      )}
+      <dl className="facts">
+        {owner && (
+          <>
             {gateway.data?.staging && (
               <>
                 <dt>Staging</dt>
@@ -50,7 +76,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
       </dl>
 
       {owner && ((gateway.data?.accounts?.length ?? 0) > 0 || (gateway.data?.add_types?.length ?? 0) > 0) && (
-        <AccountsSection session={session} accounts={gateway.data!.accounts ?? []} protectedRoom={gateway.data!.protected_room ?? 0} lessProtected={gateway.data!.less_protected} counting={!!gateway.data!.counting} filesBytes={gateway.data!.files_bytes} addTypes={gateway.data!.add_types ?? []} />
+        <AccountsSection session={session} accounts={gateway.data!.accounts ?? []} archived={gateway.data?.archived} mirrorArchive={!!gateway.data?.mirror_archive} protectedRoom={gateway.data!.protected_room ?? 0} lessProtected={gateway.data!.less_protected} counting={!!gateway.data!.counting} filesBytes={gateway.data!.files_bytes} addTypes={gateway.data!.add_types ?? []} />
       )}
       {gateway.data?.moving && <MovingSection moving={gateway.data.moving} counting={!!gateway.data.counting} names={namesOf(gateway.data.accounts)} />}
 
@@ -115,6 +141,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
           </>
         )}
       </div>
+      {targeting && archive && <MirrorTargetSheet session={session} archive={archive} toArchive={!!gateway.data?.mirror_archive} onClose={() => setTargeting(false)} />}
       {locking && (
         <Confirm
           title="Lock the Gateway?"
@@ -131,7 +158,7 @@ export function More(props: { session: Session; onLocked: () => void; onLoggedOu
 }
 
 /** The Storage Accounts (#359): the drive's protection (#362) and the room left under it, then each account's room or why it is left out. */
-function AccountsSection({ session, accounts, protectedRoom, lessProtected, counting, filesBytes, addTypes }: { session: Session; accounts: Account[]; protectedRoom: number; lessProtected?: number; counting: boolean; filesBytes?: number; addTypes: string[] }) {
+function AccountsSection({ session, accounts, archived, mirrorArchive, protectedRoom, lessProtected, counting, filesBytes, addTypes }: { session: Session; accounts: Account[]; archived?: { files: number; bytes: number }; mirrorArchive: boolean; protectedRoom: number; lessProtected?: number; counting: boolean; filesBytes?: number; addTypes: string[] }) {
   const { data } = useProtection(session.in(), "drive");
   const [choosing, setChoosing] = useState(false);
   const [adding, setAdding] = useState<"choose" | "drive" | "koofr" | null>(null);
@@ -170,6 +197,16 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
               <dt>Repair</dt>
               <dd>
                 {lessProtected === 0 ? "All kept as chosen" : `${lessProtected.toLocaleString()} ${lessProtected === 1 ? "Version" : "Versions"} less protected`}
+              </dd>
+            </div>
+          )}
+          {archive && archived && (
+            <div className="facts-row">
+              <dt>Archived on {accountLabel(archive)}</dt>
+              <dd>
+                <span className="figure">
+                  {archived.files.toLocaleString()} {archived.files === 1 ? "file" : "files"}, {size(archived.bytes)}
+                </span>
               </dd>
             </div>
           )}
@@ -319,7 +356,7 @@ function AccountsSection({ session, accounts, protectedRoom, lessProtected, coun
           onClose={() => setRemoving(null)}
         />
       )}
-      {archiving && <ArchiveSheet session={session} accounts={live} onClose={() => setArchiving(false)} />}
+      {archiving && <ArchiveSheet session={session} accounts={live} mirrorArchive={mirrorArchive} onClose={() => setArchiving(false)} />}
       {limiting && <LimitSheet session={session} account={limiting} onClose={() => setLimiting(null)} />}
       {ordering && <OrderSheet session={session} accounts={accounts.filter(placeable)} onClose={() => setOrdering(false)} />}
       {adding === "choose" && (
@@ -390,7 +427,39 @@ function OrderSheet({ session, accounts, onClose }: { session: Session; accounts
   );
 }
 
-function ArchiveSheet({ session, accounts, onClose }: { session: Session; accounts: Account[]; onClose: () => void }) {
+function MirrorTargetSheet({ session, archive, toArchive, onClose }: { session: Session; archive: Account; toArchive: boolean; onClose: () => void }) {
+  const set = useSetMirrorTarget(session);
+  const notice = useNotice();
+  const busy = set.isPending || set.isSuccess;
+  const name = accountLabel(archive);
+  const choose = (archived: boolean) =>
+    archived === toArchive
+      ? onClose()
+      : set.mutateAsync(archived).then(
+          () => (notice({ text: archived ? `The Mirror goes to ${name}` : "The Mirror goes to the bucket" }), onClose()),
+          (err) => notice({ text: explain(err) }),
+        );
+  const item = (label: string, reason: string, archived: boolean) => (
+    <button className="sheet-item" role="radio" aria-checked={archived === toArchive} disabled={busy} onClick={() => choose(archived)}>
+      <span className="sheet-text">
+        {label}
+        <span className="sheet-reason">{reason}</span>
+      </span>
+      {archived === toArchive && <Icon name="check" size={20} />}
+    </button>
+  );
+  return (
+    <Sheet title="Mirror to" onClose={onClose}>
+      <p className="sheet-body quiet">The next pass copies the Mirrored Folders and the Journal there. The copies already on the other stay until you delete them.</p>
+      <div className="sheet-list" role="radiogroup" aria-label="Mirror to">
+        {item("Bucket", "Named in config.json.", false)}
+        {item(name, "The archive account, in Stores of its own.", true)}
+      </div>
+    </Sheet>
+  );
+}
+
+function ArchiveSheet({ session, accounts, mirrorArchive, onClose }: { session: Session; accounts: Account[]; mirrorArchive: boolean; onClose: () => void }) {
   const set = useSetArchive(session);
   const notice = useNotice();
   const busy = set.isPending || set.isSuccess;
@@ -433,7 +502,7 @@ function ArchiveSheet({ session, accounts, onClose }: { session: Session; accoun
     <Sheet title="Archive account" onClose={onClose}>
       <p className="sheet-body quiet">It holds only archived copies. New files go to the other accounts, and what it already holds moves to them in the background.</p>
       <div className="sheet-list" role="radiogroup" aria-label="Archive account">
-        {item("None", "Every account takes new files.", null)}
+        {mirrorArchive && current ? <Barred label="None" reason="The Mirror goes here. Send it to the bucket first, under Mirror." /> : item("None", "Every account takes new files.", null)}
         {accounts.map((account) =>
           account.journal ? (
             <Barred key={account.id} label={accountLabel(account)} reason="Holds the Journal, so it can't be the archive." />

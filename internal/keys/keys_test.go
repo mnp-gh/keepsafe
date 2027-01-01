@@ -191,7 +191,7 @@ func TestTransportKeyKnownAnswer(t *testing.T) {
 func TestStoreNames(t *testing.T) {
 	key := NewMasterKey()
 	content, journal := key.ContentStoreName(), key.JournalStoreName()
-	if content == journal || len(content) != 16 {
+	if names := map[string]bool{content: true, journal: true, key.MirrorContentStoreName(): true, key.MirrorJournalStoreName(): true}; len(names) != 4 || len(content) != 16 {
 		t.Errorf("names %q and %q", content, journal)
 	}
 	if content != key.ContentStoreName() {

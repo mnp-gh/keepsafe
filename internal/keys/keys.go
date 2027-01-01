@@ -35,15 +35,17 @@ import (
 const Epoch uint32 = 1
 
 const (
-	journalKeyLabel = "keepsafe/v1/journal"
-	wrapKeyLabel    = "keepsafe/v1/data-key-wrap"
-	backendKeyLabel = "keepsafe/v1/backend/"
-	checkKeyLabel   = "keepsafe/v1/key-check"
-	transportLabel  = "keepsafe/v1/transport-kem"
-	contentLabel    = "keepsafe/v1/store-name/content"
-	journalLabel    = "keepsafe/v1/store-name/journal"
-	stagingLabel    = "keepsafe/v1/staging"
-	dedupLabel      = "keepsafe/v1/dedup"
+	journalKeyLabel    = "keepsafe/v1/journal"
+	wrapKeyLabel       = "keepsafe/v1/data-key-wrap"
+	backendKeyLabel    = "keepsafe/v1/backend/"
+	checkKeyLabel      = "keepsafe/v1/key-check"
+	transportLabel     = "keepsafe/v1/transport-kem"
+	contentLabel       = "keepsafe/v1/store-name/content"
+	journalLabel       = "keepsafe/v1/store-name/journal"
+	mirrorContentLabel = "keepsafe/v1/store-name/mirror-content"
+	mirrorJournalLabel = "keepsafe/v1/store-name/mirror-journal"
+	stagingLabel       = "keepsafe/v1/staging"
+	dedupLabel         = "keepsafe/v1/dedup"
 
 	compartmentHeaderLabel  = "keepsafe/v1/compartment-header"
 	compartmentJournalLabel = "keepsafe/v1/compartment-journal/"
@@ -80,6 +82,11 @@ func (key MasterKey) DedupKey() []byte { return key.derive(dedupLabel) }
 // Phrase.
 func (key MasterKey) ContentStoreName() string { return key.storeName(contentLabel) }
 func (key MasterKey) JournalStoreName() string { return key.storeName(journalLabel) }
+
+// MirrorContentStoreName and MirrorJournalStoreName name the Mirror's
+// Stores on the archive account, next to the drive's own there (#546).
+func (key MasterKey) MirrorContentStoreName() string { return key.storeName(mirrorContentLabel) }
+func (key MasterKey) MirrorJournalStoreName() string { return key.storeName(mirrorJournalLabel) }
 
 func (key MasterKey) storeName(label string) string {
 	return hex.EncodeToString(key.derive(label)[:8])

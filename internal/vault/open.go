@@ -84,7 +84,7 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	}
 	vault.mu.Unlock()
 	go vault.check(ctx, opened)
-	vault.startMirror(ctx, key, opened, journalHome)
+	vault.startMirror(ctx, key, opened, journalHome, open, backend)
 	withStaging, uploads := files.New(opened, staged), upload.New()
 	withStaging.Source = vault.source
 	if open != nil {
@@ -127,18 +127,25 @@ func (vault *Vault) rebuild(ctx context.Context, backend storage.Backend, key ke
 	return opened, journalHome, err
 }
 
-func (vault *Vault) startMirror(ctx context.Context, key keys.MasterKeys, opened *drive.Drive, journalHome storage.Store) {
-	if vault.newMirror == nil {
+func (vault *Vault) startMirror(ctx context.Context, key keys.MasterKeys, opened *drive.Drive, journalHome storage.Store, open *accounts.Open, backend storage.Backend) {
+	if vault.newMirror == nil && open == nil {
 		return
 	}
-	wake := make(chan struct{}, 1)
+	toBucket, toArchive := make(chan struct{}, 1), make(chan struct{}, 1)
 	opened.Recorded = func() {
-		select {
-		case wake <- struct{}{}:
-		default:
+		for _, wake := range []chan struct{}{toBucket, toArchive} {
+			select {
+			case wake <- struct{}{}:
+			default:
+			}
 		}
 	}
-	go vault.keepMirror(ctx, vault.newMirror(key), key.ContentStoreName(), key.JournalStoreName(), opened, journalHome, wake)
+	if vault.newMirror != nil {
+		go vault.keepMirror(ctx, vault.newMirror(key), key.ContentStoreName(), key.JournalStoreName(), opened, journalHome, toBucket)
+	}
+	if open != nil {
+		go vault.keepArchiveMirror(ctx, open, backend, key, opened, journalHome, toArchive)
+	}
 }
 
 func (vault *Vault) placeOnAccounts(ctx context.Context, open *accounts.Open, opened *drive.Drive, withStaging *files.Files) {
