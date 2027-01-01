@@ -11,6 +11,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 
 	"obsignet/internal/content"
 	"obsignet/internal/index"
@@ -87,11 +88,13 @@ func findOnAccounts(ctx context.Context, key keys.MasterKeys, local Local) map[s
 		log.Printf("Compartments: listing the Journal Accounts: %v", err)
 		return found
 	}
-	for _, name := range names {
+	var mu sync.Mutex
+	inParallel(len(names), headersAtOnce, func(i int) {
+		name := names[i]
 		pieces, ok := strings.CutSuffix(name, AccountsJournalSuffix)
 		both := onJournalAccounts(local.Accounts, name)
 		if !ok || both == nil {
-			continue
+			return
 		}
 		h, named, ok, err := readHeader(ctx, both, key)
 		switch {
@@ -105,9 +108,11 @@ func findOnAccounts(ctx context.Context, key keys.MasterKeys, local Local) map[s
 				log.Printf("Compartment %s: deleting a Journal it moved from: %v", h.ID, err)
 			}
 		case ok && h.Pieces == pieces:
+			mu.Lock()
 			found[h.ID] = copied{h, named, storage.StoreInfo{Title: name}, both}
+			mu.Unlock()
 		}
-	}
+	})
 	return found
 }
 
@@ -206,26 +211,51 @@ func on(home index.Home) []string {
 	return slices.Clone(home.Accounts)
 }
 
-// openHome opens a Compartment from where the drive's Journal says its own
-// is (#424), or returns it Closed if it is secure.
-func openHome(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, local Local, home index.Home, byID map[string]storage.StoreInfo, oldJournal string) (*Compartment, *Closed, error) {
-	journalStore, err := homeStore(ctx, sharing, local.Accounts, home)
-	if err != nil {
-		return nil, nil, err
+// home is a Compartment's Journal at home (#424), its header read.
+type home struct {
+	home    index.Home
+	store   storage.Store
+	header  header
+	named   sealedName
+	problem error
+}
+
+// readHomes reads the header of each Compartment's Journal where the
+// drive's Journal says it is, by Compartment ID.
+func readHomes(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, local Local) map[string]home {
+	read := map[string]home{}
+	var mu sync.Mutex
+	ids := slices.Sorted(maps.Keys(local.Homes))
+	inParallel(len(ids), headersAtOnce, func(i int) {
+		each := home{home: local.Homes[ids[i]]}
+		var ok bool
+		each.store, each.problem = homeStore(ctx, sharing, local.Accounts, each.home)
+		if each.problem == nil {
+			each.header, each.named, ok, each.problem = readHeader(ctx, each.store, key)
+		}
+		if each.problem == nil && !ok {
+			each.problem = errors.New("its Journal has no header")
+		}
+		mu.Lock()
+		read[ids[i]] = each
+		mu.Unlock()
+	})
+	return read
+}
+
+// openHome opens a Compartment from its Journal at home (#424), or returns
+// it Closed if it is secure.
+func openHome(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, local Local, at home, byID map[string]storage.StoreInfo, oldJournal string) (*Compartment, *Closed, error) {
+	if at.problem != nil {
+		return nil, nil, at.problem
 	}
-	h, named, ok, err := readHeader(ctx, journalStore, key)
-	if err == nil && !ok {
-		err = errors.New("its Journal has no header")
-	}
-	if err != nil {
-		return nil, nil, err
-	}
+	h, named := at.header, at.named
 	contentStore, err := sharing.Open(ctx, h.Content)
 	if err != nil {
 		return nil, nil, err
 	}
-	on := Closed{ID: h.ID, header: h, contentInfo: byID[h.Content], journalInfo: storage.StoreInfo{Title: home.Name}, contentStore: contentStore,
-		journalStore: journalStore, pieces: local.Accounts.Stores(h.Pieces), oldJournal: oldJournal, journalOn: on(home), telegramJournal: home.Telegram}
+	on := Closed{ID: h.ID, header: h, contentInfo: byID[h.Content], journalInfo: storage.StoreInfo{Title: at.home.Name}, contentStore: contentStore,
+		journalStore: at.store, pieces: local.Accounts.Stores(h.Pieces), oldJournal: oldJournal, journalOn: on(at.home), telegramJournal: at.home.Telegram}
 	if h.Secure {
 		return nil, &on, nil
 	}

@@ -72,6 +72,16 @@ func waitIn(t *testing.T, space *space, key keys.MasterKeys, entry journal.Entry
 	return content.Version{}, ""
 }
 
+// waitOpen waits until the Compartments have opened after Unlock (#459).
+func (v *testVault) waitOpen(t *testing.T) {
+	t.Helper()
+	eventually(t, "Compartments open", func() bool {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		return v.files != nil && !v.opening
+	})
+}
+
 func (v *testVault) space(id string) *space {
 	v.mu.Lock()
 	defer v.mu.Unlock()

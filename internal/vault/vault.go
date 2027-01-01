@@ -104,6 +104,8 @@ type Vault struct {
 	// left (#362).
 	repaired  map[string]files.Report
 	placingMu sync.Mutex // one Compartment Journal move at a time (#424)
+	opening   bool       // the Compartments are still opening after Unlock (#459)
+	openErr   error      // why they couldn't be found, if so
 	journalOn []string   // the Journal Accounts the drive's Journal is on, nil while on Telegram (#445)
 	// googlePending are the Google sign-ins begun and not yet back (#431),
 	// by their OAuth state.
@@ -250,8 +252,8 @@ type Moving struct {
 	FilesMoved, Files int
 }
 
-// Progress is the step rebuilding the Index is on: "snapshot", "journal"
-// or "compartments". Done of Total counts the Journal records
+// Progress is the step rebuilding the Index is on: "moving", "snapshot"
+// or "journal". Done of Total counts the Journal records
 // replayed; Total is 0 for the other steps, which can't be counted.
 type Progress struct {
 	Step        string
@@ -456,56 +458,16 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	if err == nil {
 		opened, err = drive.OpenWithAccounts(vault.reporting(ctx, ""), backend, accountStores, journalHome, key, stagedVersions)
 	}
-	var found []*compartment.Compartment
-	var closed []compartment.Closed
-	if err == nil && sharing != nil {
-		// Each Compartment replays its own Journal: all of it is one step.
-		progress.Step(vault.reporting(ctx, "compartments"), "compartments", 0, 0)
-		local := vault.local(key)
-		local.Homes = opened.Index.Homes()
-		found, closed, err = compartment.Find(vault.reporting(ctx, "compartments"), sharing, key, local)
-	}
 	if err != nil {
 		log.Printf("Index: %v", err)
 		vault.setDrive(ctx, "error: "+err.Error(), nil, nil, nil)
 		return
 	}
-	if sharing != nil {
-		if err := compartment.Vanished(ctx, sharing, key, vault.local(key), found); err != nil {
-			log.Printf("Compartments: %v", err)
-		}
-	}
-	var spaces []*space
-	for _, each := range found {
-		spaces = append(spaces, vault.openSpace(ctx, each))
-	}
 	vault.mu.Lock()
 	if ctx.Err() == nil {
-		vault.sharing, vault.compartments, vault.closed = sharing, spaces, closed
+		vault.sharing, vault.opening, vault.openErr = sharing, true, nil
 	}
 	vault.mu.Unlock()
-	vault.openClosed(ctx)   // if phrase C was typed while the drive was opening
-	if vault.cache != nil { // a crash between a Purge and its cache removal leaves nothing behind
-		referenced := map[string]bool{}
-		keep := func(store cacheIDs, versions []content.Version) {
-			for _, version := range versions {
-				for _, chunk := range version.Objects() {
-					for _, key := range store.keys(chunk) {
-						referenced[key] = true
-					}
-				}
-			}
-		}
-		keep(cacheIDs{key.ContentStoreName(), key.ContentStoreName()}, append(opened.Index.Versions(), stagedVersions...))
-		for _, each := range found {
-			ids := cacheIDs{each.ContentStore(), each.PiecesName()}
-			keep(ids, each.Drive.Index.Versions())
-			for _, version := range each.Staging.Versions() {
-				keep(ids, []content.Version{version.Version})
-			}
-		}
-		vault.cache.Keep(referenced)
-	}
 	state := "ready"
 	go vault.check(ctx, opened)
 	if vault.newMirror != nil {
@@ -530,13 +492,71 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 		go vault.keepRepaired(ctx, "", withStaging, open.Changed)
 	}
 	vault.setDrive(ctx, state, opened, withStaging, uploads)
-	go vault.placeJournals(ctx, spaces)
+	go vault.openCompartments(ctx, sharing, key, opened, stagedVersions)
 	go vault.tidyDaily(ctx, opened)
-	if key.Two() {
-		go vault.keepResealing(ctx, opened)
-	}
 	go withStaging.Run(ctx)
 	go uploads.Run(ctx)
+}
+
+// openCompartments opens the Compartments once the drive is ready, in the
+// background of an Unlock (#459): until it is done, what asks for one is
+// told to wait. It then drops from the read cache what nothing refers to.
+func (vault *Vault) openCompartments(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, opened *drive.Drive, stagedVersions []content.Version) {
+	var found []*compartment.Compartment
+	var closed []compartment.Closed
+	if sharing != nil {
+		local := vault.local(key)
+		local.Homes = opened.Index.Homes()
+		var err error
+		if found, closed, err = compartment.Find(ctx, sharing, key, local); err != nil {
+			if ctx.Err() == nil {
+				log.Printf("Compartments: %v", err)
+				vault.mu.Lock()
+				if vault.period == ctx {
+					vault.openErr = err
+				}
+				vault.mu.Unlock()
+			}
+			found, closed = nil, nil
+		} else if err := compartment.Vanished(ctx, sharing, key, vault.local(key), found); err != nil {
+			log.Printf("Compartments: %v", err)
+		}
+	}
+	var spaces []*space
+	for _, each := range found {
+		spaces = append(spaces, vault.openSpace(ctx, each))
+	}
+	vault.mu.Lock()
+	if vault.period == ctx && ctx.Err() == nil {
+		vault.compartments, vault.closed, vault.opening = spaces, closed, false
+	}
+	vault.mu.Unlock()
+	vault.openClosed(ctx)   // if phrase C was typed while they were opening
+	if vault.cache != nil { // a crash between a Purge and its cache removal leaves nothing behind
+		referenced := map[string]bool{}
+		keep := func(store cacheIDs, versions []content.Version) {
+			for _, version := range versions {
+				for _, chunk := range version.Objects() {
+					for _, key := range store.keys(chunk) {
+						referenced[key] = true
+					}
+				}
+			}
+		}
+		keep(cacheIDs{key.ContentStoreName(), key.ContentStoreName()}, append(opened.Index.Versions(), stagedVersions...))
+		for _, each := range found {
+			ids := cacheIDs{each.ContentStore(), each.PiecesName()}
+			keep(ids, each.Drive.Index.Versions())
+			for _, version := range each.Staging.Versions() {
+				keep(ids, []content.Version{version.Version})
+			}
+		}
+		vault.cache.Keep(referenced)
+	}
+	if key.Two() {
+		go vault.keepResealing(ctx, opened) // the Compartments' too, now they're open
+	}
+	vault.placeJournals(ctx, spaces)
 }
 
 // closeAtLock has Lock call close before it returns, or calls it now if the
@@ -778,7 +798,7 @@ func (vault *Vault) setRepaired(space string, report *files.Report) {
 // repair pass count it, so their figures add up to the whole (#461):
 // until then Status shows none. Callers hold mu.
 func (vault *Vault) allReported() bool {
-	if len(vault.repaired) == 0 {
+	if len(vault.repaired) == 0 || vault.opening { // the Compartments still to come (#459)
 		return false
 	}
 	if _, ok := vault.repaired[""]; !ok && vault.files != nil && vault.files.Placing() {

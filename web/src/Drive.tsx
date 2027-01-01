@@ -1010,7 +1010,6 @@ function useBuilding(waiting: boolean, refetch: () => unknown): Building | undef
 const BUILDING_STEPS: [Building["step"], string][] = [
   ["snapshot", "Reading the Snapshot"],
   ["journal", "Replaying the Journal"],
-  ["compartments", "Opening Compartments"],
 ];
 
 /** Shown first, and only while it happens: the one Unlock that moves the Journal (#360). */

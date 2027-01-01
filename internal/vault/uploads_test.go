@@ -26,6 +26,11 @@ type browser struct {
 func (v *testVault) browser(t *testing.T) browser { return v.browserAs(t, owner) }
 
 func (v *testVault) browserAs(t *testing.T, email string) browser {
+	eventually(t, "Compartments open", func() bool { // in the background of Unlock (#459)
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		return !v.opening
+	})
 	id, secret := v.openSessionAs(t, email)
 	return browser{v, id, secret, email, "", false}
 }

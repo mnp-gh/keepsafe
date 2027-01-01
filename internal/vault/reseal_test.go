@@ -115,6 +115,7 @@ func TestMigratedDriveIsResealed(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-backend.opened
+	v.waitOpen(t)
 	if v.compartments == nil || len(v.compartments) != 1 || v.compartments[0].Name() != "Wedding" {
 		t.Error("the Compartment isn't found with its name after its header was sealed again")
 	}
