@@ -8,10 +8,12 @@ We chose this so the Mirror needs no format of its own: its objects are the same
 
 - **What is Mirrored:** every Journal Record and Snapshot in the drive's Journal Store, and every Chunk of every Version the drive still keeps under a Mirrored Folder: current Versions, older Versions and Trash, for as long as the drive keeps them. Compartments are never Mirrored ([ADR-0010](./0010-sharing-is-a-compartment-the-guest-owns.md)).
 - **Reconciled, not queued:** the Gateway keeps no Mirror state of its own. After each rebuild and after each Journal Record it writes, it lists the Mirror, works out what should be there from the Index, copies what is missing and deletes what is not wanted. Backfill when a folder is marked, deletes when Versions expire, the Journal is trimmed or a folder is unmarked, and catching up after R2 was unreachable are all the same pass.
+- **Present means exact:** a listed object counts only once, and only at its wanted size and, where both sides know it, SHA-256 (#228). A torn copy or a duplicate is deleted after the copies.
 - **After Stored:** a Version is Stored once it is in the Storage Backend, as before. Mirroring follows in the background, so an R2 outage never stalls a save; it is retried on the next pass. `GET /status` reports how many objects the Mirror is behind.
 - **Copied from the Storage Backend:** Chunks are read through the read cache, as a download would read them, and uploaded unchanged. New saves and backfill take the same path.
 - **Credentials:** the R2 bucket and account are named in `config.json` under `"mirror": {"r2": {...}}`. The access key is entered in `obsignet login` (the adapter implements `storage.Interactive`) and sealed under HKDF(Master Key, `keepsafe/v1/backend/r2`), so it is unreadable while Locked.
 - **Recovery:** `obsignet restore` rebuilds the Index from the Mirror and the Recovery Phrase, uploads the Mirrored Chunks to a new Storage Account, and starts its Journal with a Snapshot recording their new refs. Versions outside Mirrored Folders are reported as damaged, as for missing Chunks today.
+- **A restore never writes to the Mirror:** it reads it through a read-only Store, so opening the Journal there can't add a Snapshot to it. The Gateway's next pass copies the new Journal to the Mirror.
 
 ## What this does not change
 
@@ -31,4 +33,5 @@ We chose this so the Mirror needs no format of its own: its objects are the same
 
 - Each pass lists the Mirror; at a personal drive's object count that is a few list calls.
 - Mirroring a large folder downloads it from Telegram once.
+- Each copy holds one object, up to a 128 MB Chunk, in memory. It could be streamed if memory gets tight.
 - Deletes follow the drive, so the Mirror is no protection against the Owner deleting something and waiting out the 30 days, nor against a Journal that a bug writes wrongly.
