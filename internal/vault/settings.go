@@ -23,10 +23,10 @@ type settingsBody struct {
 	// and read, not set.
 	Offered []content.Scheme `json:"offered,omitempty"`
 	// Places are how many accounts with room new files spread over, and
-	// Telegram whether it takes a piece too (#465): a scheme with more
-	// pieces doubles some up. Read, not set.
-	Places   int  `json:"places,omitempty"`
-	Telegram bool `json:"telegram,omitempty"`
+	// BackendPiece whether the Storage Backend takes a piece too (#465): a
+	// scheme with more pieces doubles some up. Read, not set.
+	Places       int  `json:"places,omitempty"`
+	BackendPiece bool `json:"backend_piece,omitempty"`
 	// Accounts are the only Storage Accounts a Compartment keeps its files
 	// on (#424): absent or empty for every one. Read where it may be set.
 	Accounts *[]string `json:"accounts,omitempty"`
@@ -39,7 +39,7 @@ func (vault *Vault) Settings(request Request) ([]byte, error) {
 		scheme := session.files.Scheme()
 		body := settingsBody{Asking: session.files.Asking(), Scheme: &scheme, Offered: vault.offered(session)}
 		if body.Offered != nil {
-			body.Places, body.Telegram = len(session.files.Rooms()), session.files.Placement.Telegram()
+			body.Places, body.BackendPiece = len(session.files.Rooms()), session.files.Placement.BackendPiece()
 		}
 		if session.compartment && session.files.Placing() {
 			chosen := session.files.Chosen()

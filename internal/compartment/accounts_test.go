@@ -256,7 +256,7 @@ func TestJournalMovesToItsChosenAccounts(t *testing.T) {
 	if err := created.MoveJournal(ctx, backend, accounts, []string{"p1", ""}, point); err != nil {
 		t.Fatal(err)
 	}
-	if home.Telegram == "" || !slices.Equal(home.Accounts, []string{"p1"}) || !slices.Equal(created.JournalOn(), []string{"p1", ""}) {
+	if home.Store == "" || !slices.Equal(home.Accounts, []string{"p1"}) || !slices.Equal(created.JournalOn(), []string{"p1", ""}) {
 		t.Fatalf("home %+v, on %v", home, created.JournalOn())
 	}
 	if a := accounts.store("ja", first.Title); len(a.Names()) != 0 {
@@ -281,11 +281,11 @@ func TestJournalMovesToItsChosenAccounts(t *testing.T) {
 		t.Fatalf("found %q with %d Guests on %v", found.Name(), len(found.Guests()), found.JournalOn())
 	}
 
-	telegram := home.Telegram
+	telegram := home.Store
 	if err := created.MoveJournal(ctx, backend, accounts, []string{"ja", "p1"}, point); err != nil {
 		t.Fatal(err)
 	}
-	if home.Telegram != "" || !slices.Equal(home.Accounts, []string{"ja", "p1"}) {
+	if home.Store != "" || !slices.Equal(home.Accounts, []string{"ja", "p1"}) {
 		t.Fatalf("home %+v", home)
 	}
 	if store, err := backend.Open(ctx, telegram); err == nil {

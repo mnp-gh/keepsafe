@@ -181,7 +181,7 @@ New files go onto the accounts as they are Stored. Telegram counts as one of the
 
 To cap how much of an account Obsignet uses, tap it under Storage Accounts in More and set **Use at most** in GB (#443). The drive's Journal records it, so it holds on every device and after a restore. At the limit the account takes no new pieces and new files go to the others; nothing already there moves. **No limit** takes it off.
 
-The sidecar's addresses default to `obsignet-rclone:5572` (rc) and `obsignet-rclone:8080` (S3). An `"rclone": {"rc": "…", "s3": "…"}` section moves them. Its rc password is the `RCLONE_RC_PASS` environment variable (see [Home lab](#home-lab)).
+The sidecar's addresses default to `obsignet-rclone:5572` (rc) and `obsignet-rclone:8080` (S3). A `"sidecar": {"rclone": {"rc": "…", "s3": "…"}}` section moves them; a top-level `"rclone"` section, as older configs have, still works. Its rc password is the `RCLONE_RC_PASS` environment variable (see [Home lab](#home-lab)).
 
 ## Restore from the Mirror
 

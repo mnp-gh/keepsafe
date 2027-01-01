@@ -12,6 +12,7 @@ import (
 	"obsignet/internal/keys"
 	"obsignet/internal/storage"
 	"obsignet/internal/storage/r2"
+	"obsignet/internal/storage/rclone"
 	"obsignet/internal/storage/telegram"
 )
 
@@ -41,6 +42,15 @@ func newStorage(cfg config.Config) (func(keys.MasterKeys) (storage.Backend, erro
 		return func(key keys.MasterKeys) (storage.Backend, error) { return settings.New(key.BackendKeys(name)) }, nil
 	}
 	return nil, fmt.Errorf("config: unknown Storage Backend %q", name)
+}
+
+func newSidecar(cfg config.Config, user, password string) (rclone.Sidecar, error) {
+	name, section := cfg.Sidecar.Only()
+	switch name {
+	case "", "rclone":
+		return rclone.Configure(section, user, password)
+	}
+	return rclone.Sidecar{}, fmt.Errorf("config: unknown sidecar %q", name)
 }
 
 func newMirror(cfg config.Config) (func(keys.MasterKeys) (storage.Backend, error), error) {

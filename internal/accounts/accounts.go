@@ -147,10 +147,10 @@ func (open *Open) SetUsed(used map[string]int64) {
 	open.used = maps.Clone(used)
 }
 
-// Telegram says whether Telegram may take new objects: it has no limit, or
-// what Obsignet keeps there, files still to move included, is under it
-// (#451).
-func (open *Open) Telegram() bool {
+// BackendPiece says whether the Storage Backend may take new objects: it
+// has no limit, or what Obsignet keeps there, files still to move
+// included, is under it (#451).
+func (open *Open) BackendPiece() bool {
 	open.mu.Lock()
 	defer open.mu.Unlock()
 	if slices.Contains(open.drained, placement.Overflow) {

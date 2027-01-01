@@ -338,7 +338,7 @@ func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen
 	isFallback := fallback(chunk, target)
 
 	if old(chunk) {
-		if plan, err := placement.Choose([]int64{chunk.Size}, rooms, files.Placement.Telegram(), target); err == nil && achieves(plan, target, chunk.Size) {
+		if plan, err := placement.Choose([]int64{chunk.Size}, rooms, files.Placement.BackendPiece(), target); err == nil && achieves(plan, target, chunk.Size) {
 			from = make([]int, len(plan.Accounts))
 			for i := range from {
 				from[i] = -1
@@ -348,7 +348,7 @@ func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen
 		return
 	}
 	if isFallback && target.Data > 0 && (chunk.Size >= placement.SmallFile || chunk.Scheme.Copies == 1) {
-		if plan, err := placement.Choose([]int64{chunk.Size}, rooms, files.Placement.Telegram(), target); err == nil && achieves(plan, target, chunk.Size) {
+		if plan, err := placement.Choose([]int64{chunk.Size}, rooms, files.Placement.BackendPiece(), target); err == nil && achieves(plan, target, chunk.Size) {
 			from = make([]int, len(plan.Accounts))
 			for i := range from {
 				from[i] = -1

@@ -108,8 +108,8 @@ func TestAccounts(t *testing.T) {
 	if _, ok := cfg.Account("gone"); ok {
 		t.Error("found an account that isn't listed")
 	}
-	if cfg.Rclone.RC != "http://obsignet-rclone:5572" || cfg.Rclone.S3 != "obsignet-rclone:8080" {
-		t.Errorf("rclone defaults %+v", cfg.Rclone)
+	if name, _ := cfg.Sidecar.Only(); name != "" {
+		t.Errorf("sidecar section %q without one in the file", name)
 	}
 
 	for name, accounts := range map[string]string{
@@ -124,5 +124,23 @@ func TestAccounts(t *testing.T) {
 		if _, err := Load(writeConfig(t, withAccounts(accounts))); err == nil {
 			t.Errorf("%s: loaded", name)
 		}
+	}
+}
+
+func TestLoadMovesTheOldSidecarSection(t *testing.T) {
+	old := strings.TrimSuffix(valid, "}") + `,"rclone":{"rc":"http://elsewhere:5572"}}`
+	cfg, err := Load(writeConfig(t, old))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name, section := cfg.Sidecar.Only(); name != "rclone" || !strings.Contains(string(section), "elsewhere") {
+		t.Errorf("sidecar = %q %s", name, section)
+	}
+	both := strings.TrimSuffix(old, "}") + `,"sidecar":{"rclone":{}}}`
+	if _, err := Load(writeConfig(t, both)); err == nil {
+		t.Error("loaded the section given twice")
+	}
+	if _, err := Load(writeConfig(t, strings.TrimSuffix(valid, "}")+`,"sidecar":{"a":{},"b":{}}}`)); err == nil {
+		t.Error("loaded two sidecar sections")
 	}
 }

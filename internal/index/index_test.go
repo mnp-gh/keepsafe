@@ -2,6 +2,7 @@ package index
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -593,5 +594,22 @@ func TestOneCopyWhereFollowsItsFolder(t *testing.T) {
 	}
 	if err := apply(journal.Change{Kind: journal.OneCopyWhere, Entry: "sub", Where: "somewhere"}); err == nil {
 		t.Error("an unknown place was taken")
+	}
+}
+
+func TestHomeReadsTheOldStoreName(t *testing.T) {
+	var home Home
+	if err := json.Unmarshal([]byte(`{"name":"j","accounts":["p1"],"telegram":"s1"}`), &home); err != nil {
+		t.Fatal(err)
+	}
+	if home.Name != "j" || !slices.Equal(home.Accounts, []string{"p1"}) || home.Store != "s1" {
+		t.Errorf("old JSON read as %+v", home)
+	}
+	written, err := json.Marshal(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(written), `"store":"s1"`) || strings.Contains(string(written), "telegram") {
+		t.Errorf("written as %s", written)
 	}
 }

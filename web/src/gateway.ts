@@ -657,9 +657,9 @@ export interface Scheme {
 
 /** A space's protection: as set, and what it may be set to; none offered without Storage Accounts. */
 /** A space's protection; for a Compartment on the Storage Accounts, also the only accounts it keeps files on, empty for every one (#424). */
-export async function protection(session: Session): Promise<{ scheme: Scheme; offered: Scheme[]; accounts?: string[]; places: number; telegram: boolean }> {
-  const got = (await session.call<{ scheme: Scheme; offered?: Scheme[]; accounts?: string[]; places?: number; telegram?: boolean }>("POST", "/settings"))!;
-  return { scheme: got.scheme, offered: got.offered ?? [], accounts: got.accounts, places: got.places ?? 0, telegram: !!got.telegram };
+export async function protection(session: Session): Promise<{ scheme: Scheme; offered: Scheme[]; accounts?: string[]; places: number; backend_piece: boolean }> {
+  const got = (await session.call<{ scheme: Scheme; offered?: Scheme[]; accounts?: string[]; places?: number; backend_piece?: boolean }>("POST", "/settings"))!;
+  return { scheme: got.scheme, offered: got.offered ?? [], accounts: got.accounts, places: got.places ?? 0, backend_piece: !!got.backend_piece };
 }
 
 export const setScheme = (session: Session, to: Scheme) => session.call("PUT", "/settings", { scheme: to });
@@ -683,14 +683,14 @@ export const survives = (scheme: Scheme) => (scheme.copies ? "Losing its account
  * for one piece each; copies, that there are too few even doubled up, so new
  * files are kept as copies.
  */
-export function spread(scheme: Scheme, places: number, telegram: boolean): { lost: number; short: number; copies: boolean } {
-  const onAccounts = scheme.data! + scheme.parity! - (telegram ? 1 : 0);
+export function spread(scheme: Scheme, places: number, backendPiece: boolean): { lost: number; short: number; copies: boolean } {
+  const onAccounts = scheme.data! + scheme.parity! - (backendPiece ? 1 : 0);
   const short = Math.max(0, onAccounts - places);
   if (short === 0) return { lost: scheme.parity!, short, copies: false };
   if (places * scheme.parity! < onAccounts) return { lost: 0, short, copies: true };
   const low = Math.floor(onAccounts / places);
   const counts = [...Array(places)].map((_, i) => (i < onAccounts % places ? low + 1 : low));
-  if (telegram) counts.push(1);
+  if (backendPiece) counts.push(1);
   counts.sort((a, b) => b - a);
   let lost = 0;
   for (let held = 0; lost < counts.length && held + counts[lost] <= scheme.parity!; lost++) held += counts[lost];
@@ -698,9 +698,9 @@ export function spread(scheme: Scheme, places: number, telegram: boolean): { los
 }
 
 /** What a scheme survives with the accounts there are now (#465). */
-export function survivesNow(scheme: Scheme, places: number, telegram: boolean): string {
+export function survivesNow(scheme: Scheme, places: number, backendPiece: boolean): string {
   if (scheme.copies) return survives(scheme);
-  const now = spread(scheme, places, telegram);
+  const now = spread(scheme, places, backendPiece);
   const more = `${now.short} more ${now.short === 1 ? "account" : "accounts"}`;
   if (now.copies) return `Kept as copies until ${more} ${now.short === 1 ? "has" : "have"} room`;
   if (now.short === 0) return survives(scheme);

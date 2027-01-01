@@ -72,9 +72,9 @@ type Placement interface {
 	// Any says whether any account is listed and not removed: with none,
 	// files are kept as before accounts (#431).
 	Any() bool
-	// Telegram says whether Telegram may take new objects: it has no
-	// limit, or is under it. At its limit it takes nothing (#451).
-	Telegram() bool
+	// BackendPiece says whether the Storage Backend may take new objects:
+	// it has no limit, or is under it. At its limit it takes nothing (#451).
+	BackendPiece() bool
 	// Used is what Obsignet keeps on each account, as last counted and
 	// put since: One copy files spread evenly go to the least (#482).
 	Used() map[string]int64
@@ -254,7 +254,7 @@ func (files *Files) Names() map[string]string { return files.drive.Index.Names()
 
 // SetHome records where Compartment id's Journal now is (#424).
 func (files *Files) SetHome(ctx context.Context, id string, home index.Home) error {
-	return files.drive.Record(ctx, journal.Change{Kind: journal.CompartmentJournal, Compartment: id, Name: home.Name, Accounts: home.Accounts, Store: home.Telegram})
+	return files.drive.Record(ctx, journal.Change{Kind: journal.CompartmentJournal, Compartment: id, Name: home.Name, Accounts: home.Accounts, Store: home.Store})
 }
 
 // ForgetHome drops where Compartment id's Journal was, once it is Shredded.

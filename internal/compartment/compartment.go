@@ -78,7 +78,7 @@ type Closed struct {
 	contentStore, journalStore storage.Store
 	pieces                     content.AccountStores // its Stores on the accounts, if it is there
 	journalOn                  []string              // the accounts its Journal is on, with "" for Telegram, if it is on the accounts
-	telegramJournal            string                // the Telegram Store keeping its Journal beside one account (#424)
+	backendJournal             string                // the Storage Backend's Store keeping its Journal beside one account (#424)
 	oldJournal                 string                // the Telegram Journal Store it moved from
 	resume                     string                // the Pieces of a move cut short, to take up
 }
@@ -319,7 +319,7 @@ func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, loc
 		if h.Pieces != "" {
 			// The Telegram side of a Journal kept beside one account (#424),
 			// opened below; or one a move left behind.
-			if home, ok := local.Homes[h.ID]; ok && home.Telegram != info.ID {
+			if home, ok := local.Homes[h.ID]; ok && home.Store != info.ID {
 				if err := empty(ctx, sharing, info.ID); err != nil {
 					log.Printf("Compartment %s: deleting a Journal it moved from: %v", h.ID, err)
 				}
@@ -336,18 +336,18 @@ func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, loc
 			if err != nil {
 				return nil, nil, err
 			}
-			telegram := Closed{ID: h.ID, header: h, contentInfo: byID[h.Content], journalInfo: info, contentStore: contentStore, journalStore: each.store, resume: resume}
+			onBackend := Closed{ID: h.ID, header: h, contentInfo: byID[h.Content], journalInfo: info, contentStore: contentStore, journalStore: each.store, resume: resume}
 			if h.Secure {
-				return nil, &telegram, nil
+				return nil, &onBackend, nil
 			}
 			if named.err != nil {
 				return nil, nil, named.err
 			}
-			moveIfDue(ctx, key, local, &telegram)
+			moveIfDue(ctx, key, local, &onBackend)
 			if !named.found {
 				named.name = byID[h.Content].Title // made before ADR-0015
 			}
-			opened, err := open(ctx, key, local, telegram, named.name)
+			opened, err := open(ctx, key, local, onBackend, named.name)
 			return opened, nil, err
 		}})
 	}
@@ -637,13 +637,13 @@ func (compartment *Compartment) Shred(ctx context.Context, sharing storage.Shari
 		return orphaned(ctx, sharing, dir, compartment.ID, compartment.content)
 	}
 	compartment.journalMu.Lock()
-	journalStore, telegramJournal := compartment.closed.journalStore, compartment.closed.telegramJournal
+	journalStore, backendJournal := compartment.closed.journalStore, compartment.closed.backendJournal
 	compartment.journalMu.Unlock()
 	if err := deleteAll(ctx, journalStore); err != nil {
 		return err
 	}
-	if telegramJournal != "" {
-		if err := empty(ctx, sharing, telegramJournal); err != nil {
+	if backendJournal != "" {
+		if err := empty(ctx, sharing, backendJournal); err != nil {
 			return err
 		}
 	}
