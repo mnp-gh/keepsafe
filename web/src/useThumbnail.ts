@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { play } from "./download";
 import type { Entry, FileEntry, Session } from "./gateway";
-import { plaintext } from "./protection";
+import { forThumbnail } from "./protection";
 import { keys } from "./queries";
 import { makeThumbnail, mediaType, thumbnailURL, videoThumbnail } from "./thumbnails";
 import { Skipped, thumbnailsOf, type Thumbnails } from "./thumbnailQueue";
@@ -29,7 +29,7 @@ export function fillable(session: Session, entry: Entry, { unmakeable }: Thumbna
 async function makeMissing(session: Session, entry: FileEntry, { made, unmakeable }: Thumbnails): Promise<Uint8Array<ArrayBuffer>> {
   const version = entry.version;
   const type = mediaType(entry.name) ?? "";
-  const source = plaintext(session, { entry: entry.id, version, size: entry.size });
+  const source = forThumbnail(session, { entry: entry.id, version, size: entry.size });
   let jpeg: string | undefined;
   try {
     if (type.startsWith("video")) {

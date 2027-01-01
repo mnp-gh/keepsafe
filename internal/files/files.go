@@ -52,6 +52,7 @@ type Files struct {
 	drive   *drive.Drive
 	staging *staging.Staging
 	stuck   atomic.Int64
+	opens   opens
 
 	firstRetry, maxRetry time.Duration
 }

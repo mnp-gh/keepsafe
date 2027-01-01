@@ -100,6 +100,7 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	vault.setDrive(ctx, "ready", opened, withStaging, uploads)
 	go vault.openCompartments(ctx, sharing, key, opened, stagedVersions)
 	go vault.tidyDaily(ctx, opened)
+	go vault.recordOpenedDaily(ctx, withStaging)
 	go withStaging.Run(ctx)
 	go uploads.Run(ctx)
 }

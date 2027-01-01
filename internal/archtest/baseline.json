@@ -10,7 +10,7 @@
   "fileLines": {
     "internal/accounts/accounts.go": 521,
     "internal/compartment/compartment.go": 790,
-    "internal/index/index.go": 552
+    "internal/index/index.go": 529
   },
   "functionLines": {
     "cmd/obsignet-wasm.main": 88,

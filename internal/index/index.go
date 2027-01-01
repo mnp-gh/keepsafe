@@ -36,6 +36,9 @@ type Entry struct {
 	// ArchivedUntil is when a file was left archived as Archive was turned
 	// off around it: its Versions added by then stay archived (#547).
 	ArchivedUntil time.Time `json:"archived_until,omitzero"`
+	// Opened is when a file was last downloaded or previewed, to the day
+	// it was saved (#548); zero if never since opens were saved.
+	Opened time.Time `json:"opened,omitzero"`
 	// Where is a folder's own choice of where One copy files go (#482,
 	// #550), over Accounts; empty follows its folder.
 	Where string `json:"where,omitempty"`
@@ -200,8 +203,11 @@ func (index *Index) Apply(record journal.Record) error {
 }
 
 func (index *Index) apply(change journal.Change, at time.Time, changed map[journal.EntryID]journal.Totals) error {
-	if change.Kind == journal.Archiving {
+	switch change.Kind {
+	case journal.Archiving:
 		return index.applyArchiving(change, at)
+	case journal.Opened:
+		return index.applyOpened(change, at)
 	}
 	if err := index.applyEntries(change, at, changed); err != nil {
 		return err
@@ -495,35 +501,6 @@ func (index *Index) Versions() []content.Version {
 	defer index.mu.RUnlock()
 	var versions []content.Version
 	for _, entry := range index.entries {
-		for _, version := range entry.Versions {
-			versions = append(versions, version.Version)
-		}
-	}
-	return versions
-}
-
-// StoredVersions is what Stored on shows for an Entry (#470): a file's
-// current Version, or every Version the files in a folder keep, those in
-// the Trash left out unless the folder is in it.
-func (index *Index) StoredVersions(id journal.EntryID) []content.Version {
-	index.mu.RLock()
-	defer index.mu.RUnlock()
-	top := index.entries[id]
-	if top == nil {
-		return nil
-	}
-	if !top.Folder {
-		if len(top.Versions) == 0 {
-			return nil
-		}
-		return []content.Version{top.Versions[len(top.Versions)-1].Version}
-	}
-	trashed := index.inTrash(top)
-	var versions []content.Version
-	for _, entry := range index.entries {
-		if entry.Folder || !index.within(entry, id) || (!trashed && index.inTrash(entry)) {
-			continue
-		}
 		for _, version := range entry.Versions {
 			versions = append(versions, version.Version)
 		}

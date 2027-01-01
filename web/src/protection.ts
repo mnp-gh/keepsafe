@@ -23,15 +23,20 @@ export function storedOf(entry: FileEntry): Stored {
 }
 
 /** Reads [start, end) of a Version as stored, in as many requests as it takes. */
-async function readStored(session: Session, stored: Stored, start: number, end: number): Promise<Uint8Array<ArrayBuffer>> {
+async function readStored(session: Session, stored: Stored, start: number, end: number, forThumbnail = false): Promise<Uint8Array<ArrayBuffer>> {
   const out = new Uint8Array(end - start);
   for (let filled = 0; filled < out.length; ) {
-    const { data } = await session.read(stored.entry, stored.version, start + filled, end);
+    const { data } = await session.read(stored.entry, stored.version, start + filled, end, forThumbnail);
     if (!data.length) throw new Error("obsignet: the Gateway sent an empty range");
     out.set(data, filled);
     filled += data.length;
   }
   return out;
+}
+
+/** An unprotected Version's plaintext read only to make its thumbnail, which isn't an open (#548). */
+export function forThumbnail(session: Session, stored: Stored): Source {
+  return { size: stored.size, slice: (start, end) => ({ arrayBuffer: async () => (await readStored(session, stored, start, end, true)).buffer }) };
 }
 
 /** The Version's plaintext, as a Source that reads any range of it. */
