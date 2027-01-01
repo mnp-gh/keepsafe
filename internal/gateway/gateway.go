@@ -255,6 +255,9 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 		if !status.Locked {
 			state["staging"] = map[string]any{"files": status.Staged.Versions, "bytes": status.Staged.Bytes, "cap": status.Staged.Cap}
 		}
+		if waits := status.Waits; waits != nil {
+			state["waits"] = map[string]any{"count": waits.Count, "last_seconds": int(waits.Last.Seconds()), "at": waits.At.UnixMilli()} // Telegram's slow-downs (#474)
+		}
 		if status.Reseal != "" {
 			state["reseal"] = status.Reseal
 		}

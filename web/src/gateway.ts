@@ -90,6 +90,7 @@ export interface Status {
   staging?: { files: number; bytes: number; cap: number };
   /** Staged Versions that keep failing to Store, set aside so others go first (#199). */
   stuck?: number;
+  waits?: { count: number; last_seconds: number; at: number }; // Telegram's slow-downs this Unlocked period (#474)
   /** The re-seal into format 2 after phrase B is added (#266): what is left, or "done". */
   reseal?: string;
   /** The secure Compartments (#250): "open", "closed", or absent until phrase C is made. */

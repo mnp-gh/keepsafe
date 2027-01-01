@@ -91,15 +91,16 @@ type Vault struct {
 	keyC      *guard.Secret  // Master Key C while the secure Compartments are open, else nil
 	failures  map[string]*failure
 
-	disconnect func()         // ends the Storage Backend connection, nil while Locked
-	connection string         // "disconnected", "connecting", "connected as ..." or an error
-	drive      *drive.Drive   // the opened drive, nil until the Index is rebuilt
-	files      *files.Files   // the drive with its Staged Versions, nil with drive
-	uploads    *upload.Table  // the uploads in progress, nil with drive
-	index      string         // "not loaded", "rebuilding", "ready ..." or an error
-	building   Progress       // how far "rebuilding" has got (#315)
-	mirror     string         // "off", "disconnected", "connecting", "up to date", "N behind" or an error
-	accounts   *accounts.Open // the Storage Accounts, while the drive is open
+	disconnect func()            // ends the Storage Backend connection, nil while Locked
+	connection string            // "disconnected", "connecting", "connected as ..." or an error
+	throttled  storage.Throttled // this Unlocked period's Backend, if it can be told to slow down (#474)
+	drive      *drive.Drive      // the opened drive, nil until the Index is rebuilt
+	files      *files.Files      // the drive with its Staged Versions, nil with drive
+	uploads    *upload.Table     // the uploads in progress, nil with drive
+	index      string            // "not loaded", "rebuilding", "ready ..." or an error
+	building   Progress          // how far "rebuilding" has got (#315)
+	mirror     string            // "off", "disconnected", "connecting", "up to date", "N behind" or an error
+	accounts   *accounts.Open    // the Storage Accounts, while the drive is open
 	// repaired is, by space ("" for the drive), what the repair pass last
 	// left (#362).
 	repaired  map[string]files.Report
@@ -210,6 +211,9 @@ type Status struct {
 	Index   string
 	Mirror  string
 	Stuck   int // Staged Versions Storing has set aside, drive and Compartments (#199)
+	// Waits are the slow-downs the Storage Backend has waited out this
+	// Unlocked period, or nil if it can't be told to slow down (#474).
+	Waits *storage.Waits
 	// Staged is what Staging holds, drive and Compartments together; Cap is
 	// each one's (#342).
 	Staged  staging.Usage
@@ -268,6 +272,10 @@ func (vault *Vault) Status() Status {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
 	status := Status{Locked: vault.key == nil, Phrases: vault.keyChecks.Phrases(), Storage: vault.connection, Index: vault.index, Mirror: vault.mirror, Reseal: vault.resealing, Secure: vault.secureState()}
+	if vault.throttled != nil {
+		waits := vault.throttled.Waits()
+		status.Waits = &waits
+	}
 	if vault.index == "rebuilding" {
 		status.Building = vault.building
 	}
@@ -371,7 +379,7 @@ func (vault *Vault) closeDrive() {
 		vault.disconnect()
 		vault.disconnect = nil
 	}
-	vault.connection = "disconnected"
+	vault.connection, vault.throttled = "disconnected", nil
 	for _, close := range vault.closers {
 		close()
 	}
@@ -390,6 +398,7 @@ func (vault *Vault) connect(key keys.MasterKeys) {
 		return
 	}
 	backend := vault.newBackend(key)
+	vault.throttled, _ = backend.(storage.Throttled)
 	ctx, cancel := context.WithCancel(context.Background())
 	vault.disconnect, vault.period = cancel, ctx
 	vault.connection = "connecting"

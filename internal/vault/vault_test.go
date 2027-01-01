@@ -368,3 +368,24 @@ func TestOldDriveRefusesTwoPhrases(t *testing.T) {
 		t.Errorf("Unlock with A alone = %v", err)
 	}
 }
+
+// throttledBackend is a fake Backend that Telegram has slowed down.
+type throttledBackend struct{ *fakeBackend }
+
+func (throttledBackend) Waits() storage.Waits { return storage.Waits{Count: 3} }
+
+// Status passes on the Backend's slow-downs while Unlocked (#474).
+func TestStatusSaysHowOftenTheBackendWaited(t *testing.T) {
+	v := newVault(t)
+	fake := newFakeBackend()
+	v.newBackend = func(keys.MasterKeys) storage.Backend { return throttledBackend{fake} }
+	v.unlock(v.master.RecoveryPhrases(), "a")
+	<-fake.connected
+	if got := v.Status().Waits; got == nil || got.Count != 3 {
+		t.Errorf("waits %+v, want 3", got)
+	}
+	v.Lock()
+	if got := v.Status().Waits; got != nil {
+		t.Errorf("after Lock: %+v", got)
+	}
+}

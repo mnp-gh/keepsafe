@@ -29,12 +29,13 @@ func TestFloodWaitIsWaitedOutAndRetried(t *testing.T) {
 		return nil
 	}
 
-	err := waitOutFloodWait(recordSleep).Handle(invoker).Invoke(context.Background(), &tg.HelpGetConfigRequest{}, &tg.Config{})
+	noted := 0
+	err := waitOutFloodWait(recordSleep, func(time.Duration) { noted++ }).Handle(invoker).Invoke(context.Background(), &tg.HelpGetConfigRequest{}, &tg.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if invoker.calls != 3 || len(waits) != 2 || waits[0] != 8*time.Second {
-		t.Errorf("calls %d, waits %v; want 3 calls and two 8s waits", invoker.calls, waits)
+	if invoker.calls != 3 || len(waits) != 2 || waits[0] != 8*time.Second || noted != 2 {
+		t.Errorf("calls %d, waits %v, noted %d; want 3 calls and two 8s waits, both noted", invoker.calls, waits, noted)
 	}
 }
 
@@ -43,7 +44,7 @@ func TestFloodWaitStopsWhenContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	err := waitOutFloodWait(sleep).Handle(invoker).Invoke(ctx, &tg.HelpGetConfigRequest{}, &tg.Config{})
+	err := waitOutFloodWait(sleep, func(time.Duration) {}).Handle(invoker).Invoke(ctx, &tg.HelpGetConfigRequest{}, &tg.Config{})
 	if err != context.Canceled || invoker.calls != 1 {
 		t.Errorf("err %v after %d calls, want context.Canceled after 1", err, invoker.calls)
 	}
