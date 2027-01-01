@@ -19,21 +19,28 @@ import (
 
 // Entry is a file or folder. Its JSON form is part of the Snapshot format.
 type Entry struct {
-	ID       journal.EntryID `json:"id"`
-	Parent   journal.EntryID `json:"parent,omitempty"`
-	Name     string          `json:"name"`
-	Folder   bool            `json:"folder,omitempty"`
-	Versions []Version       `json:"versions,omitempty"` // oldest first
-	Trashed  time.Time       `json:"trashed,omitzero"`   // when it went to the Trash; zero if it isn't there
-	Mirrored bool            `json:"mirrored,omitempty"` // marked as a Mirrored Folder, which covers its whole subtree
-	Keep     string          `json:"keep,omitempty"`     // a folder's own journal.KeepOneCopy or journal.KeepCoded; empty follows its folder
-	Where    string          `json:"where,omitempty"`    // a folder's own choice of where One copy files go (#482); empty follows its folder
-	By       string          `json:"by,omitempty"`       // the Guest who created it; empty for the Owner
-	Totals   journal.Totals  `json:"totals,omitzero"`    // a folder's: what is inside it, the Trash left out
+	ID     journal.EntryID `json:"id"`
+	Parent journal.EntryID `json:"parent,omitempty"`
+	Name   string          `json:"name"`
+	Folder bool            `json:"folder,omitempty"`
+	// Versions are oldest first.
+	Versions []Version `json:"versions,omitempty"`
+	// Trashed is when it went to the Trash; zero if it isn't there.
+	Trashed time.Time `json:"trashed,omitzero"`
+	// Mirrored marks a Mirrored Folder, which covers its whole subtree.
+	Mirrored bool `json:"mirrored,omitempty"`
+	// Keep is a folder's own journal.KeepOneCopy or journal.KeepCoded; empty
+	// follows its folder.
+	Keep string `json:"keep,omitempty"`
+	// Where is a folder's own choice of where One copy files go (#482); empty
+	// follows its folder.
+	Where string `json:"where,omitempty"`
+	// By is the Guest who created it; empty for the Owner.
+	By string `json:"by,omitempty"`
+	// Totals are a folder's: what is inside it, the Trash left out.
+	Totals journal.Totals `json:"totals,omitzero"`
 }
 
-// own is what entry adds to the Totals of the folder holding it, unless it
-// is in the Trash.
 func (entry *Entry) own() journal.Totals {
 	if entry.Folder {
 		return entry.Totals
@@ -53,7 +60,8 @@ func (entry *Entry) own() journal.Totals {
 type Version struct {
 	content.Version
 	Added time.Time `json:"added"`
-	By    string    `json:"by,omitempty"` // the Guest who saved it; empty for the Owner
+	// By is the Guest who saved it; empty for the Owner.
+	By string `json:"by,omitempty"`
 }
 
 // ErrDoesNotFit means a Change was refused because it doesn't fit the
@@ -64,21 +72,18 @@ var ErrDoesNotFit = errors.New("index: does not fit")
 type Index struct {
 	mu      sync.RWMutex
 	entries map[journal.EntryID]*Entry
-	asking  string            // the last Ask Change's, or "" for journal.AskAlways
-	scheme  *content.Scheme   // the last Protect Change's, or nil for the default
-	removed []string          // Storage Accounts removed for good (#363), sorted
-	limits  map[string]int64  // the most Obsignet uses of each Storage Account with a limit, in bytes (#443)
-	emails  map[string]string // the Google account each Google Drive account is, by ID (#452)
-	names   map[string]string // the name each Storage Account shows as, by ID, Telegram's under "" (#457)
-	drained []string          // the Storage Accounts draining from the drive, Telegram's as "", sorted (#438)
-	chosen  []string          // the only Storage Accounts a Compartment keeps its files on, sorted; nil for every one (#424)
-	homes   map[string]Home   // where each Compartment's Journal is, by Compartment ID, once it has moved for its accounts (#424)
-	root    journal.Totals    // the drive's, the Trash left out
+	asking  string
+	scheme  *content.Scheme
+	removed []string
+	limits  map[string]int64
+	emails  map[string]string
+	names   map[string]string
+	drained []string
+	chosen  []string
+	homes   map[string]Home
+	root    journal.Totals
 }
 
-// withSettings is the Snapshot format. Before Totals (ADR-0012) a Snapshot
-// was this without Root, or, until a setting was changed, the bare map of
-// Entries.
 type withSettings struct {
 	Entries map[journal.EntryID]*Entry `json:"entries"`
 	Asking  string                     `json:"asking"`
@@ -102,7 +107,7 @@ func (index *Index) Restore(snapshot []byte) error {
 		return err
 	}
 	var err error
-	if _, ok := probe["asking"]; ok { // no Entry ID is "asking"
+	if _, withSettingsForm := probe["asking"]; withSettingsForm {
 		err = json.Unmarshal(snapshot, &restored)
 	} else {
 		err = json.Unmarshal(snapshot, &restored.Entries)
@@ -124,8 +129,6 @@ func (index *Index) Restore(snapshot []byte) error {
 	return nil
 }
 
-// total works out every folder's Totals from scratch, for a Snapshot from
-// before Totals. Callers hold mu.
 func (index *Index) total() {
 	index.root = journal.Totals{}
 	for _, entry := range index.entries {
@@ -142,7 +145,7 @@ func (index *Index) Snapshot() ([]byte, error) {
 	index.mu.RLock()
 	defer index.mu.RUnlock()
 	root := index.root
-	return json.Marshal(withSettings{Entries: index.entries, Asking: index.asking, Root: &root, Scheme: index.scheme, Removed: index.removed, Limits: index.limits, Emails: index.emails, Names: index.names, Drained: index.drained, Chosen: index.chosen, Homes: index.homes}) // map keys are sorted, so equal Indexes give equal bytes
+	return json.Marshal(withSettings{Entries: index.entries, Asking: index.asking, Root: &root, Scheme: index.scheme, Removed: index.removed, Limits: index.limits, Emails: index.emails, Names: index.names, Drained: index.drained, Chosen: index.chosen, Homes: index.homes})
 }
 
 // Totals returns a folder's Totals, or the drive's for "".
@@ -158,15 +161,12 @@ func (index *Index) Totals(id journal.EntryID) journal.Totals {
 	return journal.Totals{}
 }
 
-// add adds delta to the Totals of each folder above entry, up to the root
-// or the first folder in the Trash, and notes each new Totals in changed if
-// it isn't nil. Callers hold mu.
 func (index *Index) add(entry *Entry, delta journal.Totals, changed map[journal.EntryID]journal.Totals) {
 	if delta == (journal.Totals{}) {
 		return
 	}
 	parentID := entry.Parent
-	for range len(index.entries) + 1 { // bounded, so a damaged Index with a cycle can't hang
+	for range len(index.entries) + 1 {
 		if parentID == "" {
 			index.root = index.root.Plus(delta)
 			if changed != nil {
@@ -272,12 +272,12 @@ func (index *Index) Fits(changes ...journal.Change) ([]journal.Change, error) {
 	trial := &Index{entries: make(map[journal.EntryID]*Entry, len(index.entries)), root: index.root}
 	for id, entry := range index.entries {
 		copied := *entry
-		copied.Versions = slices.Clip(copied.Versions) // appends in the trial must not reach the real Index
+		copied.Versions = slices.Clip(copied.Versions)
 		trial.entries[id] = &copied
 	}
 	index.mu.RUnlock()
 	totaled := slices.Clone(changes)
-	at := time.Now() // a zero time would make Delete a no-op
+	at := time.Now()
 	for i := range totaled {
 		changed := map[journal.EntryID]journal.Totals{}
 		if err := trial.apply(totaled[i], at, changed); err != nil {
@@ -303,8 +303,6 @@ func (index *Index) Apply(record journal.Record) error {
 	return errors.Join(rejected...)
 }
 
-// apply applies one Change, noting in changed the folders whose Totals it
-// alters. Totals the Change carries are trusted over those worked out here.
 func (index *Index) apply(change journal.Change, at time.Time, changed map[journal.EntryID]journal.Totals) error {
 	if err := index.applyEntries(change, at, changed); err != nil {
 		return err
@@ -400,7 +398,7 @@ func (index *Index) applyEntries(change journal.Change, at time.Time, changed ma
 		return nil
 	}
 	if change.Kind == journal.Limit {
-		if change.Bytes < 0 { // Account "" is Telegram's (#451)
+		if change.Bytes < 0 {
 			return errors.New("a limit below 0")
 		}
 		limits := maps.Clone(index.limits)
@@ -489,7 +487,7 @@ func (index *Index) applyEntries(change journal.Change, at time.Time, changed ma
 		if !index.inTrash(entry) {
 			return errors.New("only an Entry in the Trash can be Purged")
 		}
-		index.counted(entry, journal.Totals{}.Minus(entry.own()), changed) // inside a trashed folder, it still counts there
+		index.counted(entry, journal.Totals{}.Minus(entry.own()), changed)
 		delete(index.entries, change.Entry)
 	case journal.Mirror:
 		if !entry.Folder {
@@ -531,16 +529,13 @@ func (index *Index) applyEntries(change journal.Change, at time.Time, changed ma
 	return nil
 }
 
-// reseal gives every Version sealed as resealed was the new wrapped key,
-// Chunks and thumbnail. The plaintext, and so every Total, is unchanged.
-// Callers hold mu.
 func (index *Index) reseal(resealed *content.Version) error {
 	if resealed == nil {
 		return errors.New("no Version")
 	}
 	found := false
 	for _, entry := range index.entries {
-		versions := slices.Clone(entry.Versions) // Fits' trial shares the array with the real Index
+		versions := slices.Clone(entry.Versions)
 		matched := false
 		for i := range versions {
 			if versions[i].SealedID() == resealed.SealedID() {
@@ -558,8 +553,6 @@ func (index *Index) reseal(resealed *content.Version) error {
 	return nil
 }
 
-// replace gives every Version with a Chunk of the same ID and size the new
-// one, kept anew by the repair pass (#362). Callers hold mu.
 func (index *Index) replace(with *content.Chunk) error {
 	if with == nil {
 		return errors.New("no Chunk")
@@ -573,7 +566,7 @@ func (index *Index) replace(with *content.Chunk) error {
 				continue
 			}
 			if versions == nil {
-				versions = slices.Clone(entry.Versions) // Fits' trial shares the arrays with the real Index
+				versions = slices.Clone(entry.Versions)
 			}
 			versions[i].Chunks = slices.Clone(version.Chunks)
 			versions[i].Chunks[at] = *with
@@ -588,15 +581,13 @@ func (index *Index) replace(with *content.Chunk) error {
 	return nil
 }
 
-// addThumbnail gives every Version sealed as with was the thumbnail it
-// carries. Callers hold mu.
 func (index *Index) addThumbnail(with *content.Version) error {
 	if with == nil || with.Thumbnail == nil {
 		return errors.New("no thumbnail")
 	}
 	found := false
 	for _, entry := range index.entries {
-		versions := slices.Clone(entry.Versions) // Fits' trial shares the array with the real Index
+		versions := slices.Clone(entry.Versions)
 		matched := false
 		for i := range versions {
 			if versions[i].SealedID() == with.SealedID() {
@@ -613,16 +604,12 @@ func (index *Index) addThumbnail(with *content.Version) error {
 	return nil
 }
 
-// counted adds delta to the folders above entry unless entry itself is in
-// the Trash, where its parent doesn't count it. Callers hold mu.
 func (index *Index) counted(entry *Entry, delta journal.Totals, changed map[journal.EntryID]journal.Totals) {
 	if entry.Trashed.IsZero() {
 		index.add(entry, delta, changed)
 	}
 }
 
-// checkMove refuses a move into a missing folder, a file, the Trash, or the
-// Entry itself or one of its descendants. Callers hold mu.
 func (index *Index) checkMove(entry *Entry, parentID journal.EntryID) error {
 	if parentID == "" {
 		return nil
@@ -639,10 +626,8 @@ func (index *Index) checkMove(entry *Entry, parentID journal.EntryID) error {
 	return nil
 }
 
-// ancestors calls yield with each folder above entry, nearest first. Callers
-// hold mu.
 func (index *Index) ancestors(entry *Entry, yield func(*Entry) bool) {
-	for range len(index.entries) { // bounded, so a damaged Index with a cycle can't hang
+	for range len(index.entries) {
 		entry = index.entries[entry.Parent]
 		if entry == nil || !yield(entry) {
 			return
@@ -650,7 +635,6 @@ func (index *Index) ancestors(entry *Entry, yield func(*Entry) bool) {
 	}
 }
 
-// within reports whether entry is below the folder ancestorID. Callers hold mu.
 func (index *Index) within(entry *Entry, ancestorID journal.EntryID) bool {
 	found := false
 	index.ancestors(entry, func(ancestor *Entry) bool {
@@ -660,8 +644,6 @@ func (index *Index) within(entry *Entry, ancestorID journal.EntryID) bool {
 	return found
 }
 
-// inTrash reports whether entry, or a folder above it, is in the Trash.
-// Callers hold mu.
 func (index *Index) inTrash(entry *Entry) bool {
 	trashed := !entry.Trashed.IsZero()
 	index.ancestors(entry, func(ancestor *Entry) bool {
@@ -671,8 +653,6 @@ func (index *Index) inTrash(entry *Entry) bool {
 	return trashed
 }
 
-// mirrored reports whether entry is a Mirrored Folder or inside one. Callers
-// hold mu.
 func (index *Index) mirrored(entry *Entry) bool {
 	marked := entry.Mirrored
 	index.ancestors(entry, func(ancestor *Entry) bool {
