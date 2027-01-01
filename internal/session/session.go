@@ -51,19 +51,18 @@ type Store struct {
 	now func() time.Time
 
 	mu       sync.Mutex
-	page     *guard.Secret // Capacity slots of slotSize bytes
-	secure   *guard.Secret // Capacity slots of transport.SecureSecretSize bytes
+	page     *guard.Secret
+	secure   *guard.Secret
 	sessions map[string]*session
-	opened   map[string][]time.Time // by identity, in the last minute
+	opened   map[string][]time.Time
 }
 
-// slotSize fits a two-key Session Secret (#247); a single one fills half.
 const slotSize = 2 * transport.SecretSize
 
 type session struct {
 	slot     int
-	size     int  // the Session Secret's length
-	secure   bool // its secure slot holds a secure transport secret
+	size     int
+	secure   bool
 	identity string
 	expires  time.Time
 	used     time.Time
@@ -109,7 +108,6 @@ func (store *Store) Open(transportKeys []hpke.PrivateKey, wrapped []byte, identi
 	return id, nil
 }
 
-// count counts an attempt to open a session, or refuses it with TooMany.
 func (store *Store) count(identity string) error {
 	store.mu.Lock()
 	defer store.mu.Unlock()
@@ -123,10 +121,6 @@ func (store *Store) count(identity string) error {
 	return nil
 }
 
-// freeSlot returns an unused slot in the Owner's share or the Guests',
-// ending expired sessions first. If identity holds PerIdentity sessions it
-// ends its least recently used one; otherwise, if the share is full, the
-// share's least recently used. Callers hold mu.
 func (store *Store) freeSlot(identity string, owner bool) int {
 	first, last := OwnerSlots, Capacity
 	if owner {
@@ -234,7 +228,6 @@ func (store *Store) End(id, identity string) {
 	}
 }
 
-// end wipes a session's slot. Callers hold mu.
 func (store *Store) end(id string) {
 	if held := store.sessions[id]; held != nil {
 		clear(store.slot(held.slot))

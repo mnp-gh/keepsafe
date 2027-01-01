@@ -83,8 +83,6 @@
     "internal/seal/reader.go": 4,
     "internal/seal/seal_test.go": 6,
     "internal/seal/writer.go": 2,
-    "internal/session/session.go": 12,
-    "internal/session/session_test.go": 7,
     "internal/staging/staging.go": 30,
     "internal/staging/staging_test.go": 1,
     "internal/storage/both.go": 3,
