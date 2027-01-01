@@ -16,14 +16,14 @@ import (
 )
 
 type fakePlacement struct {
-	rooms    []placement.Account
-	used     map[string]int64
-	delisted map[string]bool
-	draining map[string]bool
-	full     bool // Telegram at its limit
+	rooms        []placement.Account
+	used         map[string]int64
+	delisted     map[string]bool
+	draining     map[string]bool
+	overflowFull bool
 }
 
-func (p *fakePlacement) BackendPiece() bool { return !p.full }
+func (p *fakePlacement) BackendPiece() bool { return !p.overflowFull }
 
 func (p *fakePlacement) Draining(account string) bool { return p.draining[account] }
 func (p *fakePlacement) Any() bool                    { return true }
@@ -36,7 +36,6 @@ func (p *fakePlacement) Use(account string, bytes int64) {
 	p.used[account] += bytes
 }
 
-// withAccounts gives f six empty Storage Accounts with room.
 func withAccounts(f *testFiles) (*fakePlacement, storagetest.Fixed) {
 	stores := storagetest.Fixed{}
 	p := &fakePlacement{used: map[string]int64{}}
@@ -86,8 +85,6 @@ func TestStoringPlacesVersionsOnTheAccounts(t *testing.T) {
 		t.Error("still Staged")
 	}
 
-	// A drive reopened over the same accounts finds every piece: nothing
-	// damaged, nothing deleted as an orphan.
 	f.reopenWith(t, f.drive.Content.Accounts)
 	if err := f.drive.Check(t.Context()); err != nil || len(f.drive.Damaged()) != 0 || f.read(t, bigID) != big {
 		t.Errorf("after reopening: %d damaged, %v", len(f.drive.Damaged()), err)
@@ -114,7 +111,7 @@ func TestAFailedPlacementIsChosenAgain(t *testing.T) {
 	if f.staging.Versions()[0].Plan != nil {
 		t.Error("the plan was kept after a failure")
 	}
-	p.rooms = p.rooms[:2] // c and the rest are gone: 2 accounts, so copies plus Telegram
+	p.rooms = p.rooms[:2]
 	if err := f.store(t.Context(), f.staging.Versions()[0]); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +128,7 @@ func TestStoringFollowsTheScheme(t *testing.T) {
 	before := f.newFile(t, "", "before.bin", randomText(3<<20))
 	f.storeAll(t)
 	if err := f.SetScheme(t.Context(), content.Scheme{Data: 3, Parity: 3}); err != nil {
-		t.Fatal(err) // Files records any scheme; the vault checks it's offered
+		t.Fatal(err)
 	}
 	if got := f.Scheme(); got != (content.Scheme{Data: 3, Parity: 3}) {
 		t.Fatalf("Scheme = %v", got)
@@ -198,8 +195,6 @@ func TestFoldersKeepingOneCopy(t *testing.T) {
 		}
 	}
 
-	// Turned off at photos, edited's own "coded" is now what it would follow
-	// anyway, but stays; raw follows photos back to coding.
 	if err := f.SetOneCopy(ctx, photos, false); err != nil {
 		t.Fatal(err)
 	}

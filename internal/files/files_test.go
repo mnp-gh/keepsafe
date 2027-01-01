@@ -36,8 +36,6 @@ func newFiles(t *testing.T) *testFiles {
 	return f
 }
 
-// reopen starts a new Unlocked period over the same disk and Storage
-// Backend, as after a restart.
 func (f *testFiles) reopen(t *testing.T) {
 	t.Helper()
 	staged, err := staging.Open(f.dir, 1<<30, f.key)
@@ -55,7 +53,6 @@ func (f *testFiles) reopen(t *testing.T) {
 	f.Files = New(opened, staged)
 }
 
-// reopenWith is reopen with the drive's Storage Accounts given.
 func (f *testFiles) reopenWith(t *testing.T, accounts content.AccountStores) {
 	t.Helper()
 	f.staging.Close()
@@ -94,7 +91,6 @@ func (f *testFiles) newFile(t *testing.T, parent journal.EntryID, name, text str
 	return f.save(t, upload, err, text)
 }
 
-// storeAll Stores everything Staged, as Run does.
 func (f *testFiles) storeAll(t *testing.T) {
 	t.Helper()
 	for _, version := range f.staging.Versions() {
@@ -208,8 +204,6 @@ func TestARestartMidStoreUploadsOnlyWhatIsMissingAndRecordsOnce(t *testing.T) {
 	version := f.staging.Versions()[0]
 	contentStore := f.backend.Named(f.key.ContentStoreName())
 
-	// Uploaded, and recorded in the Journal, but the Gateway stopped before
-	// removing the Staged copy.
 	file, _ := f.staging.Chunk(version.ID, 0)
 	ref, _ := contentStore.Put(t.Context(), version.Chunks[0].ID, file, version.Chunks[0].Size)
 	file.Close()
@@ -401,7 +395,6 @@ func TestADuplicateFoundAfterARestartDeletesWhatItUploaded(t *testing.T) {
 	file.Close()
 	f.staging.Uploaded(version.ID, 0, content.Chunk{Ref: partial})
 
-	// Meanwhile the same content was Stored under another file.
 	other, err := contenttest.Store(t.Context(), f.drive.Content, f.key, strings.NewReader("same bytes"), 10)
 	if err != nil {
 		t.Fatal(err)
@@ -426,7 +419,7 @@ func TestDamagedVersionsAreNotSharedWith(t *testing.T) {
 	f.storeAll(t)
 	objectsNow, _ := contentStore.List(t.Context())
 	for _, object := range objectsNow {
-		contentStore.Delete(t.Context(), object.Ref) // its Chunk lost
+		contentStore.Delete(t.Context(), object.Ref)
 	}
 	if err := f.drive.Check(t.Context()); err != nil || len(f.drive.Damaged()) != 1 {
 		t.Fatalf("Check: %d damaged, %v", len(f.drive.Damaged()), err)
@@ -440,8 +433,6 @@ func TestDamagedVersionsAreNotSharedWith(t *testing.T) {
 	}
 }
 
-// gauge counts the Puts in flight to every store but the Journal's, each
-// held a little so they can overlap, and keeps the most at once.
 type gauge struct {
 	*storagetest.Backend
 	journal  string
