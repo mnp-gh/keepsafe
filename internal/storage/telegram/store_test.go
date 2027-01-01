@@ -20,6 +20,7 @@ import (
 	"github.com/gotd/td/tgerr"
 
 	"obsignet/internal/storage"
+	"obsignet/internal/storage/storagetest"
 )
 
 // fakeTelegram answers the calls a channel makes, holding one channel's
@@ -348,4 +349,11 @@ func TestSentMessageID(t *testing.T) {
 			t.Errorf("sentMessageID(%T) = %d, %v; want %d", tc.updates, got, err, tc.want)
 		}
 	}
+}
+
+func TestStoreKeepsTheContract(t *testing.T) {
+	storagetest.TestStore(t, func(t *testing.T) storage.Store {
+		_, store := newFake(t)
+		return store
+	})
 }
