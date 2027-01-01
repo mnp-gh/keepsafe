@@ -41,6 +41,11 @@ type Account struct {
 	ID      string
 	Type    string
 	Options map[string]string
+	// AsSaved says the account's sealed secrets last signed in as they
+	// are, not encoded by the sidecar first, and SignedIn, if set, is told
+	// which way worked, to be kept across restarts (#598).
+	AsSaved  bool
+	SignedIn func(asSaved bool)
 }
 
 // Runner starts the accounts at each Unlock.
@@ -50,7 +55,7 @@ type Runner struct {
 	Sidecar Sidecar
 
 	mu    sync.Mutex
-	waits map[string]wait
+	waits map[string]login
 	now   func() time.Time
 }
 
@@ -76,8 +81,9 @@ type State struct {
 
 // Open is the accounts of one Unlocked period.
 type Open struct {
-	runner *Runner
-	adding sync.Mutex
+	runner    *Runner
+	adding    sync.Mutex
+	loginKeys seal.Keys
 
 	mu      sync.Mutex
 	listed  []config.Account
@@ -161,7 +167,8 @@ func (open *Open) isRemoved(id string) bool {
 // It never fails: what goes wrong shows in States. An account whose login
 // was refused sits out until its wait is over (#598).
 func (runner *Runner) Start(ctx context.Context, key keys.MasterKeys) *Open {
-	open := &Open{runner: runner, keys: map[string]seal.Keys{}, states: map[string]State{}, listed: slices.Clone(runner.Listed)}
+	open := &Open{runner: runner, keys: map[string]seal.Keys{}, states: map[string]State{}, listed: slices.Clone(runner.Listed), loginKeys: key.BackendKeys(loginsKeys)}
+	runner.readLogins(key)
 	added, err := runner.readAdded(key)
 	if err != nil {
 		log.Printf("Storage Accounts: the accounts added in the browser: %v", err)
@@ -185,7 +192,7 @@ func (runner *Runner) Start(ctx context.Context, key keys.MasterKeys) *Open {
 			waitingState(each)(&state)
 			open.keys[listed.ID] = backendKeys
 		} else {
-			accounts = append(accounts, withSecrets(listed, secrets))
+			accounts = append(accounts, open.withSecrets(listed, secrets))
 			started = append(started, listed)
 			open.keys[listed.ID] = backendKeys
 		}

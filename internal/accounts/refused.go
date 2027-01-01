@@ -50,75 +50,17 @@ func leftFor(err error, id string) error {
 	return err
 }
 
-type wait struct {
-	until   time.Time
-	next    time.Duration
-	tooMany bool
-}
-
-func (runner *Runner) clock() time.Time {
-	if runner.now != nil {
-		return runner.now()
-	}
-	return time.Now()
-}
-
-func (runner *Runner) refused(id string, err error) wait {
-	runner.mu.Lock()
-	defer runner.mu.Unlock()
-	if runner.waits == nil {
-		runner.waits = map[string]wait{}
-	}
-	each := runner.waits[id]
-	if each.next == 0 {
-		each.next = FirstWait
-	}
-	each.until, each.tooMany = runner.clock().Add(each.next), errors.Is(err, ErrTooManyTries)
-	each.next = min(2*each.next, LongestWait)
-	runner.waits[id] = each
-	return each
-}
-
-func (runner *Runner) signedIn(id string) {
-	runner.mu.Lock()
-	defer runner.mu.Unlock()
-	delete(runner.waits, id)
-}
-
-func (runner *Runner) waiting(id string) (wait, bool) {
-	runner.mu.Lock()
-	defer runner.mu.Unlock()
-	each, ok := runner.waits[id]
-	return each, ok && runner.clock().Before(each.until)
-}
-
-func (runner *Runner) due(id string) bool {
-	runner.mu.Lock()
-	defer runner.mu.Unlock()
-	each, ok := runner.waits[id]
-	return ok && !runner.clock().Before(each.until)
-}
-
-func (runner *Runner) hurry(id string) bool {
-	runner.mu.Lock()
-	defer runner.mu.Unlock()
-	each, ok := runner.waits[id]
-	if ok {
-		each.until = runner.clock()
-		runner.waits[id] = each
-	}
-	return ok
-}
-
-func waitingState(each wait) func(*State) {
+func waitingState(each login) func(*State) {
 	return func(state *State) {
-		state.State, state.RetryAt, state.TooMany = "refused", each.until, each.tooMany
+		state.State, state.RetryAt, state.TooMany = "refused", each.Until, each.TooMany
 	}
 }
 
 func (open *Open) leave(id string, err error) {
 	if errors.Is(err, ErrRefused) {
-		open.set(id, waitingState(open.runner.refused(id, err)))
+		each := open.runner.refused(id, err)
+		open.keepLogins()
+		open.set(id, waitingState(each))
 		return
 	}
 	open.set(id, func(state *State) { state.State = "error: " + err.Error() })
@@ -155,14 +97,14 @@ func (open *Open) retry(ctx context.Context, listed config.Account) {
 	defer open.adding.Unlock()
 	secrets, err := open.runner.Secrets.Read(listed.ID, open.backendKeys(listed.ID))
 	if err != nil {
-		open.runner.signedIn(listed.ID)
+		open.signedIn(listed.ID)
 		open.leave(listed.ID, err)
 		return
 	}
-	pool, err = open.launch(ctx, withSecrets(listed, secrets))
+	pool, err = open.launch(ctx, open.withSecrets(listed, secrets))
 	if err = leftFor(err, listed.ID); err != nil {
 		if !errors.Is(err, ErrRefused) {
-			open.runner.signedIn(listed.ID)
+			open.signedIn(listed.ID)
 		}
 		open.leave(listed.ID, err)
 		return
@@ -173,13 +115,17 @@ func (open *Open) retry(ctx context.Context, listed config.Account) {
 	open.refresh(ctx, pool, listed)
 }
 
-func withSecrets(listed config.Account, secrets map[string]string) Account {
+func (open *Open) withSecrets(listed config.Account, secrets map[string]string) Account {
 	options := maps.Clone(listed.Options)
 	if options == nil {
 		options = map[string]string{}
 	}
 	maps.Copy(options, secrets)
-	return Account{ID: listed.ID, Type: listed.Type, Options: options}
+	return Account{ID: listed.ID, Type: listed.Type, Options: options, AsSaved: open.runner.asSaved(listed.ID), SignedIn: func(asSaved bool) {
+		if open.runner.read(listed.ID, asSaved) {
+			open.keepLogins()
+		}
+	}}
 }
 
 func (open *Open) launch(ctx context.Context, account Account) (Pool, error) {

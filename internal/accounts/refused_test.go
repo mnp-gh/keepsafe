@@ -58,7 +58,7 @@ func TestARefusedLoginWaits(t *testing.T) {
 	if state := stateOf(open, "b2-free"); state.State != "ok" || !state.RetryAt.IsZero() || open.Stores("content").Store("b2-free") == nil {
 		t.Errorf("signed in again: %+v", state)
 	}
-	if _, ok := runner.waits["b2-free"]; ok {
+	if !runner.waits["b2-free"].Until.IsZero() {
 		t.Error("still remembered as refused")
 	}
 	open.TryNow(t.Context(), "b2-free")
@@ -105,5 +105,29 @@ func TestAStartThatStartsNoneLeavesEachOut(t *testing.T) {
 	open := runner.Start(t.Context(), key)
 	if b2, gdrive := stateOf(open, "b2-free"), stateOf(open, "gdrive"); b2.State != "refused" || gdrive.State != "error: it broke" {
 		t.Errorf("states %+v, %+v", b2, gdrive)
+	}
+}
+
+// A restart keeps a refused login's wait and the reading that signed in,
+// sealed in the data folder, so it never costs a failed login (#598).
+func TestARestartKeepsTheWaitAndTheReading(t *testing.T) {
+	key := keys.NewMasterKeys()
+	runner, sidecar := runner(t, key)
+	now := time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC)
+	runner.now = func() time.Time { return now }
+	sidecar.left = map[string]error{"b2-free": fmt.Errorf("429: %w", ErrTooManyTries)}
+	open := runner.Start(t.Context(), key)
+	retryAt := stateOf(open, "b2-free").RetryAt
+	sidecar.started[0].SignedIn(true)
+
+	again := &fakeSidecar{}
+	restarted := &Runner{Listed: runner.Listed, Secrets: runner.Secrets, Sidecar: again, now: runner.now}
+	now = now.Add(10 * time.Minute)
+	open = restarted.Start(t.Context(), key)
+	if state := stateOf(open, "b2-free"); state.State != "refused" || !state.TooMany || !state.RetryAt.Equal(retryAt) {
+		t.Errorf("after a restart: %+v", state)
+	}
+	if len(again.started) != 1 || again.started[0].ID != "gdrive" || !again.started[0].AsSaved {
+		t.Errorf("started %+v", again.started)
 	}
 }

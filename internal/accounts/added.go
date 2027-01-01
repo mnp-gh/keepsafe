@@ -115,7 +115,7 @@ func (open *Open) add(ctx context.Context, key keys.MasterKeys, account config.A
 		return err
 	}
 
-	pool, err := open.launch(ctx, withSecrets(account, secrets))
+	pool, err := open.launch(ctx, open.withSecrets(account, secrets))
 
 	open.mu.Lock()
 	open.listed = append(open.listed, account)

@@ -23,7 +23,7 @@ func (open *Open) Refresh(ctx context.Context) {
 func (open *Open) refresh(ctx context.Context, pool Pool, account config.Account) {
 	room, err := pool.Room(ctx, account.ID, account.SizeGB<<30, account.Journal)
 	if err == nil {
-		open.runner.signedIn(account.ID)
+		open.signedIn(account.ID)
 		var options map[string]string
 		if options, err = pool.Options(ctx, account.ID); err == nil {
 			err = open.runner.Secrets.Keep(account.ID, open.backendKeys(account.ID), options)

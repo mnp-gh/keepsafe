@@ -36,8 +36,6 @@ type Sidecar struct {
 	User     string
 	Password string
 	Client   *http.Client
-
-	readings *readings
 }
 
 // Config is the "rclone" section of the Gateway's sidecar config, needed
@@ -65,7 +63,7 @@ func Configure(section json.RawMessage, user, password string) (Sidecar, error) 
 	if cfg.S3 == "" {
 		cfg.S3 = "obsignet-rclone:8080"
 	}
-	return Sidecar{RC: cfg.RC, S3: cfg.S3, User: user, Password: password, readings: &readings{asSaved: map[string]bool{}}}, nil
+	return Sidecar{RC: cfg.RC, S3: cfg.S3, User: user, Password: password}, nil
 }
 
 var validID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)

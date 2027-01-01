@@ -116,7 +116,7 @@ func (rc *fakeRC) create(name string, in map[string]any) {
 func sidecar(t *testing.T, rc *fakeRC) Sidecar {
 	server := httptest.NewServer(rc)
 	t.Cleanup(server.Close)
-	return Sidecar{RC: server.URL, S3: "rclone:8080", User: "obsignet", Password: "pw", readings: &readings{asSaved: map[string]bool{}}}
+	return Sidecar{RC: server.URL, S3: "rclone:8080", User: "obsignet", Password: "pw"}
 }
 
 var testAccounts = []accounts.Account{
@@ -282,13 +282,14 @@ func TestTooManyTriesSignsInOnce(t *testing.T) {
 	}
 }
 
-// Once a sealed password has signed in read as saved, later Starts read it
-// that way first, so they sign in once (#598).
+// The reading of a sealed password that signed in is told to the Gateway,
+// which keeps it, and a Start given it signs in once (#598).
 func TestTheReadingThatWorkedIsTriedFirst(t *testing.T) {
 	rc := &fakeRC{}
 	side := sidecar(t, rc)
-	account := accounts.Account{ID: "koofr-1", Type: "koofr", Options: map[string]string{"password": fakeObscure("app")}}
-	for start, want := range []int{2, 1, 1} {
+	var told []bool
+	account := accounts.Account{ID: "koofr-1", Type: "koofr", Options: map[string]string{"password": fakeObscure("app")}, SignedIn: func(asSaved bool) { told = append(told, asSaved) }}
+	for start, want := range []int{2, 1} {
 		rc.calls = nil
 		pool, err := side.start(t.Context(), []accounts.Account{account})
 		if err != nil {
@@ -298,6 +299,10 @@ func TestTheReadingThatWorkedIsTriedFirst(t *testing.T) {
 			t.Errorf("start %d: signed in %d times, want %d: %v", start, got, want, rc.calls)
 		}
 		pool.Stop(t.Context())
+		account.AsSaved = told[len(told)-1]
+	}
+	if !slices.Equal(told, []bool{true, true}) {
+		t.Errorf("told %v", told)
 	}
 }
 
