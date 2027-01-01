@@ -271,6 +271,9 @@ func (h lockingHandlers) status(w http.ResponseWriter, r *http.Request) {
 				if account.Removed {
 					each["removed"] = true
 				}
+				if account.Email != "" {
+					each["email"] = account.Email // which Google account it is (#452)
+				}
 				if account.Limit > 0 {
 					each["limit"] = account.Limit // room is already cut to it (#443)
 				}

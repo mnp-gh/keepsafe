@@ -130,6 +130,8 @@ export interface Account {
   used?: number;
   /** Removed for good from More (#363), though config.json still lists it. */
   removed?: boolean;
+  /** The Google account a Google Drive account is, once Obsignet has asked (#452). */
+  email?: string;
   /** The most Obsignet uses of it, in bytes, set from More (#443); room is already cut to it. */
   limit?: number;
 }

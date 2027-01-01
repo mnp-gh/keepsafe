@@ -52,6 +52,9 @@ type Pool interface {
 	// Left are the accounts Start left out, with why: their Stores couldn't
 	// all move into the Obsignet folder (#436).
 	Left() map[string]error
+	// Note puts a small file at the top of an account's bucket: its
+	// Obsignet folder, for a drive-like account (#452).
+	Note(ctx context.Context, account, name string, text []byte) error
 	Stop(ctx context.Context) error
 }
 
@@ -87,6 +90,7 @@ type State struct {
 	Removed  bool   // removed for good from More (#363), though config.json lists it
 	Room     int64  // what the Gateway may still put there, as last read, within its Limit
 	Limit    int64  // the most Obsignet uses of it, in bytes, 0 for none (#443)
+	Email    string // the Google account a Google Drive account is, once known (#452)
 	State    string // "ok", "starting", or why it is left out
 }
 
@@ -230,6 +234,35 @@ func (open *Open) Changed() <-chan struct{} {
 		open.changed = make(chan struct{})
 	}
 	return open.changed
+}
+
+// Google are the started Google Drive accounts, those whose Gateway signs
+// in (#431), by ID.
+func (open *Open) Google() []string {
+	_, started := open.running()
+	var ids []string
+	for _, account := range started {
+		if account.Type == "drive" && slices.Contains(account.Secrets, "token") {
+			ids = append(ids, account.ID)
+		}
+	}
+	return ids
+}
+
+// Secrets are a started account's secrets, as sealed on the Gateway: a
+// refreshed token as rclone last kept it.
+func (open *Open) Secrets(id string) (map[string]string, error) {
+	return open.runner.Secrets.Read(id, open.backendKeys(id))
+}
+
+// Note puts text as a small file called name in a started account's
+// Obsignet folder (#452).
+func (open *Open) Note(ctx context.Context, id, name string, text []byte) error {
+	pool, _ := open.running()
+	if pool == nil {
+		return errors.New("accounts: not started")
+	}
+	return pool.Note(ctx, id, name, text)
 }
 
 // running is the pool and the accounts started in it, as they are now.

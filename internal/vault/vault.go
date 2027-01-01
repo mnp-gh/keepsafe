@@ -272,6 +272,12 @@ func (vault *Vault) Status() Status {
 			telegram.State = "error: " + vault.connection
 		}
 		status.Accounts = append([]accounts.State{telegram}, vault.accounts.States()...)
+		if vault.files != nil {
+			emails := vault.files.Emails()
+			for i := range status.Accounts {
+				status.Accounts[i].Email = emails[status.Accounts[i].ID] // which Google account (#452)
+			}
+		}
 		status.ProtectedRoom = vault.accounts.ProtectedRoom(scheme)
 	}
 	status.AddGoogle = vault.google != nil && vault.accounts != nil
@@ -510,6 +516,9 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 		withStaging.Placement = open
 		open.SetRemoved(opened.Index.Removed())
 		open.SetLimits(opened.Index.Limits())
+		if vault.google != nil {
+			go vault.knowEmails(ctx, open, withStaging) // for accounts added before #452
+		}
 		go vault.keepRepaired(ctx, "", withStaging, open.Changed)
 	}
 	vault.setDrive(ctx, state, opened, withStaging, uploads)

@@ -586,6 +586,14 @@ textarea[aria-invalid="true"] {
 button.account-row {
   cursor: pointer;
 }
+/* Which Google account it is, in full, under its figures (#452). */
+.account-email {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 20px;
+}
 /* Sizes and counts: tabular, in the text colour, never one of their own. */
 .figure {
   font-variant-numeric: tabular-nums;

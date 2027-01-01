@@ -195,6 +195,14 @@ func (pool *Pool) Store(account, name string) storage.Store {
 	return s3.NewStore(pool.client, account, name)
 }
 
+// Note puts text as a file called name at the top of an account's bucket:
+// in its Obsignet folder, for a drive-like account (#452). Names lists only
+// Stores, so it doesn't count as one.
+func (pool *Pool) Note(ctx context.Context, account, name string, text []byte) error {
+	_, err := pool.client.PutObject(ctx, account, name, bytes.NewReader(text), int64(len(text)), minio.PutObjectOptions{ContentType: "text/plain; charset=utf-8"})
+	return err
+}
+
 // Names are the names of the Stores on an account.
 func (pool *Pool) Names(ctx context.Context, account string) ([]string, error) {
 	return s3.Names(ctx, pool.client, account)
