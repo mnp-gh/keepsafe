@@ -106,6 +106,45 @@ func TestRepairDoesntWaitForASlowAccount(t *testing.T) {
 	}
 }
 
+// Small files go on while a big one from the same account waits for memory
+// (#652).
+func TestSmallFilesDontWaitForMemoryBehindABigOne(t *testing.T) {
+	f := newFiles(t)
+	f.Memory = NewMemory()
+	big := f.newFile(t, "", "big.bin", randomText(2<<20))
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+		f.newFile(t, "", name, name)
+	}
+	f.storeAll(t)
+	withAccounts(f)
+	free, err := f.Memory.hold(t.Context(), chunkMemory, chunkMemory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := make(chan struct{}, 9)
+	f.Moved = func(Movement, int64, time.Duration) { moved <- struct{}{} }
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		if report, err := f.Repair(t.Context()); err != nil || report.Moved != 4 {
+			t.Errorf("Repair: %+v, %v", report, err)
+		}
+	}()
+	for range 3 {
+		soon(t, "a small file's move", moved)
+	}
+	select {
+	case <-moved:
+		t.Error("the big one didn't wait for memory")
+	case <-time.After(50 * time.Millisecond):
+	}
+	free()
+	soon(t, "the end of the pass", ended)
+	if !f.chunk(t, big).Placed() {
+		t.Error("the big one never moved")
+	}
+}
+
 // Moves planned together count each other's bytes, so they don't overfill
 // an account.
 func TestPlannedMovesReserveTheirRoom(t *testing.T) {

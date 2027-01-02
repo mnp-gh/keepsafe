@@ -12,17 +12,17 @@ import (
 func TestMovesShareMemory(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		memory := NewMemory()
-		first, err := memory.hold(t.Context(), chunkMemory/2)
+		first, err := memory.hold(t.Context(), chunkMemory, chunkMemory/2)
 		if err != nil {
 			t.Fatal(err)
 		}
-		second, err := memory.hold(t.Context(), chunkMemory/2)
+		second, err := memory.hold(t.Context(), chunkMemory, chunkMemory/2)
 		if err != nil {
 			t.Fatal(err)
 		}
 		held := false
 		go func() {
-			free, err := memory.hold(t.Context(), 2*chunkMemory)
+			free, err := memory.hold(t.Context(), chunkMemory, 2*chunkMemory)
 			if err != nil {
 				t.Error(err)
 				return
@@ -46,14 +46,14 @@ func TestMovesShareMemory(t *testing.T) {
 
 func TestWaitingForMemoryStopsWhenContextEnds(t *testing.T) {
 	memory := NewMemory()
-	free, err := memory.hold(t.Context(), chunkMemory)
+	free, err := memory.hold(t.Context(), chunkMemory, chunkMemory)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer free()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := memory.hold(ctx, 1); !errors.Is(err, context.Canceled) {
+	if _, err := memory.hold(ctx, chunkMemory, 1); !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -63,7 +63,7 @@ func TestWaitingForMemoryStopsWhenContextEnds(t *testing.T) {
 func TestStoringSharesMemoryWithMoves(t *testing.T) {
 	f := newFiles(t)
 	f.Memory = NewMemory()
-	free, err := f.Memory.hold(t.Context(), chunkMemory)
+	free, err := f.Memory.hold(t.Context(), chunkMemory, chunkMemory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestStoringSharesMemoryWithMoves(t *testing.T) {
 	if err := f.store(t.Context(), f.staging.Versions()[0]); err != nil {
 		t.Fatal(err)
 	}
-	if !f.Memory.held.TryAcquire(chunkMemory) {
+	if !f.Memory.large.TryAcquire(chunkMemory) {
 		t.Error("Storing kept its memory")
 	}
 }

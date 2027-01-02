@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"obsignet/internal/content"
+	"obsignet/internal/placement"
 )
 
 type pass struct {
@@ -65,6 +66,9 @@ func (pass *pass) lanes() [][]int {
 	byAccounts := map[string][]int{}
 	for i, chunk := range pass.chunks {
 		from := strings.Join(slices.Sorted(maps.Keys(pass.reads(chunk))), "\n")
+		if chunk.Size < placement.SmallFile {
+			from = "small\n" + from
+		}
 		byAccounts[from] = append(byAccounts[from], i)
 	}
 	return slices.Collect(maps.Values(byAccounts))
@@ -99,7 +103,9 @@ func (pass *pass) work(ctx context.Context, lane []int) {
 		if !ok {
 			continue
 		}
-		leave, err := pass.files.Pace.enter(ctx, move.uses)
+		leave, err := pass.files.Pace.enter(ctx, move.uses, func(ctx context.Context) (func(), error) {
+			return pass.files.Memory.hold(ctx, move.chunk.Size, content.MoveMemory(move.chunk, move.scheme))
+		})
 		if err != nil {
 			return
 		}
@@ -152,11 +158,6 @@ func (pass *pass) plan(at int) (move, bool) {
 
 func (pass *pass) carry(ctx context.Context, move move) bool {
 	files := pass.files
-	free, err := files.Memory.hold(ctx, content.MoveMemory(move.chunk, move.scheme))
-	if err != nil {
-		return false
-	}
-	defer free()
 	if move.kind != "" && files.Moving != nil {
 		defer files.Moving(move.kind)()
 	}
