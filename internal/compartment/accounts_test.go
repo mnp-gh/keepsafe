@@ -333,6 +333,54 @@ func TestAFailedJournalMoveLeavesItWhereItWas(t *testing.T) {
 	}
 }
 
+// Once the drive has the new home, a failure to end the old Journal doesn't
+// undo the move: the copy stays, is written to, and is what the next Unlock
+// finds (#610).
+func TestAJournalMoveThatCannotEndTheOldOneStillMoved(t *testing.T) {
+	ctx := context.Background()
+	key := keys.NewMasterKeys()
+	backend := &storagetest.Backend{Password: "2fa"}
+	if _, err := openDrive(ctx, backend, key, nil); err != nil {
+		t.Fatal(err)
+	}
+	here, accounts := withAccounts(t)
+	created, err := Create(ctx, backend, key, here, "Wedding", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := created.AddGuest(ctx, "before@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	_, first := created.Stores()
+	down := func(on bool) {
+		accounts.store("ja", first.Title).SetDown(on)
+		accounts.store("jb", first.Title).SetDown(on)
+	}
+	var home index.Home
+	if err := created.MoveJournal(ctx, backend, accounts, []string{"p1", ""}, func(_ context.Context, to index.Home) error {
+		home = to
+		down(true)
+		return nil
+	}); err != nil {
+		t.Fatalf("MoveJournal = %v", err)
+	}
+	down(false)
+	if !slices.Equal(created.JournalOn(), []string{"p1", ""}) {
+		t.Errorf("on %v", created.JournalOn())
+	}
+	if err := created.AddGuest(ctx, "after@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	here.Homes = map[string]index.Home{created.ID: home}
+	found, _, err := Find(ctx, backend, key, here)
+	if err != nil || len(found) != 1 || len(found[0].Guests()) != 2 {
+		t.Fatalf("Find = %+v, %v", found, err)
+	}
+	if left := accounts.store("ja", first.Title).Names(); len(left) != 0 {
+		t.Errorf("the next Unlock left %v of the old Journal", left)
+	}
+}
+
 func openDrive(ctx context.Context, backend storage.Backend, key keys.MasterKeys, staged []content.Version) (*drive.Drive, error) {
 	journalStore, err := backend.Store(ctx, key.JournalStoreName())
 	if err != nil {

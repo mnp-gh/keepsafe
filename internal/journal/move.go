@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 
 	"obsignet/internal/keys"
 	"obsignet/internal/progress"
@@ -131,7 +132,9 @@ func MoveTo(ctx context.Context, from, to storage.Store, key seal.Keys, moving M
 // Move moves this open Journal to another Store as MoveTo does, holding
 // off every write until it is done; from then on it writes there (#424).
 // Records staged on the Gateway's disk go up to the old Store first
-// (ADR-0018). A failure leaves it writing where it was.
+// (ADR-0018). A failure leaves it writing where it was, unless Switch had
+// already said where it now is: then it has moved, and the original is only
+// left without its final record (#610).
 func (journal *Journal) Move(ctx context.Context, to storage.Store, moving Moving) error {
 	for {
 		journal.writeMu.Lock()
@@ -144,8 +147,19 @@ func (journal *Journal) Move(ctx context.Context, to storage.Store, moving Movin
 		}
 	}
 	defer journal.writeMu.Unlock()
+	switched := false
+	if point := moving.Switch; point != nil {
+		moving.Switch = func(ctx context.Context) error {
+			err := point(ctx)
+			switched = err == nil
+			return err
+		}
+	}
 	if err := MoveTo(ctx, journal.store, to, journal.key, moving); err != nil {
-		return err
+		if !switched {
+			return err
+		}
+		log.Printf("Journal: moved, but the one it left couldn't be ended: %v", err)
 	}
 	journal.store = to
 	return nil
