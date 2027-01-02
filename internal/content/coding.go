@@ -30,7 +30,35 @@ func (zeros) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
-const encodeBlock = 1 << 20
+const (
+	encodeBlock = 1 << 20
+	sendBuffer  = 16 << 20
+)
+
+// StoreMemory is the most memory storing chunk as scheme says holds (#648):
+// a Store may buffer 16 MiB of each object larger than that, and a copy
+// reads its source whole first. source is nil for what is on disk.
+func StoreMemory(chunk Chunk, scheme *Scheme, source *Chunk) int64 {
+	object, count := chunk.Size, 1
+	if scheme != nil {
+		count = scheme.Copies
+		if scheme.Data > 0 {
+			object, count = (Chunk{Size: chunk.Size, Scheme: scheme}).PieceSize(), scheme.Data+scheme.Parity
+		}
+	}
+	var sending int64
+	if object > sendBuffer {
+		sending = int64(count) * sendBuffer
+	}
+	if source == nil {
+		return sending
+	}
+	reading := chunk.Size
+	if source.Placed() {
+		reading *= int64(max(source.Scheme.Copies, 2))
+	}
+	return max(reading, chunk.Size+sending)
+}
 
 // EncodeParity writes a coded Chunk's parity pieces, computed from its
 // sealed bytes, one to each writer, streaming.

@@ -184,3 +184,26 @@ func TestMoveMemory(t *testing.T) {
 		}
 	}
 }
+
+func TestStoreMemory(t *testing.T) {
+	const mib = 1 << 20
+	coded, two := Scheme{Data: 4, Parity: 2}, Scheme{Copies: 2}
+	places := []Place{{Account: "a"}}
+	for name, test := range map[string]struct {
+		size   int64
+		scheme *Scheme
+		source *Chunk
+		want   int64
+	}{
+		"whole":                     {128 * mib, nil, nil, 16 * mib},
+		"coded":                     {128 * mib, &coded, nil, 96 * mib},
+		"two copies":                {128 * mib, &two, nil, 32 * mib},
+		"pieces sent unbuffered":    {64 * mib, &coded, nil, 0},
+		"copied from a whole Chunk": {128 * mib, &coded, &Chunk{}, 224 * mib},
+		"copied from pieces":        {64 * mib, &coded, &Chunk{Scheme: &coded, Places: places}, 128 * mib},
+	} {
+		if got := StoreMemory(Chunk{Size: test.size}, test.scheme, test.source); got != test.want {
+			t.Errorf("%s: %d MiB, want %d", name, got/mib, test.want/mib)
+		}
+	}
+}

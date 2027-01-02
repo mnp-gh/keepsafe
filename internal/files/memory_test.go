@@ -12,17 +12,17 @@ import (
 func TestMovesShareMemory(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		memory := NewMemory()
-		first, err := memory.hold(t.Context(), moveMemory/2)
+		first, err := memory.hold(t.Context(), chunkMemory/2)
 		if err != nil {
 			t.Fatal(err)
 		}
-		second, err := memory.hold(t.Context(), moveMemory/2)
+		second, err := memory.hold(t.Context(), chunkMemory/2)
 		if err != nil {
 			t.Fatal(err)
 		}
 		held := false
 		go func() {
-			free, err := memory.hold(t.Context(), 2*moveMemory)
+			free, err := memory.hold(t.Context(), 2*chunkMemory)
 			if err != nil {
 				t.Error(err)
 				return
@@ -46,7 +46,7 @@ func TestMovesShareMemory(t *testing.T) {
 
 func TestWaitingForMemoryStopsWhenContextEnds(t *testing.T) {
 	memory := NewMemory()
-	free, err := memory.hold(t.Context(), moveMemory)
+	free, err := memory.hold(t.Context(), chunkMemory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,5 +55,33 @@ func TestWaitingForMemoryStopsWhenContextEnds(t *testing.T) {
 	cancel()
 	if _, err := memory.hold(ctx, 1); !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// Storing shares the moves' memory: a Chunk that is buffered as it is sent
+// waits for room, and one that isn't goes at once (#648).
+func TestStoringSharesMemoryWithMoves(t *testing.T) {
+	f := newFiles(t)
+	f.Memory = NewMemory()
+	free, err := f.Memory.hold(t.Context(), chunkMemory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.newFile(t, "", "small.bin", "small")
+	if err := f.store(t.Context(), f.staging.Versions()[0]); err != nil {
+		t.Fatalf("a small file waited for memory: %v", err)
+	}
+	f.newFile(t, "", "big.bin", randomText(17<<20))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := f.store(ctx, f.staging.Versions()[0]); !errors.Is(err, context.Canceled) || f.staging.Versions()[0].Chunks[0].Stored() {
+		t.Fatalf("a big file didn't wait for memory: %v", err)
+	}
+	free()
+	if err := f.store(t.Context(), f.staging.Versions()[0]); err != nil {
+		t.Fatal(err)
+	}
+	if !f.Memory.held.TryAcquire(chunkMemory) {
+		t.Error("Storing kept its memory")
 	}
 }

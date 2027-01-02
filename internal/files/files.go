@@ -49,7 +49,8 @@ type Files struct {
 	// Left, if set, is given what each Movement still has to move after
 	// each Chunk a repair pass moves, recorded yet or not (#617).
 	Left func(map[Movement]Left)
-	// Memory, if set, bounds what repair passes hold as they move Chunks.
+	// Memory, if set, bounds what repair passes and Storing hold as they
+	// move and store Chunks. Set it before Run.
 	Memory *Memory
 	// Pace is how many moves repair passes make at once on each account; its
 	// own from New, or one shared with other spaces (#623).
