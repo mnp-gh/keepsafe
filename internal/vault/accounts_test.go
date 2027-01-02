@@ -269,8 +269,14 @@ func TestSettingTheScheme(t *testing.T) {
 	if err := set(g, placement.OneCopy); !errors.Is(err, ErrForbidden) {
 		t.Errorf("a Guest's change = %v", err)
 	}
+	urged := v.urged()
 	if err := set(c, placement.OneCopy); err != nil {
 		t.Fatal(err)
+	}
+	select {
+	case <-urged:
+	default:
+		t.Error("no repair pass started at once (#607)")
 	}
 	if got := settings(c); *got.Scheme != placement.OneCopy || *settings(o).Scheme != placement.Default {
 		t.Errorf("after: Compartment %v, drive %v", got.Scheme, settings(o).Scheme)

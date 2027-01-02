@@ -19,7 +19,9 @@ import (
 // rebuilds pieces and copies lost with an account onto other accounts,
 // spreads coded Chunks that had to put more than one piece on an account
 // once others have room, and codes Chunks kept as fallback copies for want
-// of room by the scheme of where they are now. Each
+// of room by the scheme of where they are now. Where One copy is wanted,
+// pieces and copies that must move but can't all be placed become one copy
+// (#607). Each
 // Chunk moved is a Replace Change, after which the objects it no longer
 // uses are deleted. It returns how many Versions are still less protected
 // than their scheme. A draining account's pieces and copies are moved to
@@ -77,7 +79,7 @@ func (files *Files) pass(ctx context.Context, list bool) (Report, error) {
 		if batched && (done != nil || err != nil) {
 			moving += chunk.Size
 		}
-		tried.note(kind, done != nil, err)
+		tried.note(kind, done != nil, func() string { return files.whyUnmoved(chunk, targets[chunk.ID], toArchive) }, err)
 		if done != nil && toArchive {
 			archived++
 		}
@@ -214,7 +216,8 @@ type Report struct {
 	// Left is what each Movement still has to move (#574).
 	Left map[Movement]Left
 	// Stuck is why each Movement this pass tried moved nothing: the last
-	// failure, or that the accounts it moves to have no room (#603).
+	// failure, that the accounts it moves to have no room (#603), or that
+	// they are too few (#607).
 	Stuck map[Movement]string
 }
 
@@ -394,22 +397,11 @@ func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen
 	isFallback := fallback(chunk, target)
 
 	if old(chunk) {
-		if plan, err := placement.Choose([]int64{chunk.Size}, rooms, target); err == nil && achieves(plan, target, chunk.Size) {
-			from = make([]int, len(plan.Accounts))
-			for i := range from {
-				from[i] = -1
-			}
-			return *plan.Scheme, plan.Accounts, from, true
-		}
-		return
+		return chosenAnew(chunk, rooms, target)
 	}
 	if isFallback && target.Data > 0 && (chunk.Size >= placement.SmallFile || chunk.Scheme.Copies == 1) {
-		if plan, err := placement.Choose([]int64{chunk.Size}, rooms, target); err == nil && achieves(plan, target, chunk.Size) {
-			from = make([]int, len(plan.Accounts))
-			for i := range from {
-				from[i] = -1
-			}
-			return *plan.Scheme, plan.Accounts, from, true
+		if scheme, targets, from, ok = chosenAnew(chunk, rooms, target); ok {
+			return
 		}
 	}
 
@@ -461,14 +453,25 @@ func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen
 			}
 		}
 	}
+	if to, kept, merged := files.mergeForced(chunk, target, targets, from, seen); merged {
+		return placement.OneCopy, to, kept, true
+	}
 	return *chunk.Scheme, targets, from, ok
+}
+
+func chosenAnew(chunk content.Chunk, rooms []placement.Account, target content.Scheme) (scheme content.Scheme, targets []string, from []int, ok bool) {
+	plan, err := placement.Choose([]int64{chunk.Size}, rooms, target)
+	if err != nil || !achieves(plan, target, chunk.Size) {
+		return
+	}
+	return *plan.Scheme, plan.Accounts, slices.Repeat([]int{-1}, len(plan.Accounts)), true
 }
 
 func achieves(plan placement.Plan, target content.Scheme, size int64) bool {
 	if plan.Scheme == nil || slices.Equal(plan.Accounts, []string{placement.Overflow}) {
 		return false
 	}
-	if size < placement.SmallFile {
+	if target != placement.OneCopy && size < placement.SmallFile {
 		return plan.Scheme.Copies == placement.SmallCopies
 	}
 	return *plan.Scheme == target

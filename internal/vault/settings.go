@@ -79,7 +79,10 @@ func (vault *Vault) SetSettings(ctx context.Context, request Request) ([]byte, e
 			return nil, err
 		}
 		if body.Scheme != nil && *body.Scheme != session.files.Scheme() {
-			return nil, session.files.SetScheme(ctx, *body.Scheme)
+			if err := session.files.SetScheme(ctx, *body.Scheme); err != nil {
+				return nil, err
+			}
+			vault.urge()
 		}
 		return nil, nil
 	})
