@@ -1,6 +1,6 @@
 import type { Session } from "./gateway";
 import { useStatus, useTestSpeed } from "./queries";
-import { explain, useNotice } from "./ui";
+import { explain, Icon, useNotice } from "./ui";
 
 interface Rate {
   down: number;
@@ -43,13 +43,16 @@ export function SpeedItem({ session, account }: { session: Session; account: str
   const busy = waiting(live?.speed_test);
   const run = () => busy || start.mutate(undefined, { onError: (err) => notice({ text: explain(err) }) });
   return (
-    <button className="sheet-item two-line" aria-busy={busy} onClick={run}>
-      {busy ? "Testing speed…" : "Test speed"}
-      <span className="sheet-reason">
-        <span role="status">
-          <Result test={start.isSuccess && !busy ? live?.speed_test : undefined} />
+    <button className="sheet-item" aria-busy={busy} onClick={run}>
+      <Icon name="flip" />
+      <span className="sheet-text">
+        {busy ? "Testing speed…" : "Test speed"}
+        <span className="sheet-reason">
+          <span role="status">
+            <Result test={start.isSuccess && !busy ? live?.speed_test : undefined} />
+          </span>
+          <Speed rate={live?.speed} before=" Now: " />
         </span>
-        <Speed rate={live?.speed} before=" Now: " />
       </span>
     </button>
   );
