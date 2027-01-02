@@ -293,7 +293,7 @@ function AccountsSection({ session, accounts, moving, archived, cold, coldMonths
                 ) : account.state === "refused" ? (
                   <span className="error">{refusal(account)}</span>
                 ) : <span className="error">{withCode(account.state.replace(/^error: /, ""))}</span>}
-                {account.journal && <span className="quiet"> · Journal</span>}
+                {account.journal && <span className="quiet"> · Drive's Journal</span>}
                 {account.archive && <span className="quiet"> · Archive</span>}
                 {twin.length > 0 && <span className="error"> · Same {serviceOf(account.type)} account as {twin.join(", ")}</span>}
                 {account.waits && <span className="quiet"> · {slowDowns(account.waits)}</span>}
