@@ -1,19 +1,19 @@
 {
   "complexity": {
     "internal/compartment.Find": 34,
-    "internal/files.Files.layout": 30,
-    "internal/index.Index.applyEntries": 48,
+    "internal/files.Files.layout": 29,
+    "internal/index.Index.applyEntries": 46,
     "internal/mirror.Reconcile": 22,
     "internal/vault.Vault.CreateUpload": 25
   },
   "fileLines": {
     "internal/compartment/compartment.go": 731,
-    "internal/index/index.go": 516
+    "internal/index/index.go": 504
   },
   "functionLines": {
     "cmd/obsignet-wasm.main": 88,
     "internal/compartment.Find": 153,
-    "internal/index.Index.applyEntries": 132
+    "internal/index.Index.applyEntries": 124
   },
   "interfaceMethods": {
     "internal/gateway.Entries": 18,

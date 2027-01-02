@@ -9,6 +9,7 @@ const KINDS: Record<string, string> = {
   accounts: "Accounts changed",
   archive: "Archiving",
   cold: "Cooling",
+  convert: "Converting",
 };
 
 /** Moving now (#574): each movement, where from and to, what is left, and how fast each one being worked goes; hidden when nothing moves. */
@@ -22,7 +23,7 @@ export function MovingSection({ moving, names, places }: { moving: Movement[]; n
           <div key={`${each.space}/${each.kind}`} className="facts-row">
             <dt>{places(each.space)}</dt>
             <dd>
-              {accountsLabel(each.from, names, "the accounts")} → {accountsLabel(each.to, names, each.kind === "journal" && !each.space ? "the Journal Accounts" : "the accounts")}
+              {each.kind === "convert" ? "Stored files, to the new protection" : `${accountsLabel(each.from, names, "the accounts")} → ${accountsLabel(each.to, names, each.kind === "journal" && !each.space ? "the Journal Accounts" : "the accounts")}`}
               {progress(each, names).map((line) => (
                 <span key={line} className="row-meta">
                   {line}
@@ -47,8 +48,8 @@ function progress(each: Movement, names: (id: string) => string): string[] {
   const kind = KINDS[each.kind] ?? each.kind;
   if (each.kind === "journal" && each.space) return ["Its Journal", each.stuck ? `stuck: ${each.stuck}` : "moving"];
   if (each.kind === "journal" || each.kind === "compartment") return [kind];
-  const left = `${kind} · ${each.files.toLocaleString()} ${each.files === 1 ? "file" : "files"}, ${formatStorage(each.bytes)} left`;
-  if (each.stuck && !each.working) return [left, `stuck: ${each.stuck}`];
+  const left = `${kind} · ${each.files.toLocaleString()} ${each.files === 1 ? "file" : "files"}, ${formatStorage(each.bytes)}${each.of ? ` of ${formatStorage(each.of)}` : ""} left`;
+  if (each.stuck && !each.working) return [left, `${each.kind === "convert" ? "paused" : "stuck"}: ${each.stuck}`];
   if (each.waiting?.length) return [left, `waiting: ${accountsLabel(each.waiting, names, "")} slowed down`];
   if (each.working && each.speed) return [left, `${formatStorage(each.speed)}/s · ${eta(each.bytes / each.speed)}`];
   return [left, each.working ? "moving" : "next"];

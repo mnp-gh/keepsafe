@@ -24,28 +24,28 @@ const (
 	ToArchive Movement = "archive"
 	// ToCold moves cold files onto the archive account (#548).
 	ToCold Movement = "cold"
+	// Convert codes stored files anew by a changed scheme (#626).
+	Convert Movement = "convert"
 )
 
 // Left is what a Movement still has to move: the accounts it moves off,
 // "" for Telegram, how many Versions have a Chunk still to move, and the
-// bytes those accounts still hold of them.
+// bytes those accounts still hold of them. For Convert, Bytes are the
+// files' own, and Of those of every file it covers, converted or not.
 type Left struct {
 	From     []string
 	Versions int
 	Bytes    int64
+	Of       int64
 }
 
-func (files *Files) movement(chunk content.Chunk, toArchive bool, archive Movement) (kind Movement, from []string, bytes int64) {
+func (files *Files) movement(chunk content.Chunk, toArchive bool, wanted wanted) (kind Movement, from []string, bytes int64) {
+	archive := wanted.archive[chunk.ID]
 	switch {
 	case toArchive && old(chunk):
 		return archive, []string{placement.Overflow}, chunk.Size
 	case toArchive:
-		for _, place := range chunk.Places {
-			if !slices.Contains(from, place.Account) {
-				from = append(from, place.Account)
-			}
-		}
-		return archive, from, chunk.Size
+		return archive, accountsOf(chunk), chunk.Size
 	case old(chunk):
 		return Onto, []string{placement.Overflow}, chunk.Size
 	}
@@ -69,7 +69,20 @@ func (files *Files) movement(chunk content.Chunk, toArchive bool, archive Moveme
 			from = append(from, place.Account)
 		}
 	}
+	if kind == "" && files.converts(chunk, wanted) {
+		return Convert, accountsOf(chunk), chunk.Size
+	}
 	return kind, from, bytes
+}
+
+func accountsOf(chunk content.Chunk) []string {
+	var accounts []string
+	for _, place := range chunk.Places {
+		if !slices.Contains(accounts, place.Account) {
+			accounts = append(accounts, place.Account)
+		}
+	}
+	return accounts
 }
 
 func (files *Files) storedVersions() [][]content.Chunk {
@@ -82,18 +95,22 @@ func (files *Files) storedVersions() [][]content.Chunk {
 	return versions
 }
 
-func (files *Files) countLeft(chunks []content.Chunk, archive map[string]Movement, versions [][]content.Chunk) map[Movement]Left {
+func (files *Files) countLeft(chunks []content.Chunk, wanted wanted, versions [][]content.Chunk) map[Movement]Left {
 	left := map[Movement]Left{}
 	kinds := map[string]Movement{}
+	var of int64
 	for _, chunk := range chunks {
 		if !chunk.Stored() {
 			continue
 		}
-		toArchive := archive[chunk.ID] != "" && !files.archived(chunk)
-		if archive[chunk.ID] != "" && !toArchive {
+		if wanted.convertible(chunk) {
+			of += chunk.Size
+		}
+		toArchive := wanted.archive[chunk.ID] != "" && !files.archived(chunk)
+		if wanted.archive[chunk.ID] != "" && !toArchive {
 			continue
 		}
-		kind, from, bytes := files.movement(chunk, toArchive, archive[chunk.ID])
+		kind, from, bytes := files.movement(chunk, toArchive, wanted)
 		if kind == "" {
 			continue
 		}
@@ -120,6 +137,9 @@ func (files *Files) countLeft(chunks []content.Chunk, archive map[string]Movemen
 	}
 	for kind, each := range left {
 		slices.Sort(each.From)
+		if kind == Convert {
+			each.Of = of
+		}
 		left[kind] = each
 	}
 	return left

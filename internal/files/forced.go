@@ -33,9 +33,12 @@ func (files *Files) mergeForced(chunk content.Chunk, target content.Scheme, targ
 	return nil, nil, false
 }
 
-func (files *Files) whyUnmoved(chunk content.Chunk, target content.Scheme, toArchive bool) string {
+func (files *Files) whyUnmoved(chunk content.Chunk, target content.Scheme, kind Movement, toArchive bool) string {
 	if toArchive {
 		return noRoom
+	}
+	if kind == Convert {
+		chunk, target = content.Chunk{Size: chunk.Size}, files.Scheme()
 	}
 	needs, each := accountsFor(chunk, target)
 	if chosen := files.Chosen(); chosen != nil {

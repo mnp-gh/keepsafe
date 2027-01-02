@@ -27,7 +27,7 @@ const (
 	Ask           Kind = "ask"            // whether uploads ask for a File Password: Asking says how
 	Reseal        Kind = "reseal"         // Version's Chunks sealed again in a newer format: every Version sharing them takes its wrapped key, Chunks and thumbnail (#266)
 	Thumbnail     Kind = "thumbnail"      // Version gets the thumbnail it was Stored without: every Version sharing its Chunks takes it (#339)
-	Protect       Kind = "scheme"         // how new files are kept on the Storage Accounts: Scheme says how (#362)
+	Protect       Kind = "scheme"         // how new files are kept on the Storage Accounts: Scheme says how (#362), and Convert whether stored ones follow (#626)
 	UseAccounts   Kind = "accounts"       // as CompartmentAccounts, with Telegram too when Accounts lists any: how it was recorded before Telegram could be left out (#424, #543)
 	Keep          Kind = "keep"           // a folder's own choice for new files in it and below: Keep says which (#362)
 	OneCopyWhere  Kind = "one-copy-where" // as OneCopyAccounts, with Where WhereSpread, WhereAccount and an ID, or empty to follow its folder: how it was recorded before several accounts could be ticked (#482, #550)
@@ -150,6 +150,9 @@ type Change struct {
 	Asking string `json:"asking,omitempty"`
 	// Scheme is for Protect.
 	Scheme *content.Scheme `json:"scheme,omitempty"`
+	// Convert is for Protect: whether files already stored are converted to
+	// Scheme too, until another Protect without it (#626).
+	Convert bool `json:"convert,omitempty"`
 	// Keep is for Keep: KeepOneCopy, KeepCoded, or empty to follow its folder.
 	Keep string `json:"keep,omitempty"`
 	// Archiving is for Archiving: ArchiveOn, ArchiveOff, or empty to follow its folder.
