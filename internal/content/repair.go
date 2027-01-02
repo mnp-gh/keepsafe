@@ -22,8 +22,10 @@ import (
 // Chunk is rebuilt from any Data good pieces.
 //
 // Pieces go straight into sealed, and a parity piece is kept only to rebuild
-// a data piece that is gone, so it holds at most MoveMemory (#613).
+// a data piece that is gone, so it holds at most MoveMemory (#613). It skips
+// the read cache (#661).
 func (stores Stores) ReadWhole(ctx context.Context, chunk Chunk) (sealed []byte, bad map[int]error, err error) {
+	ctx = storage.Uncached(ctx)
 	bad = map[int]error{}
 	read := func(i int, place Place, size int64) []byte {
 		store, err := stores.account(place.Account)
@@ -173,13 +175,14 @@ func (stores Stores) putObject(ctx context.Context, account, name string, object
 
 // Check reads back every piece or copy of chunk and says whether each is
 // there and as its hash says (#445): copies all at once, and pieces, which
-// can be large, one at a time to save memory (#650).
+// can be large, one at a time to save memory (#650). It reads from the
+// accounts themselves, never from the read cache (#661).
 func (stores Stores) Check(ctx context.Context, chunk Chunk) error {
 	size, atOnce := chunk.Size, max(len(chunk.Places), 1)
 	if chunk.Scheme != nil && chunk.Scheme.Data > 0 {
 		size, atOnce = chunk.PieceSize(), 1
 	}
-	checking, ctx := errgroup.WithContext(ctx)
+	checking, ctx := errgroup.WithContext(storage.Uncached(ctx))
 	checking.SetLimit(atOnce)
 	for _, place := range chunk.Places {
 		checking.Go(func() error { return stores.checkObject(ctx, place, size) })

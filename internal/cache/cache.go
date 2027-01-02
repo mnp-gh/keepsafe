@@ -228,6 +228,7 @@ type cachedStore struct {
 func (store cachedStore) Put(ctx context.Context, name string, data io.Reader, size int64) (string, error) {
 	ref, err := store.Store.Put(ctx, name, data, size)
 	if err == nil {
+		store.cache.Forget(Key(store.id, ref))
 		store.cache.learn(Key(store.id, ref), size)
 	}
 	return ref, err
@@ -256,8 +257,12 @@ func (cache *Cache) learn(key string, size int64) {
 }
 
 // Get reads from the cached blocks, fetching and keeping the ones missing.
-// A Chunk of unknown size is read straight from the Storage Backend.
+// A Chunk of unknown size, or one read under storage.Uncached, is read
+// straight from the Storage Backend.
 func (store cachedStore) Get(ctx context.Context, ref string, offset, length int64) ([]byte, error) {
+	if storage.IsUncached(ctx) {
+		return store.Store.Get(ctx, ref, offset, length)
+	}
 	key := Key(store.id, ref)
 	store.cache.mu.Lock()
 	size, known := store.cache.sizes[key]
