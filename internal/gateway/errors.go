@@ -22,7 +22,7 @@ var statuses = []struct {
 	{http.StatusServiceUnavailable, []error{vault.ErrNotReady, vault.ErrNotInitialised, vault.ErrNoUnlockKey}},
 	{http.StatusNotFound, []error{vault.ErrNotFound, vault.ErrNoUpload}},
 	{http.StatusBadRequest, []error{vault.ErrBadRequest, vault.ErrInvalidName, vault.ErrMalformedPhrase, vault.ErrAccountID}},
-	{http.StatusConflict, []error{vault.ErrConflict, vault.ErrOffset, vault.ErrRefused, vault.ErrJournalAccount, vault.ErrAccountHeld, vault.ErrJournalStayed, vault.ErrAccountTaken, vault.ErrSameLogin, vault.ErrNoKeyB, vault.ErrNoKeyC, vault.ErrNeedsKeyB, vault.ErrAlreadyUnlocked}},
+	{http.StatusConflict, []error{vault.ErrConflict, vault.ErrOffset, vault.ErrRefused, vault.ErrJournalAccount, vault.ErrAccountHeld, vault.ErrAccountTaken, vault.ErrSameLogin, vault.ErrNoKeyB, vault.ErrNoKeyC, vault.ErrNeedsKeyB, vault.ErrAlreadyUnlocked}},
 	{http.StatusUnprocessableEntity, []error{vault.ErrWrongPhrase, vault.ErrAccountLogin}},
 	{http.StatusTooManyRequests, []error{vault.ErrAccountTooManyTries}},
 	{http.StatusRequestEntityTooLarge, []error{vault.ErrTooLong}},

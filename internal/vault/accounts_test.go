@@ -33,6 +33,8 @@ type sidecarForTest struct {
 	broken  string
 	stores  map[string]*storagetest.Named
 	notes   map[string]string
+
+	refusing string
 }
 
 func (*sidecarForTest) ValidID(id string) bool {
@@ -68,8 +70,25 @@ func (p poolForTest) Store(account, name string) storage.Store {
 	if p.sidecar.stores[key] == nil {
 		p.sidecar.stores[key] = &storagetest.Named{}
 	}
-	return p.sidecar.stores[key]
+	return refusable{p.sidecar.stores[key], p.sidecar, account}
 }
+
+type refusable struct {
+	*storagetest.Named
+	sidecar *sidecarForTest
+	account string
+}
+
+func (r refusable) Put(ctx context.Context, name string, data io.Reader, size int64) (string, error) {
+	r.sidecar.mu.Lock()
+	refused := r.sidecar.refusing == r.account
+	r.sidecar.mu.Unlock()
+	if refused {
+		return "", errors.New(r.account + " refuses")
+	}
+	return r.Named.Put(ctx, name, data, size)
+}
+
 func (p poolForTest) Room(_ context.Context, account string, _ int64, _ bool) (int64, error) {
 	p.sidecar.mu.Lock()
 	defer p.sidecar.mu.Unlock()
@@ -298,9 +317,7 @@ func TestChoosingACompartmentsAccounts(t *testing.T) {
 	if got.Accounts == nil || !slices.Equal(*got.Accounts, []string{placement.Overflow, "jb"}) {
 		t.Errorf("after: %+v", got)
 	}
-	if on := v.space(id).JournalOn(); !slices.Equal(on, []string{"jb", ""}) {
-		t.Fatalf("its Journal is on %v", on)
-	}
+	eventually(t, "its Journal on jb and Telegram", func() bool { return slices.Equal(v.space(id).JournalOn(), []string{"jb", ""}) })
 	v.Lock()
 	unlock()
 	eventually(t, "found where its Journal moved", func() bool {
@@ -312,9 +329,10 @@ func TestChoosingACompartmentsAccounts(t *testing.T) {
 	if err := set(c, []string{}); err != nil || len(*settings(c).Accounts) != 0 {
 		t.Errorf("every account again: %v", err)
 	}
-	if on := v.space(id).JournalOn(); len(on) != 2 || slices.Contains(on, "") {
-		t.Errorf("with every account its Journal is on %v", on)
-	}
+	eventually(t, "its Journal on two accounts again", func() bool {
+		on := v.space(id).JournalOn()
+		return len(on) == 2 && !slices.Contains(on, "")
+	})
 	rule := func(where string) error {
 		return c.call(t, "PUT", "/settings", map[string]any{"where": where}, func(r Request) ([]byte, error) { return v.SetSettings(t.Context(), r) }, nil)
 	}

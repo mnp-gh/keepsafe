@@ -22,7 +22,7 @@ export function MovingSection({ moving, names, places }: { moving: Movement[]; n
           <div key={`${each.space}/${each.kind}`} className="facts-row">
             <dt>{places(each.space)}</dt>
             <dd>
-              {accountsLabel(each.from, names, "the accounts")} → {accountsLabel(each.to, names, each.kind === "journal" ? "the Journal Accounts" : "the accounts")}
+              {accountsLabel(each.from, names, "the accounts")} → {accountsLabel(each.to, names, each.kind === "journal" && !each.space ? "the Journal Accounts" : "the accounts")}
               {progress(each, names).map((line) => (
                 <span key={line} className="row-meta">
                   {line}
@@ -45,6 +45,7 @@ function accountsLabel(ids: string[] | null | undefined, names: (id: string) => 
 
 function progress(each: Movement, names: (id: string) => string): string[] {
   const kind = KINDS[each.kind] ?? each.kind;
+  if (each.kind === "journal" && each.space) return ["Its Journal", each.stuck ? `stuck: ${each.stuck}` : "moving"];
   if (each.kind === "journal" || each.kind === "compartment") return [kind];
   const left = `${kind} · ${each.files.toLocaleString()} ${each.files === 1 ? "file" : "files"}, ${formatStorage(each.bytes)} left`;
   if (each.stuck && !each.working) return [left, `stuck: ${each.stuck}`];

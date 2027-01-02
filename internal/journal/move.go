@@ -69,6 +69,15 @@ type Moving struct {
 	// Switch, if set, runs once the copy checks out, just before the
 	// original is ended: a failure leaves the original as it was.
 	Switch func(ctx context.Context) error
+	// Alive, if set, is called whenever the move gets further, in copying or
+	// in rebuilding either State (#608).
+	Alive func()
+}
+
+func (moving Moving) alive() {
+	if moving.Alive != nil {
+		moving.Alive()
+	}
 }
 
 // MoveTo copies a Journal to another Store, and once a State rebuilt from the
@@ -76,7 +85,7 @@ type Moving struct {
 // record naming the accounts that are the copy's home (#360). Cut short, it
 // can run again: what was copied stays and isn't copied twice.
 func MoveTo(ctx context.Context, from, to storage.Store, key seal.Keys, moving Moving) error {
-	quiet := progress.With(ctx, func(string, int, int) {})
+	quiet := progress.With(ctx, func(string, int, int) { moving.alive() })
 	newState := moving.NewState
 	before := newState()
 	original, err := Open(quiet, readOnly{from}, key, before)
@@ -88,7 +97,10 @@ func MoveTo(ctx context.Context, from, to storage.Store, key seal.Keys, moving M
 			return err
 		}
 	}
-	report := func(done, total int) { progress.Step(ctx, "moving", done, total) }
+	report := func(done, total int) {
+		moving.alive()
+		progress.Step(ctx, "moving", done, total)
+	}
 	if err := storage.CopyMissing(ctx, from, to, report); err != nil {
 		return err
 	}
@@ -145,6 +157,7 @@ func (journal *Journal) Move(ctx context.Context, to storage.Store, moving Movin
 		if err := journal.RecordsSettled(ctx); err != nil {
 			return err
 		}
+		moving.alive()
 	}
 	defer journal.writeMu.Unlock()
 	switched := false

@@ -199,7 +199,6 @@ func (vault *Vault) openCompartments(ctx context.Context, sharing storage.Sharin
 	if key.Two() {
 		go vault.keepResealing(ctx, opened)
 	}
-	vault.placeJournals(ctx, spaces)
 }
 
 func (vault *Vault) findCompartments(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, opened *drive.Drive) ([]*compartment.Compartment, []compartment.Closed) {
@@ -280,13 +279,14 @@ func (vault *Vault) openSpace(ctx context.Context, opened *compartment.Compartme
 	ctx, stop := context.WithCancel(ctx)
 	context.AfterFunc(ctx, opened.Staging.Close)
 	opened.Drive.Recorded = vault.wakeMirror
-	each := &space{Compartment: opened, files: files.New(opened.Drive, opened.Staging), uploads: upload.New(), stop: stop}
+	each := &space{Compartment: opened, files: files.New(opened.Drive, opened.Staging), uploads: upload.New(), stop: stop, place: make(chan struct{}, 1)}
 	go opened.Drive.Journal.Run(ctx)
 	each.files.Source = vault.source
 	vault.mu.Lock()
 	if open := vault.current().accounts; opened.OnAccounts() && open != nil {
 		each.files.Placement = open
 		go vault.keepRepaired(ctx, opened.ID, each.files, open.Changed)
+		go vault.keepJournalPlaced(ctx, each, open.Changed)
 	}
 	vault.mu.Unlock()
 	go func() {
