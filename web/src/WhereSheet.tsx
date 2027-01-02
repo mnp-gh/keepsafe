@@ -26,12 +26,19 @@ export function tooFew(scheme: Scheme | undefined, accounts: Account[], checked:
 }
 
 /**
+ * Whether ticked means every account (#655): none ticked, or all of them
+ * one by one. Either is saved as none, so accounts added later count too.
+ */
+export function everyAccount(accounts: Account[], ticked: string[]): boolean {
+  return ticked.length === 0 || accounts.every((account) => ticked.includes(account.id));
+}
+
+/**
  * Choosing where a Compartment's or a folder's new files go (#573): the
  * accounts checked, none meaning every one, and how One copy files go
- * among them when rule is given. everyAsNone saves every account checked
- * as none, so accounts added later count too; least is the fewest that
- * may be checked when any are, as coded files need one per piece. scheme
- * warns when fewer are checked than it needs, and still saves (#614).
+ * among them when rule is given. least is the fewest that may be checked
+ * when any are, as coded files need one per piece. scheme warns when fewer
+ * are checked than it needs, and still saves (#614).
  */
 export function WhereSheet(props: {
   title: string;
@@ -39,26 +46,25 @@ export function WhereSheet(props: {
   accounts: Account[];
   checked: string[];
   rule?: OneCopyRule;
-  everyAsNone?: boolean;
   least?: number;
   scheme?: Scheme;
   save: (accounts: string[], rule: OneCopyRule) => Promise<unknown>;
   onClose: () => void;
 }) {
-  const { title, about, accounts, checked, rule, everyAsNone, least = 1, scheme, save, onClose } = props;
+  const { title, about, accounts, checked, rule, least = 1, scheme, save, onClose } = props;
   const notice = useNotice();
   const [ticked, setTicked] = useState(() => checked.filter((id) => accounts.some((account) => account.id === id)));
   const [where, setWhere] = useState<OneCopyRule>(rule ?? "order");
   const [busy, setBusy] = useState(false);
   const flip = (id: string) => setTicked(ticked.includes(id) ? ticked.filter((each) => each !== id) : [...ticked, id]);
+  const every = everyAccount(accounts, ticked);
   const submit = () => {
     setBusy(true);
-    const every = everyAsNone && accounts.every((account) => ticked.includes(account.id));
     save(every ? [] : ticked, where).then(onClose, (err) => (setBusy(false), notice({ text: explain(err) })));
   };
-  const short = ticked.length > 0 && ticked.length < least;
+  const short = !every && ticked.length < least;
   const warning = tooFew(scheme, accounts, ticked);
-  const among = ticked.length === 0 ? "account" : "checked account";
+  const among = every ? "account" : "checked account";
   const rules: { where: OneCopyRule; label: string; reason: string }[] = [
     { where: "order", label: "The account order", reason: `Each file goes to the highest ${among} in the order with room.` },
     { where: "spread", label: "Spread evenly", reason: `Each file goes to the ${among} holding the least.` },
@@ -69,18 +75,17 @@ export function WhereSheet(props: {
       <div className="sheet-list">
         {rule && <div className="sheet-group">Accounts</div>}
         <div className="sheet-choices" role="group" aria-label="Accounts">
-          {accounts.map((account) => {
-            const on = ticked.includes(account.id);
-            return (
-              <button key={account.id} className="sheet-item" role="checkbox" aria-checked={on} disabled={busy} onClick={() => flip(account.id)}>
-                <span className="sheet-text">
-                  {accountLabel(account)}
-                  {account.draining && <span className="sheet-reason">Draining: it takes nothing new.</span>}
-                </span>
-                {on && <Icon name="check" size={20} />}
-              </button>
-            );
-          })}
+          <AccountRow label="Every account" reason="Accounts added later too." on={every} disabled={busy} onClick={() => setTicked([])} />
+          {accounts.map((account) => (
+            <AccountRow
+              key={account.id}
+              label={accountLabel(account)}
+              reason={account.draining ? "Draining: it takes nothing new." : undefined}
+              on={ticked.includes(account.id)}
+              disabled={busy}
+              onClick={() => flip(account.id)}
+            />
+          ))}
         </div>
         {rule && (
           <>
@@ -107,9 +112,21 @@ export function WhereSheet(props: {
           Cancel
         </button>
         <button className="button primary" disabled={busy || short} aria-busy={busy} onClick={submit}>
-          {busy ? "Saving…" : short ? `Check at least ${least}, or none` : "Save"}
+          {busy ? "Saving…" : short ? `Check at least ${least}` : "Save"}
         </button>
       </div>
     </Sheet>
+  );
+}
+
+function AccountRow({ label, reason, on, disabled, onClick }: { label: string; reason?: string; on: boolean; disabled: boolean; onClick: () => void }) {
+  return (
+    <button className="sheet-item" role="checkbox" aria-checked={on} disabled={disabled} onClick={onClick}>
+      <span className="sheet-text">
+        {label}
+        {reason && <span className="sheet-reason">{reason}</span>}
+      </span>
+      {on && <Icon name="check" size={20} />}
+    </button>
   );
 }

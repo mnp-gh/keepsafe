@@ -286,7 +286,7 @@ function WhereItem({ session, spaceKey, onOpen }: { session: Session; spaceKey: 
   );
 }
 
-/** Choosing the only accounts a Compartment keeps its files on (#424, #573): none or every one checked means every one, added later too; a One copy Compartment also chooses how its files go among them. */
+/** Choosing the only accounts a Compartment keeps its files on (#424, #573): every one includes those added later; a One copy Compartment also chooses how its files go among them. */
 function CompartmentWhere({ session, spaceKey, title, onClose }: { session: Session; spaceKey: string; title: string; onClose: () => void }) {
   const { data } = useProtection(session, spaceKey);
   const gateway = useStatus();
@@ -297,11 +297,10 @@ function CompartmentWhere({ session, spaceKey, title, onClose }: { session: Sess
   return (
     <WhereSheet
       title={title}
-      about="New files go only to the accounts checked, and files already elsewhere move onto them in the background. None checked means every account, added later too."
+      about="New files go only to the accounts checked, and files already elsewhere move onto them in the background."
       accounts={whereAccounts(gateway.data.accounts ?? [], checked)}
       checked={checked}
       rule={data.scheme.copies ? (data.where ?? "order") : undefined}
-      everyAsNone
       scheme={data.scheme}
       save={(accounts, where) => set.mutateAsync({ accounts, where: data.scheme.copies ? where : undefined }).then(() => notice({ text: "Accounts saved. Files elsewhere move in the background." }))}
       onClose={onClose}

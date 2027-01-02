@@ -318,8 +318,8 @@ function FolderWhere(props: { session: Session; entry: Entry; scheme: Scheme; ac
       title={`Where ${entry.name}'s files go`}
       about={
         single
-          ? "For new files kept as a single copy. None checked means every account; when every checked one is full, files go to the others in the account order. Files already stored stay where they are."
-          : `For new files, coded ${schemeName(scheme)}: one piece on each account checked, so check at least ${pieces}, or none for every account. When the checked ones are full, pieces go to the others in the account order. Files already stored stay where they are.`
+          ? "For new files kept as a single copy. When every checked one is full, files go to the others in the account order. Files already stored stay where they are."
+          : `For new files, coded ${schemeName(scheme)}: one piece on each account checked, so check at least ${pieces}, or Every account. When the checked ones are full, pieces go to the others in the account order. Files already stored stay where they are.`
       }
       accounts={whereAccounts(accounts, checked, within)}
       checked={checked}
