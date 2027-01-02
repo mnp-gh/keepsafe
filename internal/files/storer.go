@@ -297,7 +297,7 @@ func (s storer) upload(ctx context.Context, version staging.Version, number int,
 	if number < 0 {
 		plan = version.ThumbnailPlan
 	}
-	free, err := files.Memory.hold(ctx, storeMemory(version, number, chunk, plan))
+	free, err := files.Memory.hold(ctx, chunk.Size, storeMemory(version, number, chunk, plan))
 	if err != nil {
 		return err
 	}

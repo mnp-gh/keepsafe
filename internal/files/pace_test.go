@@ -13,6 +13,8 @@ type paceRun struct {
 	asked map[string]int
 }
 
+func unheld(context.Context) (func(), error) { return func() {}, nil }
+
 func newPaceRun() *paceRun {
 	run := &paceRun{asked: map[string]int{}}
 	run.pace = NewPace(func() map[string]int {
@@ -30,7 +32,7 @@ func (run *paceRun) keep(t *testing.T, account string, lasts time.Duration, took
 	ctx, cancel := context.WithTimeout(t.Context(), lasts)
 	defer cancel()
 	for {
-		leave, err := run.pace.enter(ctx, map[string]int64{account: 1 << 20})
+		leave, err := run.pace.enter(ctx, map[string]int64{account: 1 << 20}, unheld)
 		if err != nil {
 			break
 		}
@@ -84,7 +86,7 @@ func TestPaceStaysWithTooFewMoves(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		run := newPaceRun()
 		for range 60 {
-			leave, err := run.pace.enter(t.Context(), map[string]int64{"a": 1})
+			leave, err := run.pace.enter(t.Context(), map[string]int64{"a": 1}, unheld)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -107,7 +109,7 @@ func TestPaceSlowsDownWhenAsked(t *testing.T) {
 		run.set("b", 8)
 		quick := func(int) time.Duration { return time.Second }
 		heed := func() {
-			leave, err := run.pace.enter(t.Context(), map[string]int64{"b": 1})
+			leave, err := run.pace.enter(t.Context(), map[string]int64{"b": 1}, unheld)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -143,16 +145,16 @@ func TestPaceHoldsBackOnlyItsAccount(t *testing.T) {
 		pace := NewPace(nil)
 		slow := map[string]int64{"slow": 1, "fast": 1}
 		for range paceStart {
-			if _, err := pace.enter(t.Context(), map[string]int64{"slow": 1}); err != nil {
+			if _, err := pace.enter(t.Context(), map[string]int64{"slow": 1}, unheld); err != nil {
 				t.Fatal(err)
 			}
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
-		if _, err := pace.enter(ctx, slow); !errors.Is(err, context.DeadlineExceeded) {
+		if _, err := pace.enter(ctx, slow, unheld); !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("onto a full account: %v", err)
 		}
-		if _, err := pace.enter(t.Context(), map[string]int64{"fast": 1}); err != nil {
+		if _, err := pace.enter(t.Context(), map[string]int64{"fast": 1}, unheld); err != nil {
 			t.Error(err)
 		}
 	})
@@ -167,7 +169,7 @@ func TestPaceDoesntCountFailedMoves(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), lasts)
 			defer cancel()
 			for {
-				leave, err := run.pace.enter(ctx, map[string]int64{"a": 1 << 20})
+				leave, err := run.pace.enter(ctx, map[string]int64{"a": 1 << 20}, unheld)
 				if err != nil {
 					break
 				}
@@ -196,6 +198,47 @@ func TestPaceDoesntCountFailedMoves(t *testing.T) {
 		run.keep(t, "a", 10*time.Minute, func(int) time.Duration { return time.Second })
 		if got := run.limit("a"); got <= 1 {
 			t.Errorf("still at %d once moves succeed", got)
+		}
+	})
+}
+
+// A move waiting for memory keeps no others off its accounts, and its wait
+// isn't taken for a slow account (#652).
+func TestWaitingForMemoryTakesNoSlots(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pace, memory := NewPace(nil), NewMemory()
+		uses := map[string]int64{"a": 1}
+		free, err := memory.hold(t.Context(), chunkMemory, chunkMemory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		large := func(ctx context.Context) (func(), error) { return memory.hold(ctx, chunkMemory, chunkMemory) }
+		for range paceStart {
+			go func() {
+				leave, err := pace.enter(t.Context(), uses, large)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				leave(true)
+			}()
+		}
+		time.Sleep(time.Hour)
+		for range paceStart {
+			leave, changed := pace.tryEnter(uses)
+			if changed != nil {
+				t.Fatal("moves waiting for memory hold the account")
+			}
+			defer leave(true)
+		}
+		pace.accounts["a"].limit = 9
+		free()
+		synctest.Wait()
+		if took := pace.accounts["a"].step.took; took != 0 {
+			t.Errorf("the wait for memory counted as %v of moving", took)
+		}
+		if !memory.large.TryAcquire(chunkMemory) {
+			t.Error("the moves kept their memory")
 		}
 	})
 }

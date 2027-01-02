@@ -52,24 +52,49 @@ type step struct {
 	took              time.Duration
 }
 
-func (pace *Pace) enter(ctx context.Context, uses map[string]int64) (leave func(moved bool), err error) {
+func (pace *Pace) enter(ctx context.Context, uses map[string]int64, hold func(context.Context) (free func(), err error)) (leave func(moved bool), err error) {
+	if err := wait(ctx, func() <-chan struct{} { return pace.full(uses) }); err != nil {
+		return nil, err
+	}
+	free, err := hold(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var left func(moved bool)
+	if err := wait(ctx, func() (changed <-chan struct{}) {
+		left, changed = pace.tryEnter(uses)
+		return changed
+	}); err != nil {
+		free()
+		return nil, err
+	}
+	return func(moved bool) {
+		free()
+		left(moved)
+	}, nil
+}
+
+func wait(ctx context.Context, blocked func() (changed <-chan struct{})) error {
 	for {
-		leave, changed := pace.tryEnter(uses)
-		if leave != nil {
-			return leave, nil
+		changed := blocked()
+		if changed == nil {
+			return nil
 		}
 		select {
 		case <-changed:
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return ctx.Err()
 		}
 	}
 }
 
-func (pace *Pace) tryEnter(uses map[string]int64) (leave func(moved bool), changed <-chan struct{}) {
+func (pace *Pace) full(uses map[string]int64) (changed <-chan struct{}) {
 	pace.mu.Lock()
 	defer pace.mu.Unlock()
-	now := time.Now()
+	return pace.fullAt(uses, time.Now())
+}
+
+func (pace *Pace) fullAt(uses map[string]int64, now time.Time) (changed <-chan struct{}) {
 	pace.heed(now)
 	full := false
 	for id := range uses {
@@ -78,7 +103,17 @@ func (pace *Pace) tryEnter(uses map[string]int64) (leave func(moved bool), chang
 		}
 	}
 	if full {
-		return nil, pace.changed
+		return pace.changed
+	}
+	return nil
+}
+
+func (pace *Pace) tryEnter(uses map[string]int64) (leave func(moved bool), changed <-chan struct{}) {
+	pace.mu.Lock()
+	defer pace.mu.Unlock()
+	now := time.Now()
+	if changed := pace.fullAt(uses, now); changed != nil {
+		return nil, changed
 	}
 	steps := map[string]*step{}
 	for id := range uses {
