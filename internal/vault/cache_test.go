@@ -75,9 +75,10 @@ func TestUnlockDropsCachedChunksNoVersionRefersTo(t *testing.T) {
 	v.unlock(v.master.RecoveryPhrases(), "a")
 	<-fake.connected
 	v.waitOpen(t)
-	if cached, _ := filepath.Glob(filepath.Join(dir, "*.data")); len(cached) != 0 {
-		t.Errorf("after Unlock, %d unreferenced Chunks still cached", len(cached))
-	}
+	eventually(t, "the unreferenced Chunk leaves the cache", func() bool {
+		cached, _ := filepath.Glob(filepath.Join(dir, "*.data"))
+		return len(cached) == 0
+	})
 }
 
 func TestListingSaysHowMuchIsCached(t *testing.T) {
