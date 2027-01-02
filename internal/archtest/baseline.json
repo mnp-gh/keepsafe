@@ -1,7 +1,7 @@
 {
   "complexity": {
     "internal/compartment.Find": 34,
-    "internal/files.Files.layout": 34,
+    "internal/files.Files.layout": 30,
     "internal/index.Index.applyEntries": 48,
     "internal/mirror.Reconcile": 22,
     "internal/vault.Vault.CreateUpload": 25

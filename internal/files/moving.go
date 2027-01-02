@@ -122,7 +122,7 @@ type tries struct {
 	moved  map[Movement]bool
 }
 
-func (tried *tries) note(kind Movement, moved bool, err error) {
+func (tried *tries) note(kind Movement, moved bool, why func() string, err error) {
 	if kind == "" {
 		return
 	}
@@ -135,7 +135,7 @@ func (tried *tries) note(kind Movement, moved bool, err error) {
 	case err != nil:
 		tried.failed[kind] = err.Error()
 	default:
-		tried.failed[kind] = noRoom
+		tried.failed[kind] = why()
 	}
 }
 

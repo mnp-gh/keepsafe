@@ -571,3 +571,128 @@ func TestRepairUnlistedMovesWithoutListing(t *testing.T) {
 		t.Errorf("listed %d times", lists)
 	}
 }
+
+func (f *testFiles) choose(t *testing.T, accounts ...string) {
+	t.Helper()
+	if err := f.SetChosen(t.Context(), accounts, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A space on one account says it needs more, and once it keeps One copy
+// everything moves there as one copy: old Chunks of any size, pieces and
+// small files' copies (#607).
+func TestRepairMovesEverythingOntoOneAccountAsOneCopy(t *testing.T) {
+	f := newFiles(t)
+	texts := map[journal.EntryID]string{}
+	add := func(name string, size int) {
+		text := randomText(size)
+		texts[f.newFile(t, "", name, text)] = text
+	}
+	add("old.bin", 3<<20)
+	add("old.txt", 10<<10)
+	f.storeAll(t)
+	_, stores := withAccounts(f)
+	add("coded.bin", 3<<20)
+	add("copied.txt", 20<<10)
+	f.storeAll(t)
+	f.choose(t, "d")
+
+	for range 2 {
+		f.Repair(t.Context())
+	}
+	report, err := f.Repair(t.Context())
+	if want := "needs 3 accounts, only 1 chosen"; err != nil || report.Stuck[Onto] != want || report.Stuck[Leave] != want {
+		t.Fatalf("under 4+2: %+v, %v", report.Stuck, err)
+	}
+
+	if err := f.SetScheme(t.Context(), placement.OneCopy); err != nil {
+		t.Fatal(err)
+	}
+	if report, err = f.Repair(t.Context()); err != nil || len(report.Left) != 0 || report.LessProtected != 0 || report.Stuck != nil {
+		t.Fatalf("under One copy: %+v, %v", report, err)
+	}
+	for id, text := range texts {
+		if chunk := f.chunk(t, id); *chunk.Scheme != placement.OneCopy || chunk.Places[0].Account != "d" {
+			t.Errorf("%s: %+v", id, chunk)
+		}
+		if f.read(t, id) != text {
+			t.Errorf("%s reads back different", id)
+		}
+	}
+	for account, store := range stores {
+		want := 0
+		if account == "d" {
+			want = len(texts)
+		}
+		if n := objectCount(t, store); n != want {
+			t.Errorf("%s holds %d objects, want %d", account, n, want)
+		}
+	}
+}
+
+// Under One copy, pieces that needn't move, or still fit, stay pieces; a
+// draining or lost account that leaves too few makes them one copy (#607).
+func TestRepairMergesOnlyWhatCannotBePlaced(t *testing.T) {
+	for name, leave := range map[string]func(*fakePlacement, ...string){
+		"draining": func(p *fakePlacement, ids ...string) {
+			p.draining = map[string]bool{}
+			for _, id := range ids {
+				p.draining[id] = true
+			}
+		},
+		"lost": func(p *fakePlacement, ids ...string) {
+			p.delisted = map[string]bool{}
+			for _, id := range ids {
+				p.delisted[id] = true
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFiles(t)
+			p, _ := withAccounts(f)
+			p.overflowFull = true
+			text := randomText(3 << 20)
+			id := f.newFile(t, "", "big.bin", text)
+			f.storeAll(t)
+			if err := f.SetScheme(t.Context(), placement.OneCopy); err != nil {
+				t.Fatal(err)
+			}
+			leave(p, "a")
+			f.repair(t, 1)
+			if chunk := f.chunk(t, id); chunk.Scheme.Data != 4 {
+				t.Fatalf("merged though its pieces fit: %+v", chunk)
+			}
+			p.rooms = p.rooms[:2]
+			leave(p, "a", "c")
+			f.repair(t, 0)
+			if chunk := f.chunk(t, id); *chunk.Scheme != placement.OneCopy || chunk.Places[0].Account != "b" {
+				t.Errorf("not one copy on the account left: %+v", chunk)
+			}
+			if f.read(t, id) != text {
+				t.Error("reads back different")
+			}
+		})
+	}
+}
+
+// Enough accounts chosen but too few with room says that, not that too few
+// are chosen (#607).
+func TestRepairSaysTooFewAccountsHaveRoom(t *testing.T) {
+	f := newFiles(t)
+	f.newFile(t, "", "old.bin", randomText(2<<20))
+	f.storeAll(t)
+	p, _ := withAccounts(f)
+	f.choose(t, "a", "b", "c")
+	for room, want := range map[int]string{0: noRoom, 1: "needs 3 accounts with room, only 1 has it", 2: "needs 3 accounts with room, only 2 have it"} {
+		for i := range p.rooms {
+			p.rooms[i].Room = 0
+			if i < room {
+				p.rooms[i].Room = 5 << 30
+			}
+		}
+		if report, err := f.Repair(t.Context()); err != nil || report.Stuck[Onto] != want {
+			t.Errorf("%d with room: %v, %v; want %q", room, report.Stuck, err, want)
+		}
+	}
+}
