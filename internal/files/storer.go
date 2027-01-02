@@ -240,32 +240,32 @@ func (s storer) plan(version staging.Version) (staging.Version, error) {
 	for _, chunk := range version.Chunks {
 		sizes = append(sizes, chunk.Size)
 	}
-	scheme := files.schemeFor(version)
-	archived := files.archivedFor(version)
-	choose := func(sizes []int64) (placement.Plan, error) {
-		if archived {
-			if plan, err := files.onArchive(sizes); err == nil {
-				return plan, nil
-			}
-		}
-		return files.choose(sizes, rooms, files.folderFor(version), scheme)
-	}
-	chunks, err := choose(sizes)
+	folder, archived := files.folderFor(version), files.archivedFor(version)
+	chunks, err := files.chooseNew(sizes, rooms, folder, archived)
 	if err != nil {
 		return version, err
 	}
 	var thumbnail *placement.Plan
 	if version.Thumbnail != nil {
-		plan, err := choose([]int64{version.Thumbnail.Size})
+		plan, err := files.chooseNew([]int64{version.Thumbnail.Size}, rooms, folder, archived)
 		if err != nil {
 			return version, err
 		}
 		thumbnail = &plan
-		s.use(plan, []int64{version.Thumbnail.Size})
+		files.use(plan, []int64{version.Thumbnail.Size})
 	}
-	s.use(chunks, sizes)
+	files.use(chunks, sizes)
 	version.Plan, version.ThumbnailPlan = &chunks, thumbnail
 	return version, files.staging.SetPlan(version.ID, version.Plan, version.ThumbnailPlan)
+}
+
+func (files *Files) chooseNew(sizes []int64, rooms []placement.Account, folder journal.EntryID, archived bool) (placement.Plan, error) {
+	if archived {
+		if plan, err := files.onArchive(sizes); err == nil {
+			return plan, nil
+		}
+	}
+	return files.choose(sizes, rooms, folder, files.schemeIn(folder))
 }
 
 func (files *Files) choose(sizes []int64, rooms []placement.Account, folder journal.EntryID, scheme content.Scheme) (placement.Plan, error) {
@@ -276,9 +276,9 @@ func (files *Files) choose(sizes []int64, rooms []placement.Account, folder jour
 	return placement.Choose(sizes, placement.Preferring(rooms, ticked), scheme)
 }
 
-func (s storer) use(plan placement.Plan, sizes []int64) {
+func (files *Files) use(plan placement.Plan, sizes []int64) {
 	for account, bytes := range plan.Uses(sizes) {
-		s.files.Placement.Use(account, bytes)
+		files.Placement.Use(account, bytes)
 	}
 }
 

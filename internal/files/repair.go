@@ -21,7 +21,7 @@ import (
 // of room by the scheme of where they are now. Where One copy is wanted,
 // pieces and copies that must move but can't all be placed become one copy
 // (#607). Each
-// Chunk moved is a Replace Change, after which the objects it no longer
+// Chunk moved, a thumbnail as one (#630), is a Replace Change, after which the objects it no longer
 // uses are deleted. It returns how many Versions are still less protected
 // than their scheme. A draining account's pieces and copies are moved to
 // other accounts too (#363).
@@ -211,7 +211,7 @@ func (files *Files) chunksAndSchemes() ([]content.Chunk, wanted) {
 	until := files.drive.Index.OneCopyUntil()
 	for _, entry := range entries {
 		target, cold := files.schemeIn(entry.Parent), files.Cold(entry)
-		follows := files.drive.Index.KeptAs(entry.Parent) == ""
+		inherits := files.drive.Index.KeptAs(entry.Parent) == ""
 		for _, version := range entry.Versions {
 			archived := Movement("")
 			switch {
@@ -220,7 +220,11 @@ func (files *Files) chunksAndSchemes() ([]content.Chunk, wanted) {
 			case cold:
 				archived = ToCold
 			}
-			for _, chunk := range version.Chunks {
+			for i, chunk := range version.Objects() {
+				archived, follows := archived, inherits
+				if i == len(version.Chunks) && archived == ToCold {
+					archived, follows = "", false
+				}
 				before, known := wanted.targets[chunk.ID]
 				if !known {
 					chunks = append(chunks, chunk)
@@ -231,7 +235,7 @@ func (files *Files) chunksAndSchemes() ([]content.Chunk, wanted) {
 				}
 				wanted.archive[chunk.ID] = bothArchived(archived, wanted.archive[chunk.ID], known)
 				wanted.follows[chunk.ID] = follows && (!known || wanted.follows[chunk.ID])
-				wanted.left[chunk.ID] = wanted.left[chunk.ID] || follows && !until.IsZero() && !version.Added.After(until)
+				wanted.left[chunk.ID] = wanted.left[chunk.ID] || inherits && !until.IsZero() && !version.Added.After(until)
 			}
 		}
 	}

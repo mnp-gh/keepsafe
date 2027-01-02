@@ -376,34 +376,6 @@ func (index *Index) reseal(resealed *content.Version) error {
 	return nil
 }
 
-func (index *Index) replace(with *content.Chunk) error {
-	if with == nil {
-		return errors.New("no Chunk")
-	}
-	found := false
-	for _, entry := range index.entries {
-		var versions []Version
-		for i, version := range entry.Versions {
-			at := slices.IndexFunc(version.Chunks, func(chunk content.Chunk) bool { return chunk.ID == with.ID && chunk.Size == with.Size })
-			if at < 0 {
-				continue
-			}
-			if versions == nil {
-				versions = slices.Clone(entry.Versions)
-			}
-			versions[i].Chunks = slices.Clone(version.Chunks)
-			versions[i].Chunks[at] = *with
-		}
-		if versions != nil {
-			entry.Versions, found = versions, true
-		}
-	}
-	if !found {
-		return errors.New("no such Chunk")
-	}
-	return nil
-}
-
 func (index *Index) counted(entry *Entry, delta journal.Totals, changed map[journal.EntryID]journal.Totals) {
 	if entry.Trashed.IsZero() {
 		index.add(entry, delta, changed)

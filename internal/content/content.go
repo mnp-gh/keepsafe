@@ -220,10 +220,10 @@ func Reseal(ctx context.Context, store Stores, masterKey keys.MasterKeys, versio
 	return resealed, nil
 }
 
-// AddThumbnail seals thumbnail under the Version's Data Key, puts it in
-// store and returns the Version with it, for a Version Stored without one
+// AddThumbnail seals thumbnail under the Version's Data Key, has put store
+// it and returns the Version with it, for a Version Stored without one
 // (#339).
-func AddThumbnail(ctx context.Context, store storage.Store, masterKey keys.MasterKeys, version Version, thumbnail []byte) (Version, error) {
+func AddThumbnail(masterKey keys.MasterKeys, version Version, thumbnail []byte, put func(chunk *Chunk, sealed *bytes.Reader) error) (Version, error) {
 	if len(thumbnail) > MaxThumbnail {
 		return Version{}, ErrThumbnailTooLarge
 	}
@@ -238,7 +238,7 @@ func AddThumbnail(ctx context.Context, store storage.Store, masterKey keys.Maste
 		return Version{}, err
 	}
 	added := Chunk{ID: rand.Text(), Size: int64(len(sealed))}
-	if err = PutChunk(ctx, store, &added, bytes.NewReader(sealed)); err != nil {
+	if err = put(&added, bytes.NewReader(sealed)); err != nil {
 		return Version{}, err
 	}
 	version.Thumbnail = &added

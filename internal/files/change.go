@@ -1,6 +1,7 @@
 package files
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"log"
@@ -125,7 +126,7 @@ func (files *Files) deleteUploaded(ctx context.Context, versions ...staging.Vers
 // AddThumbnail gives a Stored Version that has no thumbnail this one, and
 // every Version sharing its Chunks with it (#339). A Version with one
 // already keeps it; a protected one, which the Gateway can't read, never
-// gets one.
+// gets one. It is kept as a new file's would be (#630).
 func (files *Files) AddThumbnail(ctx context.Context, masterKey keys.MasterKeys, id journal.EntryID, versionID string, thumbnail []byte) error {
 	entry, ok := files.drive.Index.Entry(id)
 	at := slices.IndexFunc(entry.Versions, func(version index.Version) bool { return version.ID == versionID })
@@ -139,11 +140,27 @@ func (files *Files) AddThumbnail(ctx context.Context, masterKey keys.MasterKeys,
 	case version.Thumbnail != nil:
 		return nil
 	}
-	added, err := content.AddThumbnail(ctx, files.drive.Content, masterKey, version, thumbnail)
+	archived := files.ArchivedByChoice(entry, entry.Versions[at])
+	added, err := content.AddThumbnail(masterKey, version, thumbnail, func(chunk *content.Chunk, sealed *bytes.Reader) error {
+		return files.putThumbnail(ctx, chunk, sealed, entry.Parent, archived)
+	})
 	if err != nil {
 		return err
 	}
 	return files.drive.Record(ctx, journal.Change{Kind: journal.Thumbnail, Version: &added})
+}
+
+func (files *Files) putThumbnail(ctx context.Context, chunk *content.Chunk, sealed *bytes.Reader, folder journal.EntryID, archived bool) error {
+	if !files.Placing() {
+		return content.PutChunk(ctx, files.drive.Content, chunk, sealed)
+	}
+	sizes := []int64{chunk.Size}
+	plan, err := files.chooseNew(sizes, files.Rooms(), folder, archived)
+	if err != nil {
+		return err
+	}
+	files.use(plan, sizes)
+	return content.PutPlaced(ctx, files.drive.Content, chunk, sealed, plan.Scheme, plan.Accounts, files.staging.TempDir())
 }
 
 // MakeFolder makes a folder named name in parent for by (empty for the
