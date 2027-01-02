@@ -36,6 +36,7 @@ func (vault *Vault) connect(key keys.MasterKeys) {
 		backend, connected = vault.newBackend(key), "connected as "
 	}
 	u.throttled, _ = backend.(storage.Throttled)
+	u.backend = backend
 	ctx, cancel := context.WithCancel(context.Background())
 	u.disconnect, u.period = cancel, ctx
 	u.connection = "connecting"

@@ -29,7 +29,7 @@ import {
   setArchive,
   setAsking,
   setDraining,
-  retryAccount,
+  retryAccount, testSpeed,
   setLimit,
   setMirror,
   setMirrorTarget,
@@ -282,6 +282,12 @@ export function useSetDraining(session: Session, account: string) {
 export function useChangeAccountPassword(session: Session, account: string) {
   const client = useQueryClient();
   return useMutation({ mutationFn: (password: string) => changeAccountPassword(session.in(), account, password), onSuccess: () => void refreshStatus(client) });
+}
+
+/** Starts a speed test of an account (#615); pending until the status says it runs. */
+export function useTestSpeed(session: Session, account: string) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: () => testSpeed(session.in(), account), onSuccess: () => refreshStatus(client) });
 }
 
 /** Tries an account whose login was refused again at once (#598); the status is fetched again after. */

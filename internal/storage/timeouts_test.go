@@ -143,7 +143,7 @@ func TestSharingCallsHaveDeadlinesAndTimedStores(t *testing.T) {
 func TestAStalledCallEnds(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	store := timedStore{stalling{}}
+	store := timedStore{Store: stalling{}}
 	if _, err := store.Get(ctx, "r", 0, 1); err != context.DeadlineExceeded {
 		t.Errorf("Get = %v, want DeadlineExceeded", err)
 	}

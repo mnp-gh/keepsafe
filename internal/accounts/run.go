@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"obsignet/internal/config"
-	"obsignet/internal/storage"
 )
 
 // Refresh reads each started account's free room, and seals again any
@@ -91,7 +90,7 @@ func (open *Open) Touch(ctx context.Context) {
 		if state := open.state(account.ID); state.State != "ok" || state.Removed {
 			continue
 		}
-		store := open.throttles.Watch(account.ID, storage.StoreWithTimeouts(pool.Store(account.ID, ActivityStore)))
+		store := open.watched(pool, account.ID, ActivityStore)
 		ref, err := store.Put(ctx, "touch", strings.NewReader("obsignet"), int64(len("obsignet")))
 		if err == nil {
 			err = store.Delete(ctx, ref)

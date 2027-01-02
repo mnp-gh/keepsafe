@@ -84,6 +84,7 @@ type Vault interface {
 	SignIns
 	Folders
 	Accounts
+	SpeedTests
 	Compartments
 }
 
@@ -125,6 +126,7 @@ func Handler(v Vault, app fs.FS) http.Handler {
 		signInRoutes(handle, v)
 		folderRoutes(handle, v)
 		accountRoutes(handle, v)
+		speedRoutes(handle, v)
 	}
 	fileRoutes(owner)
 	fileRoutes(func(pattern string, handler http.HandlerFunc) {

@@ -98,6 +98,8 @@ type unlocked struct {
 	connection     string
 	backendAs      index.Login
 	throttled      storage.Throttled
+	backend        storage.Backend
+	speedTests     map[string]SpeedTest
 	drive          *drive.Drive
 	files          *files.Files
 	uploads        *upload.Table
@@ -261,6 +263,10 @@ type Status struct {
 	// Waits are the slow-downs each account was answered with this
 	// Unlocked period, by account ID, Telegram's under "" (#474).
 	Waits map[string]storage.Waits
+	// Speeds are the accounts transferring now and how fast, and SpeedTests
+	// the last test of each, by account ID (#615).
+	Speeds     map[string]storage.Rate
+	SpeedTests map[string]SpeedTest
 	// Staged is what Staging holds, drive and Compartments together; Cap is
 	// each one's (#342).
 	Staged staging.Usage
@@ -355,7 +361,7 @@ func (vault *Vault) Status() Status {
 	defer vault.mu.Unlock()
 	u := vault.current()
 	status := Status{Locked: vault.key == nil, Phrases: vault.keyChecks.Phrases(), Storage: u.connection, Index: u.index, Mirror: u.mirror, Mirrored: u.mirrored, Reseal: u.resealing, Secure: vault.secureState()}
-	status.Waits = u.waits()
+	status.Waits, status.Speeds, status.SpeedTests = u.waits(), u.speeds(), u.speedTested()
 	if u.index == "rebuilding" {
 		status.Building = u.building
 	}

@@ -164,6 +164,10 @@ export interface Account {
   name?: string;
   /** The slow-downs it answered with since Unlock (#474): how many, the last wait asked for (0 if it didn't say), and when, in ms. */
   waits?: { count: number; last_seconds: number; at: number };
+  /** How fast it transfers now, in bytes a second over the last minute; absent when idle (#615). */
+  speed?: { down: number; up: number };
+  /** Its last speed test since Unlock: running, its speeds, or why it failed (#615). */
+  speed_test?: { running: boolean; down: number; up: number; error?: string };
   /** A draining account's bytes still on it, once a repair pass has counted. */
   left?: number;
   /** What Obsignet keeps there, drive and Compartments, in bytes, as the daily repair pass last counted (#439); absent until it has run. */

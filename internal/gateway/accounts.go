@@ -126,6 +126,7 @@ func accountStatus(status vault.Status, at int) map[string]any {
 	if waits, ok := status.Waits[account.ID]; ok && waits.Count > 0 {
 		each["waits"] = map[string]any{"count": waits.Count, "last_seconds": int(waits.Last.Seconds()), "at": waits.At.UnixMilli()}
 	}
+	speedStatus(each, status, account.ID)
 	if !account.RetryAt.IsZero() {
 		each["retry_at"] = account.RetryAt.UnixMilli()
 	}
