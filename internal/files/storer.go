@@ -273,7 +273,7 @@ func (files *Files) choose(sizes []int64, rooms []placement.Account, folder jour
 	if scheme == placement.OneCopy {
 		return placement.OneCopyOn(sizes, rooms, ticked, spread, files.Placement.Used())
 	}
-	return placement.Choose(sizes, placement.Preferring(rooms, ticked), scheme)
+	return placement.Choose(sizes, placement.Preferring(rooms, ticked, spread, files.Placement.Used()), scheme)
 }
 
 func (files *Files) use(plan placement.Plan, sizes []int64) {

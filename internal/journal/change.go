@@ -104,10 +104,10 @@ const (
 const (
 	KeepOneCopy = "one-copy" // each Chunk whole, on one account
 
-	// How a OneCopyAccounts or OneCopyWhere Change sends One copy files
-	// (#482, #550).
+	// How a OneCopyAccounts or OneCopyWhere Change sends files
+	// (#482, #550, #664).
 	WhereOrder   = "order"    // the highest account in the account order with room
-	WhereSpread  = "spread"   // the account holding the least
+	WhereSpread  = "spread"   // the accounts holding the least
 	WhereAccount = "account:" // then an account ID: that one while it has room
 	KeepCoded    = "coded"    // by the scheme, inside a folder that keeps one copy
 )

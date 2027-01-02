@@ -444,6 +444,13 @@ func TestFoldersKeepOneCopy(t *testing.T) {
 	if !errors.Is(err, ErrRefused) {
 		t.Errorf("fewer ticked than a coded folder's pieces = %v", err)
 	}
+	body = map[string]any{"accounts": []string{}, "where": journal.WhereSpread}
+	if err := o.call(t, "PUT", "/entries/"+coded+"/one-copy-where", body, func(r Request) ([]byte, error) { return v.SetOneCopyWhere(t.Context(), r, coded) }, nil); err != nil {
+		t.Fatal(err)
+	}
+	if listed := o.listed(t, coded); listed.OneCopy || listed.OneCopyWhere != journal.WhereSpread {
+		t.Errorf("a coded folder spreading evenly (#664): %+v", listed)
+	}
 
 	album := shareWith(t, v, "Album", "guest@example.com")
 	g := v.browserAs(t, "guest@example.com")

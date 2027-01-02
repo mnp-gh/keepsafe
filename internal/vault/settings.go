@@ -32,7 +32,7 @@ type settingsBody struct {
 	// Accounts are the only Storage Accounts a Compartment keeps its files
 	// on (#424): absent or empty for every one. Read where it may be set.
 	Accounts *[]string `json:"accounts,omitempty"`
-	// Where is how a Compartment's One copy files go among them where no
+	// Where is how a Compartment's files go among them where no
 	// folder chose (#573): journal.WhereOrder or journal.WhereSpread.
 	// Absent when set keeps it as it is.
 	Where string `json:"where,omitempty"`

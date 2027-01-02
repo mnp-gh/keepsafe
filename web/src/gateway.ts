@@ -253,7 +253,7 @@ interface EntryFields {
   mirror: boolean;
   /** A folder whose new files keep one copy, its own choice or its folder's (#362). */
   one_copy?: boolean;
-  /** Where its new files go first (#550, #573): to one_copy_accounts while they have room, Telegram's as "", or every account when absent; One copy files "order" to the highest in the account order, "spread" to the one holding the least. */
+  /** Where its new files go first (#550, #573): to one_copy_accounts while they have room, Telegram's as "", or every account when absent; "order", or absent, to the highest in the account order, "spread" to those holding the least. */
   one_copy_where?: OneCopyRule;
   one_copy_accounts?: string[];
   archive?: boolean;

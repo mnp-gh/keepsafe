@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Account } from "./gateway";
-import { tooFew, whereAccounts } from "./WhereSheet";
+import { tooFew, whereAccounts, whereRules } from "./WhereSheet";
 
 const account = (id: string, more: Partial<Account> = {}): Account => ({ id, journal: false, room: 1, state: "ok", ...more });
 const ids = (accounts: Account[]) => accounts.map((each) => each.id);
@@ -32,5 +32,17 @@ describe("tooFew (#614)", () => {
     expect(tooFew(coded, all, [])).toBe("");
     expect(tooFew({ copies: 1 }, all, ["a"])).toBe("");
     expect(tooFew(undefined, all, ["a"])).toBe("");
+  });
+});
+
+describe("whereRules (#664)", () => {
+  const reasons = (checked: number, coded: boolean) => whereRules(checked, coded).map((each) => each.reason);
+  it("says where a single copy goes", () => {
+    expect(reasons(0, false)).toEqual(["Each file goes to the highest account in the order with room.", "Each file goes to the account holding the least."]);
+    expect(reasons(2, false)).toEqual(["Each file goes to the highest checked account in the order with room.", "Each file goes to the checked account holding the least."]);
+  });
+  it("says where a coded file's pieces go", () => {
+    expect(reasons(0, true)).toEqual(["Each file's pieces go to the highest accounts in the order with room.", "Each file's pieces go to the accounts holding the least."]);
+    expect(reasons(6, true)[1]).toBe("Each file's pieces go to the checked accounts holding the least.");
   });
 });

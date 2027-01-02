@@ -304,6 +304,7 @@ function oneCopyWhere(entry: Entry, names: (id: string) => string): string {
 
 function codedWhere(entry: Entry, names: (id: string) => string): string {
   const ticked = entry.one_copy_accounts?.map(names).join(", ");
+  if (entry.one_copy_where === "spread") return `Spread evenly over ${ticked ?? "the accounts"}`;
   return ticked ? `${ticked} first` : "The highest accounts in the order with room";
 }
 
@@ -324,7 +325,8 @@ function FolderWhere(props: { session: Session; entry: Entry; scheme: Scheme; ac
       accounts={whereAccounts(accounts, checked, within)}
       checked={checked}
       least={single ? 1 : pieces}
-      rule={single ? (entry.one_copy_where ?? "order") : undefined}
+      rule={entry.one_copy_where ?? "order"}
+      coded={!single}
       save={(accounts, where) => setting.mutateAsync({ accounts, where })}
       onClose={onClose}
     />

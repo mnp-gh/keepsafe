@@ -32,9 +32,9 @@ func (entry *Entry) sendOneCopy(change journal.Change) error {
 // OneCopyWhere is where new files in folder id go (#482, #550, #573), as
 // the nearest folder from it upward that chose says: the accounts they go
 // to first while those have room, Telegram's as "", or nil for every one;
-// and whether One copy files go to the one holding the least rather than
-// the highest in the account order. Where no folder chose, One copy files
-// go as the Compartment chose.
+// and whether they go to those holding the least rather than the highest
+// in the account order. Where no folder chose, they go as the Compartment
+// chose.
 func (index *Index) OneCopyWhere(id journal.EntryID) (accounts []string, spread bool) {
 	index.mu.RLock()
 	defer index.mu.RUnlock()
