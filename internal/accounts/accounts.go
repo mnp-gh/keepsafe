@@ -96,6 +96,7 @@ type Open struct {
 	limits  map[string]int64
 
 	throttles storage.Throttles
+	speeds    storage.Speeds
 	drained   []string
 	archive   *string
 	used      map[string]int64
@@ -284,14 +285,14 @@ func (live liveStores) Store(id string) storage.NamedStore {
 	if pool == nil || !slices.ContainsFunc(started, func(account config.Account) bool { return account.ID == id }) {
 		return nil
 	}
-	return storage.Named(live.open.throttles.Watch(id, storage.StoreWithTimeouts(pool.Store(id, live.name))))
+	return storage.Named(live.open.watched(pool, id, live.name))
 }
 
 func (live liveStores) All() map[string]storage.NamedStore {
 	pool, started := live.open.running()
 	stores := map[string]storage.NamedStore{}
 	for _, account := range started {
-		stores[account.ID] = storage.Named(live.open.throttles.Watch(account.ID, storage.StoreWithTimeouts(pool.Store(account.ID, live.name))))
+		stores[account.ID] = storage.Named(live.open.watched(pool, account.ID, live.name))
 	}
 	return stores
 }
@@ -303,7 +304,7 @@ func (open *Open) JournalStores(name string) map[string]storage.NamedStore {
 	stores := map[string]storage.NamedStore{}
 	for _, account := range started {
 		if account.Journal {
-			stores[account.ID] = storage.Named(open.throttles.Watch(account.ID, storage.StoreWithTimeouts(pool.Store(account.ID, name))))
+			stores[account.ID] = storage.Named(open.watched(pool, account.ID, name))
 		}
 	}
 	return stores

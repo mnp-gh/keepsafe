@@ -210,6 +210,9 @@ export const changeAccountPassword = (session: Session, account: string, passwor
 /** Tries an account whose login was refused again at once, instead of when its wait is over (#598). */
 export const retryAccount = (session: Session, account: string) => session.send("POST", `/accounts/${account}/retry`);
 
+/** Starts a speed test of an account, "" for Telegram: the status has the result (#615). */
+export const testSpeed = (session: Session, account: string) => session.send("POST", account === "" ? "/backend/speed-test" : `/accounts/${account}/speed-test`);
+
 /** Makes an account, "" for Telegram, the drive's archive account, or leaves it with none for null (#546). */
 export const setArchive = (session: Session, account: string | null) => session.send("PUT", "/archive", { account });
 

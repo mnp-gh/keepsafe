@@ -11,6 +11,7 @@ import { PasskeySection } from "./PasskeyUnlock";
 import { AddTelegramSheet } from "./AddTelegram";
 import { PhraseBSection } from "./PhraseB";
 import { MovingSection } from "./Moving";
+import { Speed, SpeedItem } from "./Speed";
 import { AppearanceRow } from "./Appearance";
 
 export function More(props: { session: Session; onLocked: () => void; onLoggedOut: () => void; kept: Kept[]; onClearKept: () => void }) {
@@ -296,6 +297,7 @@ function AccountsSection({ session, accounts, moving, archived, cold, coldMonths
                 {account.journal && <span className="quiet"> · Drive's Journal</span>}
                 {account.archive && <span className="quiet"> · Archive</span>}
                 {twin.length > 0 && <span className="error"> · Same {serviceOf(account.type)} account as {twin.join(", ")}</span>}
+                {account.speed && <span className="quiet"><Speed rate={account.speed} before=" · " /></span>}
                 {account.waits && <span className="quiet"> · {slowDowns(account.waits)}</span>}
               </>
             );
@@ -895,6 +897,7 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
               Drain {name}
             </button>
           )}
+        {account.state === "ok" && <SpeedItem session={session} account={account.id} />}
       </div>
       <form className="name-form" onSubmit={save}>
         <label htmlFor="account-limit">Use at most (GB)</label>

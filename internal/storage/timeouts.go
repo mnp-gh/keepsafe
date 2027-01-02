@@ -24,10 +24,10 @@ func deleteTimeout(refs int) time.Duration {
 }
 
 // WithTimeouts gives every call through backend, and through the Stores it
-// returns, a deadline. Run is left alone: it lasts as long as the
-// connection.
+// returns, a deadline, and measures their transfers (Measured). Run is left
+// alone: it lasts as long as the connection.
 func WithTimeouts(backend Backend) Backend {
-	timed := timedBackend{backend}
+	timed := timedBackend{backend, &Speed{}}
 	if sharing, ok := backend.(Sharing); ok {
 		return timedSharing{timed, sharing}
 	}
@@ -36,13 +36,20 @@ func WithTimeouts(backend Backend) Backend {
 
 // StoreWithTimeouts gives every call through store a deadline, as
 // WithTimeouts does a backend's Stores: for a Store not found through a
-// Backend, such as a Storage Account's.
-func StoreWithTimeouts(store Store) Store {
-	timed, _ := timedStore{}.wrap(store, nil)
+// Backend, such as a Storage Account's. speed, if set, measures its
+// transfers.
+func StoreWithTimeouts(store Store, speed *Speed) Store {
+	timed, _ := timedStore{speed: speed}.wrap(store, nil)
 	return timed
 }
 
-type timedBackend struct{ Backend }
+type timedBackend struct {
+	Backend
+	speed *Speed
+}
+
+// Speed implements Measured.
+func (backend timedBackend) Speed() *Speed { return backend.speed }
 
 // Waits passes on the slow-downs of a Throttled Backend, so wrapping it
 // doesn't hide them from More (#474); any other Backend has none.
@@ -56,7 +63,7 @@ func (backend timedBackend) Waits() Waits {
 func (backend timedBackend) Store(ctx context.Context, name string) (Store, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	return timedStore{}.wrap(backend.Backend.Store(ctx, name))
+	return timedStore{speed: backend.speed}.wrap(backend.Backend.Store(ctx, name))
 }
 
 type timedSharing struct {
@@ -73,14 +80,14 @@ func (backend timedSharing) Stores(ctx context.Context) ([]StoreInfo, error) {
 func (backend timedSharing) Open(ctx context.Context, id string) (Store, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	return timedStore{}.wrap(backend.sharing.Open(ctx, id))
+	return timedStore{speed: backend.speed}.wrap(backend.sharing.Open(ctx, id))
 }
 
 func (backend timedSharing) Create(ctx context.Context, title string) (StoreInfo, Store, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	info, store, err := backend.sharing.Create(ctx, title)
-	timed, _ := timedStore{}.wrap(store, nil)
+	timed, _ := timedStore{speed: backend.speed}.wrap(store, nil)
 	return info, timed, err
 }
 
@@ -90,16 +97,19 @@ func (backend timedSharing) Drop(ctx context.Context, id string) error {
 	return backend.sharing.Drop(ctx, id)
 }
 
-type timedStore struct{ Store }
+type timedStore struct {
+	Store
+	speed *Speed
+}
 
-func (timedStore) wrap(store Store, err error) (Store, error) {
+func (timed timedStore) wrap(store Store, err error) (Store, error) {
 	if store == nil {
 		return nil, err
 	}
 	if hashing, ok := store.(Hashing); ok {
-		return timedHashing{timedStore{store}, hashing}, err
+		return timedHashing{timedStore{store, timed.speed}, hashing}, err
 	}
-	return timedStore{store}, err
+	return timedStore{store, timed.speed}, err
 }
 
 type timedHashing struct {
@@ -110,7 +120,7 @@ type timedHashing struct {
 func (store timedHashing) PutHashed(ctx context.Context, name string, data io.Reader, size int64, sha256 string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, ObjectTimeout(size))
 	defer cancel()
-	return store.hashing.PutHashed(ctx, name, data, size, sha256)
+	return store.sent(size, func() (string, error) { return store.hashing.PutHashed(ctx, name, data, size, sha256) })
 }
 
 func (store timedHashing) Hash(ctx context.Context, ref string) (string, error) {
@@ -122,13 +132,26 @@ func (store timedHashing) Hash(ctx context.Context, ref string) (string, error) 
 func (store timedStore) Put(ctx context.Context, name string, data io.Reader, size int64) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, ObjectTimeout(size))
 	defer cancel()
-	return store.Store.Put(ctx, name, data, size)
+	return store.sent(size, func() (string, error) { return store.Store.Put(ctx, name, data, size) })
+}
+
+func (store timedStore) sent(size int64, put func() (string, error)) (string, error) {
+	ended := store.speed.began(true)
+	ref, err := put()
+	if err != nil {
+		size = 0
+	}
+	ended(size)
+	return ref, err
 }
 
 func (store timedStore) Get(ctx context.Context, ref string, offset, length int64) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, ObjectTimeout(length))
 	defer cancel()
-	return store.Store.Get(ctx, ref, offset, length)
+	ended := store.speed.began(false)
+	data, err := store.Store.Get(ctx, ref, offset, length)
+	ended(int64(len(data)))
+	return data, err
 }
 
 func (store timedStore) Delete(ctx context.Context, refs ...string) error {
