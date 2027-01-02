@@ -673,8 +673,9 @@ func TestOrderingTheAccounts(t *testing.T) {
 }
 
 // Moving now lists each movement (#445, #574): the drive's Journal still
-// on Telegram, and what each space has left to move, with its speed and
-// "working" on the one moved last, and the accounts slowed down now.
+// on Telegram, and what each space has left to move, with "working" and
+// its own speed on each moved within the last minute (#605), and the
+// accounts slowed down now.
 func TestMovingSaysWhatIsLeft(t *testing.T) {
 	v := newVault(t)
 	withTwoAccounts(t, v)()
@@ -704,7 +705,7 @@ func TestMovingSaysWhatIsLeft(t *testing.T) {
 	if drain.Files != 1 || drain.Bytes != 10 || !drain.Working || drain.Speed != 20<<20 || !slices.Equal(drain.Waiting, []string{"jb"}) || len(drain.To) == 0 {
 		t.Errorf("draining %+v", drain)
 	}
-	if onto.Files != 2 || onto.Working || onto.Speed != 0 || !slices.Equal(onto.Waiting, []string{"jb"}) {
+	if onto.Files != 2 || !onto.Working || onto.Speed != (1<<20)/50 || !slices.Equal(onto.Waiting, []string{"jb"}) {
 		t.Errorf("onto the accounts %+v", onto)
 	}
 }
@@ -1030,25 +1031,54 @@ func TestChoosingTheArchiveAccount(t *testing.T) {
 	}
 }
 
-// After a failed pass the next comes soon, with a listing; while old
-// Chunks are still moving it comes soon without one; otherwise it waits
-// for the daily pass (#538).
+// After a failed pass the next comes soon, asking for a listing; while a
+// pass moves and something is left the next comes soon without one; a pass
+// that moves nothing of what is left tries again after 5 min, backing off
+// to 1 h; once nothing is left it waits for the daily pass (#538, #605).
 func TestWhichRepairPassComesNext(t *testing.T) {
 	v := newVault(t)
+	left := map[files.Movement]files.Left{files.Onto: {Versions: 10}}
 	for name, c := range map[string]struct {
-		report         files.Report
-		err            error
-		soon, unlisted bool
+		report    files.Report
+		moved     int
+		err       error
+		idle      int
+		next      time.Duration
+		list      bool
+		idleAfter int
 	}{
-		"failed":          {err: errors.New("unreachable"), soon: true},
-		"still moving":    {report: files.Report{Moved: 3, Old: 10}, soon: true, unlisted: true},
-		"moved the last":  {report: files.Report{Moved: 3}},
-		"nothing moved":   {report: files.Report{Old: 10}},
-		"still archiving": {report: files.Report{Archived: 2, Archiving: 5}, soon: true, unlisted: true},
-		"archive full":    {report: files.Report{Archiving: 5}},
+		"failed":             {err: errors.New("unreachable"), idle: 2, next: v.repairSettle, list: true, idleAfter: 2},
+		"still moving":       {report: files.Report{Left: left}, moved: 3, idle: 2, next: v.repairSettle},
+		"moved the last":     {moved: 3, idle: 1, next: repairEvery, list: true},
+		"nothing moved":      {report: files.Report{Left: left}, next: 5 * time.Minute, idleAfter: 1},
+		"nothing moved, 2nd": {report: files.Report{Left: left}, idle: 1, next: 10 * time.Minute, idleAfter: 2},
+		"nothing moved, 5th": {report: files.Report{Left: left}, idle: 4, next: time.Hour, idleAfter: 5},
+		"nothing for long":   {report: files.Report{Left: left}, idle: 60, next: time.Hour, idleAfter: 61},
 	} {
-		if soon, unlisted := v.nextRepair(c.report, c.err); soon != c.soon || unlisted != c.unlisted {
-			t.Errorf("%s: soon %v, unlisted %v", name, soon, unlisted)
+		next, list, idleAfter := v.nextRepair(c.report, c.moved, c.err, c.idle)
+		if next != c.next || list != c.list || idleAfter != c.idleAfter {
+			t.Errorf("%s: next in %v, list %v, idle %d", name, next, list, idleAfter)
+		}
+	}
+}
+
+// A pass that would list every account lists at most once an hour: at
+// Unlock, then only once an hour has gone by since the last (#605).
+func TestListingEveryAccountAtMostHourly(t *testing.T) {
+	now := time.Now()
+	for name, c := range map[string]struct {
+		want     bool
+		listedAt time.Time
+		list     bool
+	}{
+		"at Unlock":        {want: true, list: true},
+		"just listed":      {want: true, listedAt: now.Add(-time.Minute)},
+		"an hour ago":      {want: true, listedAt: now.Add(-time.Hour), list: true},
+		"only moving":      {listedAt: now.Add(-2 * time.Hour)},
+		"only moving, new": {},
+	} {
+		if got := listNow(c.want, c.listedAt, now); got != c.list {
+			t.Errorf("%s: list %v", name, got)
 		}
 	}
 }
