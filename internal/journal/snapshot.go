@@ -148,8 +148,10 @@ func (journal *Journal) Outdated(ctx context.Context) (bool, error) {
 // Snapshot takes a Snapshot now, after an empty record if no record has
 // come since the last one, so it never reuses that one's name. Twice in a
 // row, it trims every record and Snapshot from before the first. It waits
-// for the records staged before it to go up first.
+// for the records staged before it to go up first, and for a Move under way.
 func (journal *Journal) Snapshot(ctx context.Context) error {
+	journal.moveMu.Lock()
+	defer journal.moveMu.Unlock()
 	for {
 		var err error
 		journal.writeMu.Lock()

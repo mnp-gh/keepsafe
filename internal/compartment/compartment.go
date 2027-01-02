@@ -94,6 +94,7 @@ type Compartment struct {
 	Drive   *drive.Drive
 	Staging *staging.Staging
 
+	headMu    sync.Mutex
 	nameMu    sync.RWMutex
 	name      string
 	content   string
@@ -142,6 +143,8 @@ func (compartment *Compartment) Rename(ctx context.Context, key keys.MasterKeys,
 	if compartment.Secure() != key.Three() {
 		return ErrNeedsC
 	}
+	compartment.headMu.Lock()
+	defer compartment.headMu.Unlock()
 	compartment.nameMu.Lock()
 	defer compartment.nameMu.Unlock()
 	journalStore := compartment.journalStore()
@@ -515,48 +518,6 @@ func open(ctx context.Context, key keys.MasterKeys, local Local, closed Closed, 
 	}
 	return &Compartment{ID: h.ID, Drive: opened, Staging: staged, name: name, content: contentInfo.ID,
 		journalID: journalInfo.ID, stores: [2]storage.StoreInfo{contentInfo, journalInfo}, journal: journalStore, state: s, failed: failed, closed: closed}, nil
-}
-
-// ResealHeader seals "h" and "n" again if either is in an older format than
-// key seals (#266): the new ones are put first, then the old ones deleted,
-// so the Compartment is always found with its name.
-func (compartment *Compartment) ResealHeader(ctx context.Context, key keys.MasterKeys) error {
-	journalStore := compartment.journalStore()
-	objects, err := journalStore.List(ctx)
-	if err != nil {
-		return err
-	}
-	var old []string
-	hasName := false
-	for _, object := range objects {
-		if object.Name != headerName && object.Name != nameName {
-			continue
-		}
-		first, err := journalStore.Get(ctx, object.Ref, 0, 1)
-		if err != nil {
-			return err
-		}
-		if key.CompartmentHeaderKeys().Outdated(first) {
-			old = append(old, object.Ref)
-			hasName = hasName || object.Name == nameName
-		}
-	}
-	if len(old) == 0 {
-		return nil
-	}
-	if hasName {
-		if err := put(ctx, journalStore, key.CompartmentNameKeys(), nameName, nameContext(compartment.ID), []byte(compartment.sealedName())); err != nil {
-			return err
-		}
-	}
-	plaintext, err := json.Marshal(compartment.closed.header)
-	if err != nil {
-		return err
-	}
-	if err := put(ctx, journalStore, key.CompartmentHeaderKeys(), headerName, headerContext, plaintext); err != nil {
-		return err
-	}
-	return journalStore.Delete(ctx, replaced(old, headerName, nameName)...)
 }
 
 func replaced(refs []string, names ...string) []string {

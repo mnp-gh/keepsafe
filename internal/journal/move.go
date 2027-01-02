@@ -56,6 +56,8 @@ func MovedTo(ctx context.Context, store storage.Store, key seal.Keys) ([]string,
 
 var errMismatch = errors.New("journal: the copied Journal rebuilds a different State")
 
+var errBehind = errors.New("journal: its Store doesn't list the newest records yet")
+
 // Moving is how MoveTo moves a Journal.
 type Moving struct {
 	// Accounts are the copy's home, named in the record that ends the
@@ -82,84 +84,138 @@ func (moving Moving) alive() {
 
 // MoveTo copies a Journal to another Store, and once a State rebuilt from the
 // copy matches one rebuilt from the original, ends the original with a
-// record naming the accounts that are the copy's home (#360). Cut short, it
-// can run again: what was copied stays and isn't copied twice.
+// record naming the accounts that are the copy's home (#360). Nothing may
+// write to the original meanwhile. Cut short, it can run again: what was
+// copied stays and isn't copied twice.
 func MoveTo(ctx context.Context, from, to storage.Store, key seal.Keys, moving Moving) error {
-	quiet := progress.With(ctx, func(string, int, int) { moving.alive() })
-	newState := moving.NewState
-	before := newState()
-	original, err := Open(quiet, readOnly{from}, key, before)
+	move, err := startMove(ctx, from, to, key, moving)
 	if err != nil {
 		return err
 	}
-	if moving.Allow != nil {
-		if err := moving.Allow(before); err != nil {
-			return err
-		}
-	}
-	report := func(done, total int) {
-		moving.alive()
-		progress.Step(ctx, "moving", done, total)
-	}
-	if err := storage.CopyMissing(ctx, from, to, report); err != nil {
-		return err
-	}
-	after := newState()
-	copied, err := Open(quiet, to, key, after)
-	if err != nil {
-		return err
-	}
-	want, err := before.Snapshot()
-	if err != nil {
-		return err
-	}
-	got, err := after.Snapshot()
-	if err != nil {
-		return err
-	}
-	if copied.sequence != original.sequence || copied.lastHash != original.lastHash || !bytes.Equal(got, want) {
-		return errMismatch
-	}
-
-	if moving.Switch != nil {
-		if err := moving.Switch(ctx); err != nil {
-			return err
-		}
-	}
-	plaintext, err := json.Marshal(moved{moving.Accounts})
-	if err != nil {
-		return err
-	}
-	sequence := original.sequence + 1
-	sealed, err := seal.Seal(key, keys.Epoch, movedContext(sequence), plaintext)
-	if err != nil {
-		return err
-	}
-	original.writeMu.Lock()
-	defer original.writeMu.Unlock()
-	original.store = from
-	return original.put(ctx, recordName(sequence), sealed)
+	return move.finish(ctx)
 }
 
-// Move moves this open Journal to another Store as MoveTo does, holding
-// off every write until it is done; from then on it writes there (#424).
-// Records staged on the Gateway's disk go up to the old Store first
-// (ADR-0018). A failure leaves it writing where it was, unless Switch had
-// already said where it now is: then it has moved, and the original is only
-// left without its final record (#610).
-func (journal *Journal) Move(ctx context.Context, to storage.Store, moving Moving) error {
-	for {
-		journal.writeMu.Lock()
-		if journal.uploaded == journal.sequence {
-			break
+type move struct {
+	Moving
+	from, to         storage.Store
+	original, copied *Journal
+	before, after    State
+}
+
+func startMove(ctx context.Context, from, to storage.Store, key seal.Keys, moving Moving) (*move, error) {
+	started := &move{Moving: moving, from: from, to: to, before: moving.NewState(), after: moving.NewState()}
+	var err error
+	if started.original, err = Open(started.quiet(ctx), readOnly{from}, key, started.before); err != nil {
+		return nil, err
+	}
+	if moving.Allow != nil {
+		if err := moving.Allow(started.before); err != nil {
+			return nil, err
 		}
-		journal.writeMu.Unlock()
-		if err := journal.RecordsSettled(ctx); err != nil {
+	}
+	if err := started.copyMissing(ctx); err != nil {
+		return nil, err
+	}
+	if started.copied, err = Open(started.quiet(ctx), readOnly{to}, key, started.after); err != nil {
+		return nil, err
+	}
+	return started, nil
+}
+
+func (move *move) quiet(ctx context.Context) context.Context {
+	return progress.With(ctx, func(string, int, int) { move.alive() })
+}
+
+func (move *move) copyMissing(ctx context.Context) error {
+	return storage.CopyMissing(ctx, move.from, move.to, func(done, total int) {
+		move.alive()
+		progress.Step(ctx, "moving", done, total)
+	})
+}
+
+func (move *move) catchUp(ctx context.Context) error {
+	if err := move.copyMissing(ctx); err != nil {
+		return err
+	}
+	if err := move.original.follow(move.quiet(ctx)); err != nil {
+		return err
+	}
+	return move.copied.follow(move.quiet(ctx))
+}
+
+func (journal *Journal) follow(ctx context.Context) error {
+	objects, err := journal.store.List(ctx)
+	if err != nil {
+		return err
+	}
+	journal.writeMu.Lock()
+	defer journal.writeMu.Unlock()
+	_, err = journal.replayNew(ctx, parseNames(objects))
+	return err
+}
+
+func (journal *Journal) at() (sequence uint64, hash [32]byte) {
+	journal.writeMu.Lock()
+	defer journal.writeMu.Unlock()
+	return journal.sequence, journal.lastHash
+}
+
+func sameEnd(a, b *Journal) bool {
+	sequence, hash := a.at()
+	otherSequence, otherHash := b.at()
+	return sequence == otherSequence && hash == otherHash
+}
+
+func (move *move) finish(ctx context.Context) error {
+	want, err := move.before.Snapshot()
+	if err != nil {
+		return err
+	}
+	got, err := move.after.Snapshot()
+	if err != nil {
+		return err
+	}
+	if !sameEnd(move.copied, move.original) || !bytes.Equal(got, want) {
+		return errMismatch
+	}
+	if move.Switch != nil {
+		if err := move.Switch(ctx); err != nil {
 			return err
 		}
-		moving.alive()
 	}
+	return move.original.end(ctx, move.from, move.Accounts)
+}
+
+func (journal *Journal) end(ctx context.Context, store storage.Store, to []string) error {
+	plaintext, err := json.Marshal(moved{to})
+	if err != nil {
+		return err
+	}
+	journal.writeMu.Lock()
 	defer journal.writeMu.Unlock()
+	sequence := journal.sequence + 1
+	sealed, err := seal.Seal(journal.key, keys.Epoch, movedContext(sequence), plaintext)
+	if err != nil {
+		return err
+	}
+	journal.store = store
+	return journal.put(ctx, recordName(sequence), sealed)
+}
+
+// Move moves this open Journal to another Store as MoveTo does; from then
+// on it writes there (#424). Changes are still taken while it is copied and
+// checked, and are held off only while the last few records follow and
+// Switch runs (#612). No Snapshot is taken meanwhile, as it would trim what
+// is being copied. A failure leaves it writing where it was, unless Switch
+// had already said where it now is: then it has moved, and the original is
+// only left without its final record (#610).
+func (journal *Journal) Move(ctx context.Context, to storage.Store, moving Moving) error {
+	journal.moveMu.Lock()
+	defer journal.moveMu.Unlock()
+	if err := journal.holdSnapshots(ctx); err != nil {
+		return err
+	}
+	defer journal.allowSnapshots()
 	switched := false
 	if point := moving.Switch; point != nil {
 		moving.Switch = func(ctx context.Context) error {
@@ -168,14 +224,69 @@ func (journal *Journal) Move(ctx context.Context, to storage.Store, moving Movin
 			return err
 		}
 	}
-	if err := MoveTo(ctx, journal.store, to, journal.key, moving); err != nil {
+	started, err := startMove(ctx, journal.store, to, journal.key, moving)
+	if err != nil {
+		return err
+	}
+	if err := journal.bringOver(ctx, started); err != nil {
+		return err
+	}
+
+	journal.gate.Lock()
+	defer journal.gate.Unlock()
+	if err := journal.bringOver(ctx, started); err != nil {
+		return err
+	}
+	if !sameEnd(started.original, journal) {
+		return errBehind
+	}
+	if err := started.finish(ctx); err != nil {
 		if !switched {
 			return err
 		}
 		log.Printf("Journal: moved, but the one it left couldn't be ended: %v", err)
 	}
+	journal.writeMu.Lock()
+	defer journal.writeMu.Unlock()
 	journal.store = to
 	return nil
+}
+
+func (journal *Journal) bringOver(ctx context.Context, started *move) error {
+	sequence, _ := journal.at()
+	for {
+		journal.writeMu.Lock()
+		uploaded := journal.uploaded
+		journal.writeMu.Unlock()
+		if uploaded >= sequence {
+			return started.catchUp(ctx)
+		}
+		if err := journal.waitUp(ctx, uploaded+1); err != nil {
+			return err
+		}
+		started.alive()
+	}
+}
+
+func (journal *Journal) holdSnapshots(ctx context.Context) error {
+	for {
+		journal.writeMu.Lock()
+		if !journal.snapshotting {
+			journal.snapshotting = true
+			journal.writeMu.Unlock()
+			return nil
+		}
+		journal.writeMu.Unlock()
+		if err := journal.SnapshotSettled(ctx); err != nil {
+			return err
+		}
+	}
+}
+
+func (journal *Journal) allowSnapshots() {
+	journal.writeMu.Lock()
+	defer journal.writeMu.Unlock()
+	journal.snapshotting = false
 }
 
 type readOnly struct{ storage.Store }

@@ -256,9 +256,9 @@ func (compartment *Compartment) JournalOn() []string {
 
 // MoveJournal moves the Compartment's Journal, with its header and name, to
 // to: two accounts, or one and "" for a new Telegram Store (#424). The
-// Journal is copied and checked while nothing is written to it, point
-// records its new home in the drive's Journal, and only then is the old one
-// deleted. A failure leaves it where it was. ctx's progress.Report hears
+// Journal is copied and checked while it is still written to, and only for
+// the last few records are writes and renames held off (#612): then point
+// records its new home in the drive's Journal, and the old one is deleted. A failure leaves it where it was. ctx's progress.Report hears
 // each time it gets further.
 func (compartment *Compartment) MoveJournal(ctx context.Context, sharing storage.Sharing, accounts Accounts, to []string, point func(context.Context, index.Home) error) error {
 	if !compartment.OnAccounts() {
@@ -283,13 +283,9 @@ func (compartment *Compartment) MoveJournal(ctx context.Context, sharing storage
 		home.Store = info.ID
 	}
 	store, err := homeStore(ctx, sharing, accounts, home)
+	old, oldBackend := compartment.closed.journalStore, compartment.closed.backendJournal
 	if err == nil {
-		err = compartment.Drive.Journal.Move(ctx, watched{store, compartment.failed}, journal.Moving{
-			Accounts: on(home),
-			NewState: func() journal.State { return &state{index: index.New()} },
-			Switch:   func(ctx context.Context) error { return point(ctx, home) },
-			Alive:    func() { progress.Step(ctx, "moving", 0, 0) },
-		})
+		err = compartment.switchJournal(ctx, store, home, point)
 	}
 	if err != nil {
 		var left []error
@@ -305,13 +301,6 @@ func (compartment *Compartment) MoveJournal(ctx context.Context, sharing storage
 		}
 		return err
 	}
-	compartment.journalMu.Lock()
-	old, oldBackend := compartment.closed.journalStore, compartment.closed.backendJournal
-	compartment.journal = watched{store, compartment.failed}
-	compartment.stores[1] = storage.StoreInfo{Title: home.Name}
-	compartment.closed.journalStore, compartment.closed.journalInfo = store, storage.StoreInfo{Title: home.Name}
-	compartment.closed.journalOn, compartment.closed.backendJournal = on(home), home.Store
-	compartment.journalMu.Unlock()
 	where := home.Accounts
 	if home.Store != "" {
 		where = append(slices.Clone(where), "the Storage Backend")
@@ -325,6 +314,39 @@ func (compartment *Compartment) MoveJournal(ctx context.Context, sharing storage
 			log.Printf("Compartment %s: deleting the Journal it moved from: %v", compartment.ID, err)
 		}
 	}
+	return nil
+}
+
+func (compartment *Compartment) switchJournal(ctx context.Context, store storage.Store, home index.Home, point func(context.Context, index.Home) error) error {
+	to := watched{store, compartment.failed}
+	held := false
+	defer func() {
+		if held {
+			compartment.headMu.Unlock()
+		}
+	}()
+	err := compartment.Drive.Journal.Move(ctx, to, journal.Moving{
+		Accounts: on(home),
+		NewState: func() journal.State { return &state{index: index.New()} },
+		Switch: func(ctx context.Context) error {
+			compartment.headMu.Lock()
+			held = true
+			if err := copyHead(ctx, compartment.journalStore(), to); err != nil {
+				return err
+			}
+			return point(ctx, home)
+		},
+		Alive: func() { progress.Step(ctx, "moving", 0, 0) },
+	})
+	if err != nil {
+		return err
+	}
+	compartment.journalMu.Lock()
+	defer compartment.journalMu.Unlock()
+	compartment.journal = to
+	compartment.stores[1] = storage.StoreInfo{Title: home.Name}
+	compartment.closed.journalStore, compartment.closed.journalInfo = store, storage.StoreInfo{Title: home.Name}
+	compartment.closed.journalOn, compartment.closed.backendJournal = on(home), home.Store
 	return nil
 }
 
