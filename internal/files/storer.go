@@ -293,6 +293,15 @@ func (s storer) replan(version staging.Version) {
 
 func (s storer) upload(ctx context.Context, version staging.Version, number int, chunk content.Chunk) error {
 	files := s.files
+	plan := version.Plan
+	if number < 0 {
+		plan = version.ThumbnailPlan
+	}
+	free, err := files.Memory.hold(ctx, storeMemory(version, number, chunk, plan))
+	if err != nil {
+		return err
+	}
+	defer free()
 	data, done, err := s.open(ctx, version, number)
 	if version.Copy != nil && (errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrStoreGone)) {
 		log.Printf("files: the source of copy %s is gone: %v", version.ID, err)
@@ -307,10 +316,6 @@ func (s storer) upload(ctx context.Context, version staging.Version, number int,
 		return s.unlessDiscarded(version.ID, err)
 	}
 	stored := chunk
-	plan := version.Plan
-	if number < 0 {
-		plan = version.ThumbnailPlan
-	}
 	if plan == nil {
 		err = content.PutChunk(ctx, files.drive.Content, &stored, data)
 	} else {
@@ -330,6 +335,19 @@ func (s storer) upload(ctx context.Context, version staging.Version, number int,
 		return s.unlessDiscarded(version.ID, err)
 	}
 	return nil
+}
+
+func storeMemory(version staging.Version, number int, chunk content.Chunk, plan *placement.Plan) int64 {
+	var scheme *content.Scheme
+	if plan != nil {
+		scheme = plan.Scheme
+	}
+	var source *content.Chunk
+	if version.Copy != nil {
+		from := version.Copy.Source(number)
+		source = &from
+	}
+	return content.StoreMemory(chunk, scheme, source)
 }
 
 func (s storer) open(ctx context.Context, version staging.Version, number int) (data io.Reader, done func(), err error) {

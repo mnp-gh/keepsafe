@@ -98,7 +98,7 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	go opened.Journal.Run(ctx)
 	vault.startJournalAccounts(ctx, opened.Journal)
 	withStaging, uploads := files.New(opened, staged), upload.New()
-	withStaging.Source = vault.source
+	withStaging.Source, withStaging.Memory = vault.source, vault.chunkMemory
 	if open != nil {
 		vault.placeOnAccounts(ctx, open, opened, withStaging)
 	}
@@ -296,7 +296,7 @@ func (vault *Vault) openSpace(ctx context.Context, opened *compartment.Compartme
 	opened.Drive.Recorded = vault.wakeMirror
 	each := &space{Compartment: opened, files: files.New(opened.Drive, opened.Staging), uploads: upload.New(), stop: stop, place: make(chan struct{}, 1)}
 	go opened.Drive.Journal.Run(ctx)
-	each.files.Source = vault.source
+	each.files.Source, each.files.Memory = vault.source, vault.chunkMemory
 	vault.mu.Lock()
 	if open := vault.current().accounts; opened.OnAccounts() && open != nil {
 		each.files.Placement = open
