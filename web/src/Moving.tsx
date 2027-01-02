@@ -11,7 +11,7 @@ const KINDS: Record<string, string> = {
   cold: "Cooling",
 };
 
-/** Moving now (#574): each movement, where from and to, what is left, and how fast the one being worked goes; hidden when nothing moves. */
+/** Moving now (#574): each movement, where from and to, what is left, and how fast each one being worked goes; hidden when nothing moves. */
 export function MovingSection({ moving, names, places }: { moving: Movement[]; names: (id: string) => string; places: (space: string) => string }) {
   if (moving.length === 0) return null;
   return (

@@ -32,8 +32,8 @@ type Movement struct {
 	// what the accounts moved off still hold of them, as last counted.
 	Files int
 	Bytes int64
-	// Working says the repair pass moved some of it last, within the last
-	// minute; Speed is bytes a second over that minute.
+	// Working says the repair pass moved some of it within the last
+	// minute; Speed is bytes a second over that minute (#605).
 	Working bool
 	Speed   int64
 	// Waiting are the accounts of From and To inside a slow-down now.
@@ -83,17 +83,6 @@ func speed(samples []sample, now time.Time) int64 {
 	return int64(float64(bytes) / max(now.Sub(start), time.Second).Seconds())
 }
 
-func (u *unlocked) working(now time.Time) (moveKey, bool) {
-	var latest moveKey
-	var at time.Time
-	for key, samples := range u.moves {
-		if samples = recent(samples, now); len(samples) > 0 && samples[len(samples)-1].ended.After(at) {
-			latest, at = key, samples[len(samples)-1].ended
-		}
-	}
-	return latest, !at.IsZero()
-}
-
 func (u *unlocked) movements(waits map[string]storage.Waits, now time.Time) []Movement {
 	var list []Movement
 	if u.journalOn == nil {
@@ -108,10 +97,9 @@ func (u *unlocked) movements(waits map[string]storage.Waits, now time.Time) []Mo
 	for _, each := range u.compartments {
 		list = append(list, u.filesMoving(each.ID, each.files)...)
 	}
-	worked, working := u.working(now)
 	for i := range list {
-		if key := (moveKey{list[i].Space, list[i].Kind}); working && key == worked {
-			list[i].Working, list[i].Speed = true, speed(recent(u.moves[key], now), now)
+		if samples := recent(u.moves[moveKey{list[i].Space, list[i].Kind}], now); len(samples) > 0 {
+			list[i].Working, list[i].Speed = true, speed(samples, now)
 		}
 		list[i].Waiting = waitingNow(waits, now, list[i].From, list[i].To)
 	}

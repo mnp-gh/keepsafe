@@ -137,7 +137,7 @@ export interface Movement {
   /** Versions with a Chunk still to move, and the bytes the accounts moved off still hold of them. */
   files: number;
   bytes: number;
-  /** The one moved last, within the last minute; speed in bytes a second over that minute. */
+  /** Moved within the last minute; speed in bytes a second over that minute (#605). */
   working?: boolean;
   speed?: number;
   /** Its accounts inside a slow-down now. */
