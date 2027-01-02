@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Account } from "./gateway";
-import { tooFew, whereAccounts } from "./WhereSheet";
+import { everyAccount, tooFew, whereAccounts } from "./WhereSheet";
 
 const account = (id: string, more: Partial<Account> = {}): Account => ({ id, journal: false, room: 1, state: "ok", ...more });
 const ids = (accounts: Account[]) => accounts.map((each) => each.id);
@@ -17,6 +17,15 @@ describe("whereAccounts", () => {
   it("lists only the Compartment's accounts when it chose some", () => {
     expect(ids(whereAccounts([account("a"), account("e")], [], ["e"]))).toEqual(["e"]);
     expect(ids(whereAccounts([account("a"), account("e")], [], []))).toEqual(["a", "e"]);
+  });
+});
+
+describe("everyAccount (#655)", () => {
+  const all = [account("a"), account(""), account("b")];
+  it("is none ticked, or all of them, and not some", () => {
+    expect(everyAccount(all, [])).toBe(true);
+    expect(everyAccount(all, ["b", "a", ""])).toBe(true);
+    expect(everyAccount(all, ["a", "b"])).toBe(false);
   });
 });
 
