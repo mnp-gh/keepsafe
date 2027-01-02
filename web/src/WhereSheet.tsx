@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { accountLabel, placeable, type Account, type OneCopyRule } from "./gateway";
+import { accountLabel, placeable, schemeName, type Account, type OneCopyRule, type Scheme } from "./gateway";
 import { Icon, Sheet, explain, useNotice } from "./ui";
 
 /**
@@ -14,11 +14,24 @@ export function whereAccounts(accounts: Account[], checked: string[], within?: s
 }
 
 /**
+ * Why too few accounts are checked for scheme (#614), or "": coding puts at
+ * most parity pieces of a Chunk on one account, as the Gateway's
+ * placement.Needs counts. A draining one takes nothing.
+ */
+export function tooFew(scheme: Scheme | undefined, accounts: Account[], checked: string[]): string {
+  if (!scheme?.parity || checked.length === 0) return "";
+  const needs = Math.ceil(((scheme.data ?? 0) + scheme.parity) / scheme.parity);
+  const chosen = accounts.filter((account) => checked.includes(account.id) && !account.draining).length;
+  return chosen < needs ? `${schemeName(scheme)} needs ${needs} accounts, you chose ${chosen}. Some files may not move there.` : "";
+}
+
+/**
  * Choosing where a Compartment's or a folder's new files go (#573): the
  * accounts checked, none meaning every one, and how One copy files go
  * among them when rule is given. everyAsNone saves every account checked
  * as none, so accounts added later count too; least is the fewest that
- * may be checked when any are, as coded files need one per piece.
+ * may be checked when any are, as coded files need one per piece. scheme
+ * warns when fewer are checked than it needs, and still saves (#614).
  */
 export function WhereSheet(props: {
   title: string;
@@ -28,10 +41,11 @@ export function WhereSheet(props: {
   rule?: OneCopyRule;
   everyAsNone?: boolean;
   least?: number;
+  scheme?: Scheme;
   save: (accounts: string[], rule: OneCopyRule) => Promise<unknown>;
   onClose: () => void;
 }) {
-  const { title, about, accounts, checked, rule, everyAsNone, least = 1, save, onClose } = props;
+  const { title, about, accounts, checked, rule, everyAsNone, least = 1, scheme, save, onClose } = props;
   const notice = useNotice();
   const [ticked, setTicked] = useState(() => checked.filter((id) => accounts.some((account) => account.id === id)));
   const [where, setWhere] = useState<OneCopyRule>(rule ?? "order");
@@ -43,6 +57,7 @@ export function WhereSheet(props: {
     save(every ? [] : ticked, where).then(onClose, (err) => (setBusy(false), notice({ text: explain(err) })));
   };
   const short = ticked.length > 0 && ticked.length < least;
+  const warning = tooFew(scheme, accounts, ticked);
   const among = ticked.length === 0 ? "account" : "checked account";
   const rules: { where: OneCopyRule; label: string; reason: string }[] = [
     { where: "order", label: "The account order", reason: `Each file goes to the highest ${among} in the order with room.` },
@@ -84,6 +99,9 @@ export function WhereSheet(props: {
           </>
         )}
       </div>
+      <p className="sheet-body sheet-warning" role="status">
+        {warning}
+      </p>
       <div className="sheet-actions">
         <button className="button" onClick={onClose}>
           Cancel

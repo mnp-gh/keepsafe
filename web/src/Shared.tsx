@@ -252,6 +252,7 @@ function CompartmentWhere({ session, spaceKey, title, onClose }: { session: Sess
       checked={checked}
       rule={data.scheme.copies ? (data.where ?? "order") : undefined}
       everyAsNone
+      scheme={data.scheme}
       save={(accounts, where) => set.mutateAsync({ accounts, where: data.scheme.copies ? where : undefined }).then(() => notice({ text: "Accounts saved. Files elsewhere move in the background." }))}
       onClose={onClose}
     />
