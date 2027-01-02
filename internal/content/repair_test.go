@@ -2,11 +2,16 @@ package content
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"errors"
 	"io"
+	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"obsignet/internal/storage"
 	"obsignet/internal/storage/storagetest"
 )
 
@@ -122,8 +127,48 @@ func TestCodingMakesNoSecondCopy(t *testing.T) {
 	}
 }
 
+type slowNamed struct{ *storagetest.Named }
+
+func (store slowNamed) Put(ctx context.Context, name string, data io.Reader, size int64) (string, error) {
+	time.Sleep(time.Second)
+	return store.Named.Put(ctx, name, data, size)
+}
+
+func (store slowNamed) Get(ctx context.Context, ref string, offset, length int64) ([]byte, error) {
+	time.Sleep(time.Second)
+	return store.Named.Get(ctx, ref, offset, length)
+}
+
+// A Chunk's pieces or copies go up together. Copies are checked together too,
+// but pieces one at a time, to hold one in memory (#650).
+func TestPiecesGoUpAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		accounts, fixed := []string{"a", "b", "c", "d", "e", "f"}, storagetest.Fixed{}
+		for _, id := range accounts {
+			fixed[id] = slowNamed{&storagetest.Named{}}
+		}
+		stores, sealed := Stores{Store: &storagetest.Store{}, Accounts: fixed}, make([]byte, 5000)
+		for scheme, checks := range map[Scheme]time.Duration{{Data: 4, Parity: 2}: 6 * time.Second, {Copies: 3}: time.Second} {
+			count := max(scheme.Copies, scheme.Data+scheme.Parity)
+			began := time.Now()
+			placed, err := RePlace(t.Context(), stores, Chunk{ID: "c1", Size: 5000}, sealed, scheme, accounts[:count], slices.Repeat([]int{-1}, count))
+			if took := time.Since(began); err != nil || took != time.Second {
+				t.Errorf("%+v: put in %v, %v", scheme, took, err)
+			}
+			began = time.Now()
+			if err := stores.Check(t.Context(), placed); err != nil || time.Since(began) != checks {
+				t.Errorf("%+v: checked in %v, %v", scheme, time.Since(began), err)
+			}
+			placed.Places[1].Ref = "gone"
+			if err := stores.Check(t.Context(), placed); !errors.Is(err, storage.ErrNotFound) {
+				t.Errorf("%+v: one missing: %v", scheme, err)
+			}
+		}
+	})
+}
+
 func TestMoveMemory(t *testing.T) {
-	coded, one := Scheme{Data: 4, Parity: 2}, Scheme{Copies: 1}
+	coded, one, three := Scheme{Data: 4, Parity: 2}, Scheme{Copies: 1}, Scheme{Copies: 3}
 	for name, test := range map[string]struct {
 		chunk Chunk
 		to    Scheme
@@ -131,6 +176,7 @@ func TestMoveMemory(t *testing.T) {
 	}{
 		"old to coded":     {Chunk{Size: 128}, coded, 192},
 		"old to one copy":  {Chunk{Size: 128}, one, 128},
+		"three copies":     {Chunk{Size: 128}, three, 384},
 		"coded to another": {Chunk{Size: 128, Scheme: &coded}, one, 192},
 	} {
 		if got := MoveMemory(test.chunk, test.to); got != test.want {
