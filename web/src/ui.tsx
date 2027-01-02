@@ -172,6 +172,12 @@ export function formatStorage(bytes: number): string {
   return `${Math.floor(bytes / 2 ** 20).toLocaleString()} MB`;
 }
 
+/** A speed in MB/s with one decimal, 2^20 bytes each, or KB/s below 0.1 MB/s, so a slow one never shows as 0 (#632). */
+export function formatSpeed(bytes: number): string {
+  if (bytes < 2 ** 20 / 10) return `${Math.max(1, Math.round(bytes / 2 ** 10))} KB/s`;
+  return `${sizes.format(bytes / 2 ** 20)} MB/s`;
+}
+
 export function formatDate(iso?: string): string {
   if (!iso) return "";
   const date = new Date(iso);

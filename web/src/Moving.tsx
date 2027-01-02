@@ -1,5 +1,5 @@
 import type { Movement } from "./gateway";
-import { formatStorage } from "./ui";
+import { formatSpeed, formatStorage } from "./ui";
 
 const KINDS: Record<string, string> = {
   journal: "Its Journal, at the next Unlock",
@@ -51,7 +51,7 @@ function progress(each: Movement, names: (id: string) => string): string[] {
   const left = `${kind} · ${each.files.toLocaleString()} ${each.files === 1 ? "file" : "files"}, ${formatStorage(each.bytes)}${each.of ? ` of ${formatStorage(each.of)}` : ""} left`;
   if (each.stuck && !each.working) return [left, `${each.kind === "convert" ? "paused" : "stuck"}: ${each.stuck}`];
   if (each.waiting?.length) return [left, `waiting: ${accountsLabel(each.waiting, names, "")} slowed down`];
-  if (each.working && each.speed) return [left, `${formatStorage(each.speed)}/s · ${eta(each.bytes / each.speed)}`];
+  if (each.working && each.speed) return [left, `${formatSpeed(each.speed)} · ${eta(each.bytes / each.speed)}`];
   return [left, each.working ? "moving" : "next"];
 }
 
