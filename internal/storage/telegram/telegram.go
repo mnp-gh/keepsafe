@@ -93,7 +93,7 @@ func (settings Settings) backend(sessions session.Storage) (*Backend, error) {
 	backend := &Backend{}
 	options := telegram.Options{
 		SessionStorage: sessions,
-		Middlewares:    []telegram.Middleware{waitOutFloodWait(sleep, backend.noted)},
+		Middlewares:    []telegram.Middleware{retryTimedOutReads(sleep), waitOutFloodWait(sleep, backend.noted)},
 	}
 	if settings.proxy != "" {
 		dialer, err := proxy.SOCKS5("tcp", settings.proxy, nil, proxy.Direct)
