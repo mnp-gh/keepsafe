@@ -30,13 +30,15 @@ func (zeros) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
+const encodeBlock = 1 << 20
+
 // EncodeParity writes a coded Chunk's parity pieces, computed from its
 // sealed bytes, one to each writer, streaming.
 func EncodeParity(sealed io.ReaderAt, chunk Chunk, parity []io.Writer) error {
 	if chunk.Scheme == nil || chunk.Scheme.Data == 0 || len(parity) != chunk.Scheme.Parity {
 		return errors.New("content: not a coded Chunk")
 	}
-	encoder, err := reedsolomon.NewStream(chunk.Scheme.Data, chunk.Scheme.Parity)
+	encoder, err := reedsolomon.NewStream(chunk.Scheme.Data, chunk.Scheme.Parity, reedsolomon.WithStreamBlockSize(encodeBlock))
 	if err != nil {
 		return err
 	}

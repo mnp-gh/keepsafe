@@ -252,29 +252,18 @@ func (channel *channel) read(ctx context.Context, messageID int, offset, length 
 		return nil, io.ErrUnexpectedEOF
 	}
 	var windows [][2]int64
-	last := (offset + length + readAlign - 1) / readAlign * readAlign
-	for start := offset / readAlign * readAlign; start < last; {
+	first, last := offset/readAlign*readAlign, (offset+length+readAlign-1)/readAlign*readAlign
+	for start := first; start < last; {
 		end := min((start/readWindow+1)*readWindow, last)
 		windows = append(windows, [2]int64{start, end})
 		start = end
 	}
 	fetcher := &windowFetcher{channel: channel, messageID: messageID, document: document}
-	parts, err := fetcher.all(ctx, windows)
-	if err != nil {
+	out := make([]byte, last-first)
+	if err := fetcher.all(ctx, windows, out, offset+length); err != nil {
 		return nil, err
 	}
-	out := make([]byte, 0, length)
-	for i, window := range windows {
-		part, skip := parts[i], max(offset-window[0], 0)
-		if int64(len(part)) <= skip {
-			return nil, io.ErrUnexpectedEOF
-		}
-		out = append(out, part[skip:min(int64(len(part)), skip+length-int64(len(out)))]...)
-		if int64(len(part)) < window[1]-window[0] && int64(len(out)) < length {
-			return nil, io.ErrUnexpectedEOF
-		}
-	}
-	return out, nil
+	return out[offset-first:][:length], nil
 }
 
 type windowFetcher struct {
@@ -286,10 +275,9 @@ type windowFetcher struct {
 	refreshed bool
 }
 
-func (fetcher *windowFetcher) all(ctx context.Context, windows [][2]int64) ([][]byte, error) {
+func (fetcher *windowFetcher) all(ctx context.Context, windows [][2]int64, out []byte, end int64) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	parts := make([][]byte, len(windows))
 	errs := make([]error, len(windows))
 	slots := make(chan struct{}, readsAtOnce)
 	var wait sync.WaitGroup
@@ -297,18 +285,24 @@ func (fetcher *windowFetcher) all(ctx context.Context, windows [][2]int64) ([][]
 		slots <- struct{}{}
 		wait.Go(func() {
 			defer func() { <-slots }()
-			if parts[i], errs[i] = fetcher.one(ctx, window[0], window[1]); errs[i] != nil {
-				cancel()
+			part, err := fetcher.one(ctx, window[0], window[1])
+			if err == nil && window[0]+int64(len(part)) < min(window[1], end) {
+				err = io.ErrUnexpectedEOF
 			}
+			if errs[i] = err; err != nil {
+				cancel()
+				return
+			}
+			copy(out[window[0]-windows[0][0]:], part)
 		})
 	}
 	wait.Wait()
 	for _, err := range errs {
 		if err != nil && !errors.Is(err, context.Canceled) {
-			return nil, err
+			return err
 		}
 	}
-	return parts, errors.Join(errs...)
+	return errors.Join(errs...)
 }
 
 func (fetcher *windowFetcher) one(ctx context.Context, start, end int64) ([]byte, error) {

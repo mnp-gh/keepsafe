@@ -102,11 +102,20 @@ func (files *Files) pass(ctx context.Context, list bool) (Report, error) {
 }
 
 func (files *Files) moveChunk(ctx context.Context, chunk content.Chunk, kind Movement, target content.Scheme, archive Movement, seen seen) (*putAnew, error) {
+	scheme, targets, from, ok := files.placeAnew(chunk, target, archive != "", seen)
+	if !ok {
+		return nil, nil
+	}
+	free, err := files.Memory.hold(ctx, content.MoveMemory(chunk, scheme))
+	if err != nil {
+		return nil, err
+	}
+	defer free()
 	if kind != "" && files.Moving != nil {
 		defer files.Moving(kind)()
 	}
 	began := time.Now()
-	done, err := files.repairChunk(ctx, chunk, target, archive != "", seen)
+	done, err := files.repairChunk(ctx, chunk, scheme, targets, from, seen)
 	if err != nil {
 		log.Printf("Repair: Chunk %s: %v", chunk.ID, err)
 	}
@@ -307,11 +316,7 @@ func bothArchived(this, before Movement, known bool) Movement {
 	return ToCold
 }
 
-func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, target content.Scheme, archive bool, seen seen) (*putAnew, error) {
-	scheme, targets, from, ok := files.placeAnew(chunk, target, archive, seen)
-	if !ok {
-		return nil, nil
-	}
+func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, scheme content.Scheme, targets []string, from []int, seen seen) (*putAnew, error) {
 	sealed, bad, err := files.drive.Content.ReadWhole(ctx, chunk)
 	if err != nil {
 		return nil, err

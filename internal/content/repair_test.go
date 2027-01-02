@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"errors"
+	"io"
 	"testing"
 
 	"obsignet/internal/storage/storagetest"
@@ -75,5 +76,65 @@ func TestRePlaceRecodesCopies(t *testing.T) {
 	}
 	if _, _, err := stores.ReadWhole(t.Context(), Chunk{Size: 1, Scheme: &Scheme{Copies: 1}, Places: []Place{{Account: "zz"}}}); !errors.Is(err, ErrTooFewPieces) {
 		t.Errorf("a copy nowhere: %v", err)
+	}
+}
+
+// Two pieces gone, whichever they are, are rebuilt from the other four.
+func TestReadWholeRebuildsAnyTwoPieces(t *testing.T) {
+	sealed := make([]byte, 100_003)
+	rand.Read(sealed)
+	for a := range 6 {
+		for b := a + 1; b < 6; b++ {
+			chunk, stores := codedChunk(t, sealed)
+			for _, i := range []int{a, b} {
+				_ = stores.Accounts.Store(chunk.Places[i].Account).Delete(t.Context(), chunk.Places[i].Ref)
+			}
+			read, bad, err := stores.ReadWhole(t.Context(), chunk)
+			if err != nil || !bytes.Equal(read, sealed) || len(bad) != 2 {
+				t.Errorf("without %d and %d: %v, bad %v", a, b, err, bad)
+			}
+		}
+	}
+	chunk, stores := codedChunk(t, sealed)
+	for _, i := range []int{0, 1, 5} {
+		_ = stores.Accounts.Store(chunk.Places[i].Account).Delete(t.Context(), chunk.Places[i].Ref)
+	}
+	if _, _, err := stores.ReadWhole(t.Context(), chunk); !errors.Is(err, ErrTooFewPieces) {
+		t.Errorf("without three: %v", err)
+	}
+}
+
+// The pieces put are read from the Chunk's own bytes, never a second copy of
+// it, and parity is worked out only where it is put (#613).
+func TestCodingMakesNoSecondCopy(t *testing.T) {
+	sealed := make([]byte, 4001)
+	objects, err := objectsOf(Chunk{Size: int64(len(sealed))}, sealed, Scheme{Data: 4, Parity: 2}, []int{-1, -1, -1, -1, 4, -1})
+	if err != nil || len(objects) != 6 || objects[4] != nil || objects[5] == nil {
+		t.Fatalf("objects %v, %v", objects, err)
+	}
+	size := int((Chunk{Size: int64(len(sealed)), Scheme: &Scheme{Data: 4}}).PieceSize())
+	for i := range 4 {
+		sealed[i*size] = byte(i + 1)
+		piece, err := io.ReadAll(objects[i])
+		if err != nil || len(piece) != size || piece[0] != byte(i+1) {
+			t.Errorf("piece %d is a copy: %d bytes, %v", i, len(piece), err)
+		}
+	}
+}
+
+func TestMoveMemory(t *testing.T) {
+	coded, one := Scheme{Data: 4, Parity: 2}, Scheme{Copies: 1}
+	for name, test := range map[string]struct {
+		chunk Chunk
+		to    Scheme
+		want  int64
+	}{
+		"old to coded":     {Chunk{Size: 128}, coded, 192},
+		"old to one copy":  {Chunk{Size: 128}, one, 128},
+		"coded to another": {Chunk{Size: 128, Scheme: &coded}, one, 192},
+	} {
+		if got := MoveMemory(test.chunk, test.to); got != test.want {
+			t.Errorf("%s: %d, want %d", name, got, test.want)
+		}
 	}
 }

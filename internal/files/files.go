@@ -49,6 +49,8 @@ type Files struct {
 	// Left, if set, is given what each Movement still has to move after
 	// each Chunk a repair pass moves, recorded yet or not (#617).
 	Left func(map[Movement]Left)
+	// Memory, if set, bounds what repair passes hold as they move Chunks.
+	Memory *Memory
 	// Placement, if set, says where new Versions go among the Storage
 	// Accounts (#359); nil keeps every object whole in the drive's own
 	// Content Store, as before them. Set it before Run.
