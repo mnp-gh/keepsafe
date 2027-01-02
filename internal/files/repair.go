@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log"
 	"slices"
-	"time"
 
 	"obsignet/internal/content"
 	"obsignet/internal/index"
@@ -48,81 +47,7 @@ func (files *Files) pass(ctx context.Context, list bool) (Report, error) {
 	if files.Counted != nil {
 		files.Counted(files.count(seen))
 	}
-	movedOld := 0
-	var batch []putAnew
-	flush := func(ctx context.Context) {
-		if len(batch) == 0 {
-			return
-		}
-		movedOld += files.recordReplaced(ctx, batch)
-		batch = nil
-		if files.Counted != nil {
-			files.Counted(files.count(seen))
-		}
-	}
-	defer func() { flush(context.WithoutCancel(ctx)) }()
-	chunks, targets, archive := files.chunksAndSchemes()
-	versions := files.storedVersions()
-	var moving int64
-	archived := 0
-	var tried tries
-	for i, chunk := range chunks {
-		if ctx.Err() != nil {
-			return Report{}, ctx.Err()
-		}
-		toArchive := archive[chunk.ID] != "" && !files.archived(chunk)
-		batched := old(chunk) || toArchive
-		if batched && moving >= moveBatch {
-			continue
-		}
-		kind, _, _ := files.movement(chunk, toArchive, archive[chunk.ID])
-		done, err := files.moveChunk(ctx, chunk, kind, targets[chunk.ID], archive[chunk.ID], seen)
-		if batched && (done != nil || err != nil) {
-			moving += chunk.Size
-		}
-		tried.note(kind, done != nil, func() string { return files.whyUnmoved(chunk, targets[chunk.ID], toArchive) }, err)
-		if done != nil && toArchive {
-			archived++
-		}
-		if done != nil {
-			if batch = append(batch, *done); len(batch) >= replaceBatch {
-				flush(ctx)
-			}
-			chunks[i] = *done.change.Chunk
-			if files.Left != nil {
-				files.Left(files.countLeft(chunks, archive, versions))
-			}
-		}
-	}
-	flush(ctx)
-
-	report := files.count(seen)
-	report.Moved, report.Archived, report.Stuck = movedOld, archived, tried.stuck()
-	return report, nil
-}
-
-func (files *Files) moveChunk(ctx context.Context, chunk content.Chunk, kind Movement, target content.Scheme, archive Movement, seen seen) (*putAnew, error) {
-	scheme, targets, from, ok := files.placeAnew(chunk, target, archive != "", seen)
-	if !ok {
-		return nil, nil
-	}
-	free, err := files.Memory.hold(ctx, content.MoveMemory(chunk, scheme))
-	if err != nil {
-		return nil, err
-	}
-	defer free()
-	if kind != "" && files.Moving != nil {
-		defer files.Moving(kind)()
-	}
-	began := time.Now()
-	done, err := files.repairChunk(ctx, chunk, scheme, targets, from, seen)
-	if err != nil {
-		log.Printf("Repair: Chunk %s: %v", chunk.ID, err)
-	}
-	if done != nil && kind != "" && files.Moved != nil {
-		files.Moved(kind, done.bytes, time.Since(began))
-	}
-	return done, err
+	return files.newPass(seen).run(ctx)
 }
 
 func (files *Files) listed(ctx context.Context, list bool) (seen, error) {
@@ -316,7 +241,8 @@ func bothArchived(this, before Movement, known bool) Movement {
 	return ToCold
 }
 
-func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, scheme content.Scheme, targets []string, from []int, seen seen) (*putAnew, error) {
+func (files *Files) repairChunk(ctx context.Context, move move) (*putAnew, error) {
+	chunk, scheme, from := move.chunk, move.scheme, slices.Clone(move.from)
 	sealed, bad, err := files.drive.Content.ReadWhole(ctx, chunk)
 	if err != nil {
 		return nil, err
@@ -326,7 +252,7 @@ func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, scheme
 			from[i] = -1
 		}
 	}
-	replaced, err := content.RePlace(ctx, files.drive.Content, chunk, sealed, scheme, targets, from)
+	replaced, err := content.RePlace(ctx, files.drive.Content, chunk, sealed, scheme, move.targets, from)
 	if err != nil {
 		return nil, err
 	}
@@ -338,13 +264,15 @@ func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, scheme
 	if scheme.Data > 0 {
 		size = replaced.PieceSize()
 	}
-	var put []content.Place
+	var put, stored []content.Place
 	var written int64
 	for i, place := range replaced.Locations() {
 		if from[i] < 0 {
 			written += size
-			files.Placement.Use(place.Account, size)
-			seen.stored[place] = true
+			stored = append(stored, place)
+			if move.from[i] >= 0 {
+				files.Placement.Use(place.Account, size)
+			}
 			if !referenced[place] {
 				put = append(put, place)
 			}
@@ -356,7 +284,7 @@ func (files *Files) repairChunk(ctx context.Context, chunk content.Chunk, scheme
 			return nil, err
 		}
 	}
-	return &putAnew{change: journal.Change{Kind: journal.Replace, Chunk: &replaced}, put: put, old: old(chunk), bytes: written}, nil
+	return &putAnew{change: journal.Change{Kind: journal.Replace, Chunk: &replaced}, put: put, stored: stored, old: old(chunk), bytes: written}, nil
 }
 
 const replaceBatch = 50
@@ -364,6 +292,7 @@ const replaceBatch = 50
 type putAnew struct {
 	change journal.Change
 	put    []content.Place
+	stored []content.Place
 	old    bool
 	bytes  int64
 }

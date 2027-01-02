@@ -20,7 +20,7 @@ const (
 
 func (vault *Vault) keepRepaired(ctx context.Context, space string, kept *files.Files, changed func() <-chan struct{}) {
 	defer vault.setRepaired(space, nil)
-	kept.Memory = vault.moveMemory
+	kept.Memory, kept.Pace = vault.moveMemory, vault.pace()
 	kept.Counted = func(report files.Report) { vault.setRepaired(space, &report) }
 	kept.Moving = func(kind files.Movement) func() { return vault.moving(space, kind) }
 	kept.Left = func(left map[files.Movement]files.Left) { vault.setLeft(space, left) }
@@ -62,6 +62,24 @@ func (vault *Vault) keepRepaired(ctx context.Context, space string, kept *files.
 			wait, list = time.After(0), thenList
 		}
 	}
+}
+
+func (vault *Vault) pace() *files.Pace {
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	u := vault.current()
+	if u.pace == nil {
+		u.pace = files.NewPace(u.slowDowns)
+	}
+	return u.pace
+}
+
+func (u *unlocked) slowDowns() map[string]int {
+	counts := map[string]int{}
+	for account, waits := range u.waits() {
+		counts[account] = waits.Count
+	}
+	return counts
 }
 
 func listNow(want bool, listedAt, now time.Time) bool {

@@ -111,6 +111,7 @@ type unlocked struct {
 	passFailed     map[string]string
 	moves          map[moveKey][]sample
 	working        map[moveKey]int
+	pace           *files.Pace
 	urged          chan struct{}
 	opening        bool
 	openErr        error
@@ -336,20 +337,25 @@ func inOrder(states []accounts.State, order []string) []accounts.State {
 	return ordered
 }
 
+func (u *unlocked) waits() map[string]storage.Waits {
+	waits := map[string]storage.Waits{}
+	if u.accounts != nil {
+		waits = u.accounts.Waits()
+	}
+	if u.throttled != nil {
+		if each := u.throttled.Waits(); each.Count > 0 {
+			waits[placement.Overflow] = each
+		}
+	}
+	return waits
+}
+
 func (vault *Vault) Status() Status {
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
 	u := vault.current()
 	status := Status{Locked: vault.key == nil, Phrases: vault.keyChecks.Phrases(), Storage: u.connection, Index: u.index, Mirror: u.mirror, Mirrored: u.mirrored, Reseal: u.resealing, Secure: vault.secureState()}
-	status.Waits = map[string]storage.Waits{}
-	if u.accounts != nil {
-		status.Waits = u.accounts.Waits()
-	}
-	if u.throttled != nil {
-		if waits := u.throttled.Waits(); waits.Count > 0 {
-			status.Waits[placement.Overflow] = waits
-		}
-	}
+	status.Waits = u.waits()
 	if u.index == "rebuilding" {
 		status.Building = u.building
 	}

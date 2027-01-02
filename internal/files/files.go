@@ -51,6 +51,9 @@ type Files struct {
 	Left func(map[Movement]Left)
 	// Memory, if set, bounds what repair passes hold as they move Chunks.
 	Memory *Memory
+	// Pace is how many moves repair passes make at once on each account; its
+	// own from New, or one shared with other spaces (#623).
+	Pace *Pace
 	// Placement, if set, says where new Versions go among the Storage
 	// Accounts (#359); nil keeps every object whole in the drive's own
 	// Content Store, as before them. Set it before Run.
@@ -139,7 +142,7 @@ func (files *Files) Stuck() int { return int(files.stuck.Load()) }
 func (files *Files) Staged() staging.Usage { return files.staging.Usage() }
 
 func New(opened *drive.Drive, staged *staging.Staging) *Files {
-	return &Files{drive: opened, staging: staged, firstRetry: firstRetry, maxRetry: maxRetry, now: time.Now}
+	return &Files{drive: opened, staging: staged, firstRetry: firstRetry, maxRetry: maxRetry, now: time.Now, Pace: NewPace(nil)}
 }
 
 // Totals are a folder's, or the drive's for "": Stored Versions only.

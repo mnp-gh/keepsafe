@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -443,13 +444,14 @@ func TestRepairTellsWhatIsLeftAfterEachChunk(t *testing.T) {
 	}
 	f.storeAll(t)
 	withAccounts(f)
-	var began, ended, counted int
+	var counted int
+	var began, ended atomic.Int64
 	f.Moving = func(kind Movement) func() {
-		if kind != Onto || began != ended {
-			t.Errorf("began %s with %d begun and %d ended", kind, began, ended)
+		if kind != Onto {
+			t.Errorf("began %s", kind)
 		}
-		began++
-		return func() { ended++ }
+		began.Add(1)
+		return func() { ended.Add(1) }
 	}
 	f.Counted = func(Report) { counted++ }
 	var left []int
@@ -466,8 +468,8 @@ func TestRepairTellsWhatIsLeftAfterEachChunk(t *testing.T) {
 	if !slices.Equal(left, []int{2, 1, 0}) || bytes[0] != 2*bytes[1] || bytes[2] != 0 {
 		t.Errorf("left %v files, %v bytes", left, bytes)
 	}
-	if began != 3 || ended != 3 {
-		t.Errorf("began %d, ended %d", began, ended)
+	if began.Load() != 3 || ended.Load() != 3 {
+		t.Errorf("began %d, ended %d", began.Load(), ended.Load())
 	}
 }
 
