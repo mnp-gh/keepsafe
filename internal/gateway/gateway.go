@@ -457,6 +457,9 @@ func movingStatus(moving []vault.Movement) []map[string]any {
 		if each.Working {
 			list[i]["working"], list[i]["speed"] = true, each.Speed
 		}
+		if each.Total > 0 {
+			list[i]["done"], list[i]["total"] = each.Done, each.Total
+		}
 		if each.Of > 0 {
 			list[i]["of"] = each.Of
 		}
