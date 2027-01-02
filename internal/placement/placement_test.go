@@ -241,11 +241,23 @@ func TestOneCopyOn(t *testing.T) {
 
 func TestPreferring(t *testing.T) {
 	accounts := []Account{{ID: "a"}, {ID: "b"}, {ID: "c"}, {ID: "d"}}
-	var got []string
-	for _, account := range Preferring(accounts, []string{"d", "b", "gone"}) {
-		got = append(got, account.ID)
-	}
-	if !slices.Equal(got, []string{"b", "d", "a", "c"}) {
-		t.Errorf("preferring: %v", got)
+	used := map[string]int64{"a": 1, "b": 3, "c": 0, "d": 2}
+	for _, c := range []struct {
+		ticked []string
+		spread bool
+		want   []string
+	}{
+		{nil, false, []string{"a", "b", "c", "d"}},
+		{[]string{"d", "b", "gone"}, false, []string{"b", "d", "a", "c"}},
+		{nil, true, []string{"c", "a", "d", "b"}},
+		{[]string{"d", "b", "gone"}, true, []string{"d", "b", "a", "c"}},
+	} {
+		var got []string
+		for _, account := range Preferring(accounts, c.ticked, c.spread, used) {
+			got = append(got, account.ID)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%v spread %v: %v, want %v", c.ticked, c.spread, got, c.want)
+		}
 	}
 }

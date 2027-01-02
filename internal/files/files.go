@@ -104,12 +104,12 @@ func (files *Files) Placing() bool { return files.Placement != nil && files.Plac
 // nil for every one (#424).
 func (files *Files) Chosen() []string { return files.drive.Index.Chosen() }
 
-// ChosenSpread says whether this space's One copy files, where no folder
+// ChosenSpread says whether this space's files, where no folder
 // chose, spread evenly rather than go in the account order (#573).
 func (files *Files) ChosenSpread() bool { return files.drive.Index.ChosenSpread() }
 
 // SetChosen records the only Storage Accounts this space keeps its files
-// on, none for every one, and whether its One copy files spread evenly
+// on, none for every one, and whether its files spread evenly
 // over them; the repair pass moves what is elsewhere (#424, #573).
 func (files *Files) SetChosen(ctx context.Context, accounts []string, spread bool) error {
 	where := journal.WhereOrder
@@ -182,15 +182,15 @@ func (files *Files) folderFor(version staging.Version) journal.EntryID {
 }
 
 // OneCopyWhere is where new files in folder id go (#482, #550, #573): the
-// accounts first while they have room, nil for every one, and whether One
-// copy files spread evenly over them rather than go in the account order.
+// accounts first while they have room, nil for every one, and whether they
+// spread evenly over them (#664) rather than go in the account order.
 func (files *Files) OneCopyWhere(id journal.EntryID) (accounts []string, spread bool) {
 	return files.drive.Index.OneCopyWhere(id)
 }
 
 // SetOneCopyWhere records where new files in folder id and below go
 // (#550, #573): first to accounts, "" for Telegram, or every one when
-// empty, One copy files spread evenly or in the account order.
+// empty, spread evenly or in the account order.
 func (files *Files) SetOneCopyWhere(ctx context.Context, id journal.EntryID, accounts []string, spread bool) error {
 	where := journal.WhereOrder
 	if spread {

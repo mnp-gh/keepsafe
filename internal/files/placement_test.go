@@ -286,3 +286,63 @@ func TestCodedFilesGoFirstWhereTheFolderSays(t *testing.T) {
 		t.Errorf("pieces on %v, want the ticked b to f", on)
 	}
 }
+
+// Coded files spread over the accounts holding the least when their folder,
+// or the Compartment where no folder chose, says so, and go in the account
+// order until then; the repair pass does the same (#664).
+func TestCodedFilesSpreadEvenly(t *testing.T) {
+	f := newFiles(t)
+	p, _ := withAccounts(f)
+	ctx := t.Context()
+	p.overflowFull = true
+	if err := f.SetScheme(ctx, content.Scheme{Data: 3, Parity: 2}, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.drive.Record(ctx, journal.Change{Kind: journal.Create, Entry: "docs", Name: "docs", Folder: true}); err != nil {
+		t.Fatal(err)
+	}
+	p.used["a"] = 1 << 30
+	left := func(chunk content.Chunk) string {
+		for _, id := range []string{"a", "b", "c", "d", "e", "f"} {
+			if !slices.ContainsFunc(chunk.Places, func(place content.Place) bool { return place.Account == id }) {
+				return id
+			}
+		}
+		return ""
+	}
+	stored := func(folder journal.EntryID, name string) content.Chunk {
+		t.Helper()
+		id := f.newFile(t, folder, name, randomText(3<<20))
+		f.storeAll(t)
+		return f.chunk(t, id)
+	}
+	if got := left(stored("docs", "before.bin")); got != "f" {
+		t.Errorf("in the account order: left out %q, want f", got)
+	}
+	if err := f.SetOneCopyWhere(ctx, "docs", nil, true); err != nil {
+		t.Fatal(err)
+	}
+	spread := stored("docs", "spread.bin")
+	if got := left(spread); got != "a" {
+		t.Errorf("spread by the folder: left out %q, want a, holding the most", got)
+	}
+
+	p.draining = map[string]bool{"b": true}
+	p.rooms = slices.DeleteFunc(p.rooms, func(account placement.Account) bool { return account.ID == "b" })
+	p.rooms = append(p.rooms, placement.Account{ID: "g", Room: 5 << 30})
+	seen := seen{delisted: func(string) bool { return false }, draining: p.Draining}
+	for folder, want := range map[journal.EntryID]string{"docs": "g", "": "a"} {
+		_, targets, _, ok := f.layout(spread, folder, content.Scheme{Data: 3, Parity: 2}, false, seen)
+		if !ok || !slices.Contains(targets, want) {
+			t.Errorf("draining b from %q: %v, want %s in its place", folder, targets, want)
+		}
+	}
+	p.draining, p.rooms = nil, append([]placement.Account{{ID: "b", Room: 5 << 30}}, p.rooms[:len(p.rooms)-1]...)
+
+	if err := f.SetChosen(ctx, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := left(stored("", "whole.bin")); got != "a" {
+		t.Errorf("spread by the Compartment: left out %q, want a", got)
+	}
+}

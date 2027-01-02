@@ -25,10 +25,20 @@ export function tooFew(scheme: Scheme | undefined, accounts: Account[], checked:
   return chosen < needs ? `${schemeName(scheme)} needs ${needs} accounts, you chose ${chosen}. Some files may not move there.` : "";
 }
 
+/** How files go among the accounts checked, every one when none is: whole, or coded in pieces (#664). */
+export function whereRules(checked: number, coded: boolean): { where: OneCopyRule; label: string; reason: string }[] {
+  const what = coded ? "Each file's pieces go" : "Each file goes";
+  const among = `${checked === 0 ? "" : "checked "}${coded ? "accounts" : "account"}`;
+  return [
+    { where: "order", label: "The account order", reason: `${what} to the highest ${among} in the order with room.` },
+    { where: "spread", label: "Spread evenly", reason: `${what} to the ${among} holding the least.` },
+  ];
+}
+
 /**
  * Choosing where a Compartment's or a folder's new files go (#573): the
- * accounts checked, none meaning every one, and how One copy files go
- * among them when rule is given. everyAsNone saves every account checked
+ * accounts checked, none meaning every one, and how files go
+ * among them, coded ones in pieces (#664). everyAsNone saves every account checked
  * as none, so accounts added later count too; least is the fewest that
  * may be checked when any are, as coded files need one per piece. scheme
  * warns when fewer are checked than it needs, and still saves (#614).
@@ -38,17 +48,18 @@ export function WhereSheet(props: {
   about: string;
   accounts: Account[];
   checked: string[];
-  rule?: OneCopyRule;
+  rule: OneCopyRule;
+  coded: boolean;
   everyAsNone?: boolean;
   least?: number;
   scheme?: Scheme;
   save: (accounts: string[], rule: OneCopyRule) => Promise<unknown>;
   onClose: () => void;
 }) {
-  const { title, about, accounts, checked, rule, everyAsNone, least = 1, scheme, save, onClose } = props;
+  const { title, about, accounts, checked, rule, coded, everyAsNone, least = 1, scheme, save, onClose } = props;
   const notice = useNotice();
   const [ticked, setTicked] = useState(() => checked.filter((id) => accounts.some((account) => account.id === id)));
-  const [where, setWhere] = useState<OneCopyRule>(rule ?? "order");
+  const [where, setWhere] = useState<OneCopyRule>(rule);
   const [busy, setBusy] = useState(false);
   const flip = (id: string) => setTicked(ticked.includes(id) ? ticked.filter((each) => each !== id) : [...ticked, id]);
   const submit = () => {
@@ -58,16 +69,11 @@ export function WhereSheet(props: {
   };
   const short = ticked.length > 0 && ticked.length < least;
   const warning = tooFew(scheme, accounts, ticked);
-  const among = ticked.length === 0 ? "account" : "checked account";
-  const rules: { where: OneCopyRule; label: string; reason: string }[] = [
-    { where: "order", label: "The account order", reason: `Each file goes to the highest ${among} in the order with room.` },
-    { where: "spread", label: "Spread evenly", reason: `Each file goes to the ${among} holding the least.` },
-  ];
   return (
     <Sheet title={title} onClose={onClose}>
       <p className="sheet-body quiet">{about}</p>
       <div className="sheet-list">
-        {rule && <div className="sheet-group">Accounts</div>}
+        <div className="sheet-group">Accounts</div>
         <div className="sheet-choices" role="group" aria-label="Accounts">
           {accounts.map((account) => {
             const on = ticked.includes(account.id);
@@ -82,22 +88,18 @@ export function WhereSheet(props: {
             );
           })}
         </div>
-        {rule && (
-          <>
-            <div className="sheet-group">Among them</div>
-            <div className="sheet-choices" role="radiogroup" aria-label="Among them">
-              {rules.map((each) => (
-                <button key={each.where} className="sheet-item" role="radio" aria-checked={each.where === where} disabled={busy} onClick={() => setWhere(each.where)}>
-                  <span className="sheet-text">
-                    {each.label}
-                    <span className="sheet-reason">{each.reason}</span>
-                  </span>
-                  {each.where === where && <Icon name="check" size={20} />}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
+        <div className="sheet-group">Among them</div>
+        <div className="sheet-choices" role="radiogroup" aria-label="Among them">
+          {whereRules(ticked.length, coded).map((each) => (
+            <button key={each.where} className="sheet-item" role="radio" aria-checked={each.where === where} disabled={busy} onClick={() => setWhere(each.where)}>
+              <span className="sheet-text">
+                {each.label}
+                <span className="sheet-reason">{each.reason}</span>
+              </span>
+              {each.where === where && <Icon name="check" size={20} />}
+            </button>
+          ))}
+        </div>
       </div>
       <p className="sheet-body sheet-warning" role="status">
         {warning}

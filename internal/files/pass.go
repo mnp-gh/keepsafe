@@ -133,7 +133,7 @@ func (pass *pass) plan(at int) (move, bool) {
 		scheme, targets, from, ok = files.convertLayout(chunk, pass.wanted.folders[chunk.ID])
 	}
 	if !ok {
-		scheme, targets, from, ok = files.placeAnew(chunk, target, archive, pass.wanted.left[chunk.ID], pass.seen)
+		scheme, targets, from, ok = files.placeAnew(chunk, pass.wanted.folders[chunk.ID], target, archive, pass.wanted.left[chunk.ID], pass.seen)
 	}
 	if !ok {
 		pass.tried.note(kind, false, func() string { return files.whyUnmoved(chunk, target, kind, toArchive) }, nil)

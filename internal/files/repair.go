@@ -342,11 +342,12 @@ func (files *Files) recordReplaced(ctx context.Context, batch []putAnew) int {
 	return oldOnes
 }
 
-func (files *Files) layout(chunk content.Chunk, target content.Scheme, left bool, seen seen) (scheme content.Scheme, targets []string, from []int, ok bool) {
+func (files *Files) layout(chunk content.Chunk, folder journal.EntryID, target content.Scheme, left bool, seen seen) (scheme content.Scheme, targets []string, from []int, ok bool) {
 	if !chunk.Placed() && !old(chunk) {
 		return
 	}
-	rooms := files.Rooms()
+	_, spread := files.OneCopyWhere(folder)
+	rooms := placement.Preferring(files.Rooms(), nil, spread, files.Placement.Used())
 
 	if old(chunk) {
 		return chosenAnew(chunk, rooms, target)

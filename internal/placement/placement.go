@@ -157,11 +157,17 @@ func OneCopyOn(sizes []int64, accounts []Account, ticked []string, spread bool, 
 	return copies(append(chosen, ids...), 1)
 }
 
-// Preferring are accounts with the ticked ones first, each part in its
-// order: a folder's choice of where its coded files go (#573).
-func Preferring(accounts []Account, ticked []string) []Account {
-	first := slices.DeleteFunc(slices.Clone(accounts), func(account Account) bool { return !slices.Contains(ticked, account.ID) })
-	rest := slices.DeleteFunc(slices.Clone(accounts), func(account Account) bool { return slices.Contains(ticked, account.ID) })
+// Preferring are accounts with the ticked ones first, every one when none
+// is ticked, each part in its order: a folder's choice of where its coded
+// files go (#573). When spread, the first part goes by who holds the least
+// of used instead (#664).
+func Preferring(accounts []Account, ticked []string, spread bool, used map[string]int64) []Account {
+	later := func(account Account) bool { return len(ticked) > 0 && !slices.Contains(ticked, account.ID) }
+	first := slices.DeleteFunc(slices.Clone(accounts), later)
+	rest := slices.DeleteFunc(slices.Clone(accounts), func(account Account) bool { return !later(account) })
+	if spread {
+		slices.SortStableFunc(first, func(a, b Account) int { return cmp.Compare(used[a.ID], used[b.ID]) })
+	}
 	return append(first, rest...)
 }
 

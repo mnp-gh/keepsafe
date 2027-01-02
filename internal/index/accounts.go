@@ -58,8 +58,8 @@ func (index *Index) Chosen() []string {
 	return slices.Clone(index.chosen)
 }
 
-// ChosenSpread says whether a Compartment's One copy files, where no
-// folder chose, go to the account holding the least rather than the
+// ChosenSpread says whether a Compartment's files, where no folder
+// chose, go to the accounts holding the least rather than the
 // highest in the account order (#573).
 func (index *Index) ChosenSpread() bool {
 	index.mu.RLock()
