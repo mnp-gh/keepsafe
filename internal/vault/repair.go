@@ -21,6 +21,8 @@ const (
 func (vault *Vault) keepRepaired(ctx context.Context, space string, kept *files.Files, changed func() <-chan struct{}) {
 	defer vault.setRepaired(space, nil)
 	kept.Counted = func(report files.Report) { vault.setRepaired(space, &report) }
+	kept.Moving = func(kind files.Movement) func() { return vault.moving(space, kind) }
+	kept.Left = func(left map[files.Movement]files.Left) { vault.setLeft(space, left) }
 	var moved passMoved
 	kept.Moved = func(kind files.Movement, bytes int64, took time.Duration) {
 		moved.add(bytes)

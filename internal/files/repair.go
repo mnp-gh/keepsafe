@@ -62,10 +62,11 @@ func (files *Files) pass(ctx context.Context, list bool) (Report, error) {
 	}
 	defer func() { flush(context.WithoutCancel(ctx)) }()
 	chunks, targets, archive := files.chunksAndSchemes()
+	versions := files.storedVersions()
 	var moving int64
 	archived := 0
 	var tried tries
-	for _, chunk := range chunks {
+	for i, chunk := range chunks {
 		if ctx.Err() != nil {
 			return Report{}, ctx.Err()
 		}
@@ -87,6 +88,10 @@ func (files *Files) pass(ctx context.Context, list bool) (Report, error) {
 			if batch = append(batch, *done); len(batch) >= replaceBatch {
 				flush(ctx)
 			}
+			chunks[i] = *done.change.Chunk
+			if files.Left != nil {
+				files.Left(files.countLeft(chunks, archive, versions))
+			}
 		}
 	}
 	flush(ctx)
@@ -97,6 +102,9 @@ func (files *Files) pass(ctx context.Context, list bool) (Report, error) {
 }
 
 func (files *Files) moveChunk(ctx context.Context, chunk content.Chunk, kind Movement, target content.Scheme, archive Movement, seen seen) (*putAnew, error) {
+	if kind != "" && files.Moving != nil {
+		defer files.Moving(kind)()
+	}
 	began := time.Now()
 	done, err := files.repairChunk(ctx, chunk, target, archive != "", seen)
 	if err != nil {
@@ -134,7 +142,6 @@ func (files *Files) listed(ctx context.Context, list bool) (seen, error) {
 
 func (files *Files) count(seen seen) Report {
 	report := Report{Held: map[string]int64{}}
-	var versions [][]content.Chunk
 	for _, entry := range files.drive.Index.Entries() {
 		target, cold := files.schemeIn(entry.Parent), files.Cold(entry)
 		for _, version := range entry.Versions {
@@ -150,7 +157,6 @@ func (files *Files) count(seen seen) Report {
 				report.LessProtected++
 			}
 			if slices.ContainsFunc(version.Chunks, content.Chunk.Stored) {
-				versions = append(versions, version.Chunks)
 				report.Versions++
 				if slices.ContainsFunc(version.Chunks, old) {
 					report.Old++
@@ -160,7 +166,7 @@ func (files *Files) count(seen seen) Report {
 	}
 	report.OnArchive, report.OnCold = files.archivedHeld(files.drive.Index.Entries())
 	chunks, _, archive := files.chunksAndSchemes()
-	report.Left = files.countLeft(chunks, archive, versions)
+	report.Left = files.countLeft(chunks, archive, files.storedVersions())
 	for _, chunk := range chunks {
 		if chunk.Stored() {
 			report.Bytes += chunk.Size

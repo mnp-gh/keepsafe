@@ -33,8 +33,8 @@ type Movement struct {
 	// what the accounts moved off still hold of them, as last counted.
 	Files int
 	Bytes int64
-	// Working says the repair pass moved some of it within the last
-	// minute, or that a Compartment's Journal is being moved; Speed is bytes a second over that minute (#605).
+	// Working says the repair pass is moving some of it (#617) or did
+	// within the last minute, or that a Compartment's Journal is being moved; Speed is bytes a second over that minute (#605).
 	Working bool
 	Speed   int64
 	// Waiting are the accounts of From and To inside a slow-down now.
@@ -64,6 +64,32 @@ func (vault *Vault) moved(space string, kind files.Movement, bytes int64, took t
 	}
 	key := moveKey{space, kind}
 	u.moves[key] = append(recent(u.moves[key], now), sample{now.Add(-took), now, bytes})
+}
+
+func (vault *Vault) moving(space string, kind files.Movement) (done func()) {
+	key := moveKey{space, kind}
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	u := vault.current()
+	if u.working == nil {
+		u.working = map[moveKey]int{}
+	}
+	u.working[key]++
+	return func() {
+		vault.mu.Lock()
+		defer vault.mu.Unlock()
+		u.working[key]--
+	}
+}
+
+func (vault *Vault) setLeft(space string, left map[files.Movement]files.Left) {
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	u := vault.current()
+	if report, ok := u.repaired[space]; ok {
+		report.Left = left
+		u.repaired[space] = report
+	}
 }
 
 func recent(samples []sample, now time.Time) []sample {
@@ -103,7 +129,11 @@ func (u *unlocked) movements(waits map[string]storage.Waits, now time.Time) []Mo
 		list = append(list, u.filesMoving(each.ID, each.files)...)
 	}
 	for i := range list {
-		if samples := recent(u.moves[moveKey{list[i].Space, list[i].Kind}], now); len(samples) > 0 {
+		key := moveKey{list[i].Space, list[i].Kind}
+		if u.working[key] > 0 {
+			list[i].Working = true
+		}
+		if samples := recent(u.moves[key], now); len(samples) > 0 {
 			list[i].Working, list[i].Speed = true, speed(samples, now)
 		}
 		list[i].Waiting = waitingNow(waits, now, list[i].From, list[i].To)

@@ -109,6 +109,7 @@ type unlocked struct {
 	repaired       map[string]files.Report
 	passFailed     map[string]string
 	moves          map[moveKey][]sample
+	working        map[moveKey]int
 	urged          chan struct{}
 	opening        bool
 	openErr        error

@@ -43,6 +43,12 @@ type Files struct {
 	// Moved, if set, is told of each Chunk a repair pass moves for a
 	// Movement: the bytes it put and how long that took (#574).
 	Moved func(kind Movement, bytes int64, took time.Duration)
+	// Moving, if set, is told when a repair pass starts on a Chunk for a
+	// Movement, and returns what to call when it is done with it (#617).
+	Moving func(kind Movement) (done func())
+	// Left, if set, is given what each Movement still has to move after
+	// each Chunk a repair pass moves, recorded yet or not (#617).
+	Left func(map[Movement]Left)
 	// Placement, if set, says where new Versions go among the Storage
 	// Accounts (#359); nil keeps every object whole in the drive's own
 	// Content Store, as before them. Set it before Run.
