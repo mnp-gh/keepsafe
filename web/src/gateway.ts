@@ -142,6 +142,9 @@ export interface Movement {
   /** Moved within the last minute, or a Compartment's Journal being moved; speed in bytes a second over that minute (#605). */
   working?: boolean;
   speed?: number;
+  /** A Journal's records and Snapshots copied so far, of all to copy; once all are, the copy is being checked (#657). */
+  done?: number;
+  total?: number;
   /** Its accounts inside a slow-down now. */
   waiting?: string[];
   /** Why the last repair pass moved none of it (#603), or a Compartment's Journal couldn't move (#608). */

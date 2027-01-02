@@ -103,7 +103,12 @@ func (vault *Vault) placeJournal(ctx context.Context, each *space) error {
 	if err == nil {
 		moving.Working = true
 		vault.journalMoving(each, &moving)
-		err = vault.unlessStalled(ctx, func(ctx context.Context) error {
+		copied := func(done, total int) {
+			vault.mu.Lock()
+			defer vault.mu.Unlock()
+			moving.copied(done, total)
+		}
+		err = vault.unlessStalled(ctx, copied, func(ctx context.Context) error {
 			return each.MoveJournal(ctx, sharing, open, to, func(ctx context.Context, home index.Home) error {
 				return drive.SetHome(ctx, each.ID, home)
 			})
@@ -121,12 +126,17 @@ func (vault *Vault) placeJournal(ctx context.Context, each *space) error {
 	return err
 }
 
-func (vault *Vault) unlessStalled(ctx context.Context, move func(context.Context) error) error {
+func (vault *Vault) unlessStalled(ctx context.Context, copied func(done, total int), move func(context.Context) error) error {
 	moving, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	stalled := time.AfterFunc(vault.journalStall, func() { stop(errStalled) })
 	defer stalled.Stop()
-	err := move(progress.With(moving, func(string, int, int) { stalled.Reset(vault.journalStall) }))
+	err := move(progress.With(moving, func(_ string, done, total int) {
+		stalled.Reset(vault.journalStall)
+		if total > 0 {
+			copied(done, total)
+		}
+	}))
 	if err != nil && errors.Is(context.Cause(moving), errStalled) {
 		why, _, _ := strings.Cut(err.Error(), "\n")
 		return fmt.Errorf("%w: %s", errStalled, why)

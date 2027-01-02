@@ -46,14 +46,20 @@ function accountsLabel(ids: string[] | null | undefined, names: (id: string) => 
 
 function progress(each: Movement, names: (id: string) => string): string[] {
   const kind = KINDS[each.kind] ?? each.kind;
-  if (each.kind === "journal" && each.space) return ["Its Journal", each.stuck ? `stuck: ${each.stuck}` : "moving"];
-  if (each.kind === "journal" && each.to?.length) return ["Drive's Journal", each.stuck ? `stuck: ${each.stuck}` : "copying"];
+  if (each.kind === "journal" && each.space) return ["Its Journal", journalState(each, "moving")];
+  if (each.kind === "journal" && each.to?.length) return ["Drive's Journal", journalState(each, "copying")];
   if (each.kind === "journal" || each.kind === "compartment") return [kind];
   const left = `${kind} · ${each.files.toLocaleString()} ${each.files === 1 ? "file" : "files"}, ${formatStorage(each.bytes)}${each.of ? ` of ${formatStorage(each.of)}` : ""} left`;
   if (each.stuck && !each.working) return [left, `${each.kind === "convert" ? "paused" : "stuck"}: ${each.stuck}`];
   if (each.waiting?.length) return [left, `waiting: ${accountsLabel(each.waiting, names, "")} slowed down`];
   if (each.working && each.speed) return [left, `${formatSpeed(each.speed)} · ${eta(each.bytes / each.speed)}`];
   return [left, each.working ? "moving" : "next"];
+}
+
+function journalState({ stuck, done = 0, total = 0 }: Movement, verb: string): string {
+  if (stuck) return `stuck: ${stuck}`;
+  if (total === 0) return verb;
+  return done < total ? `${verb} · ${done.toLocaleString()} of ${total.toLocaleString()}` : "checking";
 }
 
 function eta(seconds: number): string {

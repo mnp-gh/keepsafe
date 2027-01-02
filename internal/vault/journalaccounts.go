@@ -187,7 +187,7 @@ func (vault *Vault) addJournalCopy(ctx context.Context, kept *driveJournal, j *j
 	if !kept.startAdding(id, func() { stop(errUnmarked) }, Movement{Kind: journalMove, From: from, To: []string{id}, Working: true}) {
 		return errUnmarked
 	}
-	err := vault.unlessStalled(adding, func(ctx context.Context) error {
+	err := vault.unlessStalled(adding, kept.copied, func(ctx context.Context) error {
 		to, err := kept.store(ctx, id)
 		if err != nil {
 			return err
@@ -218,6 +218,14 @@ func (kept *driveJournal) startAdding(id string, stop func(), moving Movement) b
 	}
 	kept.adding, kept.stopAdding, kept.moving = id, stop, &moving
 	return true
+}
+
+func (kept *driveJournal) copied(done, total int) {
+	kept.mu.Lock()
+	defer kept.mu.Unlock()
+	if kept.moving != nil {
+		kept.moving.copied(done, total)
+	}
 }
 
 func (kept *driveJournal) stopped(err error) {

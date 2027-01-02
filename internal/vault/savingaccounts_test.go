@@ -124,3 +124,38 @@ func TestAStalledJournalMoveIsGivenUp(t *testing.T) {
 		return slices.Equal(v.space(id).JournalOn(), []string{"jb", ""}) && v.journalMove(id) == nil
 	})
 }
+
+// Moving now says how much of a Journal is copied while it moves (#657).
+func TestAMovingJournalSaysHowFarItIs(t *testing.T) {
+	v := newVault(t)
+	id, choose := compartmentOnTwoAccounts(t, v, &atomic.Bool{})
+	sidecar := v.accountsRunner.Sidecar.(*sidecarForTest)
+	refuse := func(account string) {
+		sidecar.mu.Lock()
+		defer sidecar.mu.Unlock()
+		sidecar.refusing = account
+	}
+	v.placingMu.Lock()
+	choose("jb", placement.Overflow)
+	refuse("jb")
+	v.placingMu.Unlock()
+	eventually(t, "counted", func() bool {
+		moving := v.journalMove(id)
+		return moving != nil && moving.Working && moving.Done == 0 && moving.Total > 0
+	})
+	refuse("")
+	eventually(t, "moved", func() bool {
+		return slices.Equal(v.space(id).JournalOn(), []string{"jb", ""}) && v.journalMove(id) == nil
+	})
+}
+
+// Once all of a Journal is copied it stays so: the last few records that
+// follow while it is checked don't start the count again (#657).
+func TestACopiedJournalStaysCopied(t *testing.T) {
+	moving := &Movement{}
+	for _, each := range [][4]int{{0, 3, 0, 3}, {2, 3, 2, 3}, {3, 3, 3, 3}, {0, 1, 3, 3}} {
+		if moving.copied(each[0], each[1]); moving.Done != each[2] || moving.Total != each[3] {
+			t.Errorf("after %d of %d: %d of %d", each[0], each[1], moving.Done, moving.Total)
+		}
+	}
+}

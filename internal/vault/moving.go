@@ -41,11 +41,21 @@ type Movement struct {
 	// within the last minute, or that a Journal is being moved or copied; Speed is bytes a second over that minute (#605).
 	Working bool
 	Speed   int64
+	// Done of Total counts the records and Snapshots of a Journal copied so
+	// far (#657); Total is 0 until they are counted, and once all are
+	// copied the copy is being checked.
+	Done, Total int
 	// Waiting are the accounts of From and To inside a slow-down now.
 	Waiting []string
 	// Stuck, if set, is why the last repair pass moved none of it (#603),
 	// or why a Journal couldn't move (#608) or be copied (#554).
 	Stuck string
+}
+
+func (moving *Movement) copied(done, total int) {
+	if moving.Total == 0 || moving.Done < moving.Total {
+		moving.Done, moving.Total = done, total
+	}
 }
 
 type moveKey struct {
