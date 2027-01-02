@@ -1,0 +1,159 @@
+package files
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+type paceRun struct {
+	pace  *Pace
+	asked map[string]int
+}
+
+func newPaceRun() *paceRun {
+	run := &paceRun{asked: map[string]int{}}
+	run.pace = NewPace(func() map[string]int {
+		counts := map[string]int{}
+		for id, count := range run.asked {
+			counts[id] = count
+		}
+		return counts
+	})
+	return run
+}
+
+func (run *paceRun) keep(t *testing.T, account string, lasts time.Duration, took func(limit int) time.Duration) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), lasts)
+	defer cancel()
+	for {
+		leave, err := run.pace.enter(ctx, map[string]int64{account: 1 << 20})
+		if err != nil {
+			break
+		}
+		wait := took(run.limit(account))
+		go func() {
+			time.Sleep(wait)
+			leave()
+		}()
+	}
+	time.Sleep(time.Minute)
+	synctest.Wait()
+}
+
+func (run *paceRun) limit(account string) int {
+	run.pace.mu.Lock()
+	defer run.pace.mu.Unlock()
+	if run.pace.accounts[account] == nil {
+		return 0
+	}
+	return run.pace.accounts[account].limit
+}
+
+func (run *paceRun) set(account string, limit int) {
+	run.pace.mu.Lock()
+	defer run.pace.mu.Unlock()
+	run.pace.account(account, time.Now()).limit = limit
+}
+
+// An account that keeps getting faster is given more moves with no highest;
+// one that doesn't goes back to where it was fastest (#623).
+func TestPaceFollowsTheSpeed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		run := newPaceRun()
+		run.keep(t, "fast", 2*time.Minute, func(int) time.Duration { return time.Second })
+		if got := run.limit("fast"); got < 8 {
+			t.Errorf("an account with speed to spare is at %d", got)
+		}
+		shared := func(limit int) time.Duration { return time.Duration(max(limit, 4)) * 250 * time.Millisecond }
+		run.keep(t, "full", 4*time.Minute, shared)
+		if got := run.limit("full"); got != 4 {
+			t.Errorf("an account as fast as it gets at 4 is at %d", got)
+		}
+		if got := run.limit("fast"); got < 8 {
+			t.Errorf("another account's speed moved it to %d", got)
+		}
+	})
+}
+
+// Too few moves to fill an account say nothing of its speed.
+func TestPaceStaysWithTooFewMoves(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		run := newPaceRun()
+		for range 60 {
+			leave, err := run.pace.enter(t.Context(), map[string]int64{"a": 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(time.Second)
+			leave()
+		}
+		if got := run.limit("a"); got != paceStart {
+			t.Errorf("one move at a time took it to %d", got)
+		}
+	})
+}
+
+// Asked to slow down, an account halves at once, is left there 5 minutes,
+// never goes below 1, and slows no other. Answers that come together are
+// one request.
+func TestPaceSlowsDownWhenAsked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		run := newPaceRun()
+		run.set("a", 8)
+		run.set("b", 8)
+		quick := func(int) time.Duration { return time.Second }
+		heed := func() {
+			leave, err := run.pace.enter(t.Context(), map[string]int64{"b": 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			leave()
+		}
+		run.asked["a"]++
+		heed()
+		run.asked["a"] += 2
+		heed()
+		if a, b := run.limit("a"), run.limit("b"); a != 4 || b != 8 {
+			t.Errorf("after one burst: a at %d, b at %d", a, b)
+		}
+		run.keep(t, "a", 3*time.Minute, quick)
+		if got := run.limit("a"); got != 4 {
+			t.Errorf("raised to %d before 5 minutes", got)
+		}
+		run.keep(t, "a", 2*time.Minute, quick)
+		if got := run.limit("a"); got <= 4 {
+			t.Errorf("still at %d after 5 minutes", got)
+		}
+		run.set("a", 1)
+		run.asked["a"]++
+		heed()
+		if got := run.limit("a"); got != 1 {
+			t.Errorf("down to %d", got)
+		}
+	})
+}
+
+// A slow account holds back only the moves that use it.
+func TestPaceHoldsBackOnlyItsAccount(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pace := NewPace(nil)
+		slow := map[string]int64{"slow": 1, "fast": 1}
+		for range paceStart {
+			if _, err := pace.enter(t.Context(), map[string]int64{"slow": 1}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		if _, err := pace.enter(ctx, slow); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("onto a full account: %v", err)
+		}
+		if _, err := pace.enter(t.Context(), map[string]int64{"fast": 1}); err != nil {
+			t.Error(err)
+		}
+	})
+}
