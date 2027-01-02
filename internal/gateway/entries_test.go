@@ -101,6 +101,10 @@ func (f *fakeEntries) TestSpeed(_ vault.Request, account string) ([]byte, error)
 	return f.did("TestSpeed", account)
 }
 
+func (f *fakeEntries) SetJournal(_ vault.Request, account string) ([]byte, error) {
+	return f.did("SetJournal", account)
+}
+
 func (f *fakeEntries) RetryAccount(_ context.Context, _ vault.Request, account string) ([]byte, error) {
 	return f.did("RetryAccount", account)
 }
@@ -198,6 +202,8 @@ func TestEachRouteReachesItsOperation(t *testing.T) {
 		"POST /accounts/old/retry":            "RetryAccount old",
 		"POST /accounts/old/speed-test":       "TestSpeed old",
 		"POST /backend/speed-test":            "TestSpeed",
+		"PUT /accounts/old/journal":           "SetJournal old",
+		"PUT /backend/journal":                "SetJournal",
 		"PUT /accounts/old/password":          "ChangeAccountPassword old",
 		"POST /backend/remove":                "RemoveBackend",
 		"PUT /archive":                        "SetArchive",

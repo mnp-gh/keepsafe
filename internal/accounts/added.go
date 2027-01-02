@@ -100,8 +100,8 @@ func (open *Open) add(ctx context.Context, key keys.MasterKeys, account config.A
 			journals++
 		}
 	}
+	account.Journal = journal && journals < 2 && open.journalChoice == nil && open.journalErr == nil
 	open.mu.Unlock()
-	account.Journal = journal && journals < 2
 
 	backendKeys := key.BackendKeys(BackendName(account.ID))
 	if err := open.runner.Secrets.Save(account.ID, backendKeys, secrets); err != nil {

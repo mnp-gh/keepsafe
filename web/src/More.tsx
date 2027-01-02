@@ -10,6 +10,7 @@ import { Confirm, Fingerprint, Icon, Sheet, explain, formatStorage as size, useN
 import { PasskeySection } from "./PasskeyUnlock";
 import { AddTelegramSheet } from "./AddTelegram";
 import { PhraseBSection } from "./PhraseB";
+import { JournalItem, StopJournal } from "./JournalItem";
 import { MovingSection } from "./Moving";
 import { Speed, SpeedItem } from "./Speed";
 import { AppearanceRow } from "./Appearance";
@@ -461,7 +462,8 @@ function removed(account: Account, unreached?: boolean): string {
 }
 
 function removeBarred(account: Account, moving: boolean): string {
-  if (account.journal) return "Holds the Journal. Mark a third account journal in config.json first.";
+  if (account.journal) return "Keeps the drive's Journal. Stop keeping it here from its sheet first.";
+  if (account.compartment_journal) return "Keeps a Compartment's Journal. Choose other accounts for that Compartment first.";
   if (account.id !== "" && account.state !== "ok") return "";
   if (!account.draining || account.left !== 0) return account.draining ? "Draining. It can be removed once it's empty." : "Drain it from its sheet first, and wait until it's empty.";
   return account.id === "" && moving ? "Still holds a Journal or files being moved. Wait until nothing is left to move." : "";
@@ -848,6 +850,7 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
   const [renaming, setRenaming] = useState(false);
   const [changing, setChanging] = useState(false);
   const [draining, setDraining] = useState(false);
+  const [unkeeping, setUnkeeping] = useState(false);
   const drain = (on: boolean) =>
     drainer.mutateAsync(on).then(() => {
       notice({ text: on ? `${name} is draining: nothing new goes there` : `${name} takes new pieces again` });
@@ -871,6 +874,7 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
   };
   if (renaming) return <RenameAccount session={session} account={account} onClose={onClose} />;
   if (changing) return <ChangePassword session={session} account={account} onClose={onClose} />;
+  if (unkeeping) return <StopJournal session={session} account={account} name={name} onClose={() => setUnkeeping(false)} onDone={onClose} />;
   if (draining)
     return (
       <Confirm
@@ -913,6 +917,7 @@ function LimitSheet({ session, account, onClose }: { session: Session; account: 
             </button>
           )}
         {account.state === "ok" && <SpeedItem session={session} account={account.id} />}
+        <JournalItem session={session} account={account} name={name} onStop={() => setUnkeeping(true)} onClose={onClose} />
       </div>
       <form className="name-form" onSubmit={save}>
         <label htmlFor="account-limit">Use at most (GB)</label>

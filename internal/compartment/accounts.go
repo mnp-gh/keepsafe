@@ -45,7 +45,7 @@ func (compartment *Compartment) PiecesName() string { return compartment.closed.
 // OnAccounts says it lives on the Storage Accounts.
 func (compartment *Compartment) OnAccounts() bool { return compartment.closed.header.Pieces != "" }
 
-func onJournalAccounts(accounts Accounts, name string) *storage.BothStores {
+func onJournalAccounts(accounts Accounts, name string) *storage.Copies {
 	if accounts == nil {
 		return nil
 	}
@@ -258,29 +258,16 @@ func (compartment *Compartment) JournalOn() []string {
 // to: two accounts, or one and "" for a new Telegram Store (#424). The
 // Journal is copied and checked while it is still written to, and only for
 // the last few records are writes and renames held off (#612): then point
-// records its new home in the drive's Journal, and the old one is deleted. A failure leaves it where it was. ctx's progress.Report hears
-// each time it gets further.
+// records its new home in the drive's Journal, and the old one is deleted.
+// A failure leaves it where it was. ctx's progress.Report hears each time
+// it gets further.
 func (compartment *Compartment) MoveJournal(ctx context.Context, sharing storage.Sharing, accounts Accounts, to []string, point func(context.Context, index.Home) error) error {
 	if !compartment.OnAccounts() {
 		return errors.New("compartment: not on the Storage Accounts")
 	}
-	token := make([]byte, 4)
-	rand.Read(token)
-	home := index.Home{Name: compartment.closed.header.Pieces + "-" + hex.EncodeToString(token) + AccountsJournalSuffix}
-	for _, id := range to {
-		if id != "" {
-			home.Accounts = append(home.Accounts, id)
-		}
-	}
-	if slices.Contains(to, "") {
-		if sharing == nil {
-			return errors.New("compartment: no Telegram to keep a Journal on")
-		}
-		info, _, err := sharing.Create(ctx, home.Name)
-		if err != nil {
-			return err
-		}
-		home.Store = info.ID
+	home, err := newHome(ctx, sharing, compartment.closed.header.Pieces, to)
+	if err != nil {
+		return err
 	}
 	store, err := homeStore(ctx, sharing, accounts, home)
 	old, oldBackend := compartment.closed.journalStore, compartment.closed.backendJournal

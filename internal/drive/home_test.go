@@ -64,6 +64,6 @@ func TestJournalHomeMovesTheJournalOnce(t *testing.T) {
 }
 
 func isBoth(store storage.Store) bool {
-	_, ok := store.(*storage.BothStores)
+	_, ok := store.(*storage.Copies)
 	return ok
 }

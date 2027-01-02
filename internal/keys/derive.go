@@ -69,6 +69,9 @@ func (roots MasterKeys) StagingKeys() seal.Keys { return roots.sealKeys(stagingL
 func (roots MasterKeys) DedupKey() []byte         { return roots.A.DedupKey() }
 func (roots MasterKeys) ContentStoreName() string { return roots.A.ContentStoreName() }
 func (roots MasterKeys) JournalStoreName() string { return roots.A.JournalStoreName() }
+func (roots MasterKeys) JournalCopyStoreName() string {
+	return roots.A.JournalCopyStoreName()
+}
 func (roots MasterKeys) MirrorContentStoreName() string {
 	return roots.A.MirrorContentStoreName()
 }

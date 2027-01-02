@@ -199,3 +199,29 @@ func TestAFailedMoveKeepsWhatCameMeanwhile(t *testing.T) {
 		t.Errorf("a Snapshot after a failed move: %v", err)
 	}
 }
+
+// A copy that joins gets every Change from then on, and the Stores it came
+// from stay as they are, with no final record (#554).
+func TestACopyJoins(t *testing.T) {
+	a, b, c := &storagetest.Named{}, &storagetest.Named{}, &storagetest.Named{}
+	home := storage.Both(a, b)
+	key := newJournal(t).key
+	state := &entries{}
+	opened, err := Open(ctx, home, key, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal := &testJournal{opened, nil, key, state}
+	journal.create(t, "a")
+	err = journal.Move(ctx, c, Moving{NewState: newEntries, Joins: true, Switch: func(context.Context) error { home.Join("c", c); return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal.create(t, "b")
+	for _, store := range []*storagetest.Named{a, b, c} {
+		state := &entries{}
+		if _, err := Open(ctx, store, key, state); err != nil || !slices.Equal(state.IDs, []EntryID{"a", "b"}) {
+			t.Errorf("a copy holds %v, %v", state.IDs, err)
+		}
+	}
+}

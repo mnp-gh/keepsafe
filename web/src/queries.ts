@@ -29,7 +29,7 @@ import {
   setArchive,
   setAsking,
   setDraining,
-  retryAccount, testSpeed,
+  retryAccount, setJournal, testSpeed,
   setLimit,
   setMirror,
   setMirrorTarget,
@@ -276,6 +276,12 @@ export function useAddTelegram(session: Session) {
 export function useSetDraining(session: Session, account: string) {
   const client = useQueryClient();
   return useMutation({ mutationFn: (on: boolean) => setDraining(session.in(), account, on), onSuccess: () => void refreshStatus(client) });
+}
+
+/** Keeps the drive's Journal on an account, or no longer (#554); the status is fetched again after. */
+export function useSetJournal(session: Session, account: string) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (on: boolean) => setJournal(session.in(), account, on), onSuccess: () => void refreshStatus(client) });
 }
 
 /** Changes an account's password; the status is fetched again after. */

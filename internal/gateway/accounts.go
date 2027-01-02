@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"obsignet/internal/vault"
 )
@@ -55,6 +56,13 @@ func signInRoutes(handle func(string, http.HandlerFunc), v SignIns) {
 	route("POST /accounts/google", func(r *http.Request, q vault.Request) ([]byte, error) {
 		return v.StartGoogle(q)
 	})
+}
+
+// AccountExtras are what the account routes outside Accounts need: speed
+// tests (#615), and where the drive's Journal is kept (#554).
+type AccountExtras interface {
+	SpeedTests
+	JournalAccounts
 }
 
 func accountRoutes(handle func(string, http.HandlerFunc), v Accounts) {
@@ -127,6 +135,12 @@ func accountStatus(status vault.Status, at int) map[string]any {
 		each["waits"] = map[string]any{"count": waits.Count, "last_seconds": int(waits.Last.Seconds()), "at": waits.At.UnixMilli()}
 	}
 	speedStatus(each, status, account.ID)
+	if status.CompartmentJournals[account.ID] {
+		each["compartment_journal"] = true
+	}
+	if slices.Contains(status.JournalWanted, account.ID) && !account.Journal {
+		each["journal_wanted"] = true
+	}
 	if !account.RetryAt.IsZero() {
 		each["retry_at"] = account.RetryAt.UnixMilli()
 	}

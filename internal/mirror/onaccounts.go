@@ -61,8 +61,10 @@ type restoring struct {
 // the Journal Accounts is emptied first.
 func (onto Onto) Restore(ctx context.Context, key keys.MasterKeys) (Restored, error) {
 	r := &restoring{Onto: onto, key: key}
-	journals := onto.Accounts.JournalStores(key.JournalStoreName())
-	delete(journals, onto.From)
+	journals, err := onto.journals(ctx, key)
+	if err != nil {
+		return Restored{}, err
+	}
 	for account, store := range journals {
 		if listed, err := store.List(ctx); err != nil || len(listed) > 0 {
 			return Restored{}, errors.Join(fmt.Errorf("mirror: the Journal Account %s already holds a Journal", account), err)
@@ -80,24 +82,46 @@ func (onto Onto) Restore(ctx context.Context, key keys.MasterKeys) (Restored, er
 	if err != nil {
 		return Restored{}, err
 	}
-	if r.restored.Damaged, err = Restore(ctx, key.JournalKeys(), DriveState, fromContent, fromJournal, r.drive(ctx), toJournal); err != nil || onto.Backend == nil || len(journals) != 2 {
+	if r.restored.Damaged, err = Restore(ctx, key.JournalKeys(), DriveState, fromContent, fromJournal, r.drive(ctx), toJournal); err != nil || onto.Backend == nil || len(journals) < 2 {
 		return r.restored, err
 	}
 	ids := slices.Sorted(maps.Keys(journals))
 	moving := journal.Moving{Accounts: ids, NewState: func() journal.State { return index.New() }}
-	if err := journal.MoveTo(ctx, toJournal, storage.Both(journals[ids[0]], journals[ids[1]]), key.JournalKeys(), moving); err != nil {
+	if err := journal.MoveTo(ctx, toJournal, storage.CopiesOn(journals), key.JournalKeys(), moving); err != nil {
 		return r.restored, fmt.Errorf("mirror: moving the restored Journal to the Journal Accounts: %w", err)
 	}
 	return r.restored, nil
 }
 
+func (onto Onto) journals(ctx context.Context, key keys.MasterKeys) (map[string]storage.NamedStore, error) {
+	choice, chosen, err := onto.Accounts.JournalChoice()
+	if err != nil {
+		return nil, err
+	}
+	journals := onto.Accounts.DriveJournalStores(key.JournalStoreName())
+	delete(journals, onto.From)
+	if !chosen {
+		return journals, nil
+	}
+	if slices.Contains(choice.Accounts, placement.Overflow) && onto.Backend != nil {
+		store, err := onto.Backend.Store(ctx, key.JournalCopyStoreName())
+		if err != nil {
+			return nil, err
+		}
+		journals[placement.Overflow] = storage.ByName(store)
+	}
+	if len(journals) < len(choice.Accounts) {
+		return nil, fmt.Errorf("mirror: the drive's Journal is kept on %d accounts, and only %d of them have started", len(choice.Accounts), len(journals))
+	}
+	return journals, nil
+}
+
 func (r *restoring) journalStore(ctx context.Context, journals map[string]storage.NamedStore) (storage.Store, error) {
 	if r.Backend == nil {
-		if len(journals) != 2 {
+		if len(journals) < 2 {
 			return nil, errors.New("mirror: without a Storage Backend, a restore needs both Journal Accounts started")
 		}
-		ids := slices.Sorted(maps.Keys(journals))
-		return storage.Both(journals[ids[0]], journals[ids[1]]), nil
+		return storage.CopiesOn(journals), nil
 	}
 	r.sharing, _ = r.Backend.(storage.Sharing)
 	var err error

@@ -20,7 +20,7 @@ func (open *Open) Refresh(ctx context.Context) {
 }
 
 func (open *Open) refresh(ctx context.Context, pool Pool, account config.Account) {
-	room, err := pool.Room(ctx, account.ID, account.SizeGB<<30, account.Journal)
+	room, err := pool.Room(ctx, account.ID, account.SizeGB<<30, open.reservesForJournal(account))
 	if err == nil {
 		open.signedIn(account.ID)
 		var options map[string]string

@@ -116,7 +116,7 @@ func JournalHome(ctx context.Context, backend storage.Backend, key keys.MasterKe
 		return original, nil, nil
 	}
 	ids := slices.Sorted(maps.Keys(journalAccounts))
-	both := storage.Both(journalAccounts[ids[0]], journalAccounts[ids[1]])
+	both := storage.CopiesOn(journalAccounts)
 	if err := both.Reachable(ctx); err != nil {
 		log.Printf("Journal: not moved to the Journal Accounts yet: %v", err)
 		return original, nil, nil
@@ -143,7 +143,7 @@ func journalOn(ctx context.Context, journalAccounts map[string]storage.NamedStor
 	if len(to) != 2 || journalAccounts[to[0]] == nil || journalAccounts[to[1]] == nil {
 		return nil, nil, fmt.Errorf("the Journal is on the Journal Accounts %s, which haven't both started", strings.Join(to, " and "))
 	}
-	both := storage.Both(journalAccounts[to[0]], journalAccounts[to[1]])
+	both := storage.CopiesOn(map[string]storage.NamedStore{to[0]: journalAccounts[to[0]], to[1]: journalAccounts[to[1]]})
 	if err := both.Even(ctx); err != nil {
 		log.Printf("Journal: %v", err)
 	}

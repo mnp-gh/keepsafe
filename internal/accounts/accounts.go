@@ -101,6 +101,10 @@ type Open struct {
 	archive   *string
 	used      map[string]int64
 	order     []string
+
+	journalKeys   seal.Keys
+	journalChoice *JournalChoice
+	journalErr    error
 }
 
 // SetRemoved notes the accounts removed for good, as the drive's Journal
@@ -168,7 +172,8 @@ func (open *Open) isRemoved(id string) bool {
 // It never fails: what goes wrong shows in States. An account whose login
 // was refused sits out until its wait is over (#598).
 func (runner *Runner) Start(ctx context.Context, key keys.MasterKeys) *Open {
-	open := &Open{runner: runner, keys: map[string]seal.Keys{}, states: map[string]State{}, listed: slices.Clone(runner.Listed), loginKeys: key.BackendKeys(loginsKeys)}
+	open := &Open{runner: runner, keys: map[string]seal.Keys{}, states: map[string]State{}, listed: slices.Clone(runner.Listed), loginKeys: key.BackendKeys(loginsKeys), journalKeys: key.BackendKeys(journalChoiceFile)}
+	open.readJournalChoice()
 	runner.readLogins(key)
 	added, err := runner.readAdded(key)
 	if err != nil {
@@ -298,7 +303,9 @@ func (live liveStores) All() map[string]storage.NamedStore {
 }
 
 // JournalStores are the Stores called name on the started Journal
-// Accounts, by account ID (#360).
+// Accounts config.json or being added first made, by account ID (#360):
+// where Compartments that use every account keep their Journals, and the
+// drive its own until the Owner chooses (#554).
 func (open *Open) JournalStores(name string) map[string]storage.NamedStore {
 	pool, started := open.running()
 	stores := map[string]storage.NamedStore{}
@@ -448,6 +455,7 @@ func (open *Open) States() []State {
 	var states []State
 	for _, listed := range open.listed {
 		state := open.states[listed.ID]
+		state.Journal = open.keepsJournal(listed)
 		state.Type, state.Room, state.Limit, state.Archive, state.Draining = listed.Type, open.withinLimit(listed.ID, state.Room), open.limits[listed.ID], open.archived(listed.ID), state.Draining || slices.Contains(open.drained, listed.ID)
 		states = append(states, state)
 	}

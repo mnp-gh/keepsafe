@@ -71,6 +71,9 @@ type Moving struct {
 	// Switch, if set, runs once the copy checks out, just before the
 	// original is ended: a failure leaves the original as it was.
 	Switch func(ctx context.Context) error
+	// Joins says the copy joins the Stores it was copied from, which stay
+	// as they are, rather than take over from them (#554): Switch adds it.
+	Joins bool
 	// Alive, if set, is called whenever the move gets further, in copying or
 	// in rebuilding either State (#608).
 	Alive func()
@@ -183,6 +186,9 @@ func (move *move) finish(ctx context.Context) error {
 			return err
 		}
 	}
+	if move.Joins {
+		return nil
+	}
 	return move.original.end(ctx, move.from, move.Accounts)
 }
 
@@ -208,7 +214,8 @@ func (journal *Journal) end(ctx context.Context, store storage.Store, to []strin
 // Switch runs (#612). No Snapshot is taken meanwhile, as it would trim what
 // is being copied. A failure leaves it writing where it was, unless Switch
 // had already said where it now is: then it has moved, and the original is
-// only left without its final record (#610).
+// only left without its final record (#610). With Joins, it goes on writing
+// to its own Store, which to has joined.
 func (journal *Journal) Move(ctx context.Context, to storage.Store, moving Moving) error {
 	journal.moveMu.Lock()
 	defer journal.moveMu.Unlock()
@@ -245,6 +252,9 @@ func (journal *Journal) Move(ctx context.Context, to storage.Store, moving Movin
 			return err
 		}
 		log.Printf("Journal: moved, but the one it left couldn't be ended: %v", err)
+	}
+	if moving.Joins {
+		return nil
 	}
 	journal.writeMu.Lock()
 	defer journal.writeMu.Unlock()

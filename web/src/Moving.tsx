@@ -47,6 +47,7 @@ function accountsLabel(ids: string[] | null | undefined, names: (id: string) => 
 function progress(each: Movement, names: (id: string) => string): string[] {
   const kind = KINDS[each.kind] ?? each.kind;
   if (each.kind === "journal" && each.space) return ["Its Journal", each.stuck ? `stuck: ${each.stuck}` : "moving"];
+  if (each.kind === "journal" && each.to?.length) return ["Drive's Journal", each.stuck ? `stuck: ${each.stuck}` : "copying"];
   if (each.kind === "journal" || each.kind === "compartment") return [kind];
   const left = `${kind} · ${each.files.toLocaleString()} ${each.files === 1 ? "file" : "files"}, ${formatStorage(each.bytes)}${each.of ? ` of ${formatStorage(each.of)}` : ""} left`;
   if (each.stuck && !each.working) return [left, `${each.kind === "convert" ? "paused" : "stuck"}: ${each.stuck}`];

@@ -188,3 +188,15 @@ More → Add account → Telegram asks for the account ID and phone number, then
 - **Secrets go to rclone plain.** `config/create` is called with `obscure`, so rclone obscures them as its config needs, and with `nonInteractive`, so it asks nothing back.
 - **The accounts added in the browser are sealed under keys of their own.** Their list's backend keys are derived with the name `accounts-added`, which no account's can be, since those are all `account/<id>`, so no account's keys open the list.
 - **Google sign-in asks for consent every time** (`prompt=consent`, with `access_type=offline`), because Google only gives a refresh token when consent is asked for, and the Gateway needs one to keep the account working after the access token expires.
+
+## Choosing the drive's Journal Accounts (#554)
+
+The Owner chooses in the app which accounts keep the drive's Journal: two or more, Telegram among them if they like, not one that is draining or the archive. Until they first choose, it is the pair `config.json` or being added first makes (#360). Every save waits for all of them (`storage.Copies`).
+
+- **Marking one** copies the Journal to it in the background, with the move of #612: the drive stays writable, and only once the copy rebuilds the same Index does it join and do saves wait for it. A copy that fails says why in Moving now and is tried again.
+- **Unmarking one** needs two others that hold the Journal. Saves stop waiting for it at once, one under way too, so an account that no longer answers can be replaced. Its copy is deleted, later if it can't be reached now.
+- **The choice is kept twice:** sealed in `data_dir/journal-accounts`, which goes before `config.json`, and as a sealed note in every account's `activity` Store, Telegram's in the old Journal Store. Each change raises its serial, and the highest counts. A Gateway with an empty disk reads the notes, so it finds the Journal without the Gateway that was lost.
+- **An account that hasn't started** no longer keeps the drive from opening, as long as another one that keeps the Journal has: what it lacks is staged on the Gateway's disk (ADR-0018) or on the others. When the choice came from the notes, that disk is gone, so all must have started.
+- **Telegram's copy** goes in a Store of its own (`store-name/journal-copy`). The Journal Store there stays ended by the record that says the Journal left it.
+- **Compartments** that use every account keep their Journals where they are. A new one's goes to the two of the chosen accounts with the most room, or to the only one and Telegram, and the drive's Journal records where. An account can't be removed while it keeps the drive's Journal or a Compartment's.
+- **A restore from the Mirror** puts the drive's Journal on the chosen accounts.
