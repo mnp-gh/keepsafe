@@ -18,19 +18,17 @@ import (
 var errStalled = errors.New("no progress for 5 min")
 
 func journalTarget(rooms []placement.Account, chosen, on []string) ([]string, error) {
+	telegram := len(chosen) == 2 && slices.Contains(chosen, placement.Overflow)
 	if chosen != nil {
 		chosen = slices.DeleteFunc(slices.Clone(chosen), func(id string) bool { return id == placement.Overflow })
 	}
 	allowed := func(id string) bool { return chosen == nil || slices.Contains(chosen, id) }
-	fine := len(on) == 2
-	for _, id := range on {
-		if id == "" {
-			fine = fine && len(chosen) == 1
-		} else {
-			fine = fine && allowed(id)
-		}
+	copies := 2
+	if len(chosen) == 1 {
+		copies = 1
 	}
-	if fine {
+	kept := slices.DeleteFunc(slices.Clone(on), func(id string) bool { return id == placement.Overflow })
+	if len(kept) == copies && !slices.ContainsFunc(kept, func(id string) bool { return !allowed(id) }) && slices.Contains(on, placement.Overflow) == telegram {
 		return nil, nil
 	}
 	var candidates []placement.Account
@@ -45,13 +43,17 @@ func journalTarget(rooms []placement.Account, chosen, on []string) ([]string, er
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-	switch {
-	case len(chosen) == 1 && len(candidates) == 1:
-		return []string{candidates[0].ID, ""}, nil
-	case len(chosen) != 1 && len(candidates) >= 2:
-		return []string{candidates[0].ID, candidates[1].ID}, nil
+	if len(candidates) < copies {
+		return nil, errors.New("too few of its chosen accounts have started and have room")
 	}
-	return nil, errors.New("too few of its chosen accounts have started and have room")
+	var to []string
+	for _, each := range candidates[:copies] {
+		to = append(to, each.ID)
+	}
+	if telegram {
+		to = append(to, placement.Overflow)
+	}
+	return to, nil
 }
 
 func (vault *Vault) keepJournalPlaced(ctx context.Context, each *space, changed func() <-chan struct{}) {

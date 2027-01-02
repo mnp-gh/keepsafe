@@ -229,9 +229,10 @@ func TestMoveCutShortIsTakenUp(t *testing.T) {
 	}
 }
 
-// A Compartment's Journal moves while open, to one account and Telegram and
-// then to two accounts; each time the pointer finds it, what it recorded
-// before and after is kept, and the copy it left is deleted (#424).
+// A Compartment's Journal moves while open, to one account and Telegram,
+// then to two accounts, then to one alone (#646); each time the pointer
+// finds it, what it recorded before and after is kept, and the copy it left
+// is deleted (#424).
 func TestJournalMovesToItsChosenAccounts(t *testing.T) {
 	ctx := context.Background()
 	key := keys.NewMasterKeys()
@@ -291,8 +292,25 @@ func TestJournalMovesToItsChosenAccounts(t *testing.T) {
 			t.Fatalf("the Telegram side it left holds %d objects", len(objects))
 		}
 	}
+	if found := find(); len(found.Guests()) != 2 || !slices.Equal(found.JournalOn(), []string{"ja", "p1"}) {
+		t.Fatalf("found with %d Guests on %v", len(found.Guests()), found.JournalOn())
+	}
+
+	two := home.Name
+	if err := created.MoveJournal(ctx, backend, accounts, []string{"p1"}, point); err != nil {
+		t.Fatal(err)
+	}
+	if home.Store != "" || !slices.Equal(home.Accounts, []string{"p1"}) {
+		t.Fatalf("home %+v", home)
+	}
+	if n := len(accounts.store("p1", two).Names()) + len(accounts.store("ja", two).Names()); n != 0 {
+		t.Fatalf("the two it left hold %d objects", n)
+	}
+	if err := created.AddGuest(ctx, "alone@example.com"); err != nil {
+		t.Fatal(err)
+	}
 	found := find()
-	if len(found.Guests()) != 2 || !slices.Equal(found.JournalOn(), []string{"ja", "p1"}) {
+	if len(found.Guests()) != 3 || !slices.Equal(found.JournalOn(), []string{"p1"}) {
 		t.Fatalf("found with %d Guests on %v", len(found.Guests()), found.JournalOn())
 	}
 	if err := found.Shred(ctx, backend, here.Dir); err != nil {

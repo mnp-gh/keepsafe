@@ -348,6 +348,18 @@ func TestChoosingACompartmentsAccounts(t *testing.T) {
 	})
 	c = v.browser(t)
 	c.in = id
+	if err := set(c, []string{"jb"}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "its Journal on jb alone (#646)", func() bool { return slices.Equal(v.space(id).JournalOn(), []string{"jb"}) })
+	v.Lock()
+	unlock()
+	eventually(t, "found on jb alone", func() bool {
+		each := v.space(id)
+		return each != nil && slices.Equal(each.JournalOn(), []string{"jb"})
+	})
+	c = v.browser(t)
+	c.in = id
 	if err := set(c, []string{}); err != nil || len(*settings(c).Accounts) != 0 {
 		t.Errorf("every account again: %v", err)
 	}
