@@ -213,6 +213,9 @@ export const retryAccount = (session: Session, account: string) => session.send(
 /** Starts a speed test of an account, "" for Telegram: the status has the result (#615). */
 export const testSpeed = (session: Session, account: string) => session.send("POST", account === "" ? "/backend/speed-test" : `/accounts/${account}/speed-test`);
 
+/** Keeps the drive's Journal on an account too, "" for Telegram, or no longer (#554): a copy is made in the background. */
+export const setJournal = (session: Session, account: string, on: boolean) => session.send("PUT", account === "" ? "/backend/journal" : `/accounts/${account}/journal`, { journal: on });
+
 /** Makes an account, "" for Telegram, the drive's archive account, or leaves it with none for null (#546). */
 export const setArchive = (session: Session, account: string | null) => session.send("PUT", "/archive", { account });
 

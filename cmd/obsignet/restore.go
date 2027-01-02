@@ -80,6 +80,9 @@ func restoreOnto(cfg config.Config, onto mirror.Onto, newMirrorBackend func(keys
 	}()
 	return whileConnected(ctx, backends, func() error {
 		onto.Accounts.Refresh(ctx)
+		if err := findJournal(ctx, onto, key); err != nil {
+			return err
+		}
 		fmt.Println("Restoring from the Mirror...")
 		restored, err := onto.Restore(ctx, key)
 		if err != nil {
@@ -88,6 +91,18 @@ func restoreOnto(cfg config.Config, onto mirror.Onto, newMirrorBackend func(keys
 		fmt.Printf("Restored, with %d Mirrored Compartments. %d Versions outside Mirrored Folders are damaged; start the Gateway and Unlock.\n", restored.Compartments, restored.Damaged)
 		return nil
 	})
+}
+
+func findJournal(ctx context.Context, onto mirror.Onto, key keys.MasterKeys) error {
+	var notes storage.Store
+	if onto.Backend != nil {
+		var err error
+		if notes, err = onto.Backend.Store(ctx, key.JournalStoreName()); err != nil {
+			return err
+		}
+	}
+	_, err := onto.Accounts.FindJournalChoice(ctx, notes)
+	return err
 }
 
 func whileConnected(ctx context.Context, backends []storage.Backend, do func() error) error {

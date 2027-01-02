@@ -22,7 +22,8 @@ const (
 // a Compartment, and a kind.
 type Movement struct {
 	// Kind is a files.Movement, or "journal" or "compartment" for what
-	// moves at the next Unlock. A Compartment's "journal" moves now.
+	// moves at the next Unlock. A Compartment's "journal" moves now, and so
+	// does the drive's with To, to one more account (#554).
 	Kind files.Movement
 	// Space is "" for the drive, or a Compartment's ID.
 	Space string
@@ -37,13 +38,13 @@ type Movement struct {
 	// converted or not.
 	Of int64
 	// Working says the repair pass is moving some of it (#617) or did
-	// within the last minute, or that a Compartment's Journal is being moved; Speed is bytes a second over that minute (#605).
+	// within the last minute, or that a Journal is being moved or copied; Speed is bytes a second over that minute (#605).
 	Working bool
 	Speed   int64
 	// Waiting are the accounts of From and To inside a slow-down now.
 	Waiting []string
 	// Stuck, if set, is why the last repair pass moved none of it (#603),
-	// or why a Compartment's Journal couldn't move (#608).
+	// or why a Journal couldn't move (#608) or be copied (#554).
 	Stuck string
 }
 
@@ -118,6 +119,11 @@ func (u *unlocked) movements(waits map[string]storage.Waits, now time.Time) []Mo
 	var list []Movement
 	if u.journalOn == nil {
 		list = append(list, Movement{Kind: journalMove, From: []string{placement.Overflow}})
+	}
+	if u.driveJournal != nil {
+		if moving, ok := u.driveJournal.movement(); ok {
+			list = append(list, moving)
+		}
 	}
 	for _, each := range u.compartments {
 		if !each.OnAccounts() {

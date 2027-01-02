@@ -96,6 +96,7 @@ func (vault *Vault) openDrive(ctx context.Context, backend storage.Backend, key 
 	go vault.check(ctx, opened)
 	vault.startMirror(ctx, key, opened, journalHome, open, backend)
 	go opened.Journal.Run(ctx)
+	vault.startJournalAccounts(ctx, opened.Journal)
 	withStaging, uploads := files.New(opened, staged), upload.New()
 	withStaging.Source = vault.source
 	if open != nil {
@@ -132,7 +133,16 @@ func (vault *Vault) rebuild(ctx context.Context, backend storage.Backend, key ke
 	without := vault.current().withoutBackend
 	vault.mu.Unlock()
 	home := drive.JournalHome
-	if without {
+	kept, chosen, err := vault.chosenJournal(ctx, backend, key, without)
+	if err != nil {
+		return nil, nil, err
+	}
+	switch {
+	case chosen != nil:
+		home = func(context.Context, storage.Backend, keys.MasterKeys, map[string]storage.NamedStore, bool) (storage.Store, []string, error) {
+			return chosen, kept.on(), nil
+		}
+	case without:
 		home = func(ctx context.Context, _ storage.Backend, _ keys.MasterKeys, journalAccounts map[string]storage.NamedStore, _ bool) (storage.Store, []string, error) {
 			return drive.JournalOnAccounts(ctx, journalAccounts)
 		}
@@ -140,6 +150,10 @@ func (vault *Vault) rebuild(ctx context.Context, backend storage.Backend, key ke
 	journalHome, journalOn, err := home(vault.reporting(ctx, ""), backend, key, journalAccounts, journal.HasStaged(vault.journalDir))
 	vault.mu.Lock()
 	vault.current().journalOn = journalOn
+	if kept != nil {
+		kept.copies, _ = journalHome.(*storage.Copies)
+	}
+	vault.current().driveJournal = kept
 	vault.mu.Unlock()
 	if err != nil {
 		return nil, nil, err
@@ -269,7 +283,7 @@ func (vault *Vault) local(key keys.MasterKeys) compartment.Local {
 	}
 	vault.mu.Lock()
 	if open := vault.current().accounts; open != nil {
-		local.Accounts = open
+		local.Accounts, local.NewJournalOn, local.SetHome = open, vault.current().newJournalHome, vault.current().setHome
 	}
 	vault.mu.Unlock()
 	return local

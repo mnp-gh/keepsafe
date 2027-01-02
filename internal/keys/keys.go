@@ -44,6 +44,7 @@ const (
 	journalLabel       = "keepsafe/v1/store-name/journal"
 	mirrorContentLabel = "keepsafe/v1/store-name/mirror-content"
 	mirrorJournalLabel = "keepsafe/v1/store-name/mirror-journal"
+	journalCopyLabel   = "keepsafe/v1/store-name/journal-copy"
 	stagingLabel       = "keepsafe/v1/staging"
 	dedupLabel         = "keepsafe/v1/dedup"
 
@@ -82,6 +83,11 @@ func (key MasterKey) DedupKey() []byte { return key.derive(dedupLabel) }
 // Phrase.
 func (key MasterKey) ContentStoreName() string { return key.storeName(contentLabel) }
 func (key MasterKey) JournalStoreName() string { return key.storeName(journalLabel) }
+
+// JournalCopyStoreName names the Store on the Storage Backend that holds
+// the drive's Journal when it is one of the accounts chosen for it (#554):
+// the Journal Store itself stays ended.
+func (key MasterKey) JournalCopyStoreName() string { return key.storeName(journalCopyLabel) }
 
 // MirrorContentStoreName and MirrorJournalStoreName name the Mirror's
 // Stores on the archive account, next to the drive's own there (#546).

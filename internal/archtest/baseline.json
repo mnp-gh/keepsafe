@@ -1,13 +1,13 @@
 {
   "complexity": {
-    "internal/compartment.Find": 34,
+    "internal/compartment.Find": 33,
     "internal/files.Files.layout": 29,
     "internal/index.Index.applyEntries": 46,
     "internal/mirror.Reconcile": 22,
     "internal/vault.Vault.CreateUpload": 25
   },
   "fileLines": {
-    "internal/compartment/compartment.go": 731
+    "internal/compartment/compartment.go": 723
   },
   "functionLines": {
     "cmd/obsignet-wasm.main": 88,

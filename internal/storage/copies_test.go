@@ -113,3 +113,51 @@ func TestBothEvensOut(t *testing.T) {
 		t.Fatalf("a %v, b %v", a.Names(), b.Names())
 	}
 }
+
+// A dropped Store is waited for no more, even by a Put under way, and one
+// that joins gets what comes after (#554).
+func TestCopiesJoinAndDrop(t *testing.T) {
+	a, b, c := &storagetest.Named{}, &storagetest.Named{}, &storagetest.Named{}
+	copies := storage.CopiesOn(map[string]storage.NamedStore{"a": a, "b": b, "c": c})
+	c.SetDown(true)
+	stored := make(chan error, 1)
+	go func() {
+		_, err := copies.Put(t.Context(), "r-1", strings.NewReader("one"), 3)
+		stored <- err
+	}()
+	select {
+	case err := <-stored:
+		t.Fatalf("stored with one account down: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	copies.Drop("c")
+	if err := <-stored; err != nil {
+		t.Fatal(err)
+	}
+	d := &storagetest.Named{}
+	copies.Join("d", d)
+	put(t, copies, "r-2", "two")
+	if !slices.Equal(a.Names(), []string{"r-1", "r-2"}) || !slices.Equal(d.Names(), []string{"r-2"}) {
+		t.Fatalf("a %v, d %v", a.Names(), d.Names())
+	}
+	c.SetDown(false)
+	if len(c.Names()) != 0 {
+		t.Errorf("the dropped Store holds %v", c.Names())
+	}
+}
+
+func TestThreeCopiesEvenOut(t *testing.T) {
+	stores := map[string]storage.NamedStore{}
+	for _, id := range []string{"a", "b", "c"} {
+		stores[id] = &storagetest.Named{}
+		put(t, stores[id], "only-"+id, id)
+	}
+	if err := storage.CopiesOn(stores).Even(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for id, store := range stores {
+		if objects, _ := store.List(t.Context()); len(objects) != 3 {
+			t.Errorf("%s holds %v", id, objects)
+		}
+	}
+}

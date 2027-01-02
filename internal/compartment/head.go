@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 
 	"obsignet/internal/keys"
+	"obsignet/internal/seal"
 	"obsignet/internal/storage"
 )
 
@@ -71,4 +73,17 @@ func copyHead(ctx context.Context, from, to storage.Store) error {
 		}
 	}
 	return nil
+}
+
+func put(ctx context.Context, store storage.Store, sealKeys seal.Keys, object string, context, plaintext []byte) error {
+	sealed, err := seal.Seal(sealKeys, keys.Epoch, context, plaintext)
+	if err != nil {
+		return err
+	}
+	_, err = store.Put(ctx, object, bytes.NewReader(sealed), int64(len(sealed)))
+	return err
+}
+
+func drivesOwn(key keys.MasterKeys, title string) bool {
+	return slices.Contains([]string{key.ContentStoreName(), key.JournalStoreName(), key.JournalCopyStoreName()}, title)
 }

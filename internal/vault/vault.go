@@ -118,6 +118,7 @@ type unlocked struct {
 	opening        bool
 	openErr        error
 	journalOn      []string
+	driveJournal   *driveJournal
 	resealing      string
 
 	withoutBackend bool
@@ -246,7 +247,7 @@ func mirrorOff(newMirror func(keys.MasterKeys) storage.Backend) string {
 func (u *unlocked) backendState() accounts.State {
 	archive, archiving := u.accounts.Archive()
 	archived := archiving && archive == placement.Overflow
-	backend := accounts.State{ID: placement.Overflow, Room: u.accounts.BackendRoom(), Limit: u.accounts.BackendLimit(), Draining: u.accounts.Draining(placement.Overflow) && !archived, Archive: archived, Removed: u.accounts.Removed(placement.Overflow), State: "ok"}
+	backend := accounts.State{ID: placement.Overflow, Journal: slices.Contains(u.journalOn, placement.Overflow), Room: u.accounts.BackendRoom(), Limit: u.accounts.BackendLimit(), Draining: u.accounts.Draining(placement.Overflow) && !archived, Archive: archived, Removed: u.accounts.Removed(placement.Overflow), State: "ok"}
 	if !strings.HasPrefix(u.connection, "connected") && !backend.Removed {
 		backend.State = "error: " + u.connection
 	}
@@ -267,6 +268,13 @@ type Status struct {
 	// the last test of each, by account ID (#615).
 	Speeds     map[string]storage.Rate
 	SpeedTests map[string]SpeedTest
+	// JournalWanted are the accounts marked to keep the drive's Journal,
+	// those still to get their copy too, Telegram's as "" (#554); nil until
+	// the Owner first chooses.
+	JournalWanted []string
+	// CompartmentJournals are the accounts that keep an open Compartment's
+	// Journal, which bars removing them (#554).
+	CompartmentJournals map[string]bool
 	// Staged is what Staging holds, drive and Compartments together; Cap is
 	// each one's (#342).
 	Staged staging.Usage
@@ -362,6 +370,7 @@ func (vault *Vault) Status() Status {
 	u := vault.current()
 	status := Status{Locked: vault.key == nil, Phrases: vault.keyChecks.Phrases(), Storage: u.connection, Index: u.index, Mirror: u.mirror, Mirrored: u.mirrored, Reseal: u.resealing, Secure: vault.secureState()}
 	status.Waits, status.Speeds, status.SpeedTests = u.waits(), u.speeds(), u.speedTested()
+	status.Waits, status.JournalWanted, status.CompartmentJournals = u.waits(), u.journalWanted(), u.compartmentJournalsOn()
 	if u.index == "rebuilding" {
 		status.Building = u.building
 	}

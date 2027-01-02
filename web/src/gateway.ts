@@ -150,7 +150,12 @@ export interface Movement {
 
 export interface Account {
   id: string;
+  /** It keeps the drive's Journal (#554). */
   journal: boolean;
+  /** Marked to keep the drive's Journal, and still to get its copy (#554). */
+  journal_wanted?: boolean;
+  /** An open Compartment's Journal is on it, so it can't be removed (#554). */
+  compartment_journal?: boolean;
   room: number;
   /** "ok", "starting", "refused" while its login waits to be tried again (#598), or "error: …" */
   state: string;

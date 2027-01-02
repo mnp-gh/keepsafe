@@ -13,9 +13,9 @@ import (
 	"obsignet/internal/storage"
 )
 
-// ErrJournalAccount means a Journal Account can't be removed until a third
-// account is marked journal to take its place (#363).
-var ErrJournalAccount = errors.New("vault: a Journal Account can't be removed until another account is marked journal")
+// ErrJournalAccount means an account that keeps the drive's Journal can't be
+// removed until the Journal is no longer kept there (#363, #554).
+var ErrJournalAccount = errors.New("vault: an account can't be removed while it keeps the drive's Journal")
 
 // ErrAccountHeld means an account, Telegram too, can't be removed yet: only
 // once it is drained and empty, and, for Telegram, holds no Journal (#545).
@@ -46,7 +46,7 @@ func (vault *Vault) RemoveAccount(ctx context.Context, request Request, account 
 	return vault.respond(request, in, func(session opened) (any, error) {
 		vault.mu.Lock()
 		u := vault.current()
-		open, held := u.accounts, u.accountHeld(account)
+		open, held, journals := u.accounts, u.accountHeld(account), u.compartmentJournalOn(account)
 		vault.mu.Unlock()
 		switch {
 		case session.by != "":
@@ -61,6 +61,12 @@ func (vault *Vault) RemoveAccount(ctx context.Context, request Request, account 
 		failing, err := refuseRemoving(open.States(), account, cmp(session.files.Names()[account], account), body.Name, held)
 		if err != nil {
 			return nil, err
+		}
+		if journals == nil {
+			journals = journalsGone(ctx, open, account)
+		}
+		if journals != nil {
+			return nil, journals
 		}
 		if err := session.files.RemoveAccount(ctx, account); err != nil {
 			return nil, err

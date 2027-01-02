@@ -1,6 +1,8 @@
 package compartment
 
 import (
+	"context"
+
 	"obsignet/internal/index"
 	"obsignet/internal/staging"
 	"obsignet/internal/storage"
@@ -24,10 +26,22 @@ type Local struct {
 	// Homes are where Compartments' Journals moved for their chosen
 	// accounts, as the drive's Journal says (#424): Find opens those there.
 	Homes map[string]index.Home
+	// NewJournalOn, if set, are the two accounts for a new Compartment's
+	// Journal, "" for Telegram, and SetHome then records it in the drive's
+	// Journal (#554); none leaves it to the Journal Accounts.
+	NewJournalOn func() []string
+	SetHome      func(ctx context.Context, id string, home index.Home) error
 	// JournalDir, if set, is where a Compartment's Journal stages its
 	// records before they go up (ADR-0018), and then its journal.Journal.Run
 	// must run. Without it, records go straight to the Journal Store.
 	JournalDir func(id string) string
+}
+
+func (local Local) newJournalOn() []string {
+	if local.NewJournalOn == nil {
+		return nil
+	}
+	return local.NewJournalOn()
 }
 
 func (local Local) journalDir(id string) string {

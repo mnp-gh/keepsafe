@@ -14,7 +14,6 @@
 package compartment
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -192,37 +191,30 @@ func Create(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, l
 		return nil, err
 	}
 	h := header{ID: rand.Text(), Content: contentInfo.ID, Secure: secure}
-	var journalInfo storage.StoreInfo
-	var journalStore storage.Store
-	var pieces content.AccountStores
-	var journalOn []string
-	if both := onJournalAccounts(local.Accounts, title+AccountsJournalSuffix); both != nil && both.Reachable(ctx) == nil {
-		h.Pieces, journalInfo, journalStore = title, storage.StoreInfo{Title: title + AccountsJournalSuffix}, both
-		journalOn = journalAccountIDs(local.Accounts)
-		pieces = local.Accounts.Stores(title)
-	} else if journalInfo, journalStore, err = sharing.Create(ctx, title+JournalSuffix); err != nil {
+	made, err := makeJournal(ctx, sharing, local, title)
+	if err != nil {
 		return nil, err
+	}
+	if made.pieces != nil {
+		h.Pieces = title
 	}
 	plaintext, err := json.Marshal(h)
 	if err != nil {
 		return nil, err
 	}
-	if err := put(ctx, journalStore, key.CompartmentNameKeys(), nameName, nameContext(h.ID), []byte(name)); err != nil {
+	if err := put(ctx, made.store, key.CompartmentNameKeys(), nameName, nameContext(h.ID), []byte(name)); err != nil {
 		return nil, err
 	}
-	if err := put(ctx, journalStore, key.CompartmentHeaderKeys(), headerName, headerContext, plaintext); err != nil {
+	if err := put(ctx, made.store, key.CompartmentHeaderKeys(), headerName, headerContext, plaintext); err != nil {
 		return nil, err
 	}
-	return open(ctx, key, local, Closed{ID: h.ID, header: h, contentInfo: contentInfo, journalInfo: journalInfo, contentStore: contentStore, journalStore: journalStore, pieces: pieces, journalOn: journalOn}, name)
-}
-
-func put(ctx context.Context, store storage.Store, sealKeys seal.Keys, object string, context, plaintext []byte) error {
-	sealed, err := seal.Seal(sealKeys, keys.Epoch, context, plaintext)
-	if err != nil {
-		return err
+	if made.home.Name != "" {
+		if err := local.SetHome(ctx, h.ID, made.home); err != nil {
+			return nil, err
+		}
 	}
-	_, err = store.Put(ctx, object, bytes.NewReader(sealed), int64(len(sealed)))
-	return err
+	return open(ctx, key, local, Closed{ID: h.ID, header: h, contentInfo: contentInfo, journalInfo: made.info, contentStore: contentStore,
+		journalStore: made.store, pieces: made.pieces, journalOn: made.on, backendJournal: made.home.Store}, name)
 }
 
 // Find opens every Compartment in the Storage Backend under the drive's
@@ -263,7 +255,7 @@ func Find(ctx context.Context, sharing storage.Sharing, key keys.MasterKeys, loc
 	reads := make([]read, len(infos))
 	inParallel(len(infos), headersAtOnce, func(i int) {
 		info := infos[i]
-		if info.Title == key.ContentStoreName() || info.Title == key.JournalStoreName() || skip[info.ID] || titles[info.Title+JournalSuffix] {
+		if drivesOwn(key, info.Title) || skip[info.ID] || titles[info.Title+JournalSuffix] {
 			return
 		}
 		store, err := sharing.Open(ctx, info.ID)
