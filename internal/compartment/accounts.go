@@ -176,10 +176,13 @@ func homeStore(ctx context.Context, sharing storage.Sharing, accounts Accounts, 
 		}
 		sides = append(sides, storage.ByName(store))
 	}
-	if len(sides) != 2 {
-		return nil, fmt.Errorf("its Journal is in %d places, not 2", len(sides))
+	switch len(sides) {
+	case 1:
+		return storage.CopiesOn(map[string]storage.NamedStore{"a": sides[0]}), nil
+	case 2:
+		return storage.Both(sides[0], sides[1]), nil
 	}
-	return storage.Both(sides[0], sides[1]), nil
+	return nil, fmt.Errorf("its Journal is in %d places, not 1 or 2", len(sides))
 }
 
 func on(home index.Home) []string {
@@ -255,7 +258,7 @@ func (compartment *Compartment) JournalOn() []string {
 }
 
 // MoveJournal moves the Compartment's Journal, with its header and name, to
-// to: two accounts, or one and "" for a new Telegram Store (#424). The
+// to: one account or two, or one and "" for a new Telegram Store (#424). The
 // Journal is copied and checked while it is still written to, and only for
 // the last few records are writes and renames held off (#612): then point
 // records its new home in the drive's Journal, and the old one is deleted.

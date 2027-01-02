@@ -382,7 +382,7 @@ function CompartmentActions({ session, compartment }: { session: Session; compar
 }
 
 /** Where the Compartment lives in the Storage Backend, for the Owner. */
-/** Where a Journal Store on the accounts is kept (#424): two accounts, or one and Telegram. */
+/** Where a Journal Store on the accounts is kept (#424): one account or two, or one and Telegram. */
 const journalOn = (on: string[] | undefined, names: (id: string) => string) => (on?.length ? `On ${on.map(names).join(" and ")}` : "On both Journal Accounts");
 
 function DetailsSheet({ session, compartment: listed, onClose }: { session: Session; compartment: Compartment; onClose: () => void }) {
