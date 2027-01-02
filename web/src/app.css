@@ -922,6 +922,12 @@ button.account-row {
   padding-bottom: 16px;
   overflow-wrap: anywhere;
 }
+.sheet-warning {
+  padding: 12px 0;
+}
+.sheet-warning:empty {
+  padding: 0;
+}
 .sheet-list {
   display: grid;
   margin: 0 -16px;
