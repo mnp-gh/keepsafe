@@ -172,10 +172,6 @@ func (files *Files) Scheme() content.Scheme {
 	return placement.Default
 }
 
-func (files *Files) schemeFor(version staging.Version) content.Scheme {
-	return files.schemeIn(files.folderFor(version))
-}
-
 func (files *Files) folderFor(version staging.Version) journal.EntryID {
 	if version.New {
 		return version.Parent

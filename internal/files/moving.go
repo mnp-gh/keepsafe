@@ -29,9 +29,10 @@ const (
 )
 
 // Left is what a Movement still has to move: the accounts it moves off,
-// "" for Telegram, how many Versions have a Chunk still to move, and the
-// bytes those accounts still hold of them. For Convert, Bytes are the
-// files' own, and Of those of every file it covers, converted or not.
+// "" for Telegram, how many Versions have a Chunk or their thumbnail still
+// to move, and the bytes those accounts still hold of them. For Convert,
+// Bytes are the files' own, and Of those of every file it covers, converted
+// or not.
 type Left struct {
 	From     []string
 	Versions int
@@ -88,8 +89,8 @@ func accountsOf(chunk content.Chunk) []string {
 func (files *Files) storedVersions() [][]content.Chunk {
 	var versions [][]content.Chunk
 	for _, version := range files.drive.Index.Versions() {
-		if slices.ContainsFunc(version.Chunks, content.Chunk.Stored) {
-			versions = append(versions, version.Chunks)
+		if objects := version.Objects(); slices.ContainsFunc(objects, content.Chunk.Stored) {
+			versions = append(versions, objects)
 		}
 	}
 	return versions
