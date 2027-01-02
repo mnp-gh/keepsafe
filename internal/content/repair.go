@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 
 	"github.com/klauspost/reedsolomon"
+	"golang.org/x/sync/errgroup"
 
 	"obsignet/internal/storage"
 )
@@ -104,8 +106,9 @@ func pieceName(chunk Chunk, scheme Scheme, i int) string {
 // RePlace keeps chunk as scheme says, object i at account targets[i], for
 // the repair pass (#362). Where from[i] is 0 or more, object i is
 // chunk.Places[from[i]] as it is; the rest are put from sealed, all of the
-// Chunk's bytes. It returns the Chunk with its new Scheme and Places. If a
-// put fails, those already put that chunk didn't refer to are deleted again.
+// Chunk's bytes, all at once (#650). It returns the Chunk with its new Scheme
+// and Places. If a put fails, the others that chunk didn't refer to are
+// deleted again.
 // Pieces coded by another scheme than chunk's are named with theirs, so they
 // never overwrite the ones it still refers to (#626).
 func RePlace(ctx context.Context, stores Stores, chunk Chunk, sealed []byte, scheme Scheme, targets []string, from []int) (Chunk, error) {
@@ -121,8 +124,8 @@ func RePlace(ctx context.Context, stores Stores, chunk Chunk, sealed []byte, sch
 	for _, place := range chunk.Locations() {
 		referenced[place] = true
 	}
-	places := make([]Place, count)
-	var put []Place
+	places, errs := make([]Place, count), make([]error, count)
+	var putting sync.WaitGroup
 	for i, account := range targets {
 		if from[i] >= 0 {
 			places[i] = chunk.Places[from[i]]
@@ -132,60 +135,78 @@ func RePlace(ctx context.Context, stores Stores, chunk Chunk, sealed []byte, sch
 		if scheme.Data > 0 {
 			name = pieceName(chunk, scheme, i)
 		}
-		hash := sha256.New()
-		_, err := io.Copy(hash, io.NewSectionReader(objects[i], 0, objects[i].Size()))
-		var store storage.Store
-		if err == nil {
-			store, err = stores.account(account)
-		}
-		var ref string
-		if err == nil {
-			ref, err = store.Put(ctx, name, objects[i], objects[i].Size())
-		}
-		if err != nil {
-			var unused []Place
-			for _, place := range put {
-				if !referenced[place] {
-					unused = append(unused, place)
-				}
+		putting.Go(func() {
+			places[i], errs[i] = stores.putObject(ctx, account, name, objects[i])
+		})
+	}
+	putting.Wait()
+	if err := errors.Join(errs...); err != nil {
+		var unused []Place
+		for i, place := range places {
+			if from[i] < 0 && errs[i] == nil && !referenced[Place{Account: place.Account, Ref: place.Ref}] {
+				unused = append(unused, place)
 			}
-			_ = stores.DeleteAt(context.WithoutCancel(ctx), unused...)
-			return chunk, fmt.Errorf("content: putting %s on %q: %w", name, account, err)
 		}
-		places[i] = Place{Account: account, Ref: ref, SHA256: hex.EncodeToString(hash.Sum(nil))}
-		put = append(put, Place{Account: account, Ref: ref})
+		_ = stores.DeleteAt(context.WithoutCancel(ctx), unused...)
+		return chunk, err
 	}
 	chunk.Ref, chunk.SHA256, chunk.Scheme, chunk.Places = "", "", &scheme, places
 	return chunk, nil
 }
 
-// Check reads back every piece or copy of chunk and says whether each is
-// there and as its hash says (#445).
-func (stores Stores) Check(ctx context.Context, chunk Chunk) error {
-	size := chunk.Size
-	if chunk.Scheme != nil && chunk.Scheme.Data > 0 {
-		size = chunk.PieceSize()
+func (stores Stores) putObject(ctx context.Context, account, name string, object *io.SectionReader) (Place, error) {
+	hash := sha256.New()
+	_, err := io.Copy(hash, io.NewSectionReader(object, 0, object.Size()))
+	var store storage.Store
+	if err == nil {
+		store, err = stores.account(account)
 	}
+	var ref string
+	if err == nil {
+		ref, err = store.Put(ctx, name, object, object.Size())
+	}
+	if err != nil {
+		return Place{}, fmt.Errorf("content: putting %s on %q: %w", name, account, err)
+	}
+	return Place{Account: account, Ref: ref, SHA256: hex.EncodeToString(hash.Sum(nil))}, nil
+}
+
+// Check reads back every piece or copy of chunk and says whether each is
+// there and as its hash says (#445): copies all at once, and pieces, which
+// can be large, one at a time to save memory (#650).
+func (stores Stores) Check(ctx context.Context, chunk Chunk) error {
+	size, atOnce := chunk.Size, max(len(chunk.Places), 1)
+	if chunk.Scheme != nil && chunk.Scheme.Data > 0 {
+		size, atOnce = chunk.PieceSize(), 1
+	}
+	checking, ctx := errgroup.WithContext(ctx)
+	checking.SetLimit(atOnce)
 	for _, place := range chunk.Places {
-		store, err := stores.account(place.Account)
-		var data []byte
-		if err == nil {
-			data, err = store.Get(ctx, place.Ref, 0, size)
-		}
-		if err == nil && !place.Matches(data) {
-			err = ErrHashMismatch
-		}
-		if err != nil {
-			return fmt.Errorf("content: checking %s/%s: %w", place.Account, place.Ref, err)
-		}
+		checking.Go(func() error { return stores.checkObject(ctx, place, size) })
+	}
+	return checking.Wait()
+}
+
+func (stores Stores) checkObject(ctx context.Context, place Place, size int64) error {
+	store, err := stores.account(place.Account)
+	var data []byte
+	if err == nil {
+		data, err = store.Get(ctx, place.Ref, 0, size)
+	}
+	if err == nil && !place.Matches(data) {
+		err = ErrHashMismatch
+	}
+	if err != nil {
+		return fmt.Errorf("content: checking %s/%s: %w", place.Account, place.Ref, err)
 	}
 	return nil
 }
 
-// MoveMemory is the most memory ReadWhole and RePlace hold to move chunk to
-// scheme: its bytes, and the parity of the scheme that has most (#613).
+// MoveMemory is the most memory ReadWhole, RePlace and Check hold to move
+// chunk to scheme: its bytes, and the parity of the scheme that has most
+// (#613), or every copy, read back at once (#650).
 func MoveMemory(chunk Chunk, scheme Scheme) int64 {
-	most := chunk.Size
+	most := chunk.Size * int64(max(scheme.Copies, 1))
 	for _, each := range []*Scheme{chunk.Scheme, &scheme} {
 		if each != nil && each.Data > 0 {
 			coded := Chunk{Size: chunk.Size, Scheme: each}
