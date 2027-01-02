@@ -72,6 +72,16 @@ func (files *Files) movement(chunk content.Chunk, toArchive bool, archive Moveme
 	return kind, from, bytes
 }
 
+func (files *Files) storedVersions() [][]content.Chunk {
+	var versions [][]content.Chunk
+	for _, version := range files.drive.Index.Versions() {
+		if slices.ContainsFunc(version.Chunks, content.Chunk.Stored) {
+			versions = append(versions, version.Chunks)
+		}
+	}
+	return versions
+}
+
 func (files *Files) countLeft(chunks []content.Chunk, archive map[string]Movement, versions [][]content.Chunk) map[Movement]Left {
 	left := map[Movement]Left{}
 	kinds := map[string]Movement{}

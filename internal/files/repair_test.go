@@ -433,6 +433,44 @@ func TestRepairCountsBeforeItMoves(t *testing.T) {
 	}
 }
 
+// What is left goes down after each Chunk, before the batch is recorded,
+// and a Movement is being worked from the start of a Chunk to its end
+// (#617).
+func TestRepairTellsWhatIsLeftAfterEachChunk(t *testing.T) {
+	f := newFiles(t)
+	for _, name := range []string{"a.bin", "b.bin", "c.bin"} {
+		f.newFile(t, "", name, randomText(2<<20))
+	}
+	f.storeAll(t)
+	withAccounts(f)
+	var began, ended, counted int
+	f.Moving = func(kind Movement) func() {
+		if kind != Onto || began != ended {
+			t.Errorf("began %s with %d begun and %d ended", kind, began, ended)
+		}
+		began++
+		return func() { ended++ }
+	}
+	f.Counted = func(Report) { counted++ }
+	var left []int
+	var bytes []int64
+	f.Left = func(each map[Movement]Left) {
+		if counted != 1 {
+			t.Errorf("recorded before the batch was full: counted %d times", counted)
+		}
+		left, bytes = append(left, each[Onto].Versions), append(bytes, each[Onto].Bytes)
+	}
+	if _, err := f.Repair(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(left, []int{2, 1, 0}) || bytes[0] != 2*bytes[1] || bytes[2] != 0 {
+		t.Errorf("left %v files, %v bytes", left, bytes)
+	}
+	if began != 3 || ended != 3 {
+		t.Errorf("began %d, ended %d", began, ended)
+	}
+}
+
 // A pass records the Chunks it moves together, not a record each (#479).
 func TestRepairRecordsItsMovesTogether(t *testing.T) {
 	f := newFiles(t)

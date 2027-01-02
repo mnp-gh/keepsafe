@@ -734,6 +734,39 @@ func TestMovingSaysWhatIsLeft(t *testing.T) {
 	}
 }
 
+// A movement is working for as long as a Chunk of it is being moved, however
+// long that takes, and what is left is as last told (#617).
+func TestMovingWhileAChunkIsInProgress(t *testing.T) {
+	v := newVault(t)
+	withTwoAccounts(t, v)()
+	onto := func() Movement {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		list := v.current().movements(nil, time.Now())
+		if len(list) != 1 {
+			t.Fatalf("moving %+v", list)
+		}
+		return list[0]
+	}
+	v.setRepaired("", &files.Report{Versions: 3, Left: map[files.Movement]files.Left{files.Onto: {From: []string{""}, Versions: 2, Bytes: 20}}})
+	if onto().Working {
+		t.Error("working before it began")
+	}
+	done := v.moving("", files.Onto)
+	if each := onto(); !each.Working || each.Speed != 0 {
+		t.Errorf("in progress: %+v", each)
+	}
+	v.setLeft("", map[files.Movement]files.Left{files.Onto: {From: []string{""}, Versions: 1, Bytes: 10}})
+	done()
+	if each := onto(); each.Working || each.Files != 1 || each.Bytes != 10 {
+		t.Errorf("after: %+v", each)
+	}
+	v.setLeft("gone", nil)
+	if _, ok := v.current().repaired["gone"]; ok {
+		t.Error("left told for a space with no report made one")
+	}
+}
+
 // Moving now says why a movement is stuck: what the last pass found, or
 // why the pass itself failed (#603).
 func TestMovingSaysWhyItIsStuck(t *testing.T) {
