@@ -8,15 +8,19 @@ import (
 	"obsignet/internal/journal"
 )
 
-// SetOneCopy makes new files in a folder and below keep one copy, or not;
-// only the Owner may.
+// SetOneCopy makes new files in a folder and below keep one copy, or not,
+// and starts a repair pass at once (#627); only the Owner may.
 func (vault *Vault) SetOneCopy(ctx context.Context, request Request, entry string) ([]byte, error) {
 	var body oneCopyBody
 	return vault.respond(request, &body, func(session opened) (any, error) {
 		if session.by != "" {
 			return nil, ErrForbidden
 		}
-		return nil, session.files.SetOneCopy(ctx, journal.EntryID(entry), body.OneCopy)
+		if err := session.files.SetOneCopy(ctx, journal.EntryID(entry), body.OneCopy); err != nil {
+			return nil, err
+		}
+		vault.urge()
+		return nil, nil
 	})
 }
 

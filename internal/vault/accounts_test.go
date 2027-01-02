@@ -375,8 +375,14 @@ func TestFoldersKeepOneCopy(t *testing.T) {
 	if o.listed(t, id).OneCopy {
 		t.Fatal("one copy before it was chosen")
 	}
+	urged := v.urged()
 	if err := set(o, true); err != nil {
 		t.Fatal(err)
+	}
+	select {
+	case <-urged:
+	default:
+		t.Error("no repair pass started at once (#627)")
 	}
 	if listed := o.listed(t, id); !listed.OneCopy || listed.OneCopyWhere != journal.WhereOrder || listed.OneCopyOn != nil {
 		t.Errorf("listed %+v", listed)
