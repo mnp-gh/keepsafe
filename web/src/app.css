@@ -995,7 +995,8 @@ button.account-row {
   color: var(--muted);
 }
 /* A setting with its glyph: its state underneath. */
-.sheet-item[role="switch"]:has(> .icon) {
+.sheet-item[role="switch"]:has(> .icon),
+.sheet-item:has(> .icon + .sheet-text) {
   padding-block: 8px;
 }
 /* The settings below a sheet's actions, under a small label (#433). */
