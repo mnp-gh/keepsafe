@@ -114,3 +114,37 @@ func (files *Files) countLeft(chunks []content.Chunk, archive map[string]Movemen
 	}
 	return left
 }
+
+const noRoom = "not enough room on the accounts they go to"
+
+type tries struct {
+	failed map[Movement]string
+	moved  map[Movement]bool
+}
+
+func (tried *tries) note(kind Movement, moved bool, err error) {
+	if kind == "" {
+		return
+	}
+	if tried.failed == nil {
+		tried.failed, tried.moved = map[Movement]string{}, map[Movement]bool{}
+	}
+	switch {
+	case moved:
+		tried.moved[kind] = true
+	case err != nil:
+		tried.failed[kind] = err.Error()
+	default:
+		tried.failed[kind] = noRoom
+	}
+}
+
+func (tried *tries) stuck() map[Movement]string {
+	for kind := range tried.moved {
+		delete(tried.failed, kind)
+	}
+	if len(tried.failed) == 0 {
+		return nil
+	}
+	return tried.failed
+}

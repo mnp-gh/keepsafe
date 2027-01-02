@@ -40,9 +40,6 @@ type Files struct {
 	// Counted, if set, is given each repair pass's figures before it moves
 	// anything, so they show while it works (#461).
 	Counted func(Report)
-	// Yield, if set, is waited on before each Chunk a repair pass looks
-	// at, so its moves keep out of browsing's way (#473).
-	Yield func(ctx context.Context) error
 	// Moved, if set, is told of each Chunk a repair pass moves for a
 	// Movement: the bytes it put and how long that took (#574).
 	Moved func(kind Movement, bytes int64, took time.Duration)

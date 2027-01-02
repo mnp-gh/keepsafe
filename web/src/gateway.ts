@@ -142,6 +142,8 @@ export interface Movement {
   speed?: number;
   /** Its accounts inside a slow-down now. */
   waiting?: string[];
+  /** Why the last repair pass moved none of it (#603). */
+  stuck?: string;
 }
 
 export interface Account {
