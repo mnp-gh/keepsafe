@@ -36,11 +36,13 @@ type Throttled interface {
 }
 
 // Waits are the slow-downs a Throttled Backend has waited out since it
-// started: Last is the latest wait asked for, and At when.
+// started: Last is the latest wait asked for, and At when. Timeouts counts
+// apart the Puts and Gets that ran out of time (#639).
 type Waits struct {
-	Count int
-	Last  time.Duration
-	At    time.Time
+	Count    int
+	Last     time.Duration
+	At       time.Time
+	Timeouts int
 }
 
 // ErrNotFound means an object is not in the Store, for example because it

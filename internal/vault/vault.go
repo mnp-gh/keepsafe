@@ -349,7 +349,7 @@ func (u *unlocked) waits() map[string]storage.Waits {
 		waits = u.accounts.Waits()
 	}
 	if u.throttled != nil {
-		if each := u.throttled.Waits(); each.Count > 0 {
+		if each := u.throttled.Waits(); each.Count+each.Timeouts > 0 {
 			waits[placement.Overflow] = each
 		}
 	}

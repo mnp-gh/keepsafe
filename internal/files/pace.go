@@ -15,7 +15,8 @@ const (
 
 // Pace is how many moves may use each account at once, shared by the drive
 // and every Compartment (#623): it goes up one at a time while that makes
-// the account faster, and halves when the account asks to slow down.
+// the account faster, and halves when the account asks to slow down or
+// times out (#639).
 type Pace struct {
 	slowDowns func() map[string]int
 
@@ -26,7 +27,7 @@ type Pace struct {
 }
 
 // NewPace starts every account at 2 moves. slowDowns, if set, says how
-// often each account has asked to slow down so far.
+// often each account has asked to slow down or timed out so far.
 func NewPace(slowDowns func() map[string]int) *Pace {
 	pace := &Pace{slowDowns: slowDowns, accounts: map[string]*paced{}, changed: make(chan struct{})}
 	if slowDowns != nil {
@@ -51,7 +52,7 @@ type step struct {
 	took              time.Duration
 }
 
-func (pace *Pace) enter(ctx context.Context, uses map[string]int64) (leave func(), err error) {
+func (pace *Pace) enter(ctx context.Context, uses map[string]int64) (leave func(moved bool), err error) {
 	for {
 		leave, changed := pace.tryEnter(uses)
 		if leave != nil {
@@ -65,7 +66,7 @@ func (pace *Pace) enter(ctx context.Context, uses map[string]int64) (leave func(
 	}
 }
 
-func (pace *Pace) tryEnter(uses map[string]int64) (leave func(), changed <-chan struct{}) {
+func (pace *Pace) tryEnter(uses map[string]int64) (leave func(moved bool), changed <-chan struct{}) {
 	pace.mu.Lock()
 	defer pace.mu.Unlock()
 	now := time.Now()
@@ -83,10 +84,10 @@ func (pace *Pace) tryEnter(uses map[string]int64) (leave func(), changed <-chan 
 	for id := range uses {
 		steps[id] = pace.accounts[id].start(now)
 	}
-	return func() { pace.left(uses, steps, now) }, nil
+	return func(moved bool) { pace.left(uses, steps, now, moved) }, nil
 }
 
-func (pace *Pace) left(uses map[string]int64, steps map[string]*step, began time.Time) {
+func (pace *Pace) left(uses map[string]int64, steps map[string]*step, began time.Time, moved bool) {
 	pace.mu.Lock()
 	defer pace.mu.Unlock()
 	now := time.Now()
@@ -95,7 +96,9 @@ func (pace *Pace) left(uses map[string]int64, steps map[string]*step, began time
 		account.using--
 		if in := steps[id]; in != nil {
 			in.finished++
-			in.bytes += bytes
+			if moved {
+				in.bytes += bytes
+			}
 			in.took += now.Sub(began)
 		}
 	}
@@ -152,10 +155,10 @@ func (account *paced) judge(now time.Time) {
 	}
 	speed := float64(account.limit) * float64(in.bytes) / max(in.took, time.Millisecond).Seconds()
 	switch {
-	case account.raised && account.full && speed < account.before*paceFaster:
+	case account.raised && account.full && (in.bytes == 0 || speed < account.before*paceFaster):
 		account.limit--
 		account.raised, account.heldUntil = false, now.Add(paceHold)
-	case account.full && !now.Before(account.heldUntil):
+	case account.full && in.bytes > 0 && !now.Before(account.heldUntil):
 		account.before, account.raised = speed, true
 		account.limit++
 	}

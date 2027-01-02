@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log"
 	"strings"
@@ -31,6 +32,22 @@ func (throttles *Throttles) Note(account string, wait time.Duration) {
 	throttles.waits[account] = waits
 }
 
+// TimedOut counts one Put or Get on account that ran out of time.
+func (throttles *Throttles) TimedOut(account string) {
+	throttles.mu.Lock()
+	defer throttles.mu.Unlock()
+	if throttles.waits == nil {
+		throttles.waits = map[string]Waits{}
+	}
+	waits := throttles.waits[account]
+	waits.Timeouts++
+	throttles.waits[account] = waits
+}
+
+func timedOut(ctx context.Context, err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil
+}
+
 // All are the slow-downs so far, by account.
 func (throttles *Throttles) All() map[string]Waits {
 	throttles.mu.Lock()
@@ -42,7 +59,8 @@ func (throttles *Throttles) All() map[string]Waits {
 	return all
 }
 
-// Watch wraps store so each rate-limited answer is noted against account.
+// Watch wraps store so each rate-limited answer, and each Put or Get that
+// runs out of time, is noted against account.
 func (throttles *Throttles) Watch(account string, store Store) Store {
 	watched := watchedStore{store, func(err error) error {
 		if RateLimited(err) {
@@ -50,6 +68,10 @@ func (throttles *Throttles) Watch(account string, store Store) Store {
 			throttles.Note(account, 0)
 		}
 		return err
+	}, func(ctx context.Context, err error) {
+		if timedOut(ctx, err) {
+			throttles.TimedOut(account)
+		}
 	}}
 	if hashing, ok := store.(Hashing); ok {
 		return watchedHashing{watched, hashing}
@@ -75,15 +97,18 @@ func RateLimited(err error) bool {
 type watchedStore struct {
 	Store
 	noted func(error) error
+	late  func(context.Context, error)
 }
 
 func (store watchedStore) Put(ctx context.Context, name string, data io.Reader, size int64) (string, error) {
 	ref, err := store.Store.Put(ctx, name, data, size)
+	store.late(ctx, err)
 	return ref, store.noted(err)
 }
 
 func (store watchedStore) Get(ctx context.Context, ref string, offset, length int64) ([]byte, error) {
 	data, err := store.Store.Get(ctx, ref, offset, length)
+	store.late(ctx, err)
 	return data, store.noted(err)
 }
 
@@ -103,6 +128,7 @@ type watchedHashing struct {
 
 func (store watchedHashing) PutHashed(ctx context.Context, name string, data io.Reader, size int64, sha256 string) (string, error) {
 	ref, err := store.hashing.PutHashed(ctx, name, data, size, sha256)
+	store.late(ctx, err)
 	return ref, store.noted(err)
 }
 

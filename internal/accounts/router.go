@@ -238,7 +238,10 @@ func (open *Open) Waits() map[string]storage.Waits {
 	waits := open.throttles.All()
 	pool, _ := open.running()
 	if throttled, ok := pool.(Throttled); ok {
-		maps.Copy(waits, throttled.Waits())
+		for id, each := range throttled.Waits() {
+			each.Timeouts += waits[id].Timeouts
+			waits[id] = each
+		}
 	}
 	return waits
 }
