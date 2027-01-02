@@ -7,7 +7,7 @@
     "internal/vault.Vault.CreateUpload": 25
   },
   "fileLines": {
-    "internal/compartment/compartment.go": 770,
+    "internal/compartment/compartment.go": 731,
     "internal/index/index.go": 516
   },
   "functionLines": {

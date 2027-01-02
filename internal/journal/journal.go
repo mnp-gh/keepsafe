@@ -113,6 +113,9 @@ type Journal struct {
 	mu      sync.Mutex
 	pending *batch
 
+	moveMu sync.Mutex
+	gate   sync.RWMutex
+
 	writeMu        sync.Mutex
 	sequence       uint64
 	lastHash       [32]byte
@@ -159,15 +162,28 @@ func openJournal(ctx context.Context, store storage.Store, key seal.Keys, state 
 	if err := journal.restoreNewestSnapshot(ctx, parsed); err != nil {
 		return nil, err
 	}
-	hashes := map[uint64][32]byte{journal.sequence: journal.lastHash}
+	journal.writeMu.Lock()
+	defer journal.writeMu.Unlock()
+	hashes, err := journal.replayNew(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+	if err := journal.restage(staged, hashes); err != nil {
+		return nil, err
+	}
+	journal.snapshotIfDue(ctx)
+	return journal, nil
+}
+
+func (journal *Journal) replayNew(ctx context.Context, parsed []named) (hashes map[uint64][32]byte, err error) {
+	hashes = map[uint64][32]byte{journal.sequence: journal.lastHash}
 	var records []named
 	for _, object := range parsed {
-		if object.snapshot || object.sequence <= journal.snapshotAt {
-			continue
+		if !object.snapshot && object.sequence > journal.sequence {
+			records = append(records, object)
 		}
-		records = append(records, object)
 	}
-	fetched, stop := fetchRecords(ctx, store, records)
+	fetched, stop := fetchRecords(ctx, journal.store, records)
 	defer stop()
 	for i := range records {
 		progress.Step(ctx, "journal", i, len(records))
@@ -181,15 +197,8 @@ func openJournal(ctx context.Context, store storage.Store, key seal.Keys, state 
 		hashes[journal.sequence] = journal.lastHash
 	}
 	progress.Step(ctx, "journal", len(records), len(records))
-
-	journal.writeMu.Lock()
-	defer journal.writeMu.Unlock()
 	journal.uploaded = journal.sequence
-	if err := journal.restage(staged, hashes); err != nil {
-		return nil, err
-	}
-	journal.snapshotIfDue(ctx)
-	return journal, nil
+	return hashes, nil
 }
 
 const recordsAtOnce = 16
@@ -309,6 +318,8 @@ func (journal *Journal) Append(ctx context.Context, changes ...Change) error {
 }
 
 func (journal *Journal) write(ctx context.Context, changes []Change) error {
+	journal.gate.RLock()
+	defer journal.gate.RUnlock()
 	journal.writeMu.Lock()
 	defer journal.writeMu.Unlock()
 	return journal.writeLocked(ctx, changes)

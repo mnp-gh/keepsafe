@@ -3,7 +3,10 @@ package journal
 import (
 	"context"
 	"errors"
+	"io"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 
 	"obsignet/internal/seal"
@@ -94,5 +97,105 @@ func TestMoveToAsksAllow(t *testing.T) {
 	}}
 	if err := MoveTo(ctx, journal.objects, to, journal.key, moving); !errors.Is(err, refused) || len(to.Names()) > 0 {
 		t.Fatalf("%v, copied %v", err, to.Names())
+	}
+}
+
+type pausedCopy struct {
+	storage.NamedStore
+	reached chan struct{}
+	resume  chan struct{}
+	once    sync.Once
+}
+
+func (paused *pausedCopy) Put(ctx context.Context, name string, body io.Reader, size int64) (string, error) {
+	paused.once.Do(func() {
+		close(paused.reached)
+		<-paused.resume
+	})
+	return paused.NamedStore.Put(ctx, name, body, size)
+}
+
+func hold(store storage.NamedStore) *pausedCopy {
+	return &pausedCopy{NamedStore: store, reached: make(chan struct{}), resume: make(chan struct{})}
+}
+
+// Changes are taken while a Journal is copied, land in the copy in order,
+// and a Snapshot falling due meanwhile waits rather than trim what is being
+// copied (#612).
+func TestMoveTakesChangesWhileCopying(t *testing.T) {
+	for _, staged := range []bool{false, true} {
+		var journal *testJournal
+		if staged {
+			each := newStaged(t, plain)
+			each.run(t)
+			journal = each.testJournal
+		} else {
+			journal = newJournal(t)
+		}
+		journal.create(t, "a", "b")
+		named := &storagetest.Named{}
+		to := hold(named)
+		moved := make(chan error, 1)
+		go func() { moved <- journal.Move(ctx, to, Moving{Accounts: []string{"one"}, NewState: newEntries}) }()
+		<-to.reached
+		journal.create(t, "c")
+		changes := make([]Change, SnapshotChanges)
+		for i := range changes {
+			changes[i] = Change{Kind: Rename, Entry: "c"}
+		}
+		if err := journal.Append(ctx, changes...); err != nil {
+			t.Fatal(err)
+		}
+		close(to.resume)
+		if err := <-moved; err != nil {
+			t.Fatalf("staged %v: %v", staged, err)
+		}
+		journal.create(t, "d")
+		if err := journal.RecordsSettled(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := journal.SnapshotSettled(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		state := &entries{}
+		if _, err := Open(ctx, named, journal.key, state); err != nil {
+			t.Fatalf("staged %v: %v", staged, err)
+		}
+		if got := slices.Compact(slices.Clone(state.IDs)); len(state.IDs) != SnapshotChanges+4 || !slices.Equal(got, []EntryID{"a", "b", "c", "d"}) {
+			t.Errorf("staged %v: the copy holds %d, %v", staged, len(state.IDs), got)
+		}
+		if to, err := MovedTo(ctx, journal.objects, journal.key); err != nil || len(to) != 1 {
+			t.Errorf("staged %v: the old Journal says %v, %v", staged, to, err)
+		}
+		if !slices.ContainsFunc(named.Names(), func(name string) bool { return strings.HasPrefix(name, "s-") }) {
+			t.Errorf("staged %v: the Snapshot that fell due never came", staged)
+		}
+	}
+}
+
+// A move that fails after Changes came in leaves the Journal writing where
+// it was, and able to move again (#612).
+func TestAFailedMoveKeepsWhatCameMeanwhile(t *testing.T) {
+	journal := newJournal(t)
+	journal.create(t, "a")
+	to := hold(&storagetest.Named{})
+	refused := errors.New("refused")
+	moved := make(chan error, 1)
+	go func() {
+		moved <- journal.Move(ctx, to, Moving{Accounts: []string{"one"}, NewState: newEntries, Switch: func(context.Context) error { return refused }})
+	}()
+	<-to.reached
+	journal.create(t, "b")
+	close(to.resume)
+	if err := <-moved; !errors.Is(err, refused) {
+		t.Fatalf("Move = %v", err)
+	}
+	journal.create(t, "c")
+	again, err := journal.reopen(t)
+	if err != nil || !slices.Equal(again.state.IDs, []EntryID{"a", "b", "c"}) {
+		t.Fatalf("reopened with %+v, %v", again, err)
+	}
+	if err := journal.Snapshot(ctx); err != nil {
+		t.Errorf("a Snapshot after a failed move: %v", err)
 	}
 }

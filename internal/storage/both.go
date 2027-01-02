@@ -6,7 +6,10 @@ import (
 	"errors"
 	"io"
 	"log"
+	"sync"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 )
 
 // Both is a Store kept on two Stores at once, as the Journal is on the two
@@ -115,16 +118,46 @@ func (both *BothStores) Even(ctx context.Context) error {
 	return errors.Join(CopyMissing(ctx, both.A, both.B, nil), CopyMissing(ctx, both.B, both.A, nil))
 }
 
+const copiesAtOnce = 16
+
 // CopyMissing copies each object in from that to has none of the same name
-// of, reporting each one copied of those to copy.
+// of, several at once, reporting each one copied of those to copy.
 func CopyMissing(ctx context.Context, from, to Store, report func(done, total int)) error {
-	have, err := to.List(ctx)
+	missing, err := missingFrom(ctx, from, to)
 	if err != nil {
 		return err
 	}
+	if report == nil {
+		report = func(int, int) {}
+	}
+	report(0, len(missing))
+	var mu sync.Mutex
+	done := 0
+	copies, ctx := errgroup.WithContext(ctx)
+	copies.SetLimit(copiesAtOnce)
+	for _, object := range missing {
+		copies.Go(func() error {
+			if err := copyObject(ctx, from, to, object); err != nil {
+				return err
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			done++
+			report(done, len(missing))
+			return nil
+		})
+	}
+	return copies.Wait()
+}
+
+func missingFrom(ctx context.Context, from, to Store) ([]Object, error) {
+	have, err := to.List(ctx)
+	if err != nil {
+		return nil, err
+	}
 	listed, err := from.List(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	names := map[string]bool{}
 	for _, object := range have {
@@ -137,20 +170,17 @@ func CopyMissing(ctx context.Context, from, to Store, report func(done, total in
 			names[object.Name] = true
 		}
 	}
-	for i, object := range missing {
-		if report != nil {
-			report(i, len(missing))
-		}
-		data, err := from.Get(ctx, object.Ref, 0, object.Size)
-		if err != nil {
-			return err
-		}
-		if _, err := to.Put(ctx, object.Name, bytes.NewReader(data), object.Size); err != nil {
-			return err
-		}
+	return missing, nil
+}
+
+func copyObject(ctx context.Context, from, to Store, object Object) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	if report != nil {
-		report(len(missing), len(missing))
+	data, err := from.Get(ctx, object.Ref, 0, object.Size)
+	if err != nil {
+		return err
 	}
-	return nil
+	_, err = to.Put(ctx, object.Name, bytes.NewReader(data), object.Size)
+	return err
 }
