@@ -102,8 +102,9 @@ func (vault *Vault) setChosen(ctx context.Context, session opened, accounts *[]s
 	}
 	vault.urge()
 	if each := vault.spaceOf(session.files); each != nil {
-		if err := vault.placeJournal(ctx, each); err != nil {
-			return journalStayed(err)
+		select {
+		case each.place <- struct{}{}:
+		default:
 		}
 	}
 	return nil

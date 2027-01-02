@@ -17,6 +17,7 @@ import (
 	"obsignet/internal/index"
 	"obsignet/internal/journal"
 	"obsignet/internal/keys"
+	"obsignet/internal/progress"
 	"obsignet/internal/storage"
 )
 
@@ -257,7 +258,8 @@ func (compartment *Compartment) JournalOn() []string {
 // to: two accounts, or one and "" for a new Telegram Store (#424). The
 // Journal is copied and checked while nothing is written to it, point
 // records its new home in the drive's Journal, and only then is the old one
-// deleted. A failure leaves it where it was.
+// deleted. A failure leaves it where it was. ctx's progress.Report hears
+// each time it gets further.
 func (compartment *Compartment) MoveJournal(ctx context.Context, sharing storage.Sharing, accounts Accounts, to []string, point func(context.Context, index.Home) error) error {
 	if !compartment.OnAccounts() {
 		return errors.New("compartment: not on the Storage Accounts")
@@ -286,10 +288,12 @@ func (compartment *Compartment) MoveJournal(ctx context.Context, sharing storage
 			Accounts: on(home),
 			NewState: func() journal.State { return &state{index: index.New()} },
 			Switch:   func(ctx context.Context) error { return point(ctx, home) },
+			Alive:    func() { progress.Step(ctx, "moving", 0, 0) },
 		})
 	}
 	if err != nil {
 		var left []error
+		ctx := context.WithoutCancel(ctx)
 		if store != nil {
 			left = append(left, deleteAll(ctx, store))
 		}

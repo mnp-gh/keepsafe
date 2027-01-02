@@ -7,16 +7,15 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"time"
 
 	"obsignet/internal/files"
 	"obsignet/internal/index"
 	"obsignet/internal/placement"
+	"obsignet/internal/progress"
 )
 
-// ErrJournalStayed means a Compartment's accounts were saved but its
-// Journal couldn't move onto them (#424); it stays where it was, and the
-// next Unlock tries again.
-var ErrJournalStayed = errors.New("accounts saved, but the Compartment's Journal couldn't move onto them and stays where it was")
+var errStalled = errors.New("no progress for 5 min")
 
 func journalTarget(rooms []placement.Account, chosen, on []string) ([]string, error) {
 	if chosen != nil {
@@ -55,6 +54,33 @@ func journalTarget(rooms []placement.Account, chosen, on []string) ([]string, er
 	return nil, errors.New("too few of its chosen accounts have started and have room")
 }
 
+func (vault *Vault) keepJournalPlaced(ctx context.Context, each *space, changed func() <-chan struct{}) {
+	failed := 0
+	for {
+		accountsChanged := changed()
+		err := vault.placeJournal(ctx, each)
+		if ctx.Err() != nil {
+			return
+		}
+		var retry <-chan time.Time
+		if err == nil {
+			failed, accountsChanged = 0, nil
+		} else {
+			log.Printf("Compartment %s: its Journal stays where it is: %v", each.ID, err)
+			retry = time.After(vault.stuckWait(failed))
+			failed++
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-each.place:
+			failed = 0
+		case <-accountsChanged:
+		case <-retry:
+		}
+	}
+}
+
 func (vault *Vault) placeJournal(ctx context.Context, each *space) error {
 	vault.placingMu.Lock()
 	defer vault.placingMu.Unlock()
@@ -65,13 +91,51 @@ func (vault *Vault) placeJournal(ctx context.Context, each *space) error {
 	if open == nil || drive == nil || !each.OnAccounts() {
 		return nil
 	}
-	to, err := journalTarget(open.Rooms(), each.files.Chosen(), each.JournalOn())
-	if err != nil || to == nil {
-		return err
+	chosen := each.files.Chosen()
+	to, err := journalTarget(open.Rooms(), chosen, each.JournalOn())
+	if err == nil && to == nil {
+		vault.journalMoving(each, nil)
+		return nil
 	}
-	return each.MoveJournal(ctx, sharing, open, to, func(ctx context.Context, home index.Home) error {
-		return drive.SetHome(ctx, each.ID, home)
-	})
+	moving := Movement{Kind: journalMove, Space: each.ID, From: each.JournalOn(), To: to}
+	if err == nil {
+		moving.Working = true
+		vault.journalMoving(each, &moving)
+		err = vault.unlessStalled(ctx, func(ctx context.Context) error {
+			return each.MoveJournal(ctx, sharing, open, to, func(ctx context.Context, home index.Home) error {
+				return drive.SetHome(ctx, each.ID, home)
+			})
+		})
+	}
+	if err == nil {
+		vault.journalMoving(each, nil)
+		return nil
+	}
+	stuck := Movement{Kind: journalMove, Space: each.ID, From: moving.From, To: to, Stuck: err.Error()}
+	if to == nil {
+		stuck.To = chosen
+	}
+	vault.journalMoving(each, &stuck)
+	return err
+}
+
+func (vault *Vault) unlessStalled(ctx context.Context, move func(context.Context) error) error {
+	moving, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	stalled := time.AfterFunc(vault.journalStall, func() { stop(errStalled) })
+	defer stalled.Stop()
+	err := move(progress.With(moving, func(string, int, int) { stalled.Reset(vault.journalStall) }))
+	if err != nil && errors.Is(context.Cause(moving), errStalled) {
+		why, _, _ := strings.Cut(err.Error(), "\n")
+		return fmt.Errorf("%w: %s", errStalled, why)
+	}
+	return err
+}
+
+func (vault *Vault) journalMoving(each *space, moving *Movement) {
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	each.journalMove = moving
 }
 
 func (vault *Vault) spaceOf(of *files.Files) *space {
@@ -84,13 +148,3 @@ func (vault *Vault) spaceOf(of *files.Files) *space {
 	}
 	return nil
 }
-
-func (vault *Vault) placeJournals(ctx context.Context, spaces []*space) {
-	for _, each := range spaces {
-		if err := vault.placeJournal(ctx, each); err != nil && ctx.Err() == nil {
-			log.Printf("Compartment %s: its Journal stays where it is: %v", each.ID, err)
-		}
-	}
-}
-
-func journalStayed(err error) error { return fmt.Errorf("%w: %v", ErrJournalStayed, err) }

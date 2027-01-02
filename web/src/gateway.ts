@@ -128,7 +128,7 @@ export interface Status {
 
 /** One movement in Moving now (#574), for the drive ("") or a Compartment's ID: accounts by ID, "" for Telegram. */
 export interface Movement {
-  /** "onto", "drain", "accounts", "archive", "cold", or "journal" and "compartment" for what moves at the next Unlock. */
+  /** "onto", "drain", "accounts", "archive", "cold", or "journal" and "compartment" for what moves at the next Unlock; a Compartment's "journal" moves now (#608). */
   kind: string;
   space: string;
   from: string[] | null;
@@ -137,12 +137,12 @@ export interface Movement {
   /** Versions with a Chunk still to move, and the bytes the accounts moved off still hold of them. */
   files: number;
   bytes: number;
-  /** Moved within the last minute; speed in bytes a second over that minute (#605). */
+  /** Moved within the last minute, or a Compartment's Journal being moved; speed in bytes a second over that minute (#605). */
   working?: boolean;
   speed?: number;
   /** Its accounts inside a slow-down now. */
   waiting?: string[];
-  /** Why the last repair pass moved none of it (#603). */
+  /** Why the last repair pass moved none of it (#603), or a Compartment's Journal couldn't move (#608). */
   stuck?: string;
 }
 

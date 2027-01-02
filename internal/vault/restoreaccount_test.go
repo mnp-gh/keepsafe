@@ -81,6 +81,7 @@ func TestRestoringFromTheArchiveAccount(t *testing.T) {
 	if err := c.call(t, "PUT", "/settings", map[string]any{"accounts": []string{"jb", placement.Overflow}}, func(r Request) ([]byte, error) { return v.SetSettings(t.Context(), r) }, nil); err != nil {
 		t.Fatal(err)
 	}
+	eventually(t, "the Compartment's Journal in a home of its own", func() bool { return len(v.current().drive.Index.Homes()) == 1 })
 	inside, err := b.uploadInto(t, id, "b.jpg", "in a Compartment")
 	if err != nil {
 		t.Fatal(err)
@@ -93,9 +94,6 @@ func TestRestoringFromTheArchiveAccount(t *testing.T) {
 		status := v.Status()
 		return status.Mirror == "up to date" && status.Mirrored != nil && status.Mirrored.Files == 3
 	})
-	if len(v.current().drive.Index.Homes()) != 1 {
-		t.Fatalf("the Compartment's Journal has no home of its own: %v", v.current().drive.Index.Homes())
-	}
 	v.Lock()
 
 	key := v.master

@@ -72,6 +72,8 @@ type Vault struct {
 	cache           *cache.Cache
 	now             func() time.Time
 	repairSettle    time.Duration
+	stuckFirst      time.Duration
+	journalStall    time.Duration
 
 	mu        sync.Mutex
 	key       *guard.Secret
@@ -127,6 +129,9 @@ type space struct {
 	files   *files.Files
 	uploads *upload.Table
 	stop    context.CancelFunc
+	place   chan struct{}
+
+	journalMove *Movement
 }
 
 // Config is what a Vault is made from.
@@ -208,6 +213,8 @@ func New(config Config) *Vault {
 		removeBackend:   config.RemoveBackend,
 		now:             time.Now,
 		repairSettle:    time.Minute,
+		stuckFirst:      5 * time.Minute,
+		journalStall:    5 * time.Minute,
 		failures:        map[string]*failure{},
 	}
 }

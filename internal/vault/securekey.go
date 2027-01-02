@@ -315,7 +315,6 @@ func (vault *Vault) openClosed(ctx context.Context) {
 			u.compartments = append(u.compartments, each)
 		}
 		vault.mu.Unlock()
-		go vault.placeJournals(ctx, []*space{each})
 	}
 	vault.mu.Lock()
 	if u = vault.current(); u.period == ctx {

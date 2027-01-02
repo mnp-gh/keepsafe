@@ -15,7 +15,6 @@ import (
 const (
 	repairEvery = 24 * time.Hour
 	listEvery   = time.Hour
-	stuckFirst  = 5 * time.Minute
 	stuckMost   = time.Hour
 )
 
@@ -154,7 +153,11 @@ func (vault *Vault) nextRepair(report files.Report, moved int, err error, idle i
 	case moved > 0:
 		return vault.repairSettle, false, 0
 	}
-	return min(stuckFirst<<min(idle, 8), stuckMost), false, idle + 1
+	return vault.stuckWait(idle), false, idle + 1
+}
+
+func (vault *Vault) stuckWait(idle int) time.Duration {
+	return min(vault.stuckFirst<<min(idle, 8), stuckMost)
 }
 
 func (vault *Vault) setRepaired(space string, report *files.Report) {
