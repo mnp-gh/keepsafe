@@ -7,8 +7,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/klauspost/reedsolomon"
+
+	"obsignet/internal/storage"
 )
 
 // ReadWhole reads all of a Chunk's sealed bytes for the repair pass (#362),
@@ -16,8 +19,8 @@ import (
 // index into Places, why the objects that couldn't be used failed; a coded
 // Chunk is rebuilt from any Data good pieces.
 //
-// shortcut: holds every piece of a coded Chunk in memory, as rebuild does;
-// the pass handles one Chunk at a time.
+// Pieces go straight into sealed, and a parity piece is kept only to rebuild
+// a data piece that is gone, so it holds at most MoveMemory (#613).
 func (stores Stores) ReadWhole(ctx context.Context, chunk Chunk) (sealed []byte, bad map[int]error, err error) {
 	bad = map[int]error{}
 	read := func(i int, place Place, size int64) []byte {
@@ -49,25 +52,46 @@ func (stores Stores) ReadWhole(ctx context.Context, chunk Chunk) (sealed []byte,
 		}
 		return nil, bad, ErrTooFewPieces
 	}
+	sealed, err = readPieces(chunk, func(i int) []byte { return read(i, chunk.Places[i], chunk.PieceSize()) })
+	return sealed, bad, err
+}
+
+func readPieces(chunk Chunk, read func(i int) []byte) ([]byte, error) {
 	k, m := chunk.Scheme.Data, chunk.Scheme.Parity
 	if len(chunk.Places) != k+m {
-		return nil, bad, ErrTooFewPieces
+		return nil, ErrTooFewPieces
 	}
+	size := chunk.PieceSize()
+	sealed := make([]byte, int64(k)*size)
 	shards := make([][]byte, k+m)
-	for i, place := range chunk.Places {
-		shards[i] = read(i, place, chunk.PieceSize())
+	gone, rebuild := 0, false
+	for i := range shards {
+		piece, start := read(i), int64(i)*size
+		switch {
+		case i < k && piece != nil:
+			shards[i] = sealed[start : start+size]
+			copy(shards[i], piece)
+		case i < k:
+			shards[i] = sealed[start : start : start+size]
+			gone, rebuild = gone+1, true
+		case piece != nil && gone > 0:
+			shards[i] = piece
+			gone--
+		}
 	}
-	if len(bad) > m {
-		return nil, bad, ErrTooFewPieces
+	if gone > 0 {
+		return nil, ErrTooFewPieces
 	}
-	decoder, err := reedsolomon.New(k, m)
-	if err == nil {
-		err = decoder.ReconstructData(shards)
+	if rebuild {
+		decoder, err := reedsolomon.New(k, m)
+		if err == nil {
+			err = decoder.ReconstructData(shards)
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
-	if err != nil {
-		return nil, bad, err
-	}
-	return bytes.Join(shards[:k], nil)[:chunk.Size], bad, nil
+	return sealed[:chunk.Size], nil
 }
 
 // RePlace keeps chunk as scheme says, object i at account targets[i], for
@@ -76,18 +100,19 @@ func (stores Stores) ReadWhole(ctx context.Context, chunk Chunk) (sealed []byte,
 // Chunk's bytes. It returns the Chunk with its new Scheme and Places. If a
 // put fails, those already put that chunk didn't refer to are deleted again.
 func RePlace(ctx context.Context, stores Stores, chunk Chunk, sealed []byte, scheme Scheme, targets []string, from []int) (Chunk, error) {
-	objects, err := objectsOf(chunk, sealed, scheme)
+	count := max(scheme.Copies, scheme.Data+scheme.Parity)
+	if len(targets) != count || len(from) != count {
+		return chunk, fmt.Errorf("content: %d accounts don't fit scheme %+v", len(targets), scheme)
+	}
+	objects, err := objectsOf(chunk, sealed, scheme, from)
 	if err != nil {
 		return chunk, err
-	}
-	if len(targets) != len(objects) || len(from) != len(objects) {
-		return chunk, fmt.Errorf("content: %d accounts don't fit scheme %+v", len(targets), scheme)
 	}
 	referenced := map[Place]bool{}
 	for _, place := range chunk.Locations() {
 		referenced[place] = true
 	}
-	places := make([]Place, len(objects))
+	places := make([]Place, count)
 	var put []Place
 	for i, account := range targets {
 		if from[i] >= 0 {
@@ -98,10 +123,15 @@ func RePlace(ctx context.Context, stores Stores, chunk Chunk, sealed []byte, sch
 		if scheme.Data > 0 {
 			name = fmt.Sprintf("%s.%d", chunk.ID, i)
 		}
-		store, err := stores.account(account)
+		hash := sha256.New()
+		_, err := io.Copy(hash, io.NewSectionReader(objects[i], 0, objects[i].Size()))
+		var store storage.Store
+		if err == nil {
+			store, err = stores.account(account)
+		}
 		var ref string
 		if err == nil {
-			ref, err = store.Put(ctx, name, bytes.NewReader(objects[i]), int64(len(objects[i])))
+			ref, err = store.Put(ctx, name, objects[i], objects[i].Size())
 		}
 		if err != nil {
 			var unused []Place
@@ -113,8 +143,7 @@ func RePlace(ctx context.Context, stores Stores, chunk Chunk, sealed []byte, sch
 			_ = stores.DeleteAt(context.WithoutCancel(ctx), unused...)
 			return chunk, fmt.Errorf("content: putting %s on %q: %w", name, account, err)
 		}
-		sum := sha256.Sum256(objects[i])
-		places[i] = Place{Account: account, Ref: ref, SHA256: hex.EncodeToString(sum[:])}
+		places[i] = Place{Account: account, Ref: ref, SHA256: hex.EncodeToString(hash.Sum(nil))}
 		put = append(put, Place{Account: account, Ref: ref})
 	}
 	chunk.Ref, chunk.SHA256, chunk.Scheme, chunk.Places = "", "", &scheme, places
@@ -144,24 +173,60 @@ func (stores Stores) Check(ctx context.Context, chunk Chunk) error {
 	return nil
 }
 
-func objectsOf(chunk Chunk, sealed []byte, scheme Scheme) ([][]byte, error) {
+// MoveMemory is the most memory ReadWhole and RePlace hold to move chunk to
+// scheme: its bytes, and the parity of the scheme that has most (#613).
+func MoveMemory(chunk Chunk, scheme Scheme) int64 {
+	most := chunk.Size
+	for _, each := range []*Scheme{chunk.Scheme, &scheme} {
+		if each != nil && each.Data > 0 {
+			coded := Chunk{Size: chunk.Size, Scheme: each}
+			most = max(most, coded.PieceSize()*int64(each.Data+each.Parity))
+		}
+	}
+	return most
+}
+
+func objectsOf(chunk Chunk, sealed []byte, scheme Scheme, from []int) ([]*io.SectionReader, error) {
 	if int64(len(sealed)) != chunk.Size {
 		return nil, errors.New("content: not all of the Chunk")
 	}
+	objects := make([]*io.SectionReader, len(from))
 	if scheme.Copies > 0 {
-		objects := make([][]byte, scheme.Copies)
 		for i := range objects {
-			objects[i] = sealed
+			objects[i] = io.NewSectionReader(bytes.NewReader(sealed), 0, chunk.Size)
 		}
 		return objects, nil
 	}
-	encoder, err := reedsolomon.New(scheme.Data, scheme.Parity)
-	if err != nil {
-		return nil, err
+	chunk.Scheme = &scheme
+	size := chunk.PieceSize()
+	parity, writers := make([]bytes.Buffer, scheme.Parity), make([]io.Writer, scheme.Parity)
+	encode := false
+	for i := range writers {
+		writers[i] = io.Discard
+		if from[scheme.Data+i] < 0 {
+			parity[i].Grow(int(size))
+			writers[i], encode = &parity[i], true
+		}
 	}
-	shards, err := encoder.Split(bytes.Clone(sealed))
-	if err == nil {
-		err = encoder.Encode(shards)
+	if encode {
+		if err := EncodeParity(bytes.NewReader(sealed), chunk, writers); err != nil {
+			return nil, err
+		}
 	}
-	return shards, err
+	for i := range objects {
+		if i < scheme.Data {
+			objects[i] = io.NewSectionReader(padded(sealed), int64(i)*size, size)
+		} else if from[i] < 0 {
+			objects[i] = io.NewSectionReader(bytes.NewReader(parity[i-scheme.Data].Bytes()), 0, size)
+		}
+	}
+	return objects, nil
+}
+
+type padded []byte
+
+func (data padded) ReadAt(p []byte, offset int64) (int, error) {
+	n := copy(p, data[min(offset, int64(len(data))):])
+	clear(p[n:])
+	return len(p), nil
 }

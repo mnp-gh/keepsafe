@@ -74,6 +74,7 @@ type Vault struct {
 	repairSettle    time.Duration
 	stuckFirst      time.Duration
 	journalStall    time.Duration
+	moveMemory      *files.Memory
 
 	mu        sync.Mutex
 	key       *guard.Secret
@@ -216,6 +217,7 @@ func New(config Config) *Vault {
 		repairSettle:    time.Minute,
 		stuckFirst:      5 * time.Minute,
 		journalStall:    5 * time.Minute,
+		moveMemory:      files.NewMemory(),
 		failures:        map[string]*failure{},
 	}
 }
