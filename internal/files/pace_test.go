@@ -37,7 +37,7 @@ func (run *paceRun) keep(t *testing.T, account string, lasts time.Duration, took
 		wait := took(run.limit(account))
 		go func() {
 			time.Sleep(wait)
-			leave()
+			leave(true)
 		}()
 	}
 	time.Sleep(time.Minute)
@@ -89,7 +89,7 @@ func TestPaceStaysWithTooFewMoves(t *testing.T) {
 				t.Fatal(err)
 			}
 			time.Sleep(time.Second)
-			leave()
+			leave(true)
 		}
 		if got := run.limit("a"); got != paceStart {
 			t.Errorf("one move at a time took it to %d", got)
@@ -111,7 +111,7 @@ func TestPaceSlowsDownWhenAsked(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			leave()
+			leave(true)
 		}
 		run.asked["a"]++
 		heed()
@@ -154,6 +154,48 @@ func TestPaceHoldsBackOnlyItsAccount(t *testing.T) {
 		}
 		if _, err := pace.enter(t.Context(), map[string]int64{"fast": 1}); err != nil {
 			t.Error(err)
+		}
+	})
+}
+
+// Failed moves are no speed, however many fail at once, so an account where
+// every move fails is given no more of them; once they succeed it is (#639).
+func TestPaceDoesntCountFailedMoves(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		run := newPaceRun()
+		failing := func(lasts time.Duration, timesOut bool) {
+			ctx, cancel := context.WithTimeout(t.Context(), lasts)
+			defer cancel()
+			for {
+				leave, err := run.pace.enter(ctx, map[string]int64{"a": 1 << 20})
+				if err != nil {
+					break
+				}
+				go func() {
+					time.Sleep(time.Minute)
+					if timesOut {
+						run.pace.mu.Lock()
+						run.asked["a"]++
+						run.pace.mu.Unlock()
+					}
+					leave(false)
+				}()
+			}
+			time.Sleep(time.Minute)
+			synctest.Wait()
+		}
+		failing(40*time.Minute, false)
+		if got := run.limit("a"); got != paceStart {
+			t.Errorf("failures alone took it to %d", got)
+		}
+		run.set("a", 8)
+		failing(20*time.Minute, true)
+		if got := run.limit("a"); got != 1 {
+			t.Errorf("timeouts left it at %d", got)
+		}
+		run.keep(t, "a", 10*time.Minute, func(int) time.Duration { return time.Second })
+		if got := run.limit("a"); got <= 1 {
+			t.Errorf("still at %d once moves succeed", got)
 		}
 	})
 }

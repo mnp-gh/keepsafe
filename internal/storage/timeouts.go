@@ -27,7 +27,7 @@ func deleteTimeout(refs int) time.Duration {
 // returns, a deadline, and measures their transfers (Measured). Run is left
 // alone: it lasts as long as the connection.
 func WithTimeouts(backend Backend) Backend {
-	timed := timedBackend{backend, &Speed{}}
+	timed := timedBackend{backend, &Speed{}, &Throttles{}}
 	if sharing, ok := backend.(Sharing); ok {
 		return timedSharing{timed, sharing}
 	}
@@ -45,25 +45,38 @@ func StoreWithTimeouts(store Store, speed *Speed) Store {
 
 type timedBackend struct {
 	Backend
-	speed *Speed
+	speed     *Speed
+	throttles *Throttles
 }
+
+const ownAccount = ""
 
 // Speed implements Measured.
 func (backend timedBackend) Speed() *Speed { return backend.speed }
 
 // Waits passes on the slow-downs of a Throttled Backend, so wrapping it
-// doesn't hide them from More (#474); any other Backend has none.
+// doesn't hide them from More (#474), and adds its Stores' timeouts.
 func (backend timedBackend) Waits() Waits {
+	var waits Waits
 	if throttled, ok := backend.Backend.(Throttled); ok {
-		return throttled.Waits()
+		waits = throttled.Waits()
 	}
-	return Waits{}
+	waits.Timeouts += backend.throttles.All()[ownAccount].Timeouts
+	return waits
 }
 
 func (backend timedBackend) Store(ctx context.Context, name string) (Store, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	return timedStore{speed: backend.speed}.wrap(backend.Backend.Store(ctx, name))
+	return backend.watch(backend.Backend.Store(ctx, name))
+}
+
+func (backend timedBackend) watch(store Store, err error) (Store, error) {
+	timed, err := timedStore{speed: backend.speed}.wrap(store, err)
+	if timed == nil {
+		return nil, err
+	}
+	return backend.throttles.Watch(ownAccount, timed), err
 }
 
 type timedSharing struct {
@@ -80,14 +93,14 @@ func (backend timedSharing) Stores(ctx context.Context) ([]StoreInfo, error) {
 func (backend timedSharing) Open(ctx context.Context, id string) (Store, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	return timedStore{speed: backend.speed}.wrap(backend.sharing.Open(ctx, id))
+	return backend.watch(backend.sharing.Open(ctx, id))
 }
 
 func (backend timedSharing) Create(ctx context.Context, title string) (StoreInfo, Store, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	info, store, err := backend.sharing.Create(ctx, title)
-	timed, _ := timedStore{speed: backend.speed}.wrap(store, nil)
+	timed, err := backend.watch(store, err)
 	return info, timed, err
 }
 

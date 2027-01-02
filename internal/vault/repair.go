@@ -77,7 +77,7 @@ func (vault *Vault) pace() *files.Pace {
 func (u *unlocked) slowDowns() map[string]int {
 	counts := map[string]int{}
 	for account, waits := range u.waits() {
-		counts[account] = waits.Count
+		counts[account] = waits.Count + waits.Timeouts
 	}
 	return counts
 }

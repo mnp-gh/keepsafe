@@ -103,10 +103,7 @@ func (pass *pass) work(ctx context.Context, lane []int) {
 		if err != nil {
 			return
 		}
-		moves.Go(func() {
-			defer leave()
-			pass.carry(ctx, move)
-		})
+		moves.Go(func() { leave(pass.carry(ctx, move)) })
 	}
 }
 
@@ -153,11 +150,11 @@ func (pass *pass) plan(at int) (move, bool) {
 	return move{at: at, chunk: chunk, kind: kind, toArchive: toArchive, convert: convert, scheme: scheme, targets: targets, from: from, uses: uses}, true
 }
 
-func (pass *pass) carry(ctx context.Context, move move) {
+func (pass *pass) carry(ctx context.Context, move move) bool {
 	files := pass.files
 	free, err := files.Memory.hold(ctx, content.MoveMemory(move.chunk, move.scheme))
 	if err != nil {
-		return
+		return false
 	}
 	defer free()
 	if move.kind != "" && files.Moving != nil {
@@ -169,6 +166,7 @@ func (pass *pass) carry(ctx context.Context, move move) {
 		log.Printf("Repair: Chunk %s: %v", move.chunk.ID, err)
 	}
 	pass.finish(ctx, move, done, err, time.Since(began))
+	return done != nil
 }
 
 func (pass *pass) finish(ctx context.Context, move move, done *putAnew, err error, took time.Duration) {
