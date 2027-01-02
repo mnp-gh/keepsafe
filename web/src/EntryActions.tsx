@@ -3,7 +3,8 @@ import { NameForm } from "./AddSheet";
 import { renameEntry } from "./api";
 import type { Each } from "./batch";
 import { plaintextSize } from "./crypto/obsignet";
-import { accountLabel, namesOf, schemeName, storedOn, type Account, type Entry, type Holding, type Scheme, type Session } from "./gateway";
+import { accountLabel, namesOf, schemeName, type Account, type Entry, type Scheme, type Session } from "./gateway";
+import { StoredOn } from "./KeptSheet";
 import { storedOf } from "./protection";
 import { facts } from "./Row";
 import { useProtection, useRestoreVersion, useSetArchived, useSetMirror, useSetNeverCold, useSetOneCopy, useSetOneCopyWhere, useStatus, useStored, useVersions } from "./queries";
@@ -83,7 +84,7 @@ export function EntryActions(props: {
               ) : (
                 theirs("lock", "Add File Password", () => (close(), ops.password(entry, "add")))
               ))}
-            {!stored.isError && <StoredOn held={stored.data} file={!entry.folder} names={accountNames} />}
+            {!stored.isError && <StoredOn held={stored.data?.held} file={!entry.folder} names={accountNames} />}
             <EntrySettings entry={entry} showMirror={showMirror} mirror={mirror} scheme={scheme} oneCopy={oneCopy} archive={archiving} cold={coldTier} names={accountNames} onWhere={() => setSheet("where")} />
             {theirs("trash", "Move to Trash", () => (close(), onDelete()), true)}
           </div>
@@ -168,22 +169,6 @@ function action(icon: IconName, label: string, run: () => void, danger?: boolean
       <Icon name={icon} size={20} />
       {label}
     </button>
-  );
-}
-
-function StoredOn({ held, file, names }: { held: Record<string, Holding> | undefined; file: boolean; names: (id: string) => string }) {
-  return (
-    <div className="sheet-item setting" role="group" aria-label="Stored on">
-      <Icon name="accounts" size={20} />
-      <span className="sheet-text">
-        Stored on
-        {(held ? storedOn(held, file, formatSize, names) : ["Looking…"]).map((line) => (
-          <span key={line} className="sheet-reason">
-            {line}
-          </span>
-        ))}
-      </span>
-    </div>
   );
 }
 

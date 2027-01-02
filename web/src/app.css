@@ -393,14 +393,30 @@ form .field + .field {
   line-height: 16px;
   color: var(--muted);
 }
-.seal svg {
+.seal-mark {
+  flex: none;
   stroke-width: 0.7;
 }
-.seal-stored svg {
+.seal-stored {
   color: var(--ink);
 }
-.seal-staged svg {
+.seal-less,
+.seal-staged {
   color: var(--staged);
+}
+/* A file's seal the Owner can tap, between the file and its ⋯. */
+.row-seal {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: 8px;
+}
+.row-seal:active {
+  background: var(--pressed);
+}
+.seal-staged {
   stroke-dasharray: 1.4 1.1;
 }
 
@@ -945,7 +961,7 @@ button.account-row {
   border-bottom: 0;
 }
 /* An action's glyph prints in Muted before its label. */
-.sheet-item:has(> .icon) {
+.sheet-item:has(> .icon, > .seal-mark) {
   display: flex;
   align-items: center;
   gap: 16px;

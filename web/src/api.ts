@@ -1,4 +1,4 @@
-import { GatewayError, sleep, status, type Asking, type Compartment, type Copied, type Holding, type LeftAlone, type Listed, type OnClash, type OneCopyRule, type Placed, type Scheme, type Session, type Version } from "./gateway";
+import { GatewayError, sleep, status, type Asking, type Compartment, type Copied, type LeftAlone, type Listed, type OnClash, type OneCopyRule, type Placed, type Scheme, type Session, type StoredAs, type Version } from "./gateway";
 import type { PasskeyRecord } from "./passkey";
 
 /** The Compartments this session may see: every one for the Owner, a Guest's own for a Guest. */
@@ -119,10 +119,8 @@ export const setOneCopyWhere = (session: Session, entry: string, accounts: strin
 /** Whether a folder's files go to the archive account (#547); turning it off with leave keeps those already archived there. */
 export const setArchived = (session: Session, entry: string, archive: boolean, leave = false) => session.send("PUT", `/entries/${entry}/archive`, { archive, leave_archived: leave });
 
-/** What each account holds of an Entry (#470), by account ID, "" for Telegram. */
-export async function stored(session: Session, entry: string): Promise<Record<string, Holding>> {
-  return (await session.call<{ held: Record<string, Holding> }>("POST", `/entries/${entry}/stored`)).held;
-}
+/** What each account holds of an Entry (#470), by account ID, "" for Telegram, and how a file is kept (#662). */
+export const stored = (session: Session, entry: string) => session.call<StoredAs>("POST", `/entries/${entry}/stored`);
 
 /**
  * For one folder upload: the ID of the folder at path under parent ("" is

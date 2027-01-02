@@ -38,26 +38,28 @@ type pageBody struct {
 }
 
 type item struct {
-	ID           journal.EntryID `json:"id"`
-	Name         string          `json:"name"`
-	Folder       bool            `json:"folder"`
-	State        string          `json:"state"`
-	Version      string          `json:"version,omitempty"`
-	Size         int64           `json:"size"`
-	VersionsSize *int64          `json:"versions_size,omitempty"`
-	Modified     time.Time       `json:"modified,omitzero"`
-	Mirror       bool            `json:"mirror"`
-	OneCopy      bool            `json:"one_copy,omitempty"`
-	OneCopyWhere string          `json:"one_copy_where,omitempty"`
-	OneCopyOn    []string        `json:"one_copy_accounts,omitempty"`
-	Archive      bool            `json:"archive,omitempty"`
-	NeverCold    bool            `json:"never_cold,omitempty"`
-	Cold         bool            `json:"cold,omitempty"`
-	Trashed      time.Time       `json:"trashed,omitzero"`
-	Protected    bool            `json:"protected"`
-	Thumbnail    bool            `json:"thumbnail"`
-	AddedBy      string          `json:"added_by,omitempty"`
-	Cached       *float64        `json:"cached,omitempty"`
+	ID     journal.EntryID `json:"id"`
+	Name   string          `json:"name"`
+	Folder bool            `json:"folder"`
+	State  string          `json:"state"`
+	// LessProtected is for the Owner only (#662).
+	LessProtected bool      `json:"less_protected,omitempty"`
+	Version       string    `json:"version,omitempty"`
+	Size          int64     `json:"size"`
+	VersionsSize  *int64    `json:"versions_size,omitempty"`
+	Modified      time.Time `json:"modified,omitzero"`
+	Mirror        bool      `json:"mirror"`
+	OneCopy       bool      `json:"one_copy,omitempty"`
+	OneCopyWhere  string    `json:"one_copy_where,omitempty"`
+	OneCopyOn     []string  `json:"one_copy_accounts,omitempty"`
+	Archive       bool      `json:"archive,omitempty"`
+	NeverCold     bool      `json:"never_cold,omitempty"`
+	Cold          bool      `json:"cold,omitempty"`
+	Trashed       time.Time `json:"trashed,omitzero"`
+	Protected     bool      `json:"protected"`
+	Thumbnail     bool      `json:"thumbnail"`
+	AddedBy       string    `json:"added_by,omitempty"`
+	Cached        *float64  `json:"cached,omitempty"`
 }
 
 type versionItem struct {
@@ -152,7 +154,9 @@ func (vault *Vault) page(session opened, entries []files.Entry, body listBody) p
 	answer := pageBody{Entries: []item{}, Cursor: next}
 	store := vault.cacheIDs(session)
 	for _, entry := range listed {
-		answer.Entries = append(answer.Entries, vault.listItem(session.files, store, entry))
+		listed := vault.listItem(session.files, store, entry)
+		listed.LessProtected = session.by == "" && listed.State == "stored" && session.files.LessProtected(entry.Entry)
+		answer.Entries = append(answer.Entries, listed)
 	}
 	return answer
 }
@@ -431,15 +435,20 @@ type oneCopyBody struct {
 	OneCopy bool `json:"one_copy"`
 }
 
-// Stored says which accounts hold an Entry, and what each holds (#470).
+// Stored says which accounts hold an Entry, and what each holds (#470),
+// and for a file how it is kept and the protection chosen for it (#662).
 func (vault *Vault) Stored(request Request, entry string) ([]byte, error) {
 	return vault.respond(request, nil, func(session opened) (any, error) {
-		if _, ok := session.files.Entry(journal.EntryID(entry)); !ok {
+		found, ok := session.files.Entry(journal.EntryID(entry))
+		if !ok {
 			return nil, files.ErrNotFound
 		}
+		kept, chosen := session.files.Kept(found.Entry)
 		return struct {
-			Held map[string]content.Holding `json:"held"`
-		}{session.files.Held(journal.EntryID(entry))}, nil
+			Held   map[string]content.Holding `json:"held"`
+			Kept   []content.Scheme           `json:"kept,omitempty"`
+			Chosen *content.Scheme            `json:"chosen,omitempty"`
+		}{session.files.Held(journal.EntryID(entry)), kept, chosen}, nil
 	})
 }
 

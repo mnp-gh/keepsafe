@@ -1190,3 +1190,35 @@ func TestRetryingAnAccount(t *testing.T) {
 		t.Errorf("a listed account: %v", err)
 	}
 }
+
+// A listing says to the Owner, and only to them, that a file is less
+// protected than chosen, and Stored on says how it is kept (#662).
+func TestTheOwnerSeesLessProtectedFiles(t *testing.T) {
+	v := newVault(t)
+	withTwoAccounts(t, v)()
+	id := shareWith(t, v, "Album", "guest@example.com")
+	oneCopy := placement.OneCopy
+	chunk := content.Chunk{ID: "c", Size: 5 << 20, Scheme: &oneCopy, Places: []content.Place{{Account: "ja", Ref: "c"}}}
+	err := v.space(id).Drive.Record(t.Context(),
+		journal.Change{Kind: journal.Create, Entry: "photo", Name: "photo"},
+		journal.Change{Kind: journal.NewVersion, Entry: "photo", Version: &content.Version{ID: "v", Size: 5 << 20, Chunks: []content.Chunk{chunk}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, guest := v.browser(t), v.browserAs(t, "guest@example.com")
+	owner.in, guest.in = id, id
+	if listed := owner.listed(t, "photo"); listed.State != "stored" || !listed.LessProtected {
+		t.Errorf("the Owner's listing: %+v", listed)
+	}
+	if guest.listed(t, "photo").LessProtected {
+		t.Error("a Guest sees it is less protected")
+	}
+	var stored struct {
+		Kept   []content.Scheme
+		Chosen *content.Scheme
+	}
+	err = owner.call(t, "POST", "/entries/photo/stored", nil, func(r Request) ([]byte, error) { return v.Stored(r, "photo") }, &stored)
+	if err != nil || !slices.Equal(stored.Kept, []content.Scheme{placement.OneCopy}) || stored.Chosen == nil || *stored.Chosen != placement.Default {
+		t.Errorf("stored: %+v, %v", stored, err)
+	}
+}
