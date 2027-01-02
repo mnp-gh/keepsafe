@@ -234,6 +234,14 @@ func (kept *driveJournal) stopped(err error) {
 }
 
 func (vault *Vault) joinJournal(kept *driveJournal, id string, store storage.NamedStore) error {
+	if err := kept.join(id, store); err != nil {
+		return err
+	}
+	vault.setJournalOn(kept.open)
+	return nil
+}
+
+func (kept *driveJournal) join(id string, store storage.NamedStore) error {
 	kept.mu.Lock()
 	defer kept.mu.Unlock()
 	if err := kept.open.ChooseJournal(func(choice *accounts.JournalChoice) error {
@@ -246,14 +254,13 @@ func (vault *Vault) joinJournal(kept *driveJournal, id string, store storage.Nam
 		return err
 	}
 	kept.copies.Join(id, store)
-	vault.setJournalOn(kept.open)
 	return nil
 }
 
 func (vault *Vault) setJournalOn(open *accounts.Open) {
-	choice, _, _ := open.JournalChoice()
 	vault.mu.Lock()
 	defer vault.mu.Unlock()
+	choice, _, _ := open.JournalChoice()
 	vault.current().journalOn = choice.Accounts
 }
 

@@ -259,3 +259,34 @@ func TestAFoundChoiceNeedsEveryAccount(t *testing.T) {
 		t.Errorf("opened with %v", got)
 	}
 }
+
+// An account joining the Journal doesn't hold the Journal's lock while it
+// waits for the Vault's, which Status takes first (#658).
+func TestJoiningTheJournalDoesNotHoldUpStatus(t *testing.T) {
+	v := withThreeAccounts(t)
+	v.on("ja", "jb")
+	v.mu.Lock()
+	kept := v.current().driveJournal
+	v.mu.Unlock()
+	if err := kept.choose("jc", true, []string{"ja", "jb"}); err != nil {
+		t.Fatal(err)
+	}
+	joined := make(chan error, 1)
+	func() {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		go func() { joined <- v.joinJournal(kept, "jc", kept.open.LiveStore("jc", kept.name)) }()
+		eventually(t, "jc chosen", func() bool { return slices.Contains(kept.on(), "jc") })
+		eventually(t, "the Journal's lock let go", func() bool {
+			free := kept.mu.TryLock()
+			if free {
+				kept.mu.Unlock()
+			}
+			return free
+		})
+	}()
+	if err := <-joined; err != nil {
+		t.Fatal(err)
+	}
+	v.on("ja", "jb", "jc")
+}
