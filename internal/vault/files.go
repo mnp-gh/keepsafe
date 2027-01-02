@@ -101,7 +101,6 @@ type Download struct {
 // Download reads the range and seals it (ADR-0006). A Version in the Trash
 // can be downloaded too, so it can be previewed.
 func (vault *Vault) Download(ctx context.Context, request DownloadRequest) (Download, error) {
-	vault.browsing.opened()
 	session, err := vault.open(request.asked())
 	if err != nil {
 		return Download{}, err
@@ -158,7 +157,6 @@ func (vault *Vault) Download(ctx context.Context, request DownloadRequest) (Down
 // Thumbnail answers a Version's thumbnail, Staged or Stored, sealed for the
 // session and the request like a download of its first byte.
 func (vault *Vault) Thumbnail(ctx context.Context, request DownloadRequest) ([]byte, error) {
-	vault.browsing.opened()
 	session, err := vault.open(request.asked())
 	if err != nil {
 		return nil, err

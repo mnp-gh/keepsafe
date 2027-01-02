@@ -2,7 +2,11 @@ package vault
 
 import (
 	"context"
+	"fmt"
 	"log"
+	"maps"
+	"slices"
+	"strings"
 	"time"
 
 	"obsignet/internal/files"
@@ -13,50 +17,120 @@ const repairEvery = 24 * time.Hour
 func (vault *Vault) keepRepaired(ctx context.Context, space string, kept *files.Files, changed func() <-chan struct{}) {
 	defer vault.setRepaired(space, nil)
 	kept.Counted = func(report files.Report) { vault.setRepaired(space, &report) }
-	kept.Moved = func(kind files.Movement, bytes int64, took time.Duration) { vault.moved(space, kind, bytes, took) }
-	kept.Yield = vault.browsing.quiet
+	var moved passMoved
+	kept.Moved = func(kind files.Movement, bytes int64, took time.Duration) {
+		moved.add(bytes)
+		vault.moved(space, kind, bytes, took)
+	}
 	wait := time.After(vault.repairSettle)
-	pass := kept.Repair
+	listed := true
 	for {
 		urged := vault.urged()
 		select {
 		case <-ctx.Done():
 			return
 		case <-urged:
-			_, _ = vault.repairPass(ctx, space, kept.RepairUnlisted)
+			_, _ = vault.repairPass(ctx, space, kept, false, &moved)
 			continue
 		case <-wait:
 		}
 		urged = vault.urged()
-		report, err := vault.repairPass(ctx, space, pass)
-		next, then := repairEvery, kept.Repair
+		report, err := vault.repairPass(ctx, space, kept, listed, &moved)
+		next, thenListed := repairEvery, true
 		if soon, unlisted := vault.nextRepair(report, err); soon {
 			next = vault.repairSettle
-			if unlisted {
-				then = kept.RepairUnlisted
-			}
+			thenListed = !unlisted
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-urged:
-			wait, pass = time.After(0), kept.RepairUnlisted
+			wait, listed = time.After(0), false
 		case <-changed():
-			wait, pass = time.After(vault.repairSettle), kept.Repair
+			wait, listed = time.After(vault.repairSettle), true
 		case <-time.After(next):
-			wait, pass = time.After(0), then
+			wait, listed = time.After(0), thenListed
 		}
 	}
 }
 
-func (vault *Vault) repairPass(ctx context.Context, space string, pass func(context.Context) (files.Report, error)) (files.Report, error) {
+type passMoved struct {
+	chunks int
+	bytes  int64
+}
+
+func (moved *passMoved) add(bytes int64) {
+	moved.chunks++
+	moved.bytes += bytes
+}
+
+func (vault *Vault) repairPass(ctx context.Context, space string, kept *files.Files, listed bool, moved *passMoved) (files.Report, error) {
+	pass, how := kept.RepairUnlisted, "without listing"
+	if listed {
+		pass, how = kept.Repair, "listing every account"
+	}
+	*moved = passMoved{}
+	log.Printf("Repair %s: pass started, %s", spaceName(space), how)
+	began := time.Now()
 	report, err := pass(ctx)
-	if err != nil && ctx.Err() == nil {
-		log.Printf("Repair: %v", err)
-	} else if err == nil {
+	took := time.Since(began).Round(time.Second)
+	switch {
+	case err != nil && ctx.Err() == nil:
+		log.Printf("Repair %s: pass failed after %v, having moved %s: %v", spaceName(space), took, moved, err)
+		vault.setPassFailed(space, err)
+	case err == nil:
+		log.Printf("Repair %s: pass finished in %v: moved %s; left %s%s", spaceName(space), took, moved, leftOf(report), stuckOf(report))
+		vault.setPassFailed(space, nil)
 		vault.setRepaired(space, &report)
 	}
 	return report, err
+}
+
+func spaceName(space string) string {
+	if space == "" {
+		return "the drive"
+	}
+	return "Compartment " + space
+}
+
+func (moved *passMoved) String() string {
+	return fmt.Sprintf("%d Chunks, %d bytes", moved.chunks, moved.bytes)
+}
+
+func leftOf(report files.Report) string {
+	if len(report.Left) == 0 {
+		return "nothing"
+	}
+	var left []string
+	for _, kind := range slices.Sorted(maps.Keys(report.Left)) {
+		left = append(left, fmt.Sprintf("%s %d files, %d bytes", kind, report.Left[kind].Versions, report.Left[kind].Bytes))
+	}
+	return strings.Join(left, "; ")
+}
+
+func stuckOf(report files.Report) string {
+	var stuck []string
+	for _, kind := range slices.Sorted(maps.Keys(report.Stuck)) {
+		stuck = append(stuck, fmt.Sprintf("%s: %s", kind, report.Stuck[kind]))
+	}
+	if len(stuck) == 0 {
+		return ""
+	}
+	return "; stuck " + strings.Join(stuck, "; ")
+}
+
+func (vault *Vault) setPassFailed(space string, err error) {
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	u := vault.current()
+	if err == nil {
+		delete(u.passFailed, space)
+		return
+	}
+	if u.passFailed == nil {
+		u.passFailed = map[string]string{}
+	}
+	u.passFailed[space] = err.Error()
 }
 
 func (vault *Vault) nextRepair(report files.Report, err error) (soon, unlisted bool) {
@@ -78,6 +152,7 @@ func (vault *Vault) setRepaired(space string, report *files.Report) {
 func (u *unlocked) setRepaired(space string, report *files.Report) {
 	if report == nil {
 		delete(u.repaired, space)
+		delete(u.passFailed, space)
 		return
 	}
 	if u.repaired == nil {

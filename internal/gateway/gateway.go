@@ -457,6 +457,9 @@ func movingStatus(moving []vault.Movement) []map[string]any {
 		if len(each.Waiting) > 0 {
 			list[i]["waiting"] = each.Waiting
 		}
+		if each.Stuck != "" {
+			list[i]["stuck"] = each.Stuck
+		}
 	}
 	return list
 }

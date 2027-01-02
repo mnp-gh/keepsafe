@@ -709,6 +709,73 @@ func TestMovingSaysWhatIsLeft(t *testing.T) {
 	}
 }
 
+// Moving now says why a movement is stuck: what the last pass found, or
+// why the pass itself failed (#603).
+func TestMovingSaysWhyItIsStuck(t *testing.T) {
+	v := newVault(t)
+	withTwoAccounts(t, v)()
+	v.mu.Lock()
+	u := v.current()
+	u.repaired = map[string]files.Report{"": {
+		Left:  map[files.Movement]files.Left{files.Onto: {From: []string{""}, Versions: 2, Bytes: 20}, files.Drain: {From: []string{"jb"}, Versions: 1, Bytes: 10}},
+		Stuck: map[files.Movement]string{files.Onto: "no room"},
+	}}
+	found := u.movements(nil, time.Now())
+	v.mu.Unlock()
+	v.setPassFailed("", errors.New("listing failed"))
+	v.mu.Lock()
+	failed := u.movements(nil, time.Now())
+	v.mu.Unlock()
+	v.setPassFailed("", nil)
+	v.mu.Lock()
+	again := u.movements(nil, time.Now())
+	v.mu.Unlock()
+	if len(found) != 2 || found[0].Stuck != "" || found[1].Stuck != "no room" {
+		t.Errorf("as the pass found: %+v", found)
+	}
+	if len(failed) != 2 || failed[0].Stuck != "listing failed" || failed[1].Stuck != "listing failed" {
+		t.Errorf("the pass failed: %+v", failed)
+	}
+	if len(again) != 2 || again[1].Stuck != "no room" {
+		t.Errorf("after a pass that didn't fail: %+v", again)
+	}
+}
+
+// The repair pass moves while files are being opened, so a tab making
+// thumbnails all night doesn't hold it back (#603).
+func TestRepairMovesWhileFilesAreOpened(t *testing.T) {
+	v := newVault(t)
+	v.repairSettle = 10 * time.Millisecond
+	withTwoAccounts(t, v)()
+	eventually(t, "the first pass", func() bool { return v.Status().LessProtected != nil })
+	opened := v.storeFile(t, "g", "a file the tab keeps opening")
+	id, _ := v.openSession(t)
+	ctx, stop := context.WithCancel(t.Context())
+	opening, first := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(opening)
+		signalled := false
+		for ctx.Err() == nil {
+			_, err := v.Download(ctx, DownloadRequest{Session: id, Email: owner, Entry: "g", Version: opened.ID, Path: "/entries/g/versions/" + opened.ID, Range: Range{Start: 0, End: 1}, Background: true})
+			if err == nil && !signalled {
+				close(first)
+				signalled = true
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}()
+	defer func() { stop(); <-opening }()
+	<-first
+	v.storeFile(t, "f", "an old file, kept whole on Telegram")
+	v.urge()
+	eventually(t, "the old file moved", func() bool {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		entry, _ := v.current().drive.Index.Entry("f")
+		return entry.Versions[0].Chunks[0].Placed()
+	})
+}
+
 // Draining an account starts a repair pass at once, not after the settle
 // the passes that list every account wait (#574).
 func TestDrainingMovesAtOnce(t *testing.T) {

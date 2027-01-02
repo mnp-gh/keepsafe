@@ -83,7 +83,6 @@ type Vault struct {
 	keyC      *guard.Secret
 	failures  map[string]*failure
 
-	browsing      browsing
 	placingMu     sync.Mutex
 	googlePending map[string]pendingGoogle
 	signIns       map[string]pendingSignIn
@@ -106,6 +105,7 @@ type unlocked struct {
 	mirrorShredded map[string]bool
 	accounts       *accounts.Open
 	repaired       map[string]files.Report
+	passFailed     map[string]string
 	moves          map[moveKey][]sample
 	urged          chan struct{}
 	opening        bool

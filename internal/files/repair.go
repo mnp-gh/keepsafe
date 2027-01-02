@@ -62,23 +62,22 @@ func (files *Files) pass(ctx context.Context, list bool) (Report, error) {
 	chunks, targets, archive := files.chunksAndSchemes()
 	var moving int64
 	archived := 0
+	var tried tries
 	for _, chunk := range chunks {
 		if ctx.Err() != nil {
 			return Report{}, ctx.Err()
 		}
 		toArchive := archive[chunk.ID] != "" && !files.archived(chunk)
-		if old(chunk) || toArchive {
-			if moving >= moveBatch {
-				continue
-			}
+		batched := old(chunk) || toArchive
+		if batched && moving >= moveBatch {
+			continue
+		}
+		kind, _, _ := files.movement(chunk, toArchive, archive[chunk.ID])
+		done, err := files.moveChunk(ctx, chunk, kind, targets[chunk.ID], archive[chunk.ID], seen)
+		if batched && (done != nil || err != nil) {
 			moving += chunk.Size
 		}
-		if files.Yield != nil {
-			if err := files.Yield(ctx); err != nil {
-				return Report{}, err
-			}
-		}
-		done := files.moveChunk(ctx, chunk, toArchive, targets[chunk.ID], archive[chunk.ID], seen)
+		tried.note(kind, done != nil, err)
 		if done != nil && toArchive {
 			archived++
 		}
@@ -91,12 +90,11 @@ func (files *Files) pass(ctx context.Context, list bool) (Report, error) {
 	flush(ctx)
 
 	report := files.count(seen)
-	report.Moved, report.Archived = movedOld, archived
+	report.Moved, report.Archived, report.Stuck = movedOld, archived, tried.stuck()
 	return report, nil
 }
 
-func (files *Files) moveChunk(ctx context.Context, chunk content.Chunk, toArchive bool, target content.Scheme, archive Movement, seen seen) *putAnew {
-	kind, _, _ := files.movement(chunk, toArchive, archive)
+func (files *Files) moveChunk(ctx context.Context, chunk content.Chunk, kind Movement, target content.Scheme, archive Movement, seen seen) (*putAnew, error) {
 	began := time.Now()
 	done, err := files.repairChunk(ctx, chunk, target, archive != "", seen)
 	if err != nil {
@@ -105,7 +103,7 @@ func (files *Files) moveChunk(ctx context.Context, chunk content.Chunk, toArchiv
 	if done != nil && kind != "" && files.Moved != nil {
 		files.Moved(kind, done.bytes, time.Since(began))
 	}
-	return done
+	return done, err
 }
 
 func (files *Files) listed(ctx context.Context, list bool) (seen, error) {
@@ -215,6 +213,9 @@ type Report struct {
 	Bytes int64
 	// Left is what each Movement still has to move (#574).
 	Left map[Movement]Left
+	// Stuck is why each Movement this pass tried moved nothing: the last
+	// failure, or that the accounts it moves to have no room (#603).
+	Stuck map[Movement]string
 }
 
 type seen struct {

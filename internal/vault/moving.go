@@ -38,6 +38,8 @@ type Movement struct {
 	Speed   int64
 	// Waiting are the accounts of From and To inside a slow-down now.
 	Waiting []string
+	// Stuck, if set, is why the last repair pass moved none of it (#603).
+	Stuck string
 }
 
 type moveKey struct {
@@ -128,7 +130,10 @@ func (u *unlocked) filesMoving(space string, kept *files.Files) []Movement {
 	var list []Movement
 	for _, kind := range slices.Sorted(maps.Keys(report.Left)) {
 		left := report.Left[kind]
-		each := Movement{Kind: kind, Space: space, From: left.From, To: to, Files: left.Versions, Bytes: left.Bytes}
+		each := Movement{Kind: kind, Space: space, From: left.From, To: to, Files: left.Versions, Bytes: left.Bytes, Stuck: report.Stuck[kind]}
+		if failed, ok := u.passFailed[space]; ok {
+			each.Stuck = failed
+		}
 		if archive, chosen := kept.Archive(); (kind == files.ToArchive || kind == files.ToCold) && chosen {
 			each.To = []string{archive}
 		}

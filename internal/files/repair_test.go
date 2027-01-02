@@ -256,6 +256,61 @@ func TestRepairMovesOldFilesInBatches(t *testing.T) {
 	}
 }
 
+// An old Chunk no account has room for doesn't use up a pass's batch, so
+// the old Chunks after it still move (#603).
+func TestRepairMovesPastOldFilesWithNoRoom(t *testing.T) {
+	f := newFiles(t)
+	big := f.newFile(t, "", "big.bin", randomText(2<<20))
+	small := f.newFile(t, "", "small.txt", randomText(10<<10))
+	for big > small {
+		big = f.newFile(t, "", "big.bin", randomText(2<<20))
+	}
+	f.storeAll(t)
+	p, _ := withAccounts(f)
+	for i := range p.rooms {
+		p.rooms[i].Room = 300 << 10
+	}
+	p.overflowFull = true
+	defer func(was int64) { moveBatch = was }(moveBatch)
+	moveBatch = 1
+
+	report, err := f.Repair(t.Context())
+	if err != nil || report.Moved != 1 || !f.chunk(t, small).Placed() {
+		t.Fatalf("Repair: %+v, %v; the small file placed: %v", report, err, f.chunk(t, small).Placed())
+	}
+	if f.chunk(t, big).Placed() {
+		t.Error("the big file moved without room")
+	}
+	if len(report.Stuck) != 0 {
+		t.Errorf("stuck though the pass moved some: %v", report.Stuck)
+	}
+}
+
+// A pass that moves nothing of a Movement says why: no room, or the last
+// failure (#603).
+func TestRepairSaysWhyAMovementIsStuck(t *testing.T) {
+	f := newFiles(t)
+	f.newFile(t, "", "old.bin", randomText(2<<20))
+	f.storeAll(t)
+	p, stores := withAccounts(f)
+	rooms := p.rooms
+	p.rooms, p.overflowFull = nil, true
+	report, err := f.Repair(t.Context())
+	if err != nil || report.Stuck[Onto] != noRoom {
+		t.Fatalf("no room: %+v, %v", report.Stuck, err)
+	}
+	p.rooms = rooms
+	stores["a"] = corrupting{stores["a"].(*storagetest.Named)}
+	report, err = f.Repair(t.Context())
+	if err != nil || report.Stuck[Onto] == "" || report.Stuck[Onto] == noRoom {
+		t.Fatalf("failing: %+v, %v", report.Stuck, err)
+	}
+	stores["a"] = stores["a"].(corrupting).Named
+	if report, err = f.Repair(t.Context()); err != nil || report.Stuck != nil || report.Moved != 1 {
+		t.Errorf("moved: %+v, %v", report, err)
+	}
+}
+
 type corrupting struct{ *storagetest.Named }
 
 func (c corrupting) Get(ctx context.Context, ref string, offset, length int64) ([]byte, error) {
@@ -375,26 +430,6 @@ func TestRepairCountsBeforeItMoves(t *testing.T) {
 	}
 	if left := before[0].Left[Onto]; left.Versions != 1 || left.Bytes == 0 || !slices.Equal(left.From, []string{placement.Overflow}) {
 		t.Errorf("onto the accounts before: %+v", left)
-	}
-}
-
-// A repair pass waits on Yield before each Chunk, and stops if it fails
-// (#473).
-func TestRepairYields(t *testing.T) {
-	f := newFiles(t)
-	withAccounts(f)
-	f.newFile(t, "", "big.bin", randomText(3<<20))
-	f.storeAll(t)
-	yields := 0
-	f.Yield = func(context.Context) error { yields++; return nil }
-	f.repair(t, 0)
-	if yields == 0 {
-		t.Error("Repair didn't yield")
-	}
-	stop := errors.New("stop")
-	f.Yield = func(context.Context) error { return stop }
-	if _, err := f.Repair(t.Context()); !errors.Is(err, stop) {
-		t.Errorf("Repair went on past a failed Yield: %v", err)
 	}
 }
 
