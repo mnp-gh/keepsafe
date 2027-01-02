@@ -141,7 +141,7 @@ func TestStoringFollowsTheScheme(t *testing.T) {
 	withAccounts(f)
 	before := f.newFile(t, "", "before.bin", randomText(3<<20))
 	f.storeAll(t)
-	if err := f.SetScheme(t.Context(), content.Scheme{Data: 3, Parity: 3}); err != nil {
+	if err := f.SetScheme(t.Context(), content.Scheme{Data: 3, Parity: 3}, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.Scheme(); got != (content.Scheme{Data: 3, Parity: 3}) {
@@ -149,7 +149,7 @@ func TestStoringFollowsTheScheme(t *testing.T) {
 	}
 	coded := f.newFile(t, "", "coded.bin", randomText(3<<20))
 	f.storeAll(t)
-	if err := f.SetScheme(t.Context(), placement.OneCopy); err != nil {
+	if err := f.SetScheme(t.Context(), placement.OneCopy, false); err != nil {
 		t.Fatal(err)
 	}
 	small := f.newFile(t, "", "note.txt", "a small note")
@@ -267,7 +267,7 @@ func TestCodedFilesGoFirstWhereTheFolderSays(t *testing.T) {
 	f := newFiles(t)
 	withAccounts(f)
 	ctx := t.Context()
-	if err := f.SetScheme(ctx, content.Scheme{Data: 4, Parity: 1}); err != nil {
+	if err := f.SetScheme(ctx, content.Scheme{Data: 4, Parity: 1}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.drive.Record(ctx, journal.Change{Kind: journal.Create, Entry: "docs", Name: "docs", Folder: true}); err != nil {

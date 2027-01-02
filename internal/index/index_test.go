@@ -451,6 +451,31 @@ func TestSchemeSurvivesASnapshot(t *testing.T) {
 	}
 }
 
+// Converting, and when One copy was left, survive a Snapshot (#626).
+func TestConvertingSurvivesASnapshot(t *testing.T) {
+	built, left := New(), time.Now().UTC().Truncate(time.Second)
+	for _, change := range []journal.Change{
+		{Kind: journal.Protect, Scheme: &content.Scheme{Copies: 1}},
+		{Kind: journal.Protect, Scheme: &content.Scheme{Data: 4, Parity: 2}, Convert: true},
+	} {
+		if err := built.Apply(journal.Record{Time: left, Changes: []journal.Change{change}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapshot, _ := built.Snapshot()
+	restored := New()
+	if err := restored.Restore(snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if !restored.Converting() || !restored.OneCopyUntil().Equal(left) {
+		t.Errorf("converting %v, One copy until %v", restored.Converting(), restored.OneCopyUntil())
+	}
+	restored.Apply(journal.Record{Time: left.Add(time.Hour), Changes: []journal.Change{{Kind: journal.Protect, Scheme: &content.Scheme{Data: 4, Parity: 2}}}})
+	if restored.Converting() || !restored.OneCopyUntil().Equal(left) {
+		t.Errorf("stopped: converting %v, One copy until %v", restored.Converting(), restored.OneCopyUntil())
+	}
+}
+
 func TestKeepIsAFoldersOwn(t *testing.T) {
 	built := New()
 	apply := func(changes ...journal.Change) error {

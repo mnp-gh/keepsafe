@@ -86,7 +86,7 @@ export function useAsking(session: Session, space: string, enabled = true) {
 
 /** A space's protection (#362), for the Owner. */
 export function useProtection(session: Session, space: string, enabled = true) {
-  return useQuery({ queryKey: keys.protection(space), queryFn: () => protection(session), enabled });
+  return useQuery({ queryKey: keys.protection(space), queryFn: () => protection(session), enabled, refetchInterval: (query) => (query.state.data?.convert ? 10_000 : false) });
 }
 
 /** The passkey-sealed record the Gateway keeps, or null (ADR-0013). */
@@ -110,11 +110,11 @@ export function useSetAsking(session: Session, space: string) {
   return useMutation({ mutationFn: (to: Asking) => setAsking(session, to), onSuccess: () => client.invalidateQueries({ queryKey: keys.asking(space) }) });
 }
 
-/** Sets how new files in a space are kept; done once its protection is fetched again. */
+/** Sets how new files in a space are kept, and whether stored ones are converted too (#626); done once its protection is fetched again. */
 export function useSetScheme(session: Session, space: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (to: Scheme) => setScheme(session, to),
+    mutationFn: ({ to, convert }: { to: Scheme; convert: boolean }) => setScheme(session, to, convert),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: keys.protection(space) });
       void refreshStatus(client);

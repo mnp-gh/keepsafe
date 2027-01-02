@@ -93,7 +93,7 @@ func (files *Files) archiveLayout(chunk content.Chunk) (scheme content.Scheme, t
 	return placement.OneCopy, []string{room.ID}, []int{-1}, true
 }
 
-func (files *Files) placeAnew(chunk content.Chunk, target content.Scheme, archive bool, seen seen) (scheme content.Scheme, targets []string, from []int, ok bool) {
+func (files *Files) placeAnew(chunk content.Chunk, target content.Scheme, archive, left bool, seen seen) (scheme content.Scheme, targets []string, from []int, ok bool) {
 	if archive && files.archived(chunk) {
 		return
 	}
@@ -102,7 +102,7 @@ func (files *Files) placeAnew(chunk content.Chunk, target content.Scheme, archiv
 			return
 		}
 	}
-	return files.layout(chunk, target, seen)
+	return files.layout(chunk, target, left, seen)
 }
 
 func (files *Files) archivedHeld(entries []index.Entry) (chosen, cold Archived) {

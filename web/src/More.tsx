@@ -1,9 +1,9 @@
 // The More tab: the Gateway's state, the File Passwords set this session, the
 // pinned fingerprints, Log out and, for the Owner, Lock.
 import { useState } from "react";
-import { accountLabel, GatewayError, movedBy, namesOf, placeable, sameLogin, schemeName, serviceOf, survives, survivesNow, type Account, type Scheme, type Session, type Status as GatewayStatus } from "./gateway";
+import { accountLabel, GatewayError, movedBy, namesOf, placeable, sameLogin, schemeName, serviceOf, survives, survivesNow, unconverted, type Account, type Scheme, type Session, type Status as GatewayStatus } from "./gateway";
 import { KeptPasswords, type Kept } from "./Password";
-import { Barred, ProtectionSheet, useAskingToggle } from "./Shared";
+import { Barred, ConvertSheet, ProtectionSheet, useAskingToggle } from "./Shared";
 import { useAddGoogle, useAddKoofr, useChangeAccountPassword, useProtection, useRemoveAccount, useRemoveBackend, useRenameAccount, useSetAccountOrder, useSetArchive, useSetColdTier, useSetDraining, useSetMirrorTarget, useSetLimit, useRetryAccount, useStatus, useCompartments } from "./queries";
 import { pinned } from "./pins";
 import { Confirm, Fingerprint, Icon, Sheet, explain, formatStorage as size, useNotice } from "./ui";
@@ -185,6 +185,7 @@ function HeldRow({ label, held }: { label: string; held: Held }) {
 function AccountsSection({ session, accounts, moving, archived, cold, coldMonths, mirrored, mirrorArchive, protectedRoom, lessProtected, counting, filesBytes, addTypes }: { session: Session; accounts: Account[]; moving: boolean; archived?: Held; cold?: Held; coldMonths: number; mirrored?: Held; mirrorArchive: boolean; protectedRoom: number; lessProtected?: number; counting: boolean; filesBytes?: number; addTypes: string[] }) {
   const { data } = useProtection(session.in(), "drive");
   const [choosing, setChoosing] = useState(false);
+  const [converting, setConverting] = useState(false);
   const [adding, setAdding] = useState<"choose" | "drive" | "koofr" | "telegram" | null>(null);
   const [ordering, setOrdering] = useState(false);
   const [limiting, setLimiting] = useState<Account | null>(null);
@@ -208,6 +209,14 @@ function AccountsSection({ session, accounts, moving, archived, cold, coldMonths
           <dd>
             {schemeName(scheme)} <span className="quiet">· {(data ? survivesNow(scheme, data.places) : survives(scheme)).toLowerCase()}</span>
           </dd>
+          {data && !data.convert && unconverted(data) > 0 && (
+            <div className="facts-row">
+              <dt>Stored files</dt>
+              <dd>
+                <span className="figure">{size(unconverted(data))}</span> not kept as {schemeName(scheme)}
+              </dd>
+            </div>
+          )}
           {counting && (
             <div className="facts-row">
               <dt>Repair</dt>
@@ -338,6 +347,11 @@ function AccountsSection({ session, accounts, moving, archived, cold, coldMonths
             Change protection
           </button>
         )}
+        {data && (data.convert || unconverted(data) > 0) && (
+          <button className="button wide" onClick={() => setConverting(true)}>
+            {data.convert ? "Stop converting" : "Convert stored files"}
+          </button>
+        )}
         {removable.length > 0 && (
           <button className="button wide" onClick={() => setOrdering(true)}>
             Order accounts
@@ -417,6 +431,7 @@ function AccountsSection({ session, accounts, moving, archived, cold, coldMonths
       {adding === "koofr" && <AddKoofrSheet session={session} taken={accounts.map((account) => account.id)} onClose={() => setAdding(null)} />}
       {adding === "telegram" && <AddTelegramSheet session={session} taken={accounts.map((account) => account.id)} onClose={() => setAdding(null)} />}
       {choosing && <ProtectionSheet session={session.in()} spaceKey="drive" title="Protection for the drive" space="the drive" onClose={() => setChoosing(false)} />}
+      {converting && <ConvertSheet session={session.in()} spaceKey="drive" space="the drive" onClose={() => setConverting(false)} />}
     </>
   );
 }

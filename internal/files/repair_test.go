@@ -646,7 +646,7 @@ func TestRepairMovesEverythingOntoOneAccountAsOneCopy(t *testing.T) {
 		t.Fatalf("under 4+2: %+v, %v", report.Stuck, err)
 	}
 
-	if err := f.SetScheme(t.Context(), placement.OneCopy); err != nil {
+	if err := f.SetScheme(t.Context(), placement.OneCopy, false); err != nil {
 		t.Fatal(err)
 	}
 	if report, err = f.Repair(t.Context()); err != nil || len(report.Left) != 0 || report.LessProtected != 0 || report.Stuck != nil {
@@ -695,7 +695,7 @@ func TestRepairMergesOnlyWhatCannotBePlaced(t *testing.T) {
 			text := randomText(3 << 20)
 			id := f.newFile(t, "", "big.bin", text)
 			f.storeAll(t)
-			if err := f.SetScheme(t.Context(), placement.OneCopy); err != nil {
+			if err := f.SetScheme(t.Context(), placement.OneCopy, false); err != nil {
 				t.Fatal(err)
 			}
 			leave(p, "a")

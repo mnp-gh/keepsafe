@@ -94,11 +94,20 @@ func readPieces(chunk Chunk, read func(i int) []byte) ([]byte, error) {
 	return sealed[:chunk.Size], nil
 }
 
+func pieceName(chunk Chunk, scheme Scheme, i int) string {
+	if chunk.Placed() && chunk.Scheme.Data > 0 && *chunk.Scheme != scheme {
+		return fmt.Sprintf("%s.%d+%d.%d", chunk.ID, scheme.Data, scheme.Parity, i)
+	}
+	return fmt.Sprintf("%s.%d", chunk.ID, i)
+}
+
 // RePlace keeps chunk as scheme says, object i at account targets[i], for
 // the repair pass (#362). Where from[i] is 0 or more, object i is
 // chunk.Places[from[i]] as it is; the rest are put from sealed, all of the
 // Chunk's bytes. It returns the Chunk with its new Scheme and Places. If a
 // put fails, those already put that chunk didn't refer to are deleted again.
+// Pieces coded by another scheme than chunk's are named with theirs, so they
+// never overwrite the ones it still refers to (#626).
 func RePlace(ctx context.Context, stores Stores, chunk Chunk, sealed []byte, scheme Scheme, targets []string, from []int) (Chunk, error) {
 	count := max(scheme.Copies, scheme.Data+scheme.Parity)
 	if len(targets) != count || len(from) != count {
@@ -121,7 +130,7 @@ func RePlace(ctx context.Context, stores Stores, chunk Chunk, sealed []byte, sch
 		}
 		name := chunk.ID
 		if scheme.Data > 0 {
-			name = fmt.Sprintf("%s.%d", chunk.ID, i)
+			name = pieceName(chunk, scheme, i)
 		}
 		hash := sha256.New()
 		_, err := io.Copy(hash, io.NewSectionReader(objects[i], 0, objects[i].Size()))

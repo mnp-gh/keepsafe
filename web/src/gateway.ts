@@ -128,7 +128,7 @@ export interface Status {
 
 /** One movement in Moving now (#574), for the drive ("") or a Compartment's ID: accounts by ID, "" for Telegram. */
 export interface Movement {
-  /** "onto", "drain", "accounts", "archive", "cold", or "journal" and "compartment" for what moves at the next Unlock; a Compartment's "journal" moves now (#608). */
+  /** "onto", "drain", "accounts", "archive", "cold", "convert" (#626), or "journal" and "compartment" for what moves at the next Unlock; a Compartment's "journal" moves now (#608). */
   kind: string;
   space: string;
   from: string[] | null;
@@ -137,6 +137,8 @@ export interface Movement {
   /** Versions with a Chunk still to move, and the bytes the accounts moved off still hold of them. */
   files: number;
   bytes: number;
+  /** For "convert", the bytes of every file it covers, converted or not. */
+  of?: number;
   /** Moved within the last minute, or a Compartment's Journal being moved; speed in bytes a second over that minute (#605). */
   working?: boolean;
   speed?: number;
@@ -680,6 +682,9 @@ export const sameScheme = (a: Scheme, b: Scheme) => (a.data ?? 0) === (b.data ??
 
 /** "4+2", or "One copy". */
 export const schemeName = (scheme: Scheme) => (scheme.copies ? "One copy" : `${scheme.data}+${scheme.parity}`);
+
+/** How many stored bytes converting to a space's protection would convert (#626). */
+export const unconverted = ({ scheme, offered, convertBytes }: { scheme: Scheme; offered: Scheme[]; convertBytes: number[] }) => convertBytes[offered.findIndex((each) => sameScheme(each, scheme))] ?? 0;
 
 /** What a scheme survives, as a sentence fragment. */
 export const survives = (scheme: Scheme) => (scheme.copies ? "Losing its account loses the file" : scheme.parity === 1 ? "Any 1 account can be lost" : `Any ${scheme.parity} accounts can be lost`);

@@ -16,8 +16,7 @@ type pass struct {
 	files    *Files
 	seen     seen
 	chunks   []content.Chunk
-	targets  map[string]content.Scheme
-	archive  map[string]Movement
+	wanted   wanted
 	versions [][]content.Chunk
 
 	mu              sync.Mutex
@@ -32,6 +31,7 @@ type move struct {
 	chunk     content.Chunk
 	kind      Movement
 	toArchive bool
+	convert   bool
 	scheme    content.Scheme
 	targets   []string
 	from      []int
@@ -40,7 +40,7 @@ type move struct {
 
 func (files *Files) newPass(seen seen) *pass {
 	pass := &pass{files: files, seen: seen, versions: files.storedVersions()}
-	pass.chunks, pass.targets, pass.archive = files.chunksAndSchemes()
+	pass.chunks, pass.wanted = files.chunksAndSchemes()
 	return pass
 }
 
@@ -114,16 +114,26 @@ func (pass *pass) plan(at int) (move, bool) {
 	pass.mu.Lock()
 	defer pass.mu.Unlock()
 	files, chunk := pass.files, pass.chunks[at]
-	wanted := pass.archive[chunk.ID]
-	toArchive := wanted != "" && !files.archived(chunk)
-	batched := old(chunk) || toArchive
+	archive, target := pass.wanted.archive[chunk.ID] != "", pass.wanted.targets[chunk.ID]
+	toArchive := archive && !files.archived(chunk)
+	convert := files.converts(chunk, pass.wanted)
+	batched := old(chunk) || toArchive || convert
 	if batched && pass.started >= moveBatch {
 		return move{}, false
 	}
-	kind, _, _ := files.movement(chunk, toArchive, wanted)
-	scheme, targets, from, ok := files.placeAnew(chunk, pass.targets[chunk.ID], wanted != "", pass.seen)
+	kind, _, _ := files.movement(chunk, toArchive, pass.wanted)
+	var scheme content.Scheme
+	var targets []string
+	var from []int
+	var ok bool
+	if convert {
+		scheme, targets, from, ok = files.convertLayout(chunk, pass.wanted.folders[chunk.ID])
+	}
 	if !ok {
-		pass.tried.note(kind, false, func() string { return files.whyUnmoved(chunk, pass.targets[chunk.ID], toArchive) }, nil)
+		scheme, targets, from, ok = files.placeAnew(chunk, target, archive, pass.wanted.left[chunk.ID], pass.seen)
+	}
+	if !ok {
+		pass.tried.note(kind, false, func() string { return files.whyUnmoved(chunk, target, kind, toArchive) }, nil)
 		return move{}, false
 	}
 	if batched {
@@ -140,7 +150,7 @@ func (pass *pass) plan(at int) (move, bool) {
 			files.Placement.Use(account, size)
 		}
 	}
-	return move{at: at, chunk: chunk, kind: kind, toArchive: toArchive, scheme: scheme, targets: targets, from: from, uses: uses}, true
+	return move{at: at, chunk: chunk, kind: kind, toArchive: toArchive, convert: convert, scheme: scheme, targets: targets, from: from, uses: uses}, true
 }
 
 func (pass *pass) carry(ctx context.Context, move move) {
@@ -170,7 +180,11 @@ func (pass *pass) finish(ctx context.Context, move move, done *putAnew, err erro
 	}
 	files := pass.files
 	if move.kind != "" && files.Moved != nil {
-		files.Moved(move.kind, done.bytes, took)
+		bytes := done.bytes
+		if move.kind == Convert {
+			bytes = move.chunk.Size
+		}
+		files.Moved(move.kind, bytes, took)
 	}
 	if move.toArchive {
 		pass.archived++
@@ -183,7 +197,7 @@ func (pass *pass) finish(ctx context.Context, move move, done *putAnew, err erro
 	}
 	pass.chunks[move.at] = *done.change.Chunk
 	if files.Left != nil {
-		files.Left(files.countLeft(pass.chunks, pass.archive, pass.versions))
+		files.Left(files.countLeft(pass.chunks, pass.wanted, pass.versions))
 	}
 }
 

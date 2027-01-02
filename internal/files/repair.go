@@ -47,7 +47,11 @@ func (files *Files) pass(ctx context.Context, list bool) (Report, error) {
 	if files.Counted != nil {
 		files.Counted(files.count(seen))
 	}
-	return files.newPass(seen).run(ctx)
+	report, err := files.newPass(seen).run(ctx)
+	if err != nil {
+		return report, err
+	}
+	return report, files.doneConverting(ctx)
 }
 
 func (files *Files) listed(ctx context.Context, list bool) (seen, error) {
@@ -99,8 +103,8 @@ func (files *Files) count(seen seen) Report {
 		}
 	}
 	report.OnArchive, report.OnCold = files.archivedHeld(files.drive.Index.Entries())
-	chunks, _, archive := files.chunksAndSchemes()
-	report.Left = files.countLeft(chunks, archive, files.storedVersions())
+	chunks, wanted := files.chunksAndSchemes()
+	report.Left = files.countLeft(chunks, wanted, files.storedVersions())
 	for _, chunk := range chunks {
 		if chunk.Stored() {
 			report.Bytes += chunk.Size
@@ -199,13 +203,15 @@ func (seen seen) lessProtected(chunk content.Chunk, target content.Scheme) bool 
 	return unspread || fallback(chunk, target)
 }
 
-func (files *Files) chunksAndSchemes() ([]content.Chunk, map[string]content.Scheme, map[string]Movement) {
+func (files *Files) chunksAndSchemes() ([]content.Chunk, wanted) {
 	entries := files.drive.Index.Entries()
 	slices.SortFunc(entries, func(a, b index.Entry) int { return cmp.Compare(a.ID, b.ID) })
 	var chunks []content.Chunk
-	targets, archive := map[string]content.Scheme{}, map[string]Movement{}
+	wanted := wanted{map[string]content.Scheme{}, map[string]Movement{}, map[string]bool{}, map[string]journal.EntryID{}, map[string]bool{}}
+	until := files.drive.Index.OneCopyUntil()
 	for _, entry := range entries {
 		target, cold := files.schemeIn(entry.Parent), files.Cold(entry)
+		follows := files.drive.Index.KeptAs(entry.Parent) == ""
 		for _, version := range entry.Versions {
 			archived := Movement("")
 			switch {
@@ -215,18 +221,21 @@ func (files *Files) chunksAndSchemes() ([]content.Chunk, map[string]content.Sche
 				archived = ToCold
 			}
 			for _, chunk := range version.Chunks {
-				before, known := targets[chunk.ID]
+				before, known := wanted.targets[chunk.ID]
 				if !known {
 					chunks = append(chunks, chunk)
+					wanted.folders[chunk.ID] = entry.Parent
 				}
 				if !known || before == placement.OneCopy {
-					targets[chunk.ID] = target
+					wanted.targets[chunk.ID] = target
 				}
-				archive[chunk.ID] = bothArchived(archived, archive[chunk.ID], known)
+				wanted.archive[chunk.ID] = bothArchived(archived, wanted.archive[chunk.ID], known)
+				wanted.follows[chunk.ID] = follows && (!known || wanted.follows[chunk.ID])
+				wanted.left[chunk.ID] = wanted.left[chunk.ID] || follows && !until.IsZero() && !version.Added.After(until)
 			}
 		}
 	}
-	return chunks, targets, archive
+	return chunks, wanted
 }
 
 func bothArchived(this, before Movement, known bool) Movement {
@@ -278,7 +287,7 @@ func (files *Files) repairChunk(ctx context.Context, move move) (*putAnew, error
 			}
 		}
 	}
-	if old(chunk) {
+	if old(chunk) || move.convert {
 		if err := files.drive.Content.Check(ctx, replaced); err != nil {
 			_ = files.drive.Content.DeleteAt(context.WithoutCancel(ctx), put...)
 			return nil, err
@@ -329,17 +338,16 @@ func (files *Files) recordReplaced(ctx context.Context, batch []putAnew) int {
 	return oldOnes
 }
 
-func (files *Files) layout(chunk content.Chunk, target content.Scheme, seen seen) (scheme content.Scheme, targets []string, from []int, ok bool) {
+func (files *Files) layout(chunk content.Chunk, target content.Scheme, left bool, seen seen) (scheme content.Scheme, targets []string, from []int, ok bool) {
 	if !chunk.Placed() && !old(chunk) {
 		return
 	}
 	rooms := files.Rooms()
-	isFallback := fallback(chunk, target)
 
 	if old(chunk) {
 		return chosenAnew(chunk, rooms, target)
 	}
-	if isFallback && target.Data > 0 && (chunk.Size >= placement.SmallFile || chunk.Scheme.Copies == 1) {
+	if target.Data > 0 && fallback(chunk, target) && !seen.staysOneCopy(chunk, left) {
 		if scheme, targets, from, ok = chosenAnew(chunk, rooms, target); ok {
 			return
 		}
@@ -404,7 +412,17 @@ func chosenAnew(chunk content.Chunk, rooms []placement.Account, target content.S
 	if err != nil || !achieves(plan, target, chunk.Size) {
 		return
 	}
-	return *plan.Scheme, plan.Accounts, slices.Repeat([]int{-1}, len(plan.Accounts)), true
+	return *plan.Scheme, plan.Accounts, anew(len(plan.Accounts)), true
+}
+
+func anew(pieces int) []int { return slices.Repeat([]int{-1}, pieces) }
+
+func (seen seen) staysOneCopy(chunk content.Chunk, left bool) bool {
+	if chunk.Scheme.Copies != 1 {
+		return false
+	}
+	place := chunk.Places[0]
+	return !seen.lost(place) && !seen.draining(place.Account) && (left || place.Account != placement.Overflow)
 }
 
 func achieves(plan placement.Plan, target content.Scheme, size int64) bool {

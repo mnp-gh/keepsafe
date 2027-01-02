@@ -88,6 +88,8 @@ type Index struct {
 	entries       map[journal.EntryID]*Entry
 	asking        string
 	scheme        *content.Scheme
+	converting    bool
+	oneCopyUntil  time.Time
 	removed       []string
 	limits        map[string]int64
 	emails        map[string]string
@@ -158,14 +160,6 @@ func (index *Index) Asking() string {
 	return index.asking
 }
 
-// Scheme is how new files are kept on the Storage Accounts, as last set
-// (#362), or nil if it never was.
-func (index *Index) Scheme() *content.Scheme {
-	index.mu.RLock()
-	defer index.mu.RUnlock()
-	return index.scheme
-}
-
 // Fits reports whether changes would all apply, in order, without applying
 // them, and returns them with the Totals each one leaves.
 //
@@ -215,6 +209,8 @@ func (index *Index) apply(change journal.Change, at time.Time, changed map[journ
 		return index.applyOpened(change, at)
 	case journal.Cold, journal.ColdTier:
 		return index.applyCold(change, at)
+	case journal.Protect:
+		return index.applyScheme(change, at)
 	}
 	if err := index.applyEntries(change, at, changed); err != nil {
 		return err
@@ -238,14 +234,6 @@ func (index *Index) applyEntries(change journal.Change, at time.Time, changed ma
 			return errors.New("unknown way of asking")
 		}
 		index.asking = change.Asking
-		return nil
-	}
-	if change.Kind == journal.Protect {
-		if change.Scheme == nil {
-			return errors.New("no scheme")
-		}
-		scheme := *change.Scheme
-		index.scheme = &scheme
 		return nil
 	}
 	if change.Kind == journal.CompartmentJournal {

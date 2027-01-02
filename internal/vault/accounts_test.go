@@ -260,6 +260,22 @@ func TestSettingTheScheme(t *testing.T) {
 		t.Errorf("setting it as it is = %v", err)
 	}
 
+	convert := func(body map[string]any) error {
+		return o.call(t, "PUT", "/settings", body, func(r Request) ([]byte, error) { return v.SetSettings(t.Context(), r) }, nil)
+	}
+	if err := convert(map[string]any{"convert": true}); !errors.Is(err, ErrBadRequest) {
+		t.Errorf("converting to no scheme = %v", err)
+	}
+	if err := convert(map[string]any{"scheme": placement.Default, "convert": true}); err != nil {
+		t.Errorf("converting to the scheme as it is = %v", err)
+	}
+	if got := settings(o); !got.Convert || len(got.ConvertBytes) != len(got.Offered) {
+		t.Errorf("converting: %+v", got)
+	}
+	if err := set(o, placement.Default); err != nil || settings(o).Convert {
+		t.Errorf("stopping = %v, converting %v", err, settings(o).Convert)
+	}
+
 	id := shareWith(t, v, "Album", "guest@example.com")
 	c, g := v.browser(t), v.browserAs(t, "guest@example.com")
 	c.in, g.in = id, id

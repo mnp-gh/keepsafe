@@ -33,6 +33,9 @@ type Movement struct {
 	// what the accounts moved off still hold of them, as last counted.
 	Files int
 	Bytes int64
+	// Of, for a conversion (#626), is the bytes of every file it covers,
+	// converted or not.
+	Of int64
 	// Working says the repair pass is moving some of it (#617) or did
 	// within the last minute, or that a Compartment's Journal is being moved; Speed is bytes a second over that minute (#605).
 	Working bool
@@ -153,7 +156,7 @@ func (u *unlocked) filesMoving(space string, kept *files.Files) []Movement {
 	var list []Movement
 	for _, kind := range slices.Sorted(maps.Keys(report.Left)) {
 		left := report.Left[kind]
-		each := Movement{Kind: kind, Space: space, From: left.From, To: to, Files: left.Versions, Bytes: left.Bytes, Stuck: report.Stuck[kind]}
+		each := Movement{Kind: kind, Space: space, From: left.From, To: to, Files: left.Versions, Bytes: left.Bytes, Of: left.Of, Stuck: report.Stuck[kind]}
 		if failed, ok := u.passFailed[space]; ok {
 			each.Stuck = failed
 		}

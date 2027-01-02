@@ -65,6 +65,8 @@ type Files struct {
 	stuck   atomic.Int64
 	opens   opens
 
+	converting sync.Mutex
+
 	firstRetry, maxRetry time.Duration
 	now                  func() time.Time
 }
@@ -334,9 +336,3 @@ func (files *Files) Limits() map[string]int64 { return files.drive.Index.Limits(
 
 // Removed are the Storage Accounts removed for good.
 func (files *Files) Removed() []string { return files.drive.Index.Removed() }
-
-// SetScheme records how new files here are kept; files already stored stay
-// as they are, unless One copy and a forced move make them one (#607).
-func (files *Files) SetScheme(ctx context.Context, scheme content.Scheme) error {
-	return files.drive.Record(ctx, journal.Change{Kind: journal.Protect, Scheme: &scheme})
-}

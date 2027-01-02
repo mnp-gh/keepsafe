@@ -248,11 +248,7 @@ func (s storer) plan(version staging.Version) (staging.Version, error) {
 				return plan, nil
 			}
 		}
-		ticked, spread := files.OneCopyWhere(files.folderFor(version))
-		if scheme == placement.OneCopy {
-			return placement.OneCopyOn(sizes, rooms, ticked, spread, files.Placement.Used())
-		}
-		return placement.Choose(sizes, placement.Preferring(rooms, ticked), scheme)
+		return files.choose(sizes, rooms, files.folderFor(version), scheme)
 	}
 	chunks, err := choose(sizes)
 	if err != nil {
@@ -270,6 +266,14 @@ func (s storer) plan(version staging.Version) (staging.Version, error) {
 	s.use(chunks, sizes)
 	version.Plan, version.ThumbnailPlan = &chunks, thumbnail
 	return version, files.staging.SetPlan(version.ID, version.Plan, version.ThumbnailPlan)
+}
+
+func (files *Files) choose(sizes []int64, rooms []placement.Account, folder journal.EntryID, scheme content.Scheme) (placement.Plan, error) {
+	ticked, spread := files.OneCopyWhere(folder)
+	if scheme == placement.OneCopy {
+		return placement.OneCopyOn(sizes, rooms, ticked, spread, files.Placement.Used())
+	}
+	return placement.Choose(sizes, placement.Preferring(rooms, ticked), scheme)
 }
 
 func (s storer) use(plan placement.Plan, sizes []int64) {

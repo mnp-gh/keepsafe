@@ -16,6 +16,12 @@ type settingsBody struct {
 	Asking string `json:"asking,omitempty"`
 	// Scheme is how new files are kept on the Storage Accounts (#362).
 	Scheme *content.Scheme `json:"scheme,omitempty"`
+	// Convert is whether files already stored are converted to Scheme too
+	// (#626). Set only with Scheme; absent, they are not.
+	Convert bool `json:"convert,omitempty"`
+	// ConvertBytes is how much stored data converting to each of Offered
+	// would convert. Read, not set.
+	ConvertBytes []int64 `json:"convert_bytes,omitempty"`
 	// Offered are the schemes it may be set to: only with Storage Accounts,
 	// and read, not set.
 	Offered []content.Scheme `json:"offered,omitempty"`
@@ -40,6 +46,7 @@ func (vault *Vault) Settings(request Request) ([]byte, error) {
 		body := settingsBody{Asking: session.files.Asking(), Scheme: &scheme, Offered: vault.offered(session)}
 		if body.Offered != nil {
 			body.Places = len(session.files.Rooms())
+			body.Convert, body.ConvertBytes = session.files.Converting(), session.files.ConvertBytes(body.Offered)
 		}
 		if session.compartment && session.files.Placing() {
 			chosen := session.files.Chosen()
@@ -58,6 +65,9 @@ func (vault *Vault) SetSettings(ctx context.Context, request Request) ([]byte, e
 	var body settingsBody
 	return vault.respond(request, &body, func(session opened) (any, error) {
 		refusal := refuseChosen(session, body.Accounts, body.Where)
+		if refusal == nil {
+			refusal = vault.refuseScheme(session, body.Scheme, body.Convert)
+		}
 		switch {
 		case session.by != "":
 			return nil, ErrForbidden
@@ -66,8 +76,6 @@ func (vault *Vault) SetSettings(ctx context.Context, request Request) ([]byte, e
 		case refusal != nil:
 			return nil, refusal
 		case body.Asking != "" && body.Asking != journal.AskAlways && body.Asking != journal.AskOptional:
-			return nil, ErrBadRequest
-		case body.Scheme != nil && !offers(vault.offered(session), *body.Scheme) && *body.Scheme != session.files.Scheme():
 			return nil, ErrBadRequest
 		}
 		if body.Asking != "" {
@@ -78,14 +86,29 @@ func (vault *Vault) SetSettings(ctx context.Context, request Request) ([]byte, e
 		if err := vault.setChosen(ctx, session, body.Accounts, body.Where); err != nil {
 			return nil, err
 		}
-		if body.Scheme != nil && *body.Scheme != session.files.Scheme() {
-			if err := session.files.SetScheme(ctx, *body.Scheme); err != nil {
-				return nil, err
-			}
-			vault.urge()
-		}
-		return nil, nil
+		return nil, vault.setScheme(ctx, session, body.Scheme, body.Convert)
 	})
+}
+
+func (vault *Vault) refuseScheme(session opened, scheme *content.Scheme, convert bool) error {
+	switch {
+	case convert && (scheme == nil || !session.files.Placing()):
+		return ErrBadRequest
+	case scheme != nil && !offers(vault.offered(session), *scheme) && *scheme != session.files.Scheme():
+		return ErrBadRequest
+	}
+	return nil
+}
+
+func (vault *Vault) setScheme(ctx context.Context, session opened, scheme *content.Scheme, convert bool) error {
+	if scheme == nil || *scheme == session.files.Scheme() && convert == session.files.Converting() {
+		return nil
+	}
+	if err := session.files.SetScheme(ctx, *scheme, convert); err != nil {
+		return err
+	}
+	vault.urge()
+	return nil
 }
 
 func (vault *Vault) setChosen(ctx context.Context, session opened, accounts *[]string, where string) error {

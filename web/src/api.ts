@@ -46,13 +46,13 @@ export const shredCompartment = (session: Session, compartment: string, name: st
 export const closeSecure = (session: Session) => session.send("POST", "/secure/close");
 
 /** A space's protection; for a Compartment on the Storage Accounts, also the only accounts it keeps files on, empty for every one (#424), and how its One copy files go among them (#573). */
-export async function protection(session: Session): Promise<{ scheme: Scheme; offered: Scheme[]; accounts?: string[]; where?: OneCopyRule; places: number }> {
-  const got = await session.call<{ scheme: Scheme; offered?: Scheme[]; accounts?: string[]; where?: OneCopyRule; places?: number }>("POST", "/settings");
-  return { scheme: got.scheme, offered: got.offered ?? [], accounts: got.accounts, where: got.where, places: got.places ?? 0 };
+export async function protection(session: Session): Promise<{ scheme: Scheme; offered: Scheme[]; accounts?: string[]; where?: OneCopyRule; places: number; convert: boolean; convertBytes: number[] }> {
+  const got = await session.call<{ scheme: Scheme; offered?: Scheme[]; accounts?: string[]; where?: OneCopyRule; places?: number; convert?: boolean; convert_bytes?: number[] }>("POST", "/settings");
+  return { scheme: got.scheme, offered: got.offered ?? [], accounts: got.accounts, where: got.where, places: got.places ?? 0, convert: !!got.convert, convertBytes: got.convert_bytes ?? [] };
 }
 
-/** Sets how new files in a space are kept (#362). */
-export const setScheme = (session: Session, to: Scheme) => session.send("PUT", "/settings", { scheme: to });
+/** Sets how new files in a space are kept (#362), and whether stored ones are converted to it too (#626). */
+export const setScheme = (session: Session, to: Scheme, convert: boolean) => session.send("PUT", "/settings", { scheme: to, convert });
 
 /** Limits a Compartment to these accounts; none for every one (#424). */
 export const setAccounts = (session: Session, accounts: string[], where?: OneCopyRule) => session.send("PUT", "/settings", { accounts, where });

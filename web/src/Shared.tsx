@@ -1,7 +1,7 @@
 // The Shared tab: Compartments (ADR-0010), each opened like a folder, and
 // the sheets that share, hand over and Shred one.
 import { Fragment, useState } from "react";
-import { GatewayError, sameScheme, schemeName, spaceUse, spread, survivesNow, namesOf, survives, type Compartment, type Scheme, type Session } from "./gateway";
+import { GatewayError, sameScheme, schemeName, spaceUse, spread, survivesNow, namesOf, survives, unconverted, type Compartment, type Scheme, type Session } from "./gateway";
 import {
   useAddGuest,
   useAllCompartments,
@@ -21,7 +21,7 @@ import {
 import { MakePhraseC, OpenSecure, phraseCFirst } from "./Secure";
 import { useFlip } from "./useFlip";
 import { WhereSheet, whereAccounts } from "./WhereSheet";
-import { Confirm, Icon, Sheet, explain, formatSize, useNotice, type IconName } from "./ui";
+import { Confirm, Icon, Sheet, explain, formatSize, formatStorage, useNotice, type IconName } from "./ui";
 
 /** Names are compared as the Gateway compares file names: NFC, case-folded. */
 const same = (a: string, b: string) => a.normalize("NFC").toLowerCase() === b.normalize("NFC").toLowerCase();
@@ -168,45 +168,22 @@ function ProtectionItem({ session, spaceKey, onOpen }: { session: Session; space
   );
 }
 
-/** Choosing how new files in a space are kept (#362). Files already stored keep theirs. */
+/** Choosing how new files in a space are kept (#362), and whether those already stored are converted to it (#626). */
 export function ProtectionSheet({ session, spaceKey, title, space, onClose }: { session: Session; spaceKey: string; title: string; space: string; onClose: () => void }) {
   const { data } = useProtection(session, spaceKey);
-  const set = useSetScheme(session, spaceKey);
-  const notice = useNotice();
-  const busy = set.isPending || set.isSuccess;
-  const [confirming, setConfirming] = useState<Scheme | null>(null); // asked first (#465)
-  const choose = (scheme: Scheme) => (!data || sameScheme(scheme, data.scheme) ? onClose() : setConfirming(scheme));
-  const change = (scheme: Scheme) =>
-    set.mutateAsync(scheme).then(
-      () => onClose(),
-      (err) => notice({ text: explain(err) }),
-    );
-  if (confirming && data) {
-    const now = confirming.copies ? null : spread(confirming, data.places);
-    return (
-      <Confirm
-        title={`Change to ${schemeName(confirming)}?`}
-        body={
-          <>
-            New files in {space} will be kept as {schemeName(confirming)}: {survivesNow(confirming, data.places).toLowerCase()}, and each takes {spaceUse(confirming).replace(" the space", "")} its size.
-            {now && now.short > 0 && !now.copies && ` Some accounts hold more than one piece until then, so those files count as less protected.`} Files already stored keep the protection they have.
-          </>
-        }
-        action="Change"
-        working="Changing…"
-        onConfirm={() => change(confirming)}
-        onClose={() => setConfirming(null)}
-      />
-    );
-  }
+  const [chosen, setChosen] = useState<Scheme | null>(null);
+  const [converting, setConverting] = useState(false);
+  const choose = (scheme: Scheme) => (!data || sameScheme(scheme, data.scheme) ? onClose() : setChosen(scheme));
+  if (chosen && data) return <ChangeSheet session={session} spaceKey={spaceKey} space={space} to={chosen} onClose={() => setChosen(null)} onDone={onClose} />;
+  if (converting) return <ConvertSheet session={session} spaceKey={spaceKey} space={space} onClose={onClose} />;
   return (
     <Sheet title={title} onClose={onClose}>
-      <p className="sheet-body quiet">For new files. Files already stored keep the protection they have.</p>
+      <p className="sheet-body quiet">For new files. You choose what happens to the files already stored.</p>
       <div className="sheet-list" role="radiogroup" aria-label="Protection">
         {data?.offered.map((scheme) => {
           const current = sameScheme(scheme, data.scheme);
           return (
-            <button key={schemeName(scheme)} className="sheet-item" role="radio" aria-checked={current} disabled={busy} onClick={() => choose(scheme)}>
+            <button key={schemeName(scheme)} className="sheet-item" role="radio" aria-checked={current} onClick={() => choose(scheme)}>
               <span className="sheet-text">
                 {schemeName(scheme)}
                 <span className="sheet-reason">
@@ -218,8 +195,81 @@ export function ProtectionSheet({ session, spaceKey, title, space, onClose }: { 
           );
         })}
       </div>
+      {data && (data.convert || unconverted(data) > 0) && (
+        <div className="sheet-list">
+          <button className="sheet-item two-line" onClick={() => setConverting(true)}>
+            {data.convert ? "Stop converting" : "Convert stored files"}
+            <span className="sheet-reason">{formatStorage(unconverted(data))} isn't kept as {schemeName(data.scheme)} yet.</span>
+          </button>
+        </div>
+      )}
     </Sheet>
   );
+}
+
+function ChangeSheet({ session, spaceKey, space, to, onClose, onDone }: { session: Session; spaceKey: string; space: string; to: Scheme; onClose: () => void; onDone: () => void }) {
+  const { data } = useProtection(session, spaceKey);
+  const set = useSetScheme(session, spaceKey);
+  const notice = useNotice();
+  const busy = set.isPending || set.isSuccess;
+  if (!data) return null;
+  const now = to.copies ? null : spread(to, data.places);
+  const bytes = unconverted({ ...data, scheme: to });
+  const change = (convert: boolean) =>
+    set.mutateAsync({ to, convert }).then(
+      () => (notice({ text: convert ? `Changed to ${schemeName(to)}; stored files are converting` : `Changed to ${schemeName(to)} for new files` }), onDone()),
+      (err) => notice({ text: explain(err) }),
+    );
+  const body = (
+    <>
+      New files in {space} will be kept as {schemeName(to)}: {survivesNow(to, data.places).toLowerCase()}, and each takes {spaceUse(to).replace(" the space", "")} its size.
+      {now && now.short > 0 && !now.copies && ` Some accounts hold more than one piece until then, so those files count as less protected.`}
+    </>
+  );
+  if (bytes === 0) return <Confirm title={`Change to ${schemeName(to)}?`} body={body} action="Change" working="Changing…" onConfirm={() => change(false)} onClose={onClose} />;
+  const choices = [
+    { convert: false, label: "New files only", reason: `Stored files keep the protection they have.${data.scheme.copies ? " They count as less protected until converted." : ""}` },
+    { convert: true, label: "Convert stored files too", reason: converts(to, bytes) },
+  ];
+  return (
+    <Sheet title={`Change to ${schemeName(to)}?`} onClose={onClose}>
+      <p className="sheet-body">{body} What about the files already stored?</p>
+      <div className="sheet-list">
+        {choices.map((choice) => (
+          <button key={choice.label} className="sheet-item two-line" disabled={busy} aria-busy={busy && set.variables?.convert === choice.convert} onClick={() => change(choice.convert)}>
+            {choice.label}
+            <span className="sheet-reason">{choice.reason}</span>
+          </button>
+        ))}
+      </div>
+      <div className="sheet-actions">
+        <button className="button" onClick={onClose} disabled={busy}>
+          Cancel
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
+const converts = (to: Scheme, bytes: number) =>
+  `${formatStorage(bytes)} is read and uploaded again in the background. Folders with their own choice and archived files stay as they are.${to.copies ? " These files lose protection: losing the account that holds one loses it." : ""}`;
+
+/** Converts a space's stored files to its protection, or stops converting them (#626). */
+export function ConvertSheet({ session, spaceKey, space, onClose }: { session: Session; spaceKey: string; space: string; onClose: () => void }) {
+  const { data } = useProtection(session, spaceKey);
+  const set = useSetScheme(session, spaceKey);
+  const notice = useNotice();
+  const [stopping] = useState(!!data?.convert);
+  if (!data) return null;
+  const name = schemeName(data.scheme);
+  const run = (convert: boolean, done: string) =>
+    set.mutateAsync({ to: data.scheme, convert }).then(
+      () => notice({ text: done }),
+      (err) => notice({ text: explain(err) }),
+    );
+  if (stopping)
+    return <Confirm title="Stop converting?" body={`Files in ${space} already converted stay ${name}. The rest keep the protection they have, and you can convert them later.`} action="Stop" working="Stopping…" onConfirm={() => run(false, "Stopped converting")} onClose={onClose} />;
+  return <Confirm title={`Convert stored files to ${name}?`} body={`In ${space}, ${converts(data.scheme, unconverted(data))}`} action="Convert" working="Starting…" danger={!!data.scheme.copies} onConfirm={() => run(true, `Converting stored files to ${name}`)} onClose={onClose} />;
 }
 
 /** Where a Compartment's files go, as a two-line sheet item, where it can choose (#424, #573). */

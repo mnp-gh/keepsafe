@@ -2,6 +2,7 @@ package index
 
 import (
 	"encoding/json"
+	"time"
 
 	"obsignet/internal/content"
 	"obsignet/internal/journal"
@@ -12,6 +13,8 @@ type withSettings struct {
 	Asking        string                     `json:"asking"`
 	Root          *journal.Totals            `json:"root,omitempty"`
 	Scheme        *content.Scheme            `json:"scheme,omitempty"`
+	Converting    bool                       `json:"converting,omitempty"`
+	OneCopyUntil  time.Time                  `json:"one_copy_until,omitzero"`
 	Removed       []string                   `json:"removed,omitempty"`
 	Limits        map[string]int64           `json:"limits,omitempty"`
 	Emails        map[string]string          `json:"emails,omitempty"`
@@ -49,6 +52,7 @@ func (index *Index) Restore(snapshot []byte) error {
 	index.mu.Lock()
 	defer index.mu.Unlock()
 	index.entries, index.asking, index.scheme, index.removed, index.limits, index.emails, index.logins, index.names, index.drained, index.archive, index.mirrorArchive, index.compartments, index.chosen, index.chosenSpread, index.order, index.homes, index.cold = restored.Entries, restored.Asking, restored.Scheme, restored.Removed, restored.Limits, restored.Emails, restored.Logins, restored.Names, restored.Drained, restored.Archive, restored.MirrorArchive, restored.Compartments, restored.Chosen, restored.ChosenSpread, restored.Order, restored.Homes, restored.Cold
+	index.converting, index.oneCopyUntil = restored.Converting, restored.OneCopyUntil
 	if restored.Root != nil {
 		index.root = *restored.Root
 	} else {
@@ -73,5 +77,5 @@ func (index *Index) Snapshot() ([]byte, error) {
 	index.mu.RLock()
 	defer index.mu.RUnlock()
 	root := index.root
-	return json.Marshal(withSettings{Entries: index.entries, Asking: index.asking, Root: &root, Scheme: index.scheme, Removed: index.removed, Limits: index.limits, Emails: index.emails, Logins: index.logins, Names: index.names, Drained: index.drained, Archive: index.archive, MirrorArchive: index.mirrorArchive, Compartments: index.compartments, Chosen: index.chosen, ChosenSpread: index.chosenSpread, Order: index.order, Homes: index.homes, Cold: index.cold})
+	return json.Marshal(withSettings{Entries: index.entries, Asking: index.asking, Root: &root, Scheme: index.scheme, Converting: index.converting, OneCopyUntil: index.oneCopyUntil, Removed: index.removed, Limits: index.limits, Emails: index.emails, Logins: index.logins, Names: index.names, Drained: index.drained, Archive: index.archive, MirrorArchive: index.mirrorArchive, Compartments: index.compartments, Chosen: index.chosen, ChosenSpread: index.chosenSpread, Order: index.order, Homes: index.homes, Cold: index.cold})
 }
