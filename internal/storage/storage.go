@@ -147,3 +147,14 @@ type namedHashing struct {
 	named
 	Hashing
 }
+
+type uncachedKey struct{}
+
+// Uncached marks ctx so that a Get under it skips any read cache: it neither
+// reads from the cache nor adds to it (#661).
+func Uncached(ctx context.Context) context.Context {
+	return context.WithValue(ctx, uncachedKey{}, true)
+}
+
+// IsUncached says whether ctx is marked by Uncached.
+func IsUncached(ctx context.Context) bool { return ctx.Value(uncachedKey{}) != nil }
