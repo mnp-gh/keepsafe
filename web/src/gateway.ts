@@ -247,6 +247,7 @@ interface EntryFields {
   id: string;
   name: string;
   state: "stored" | "staged";
+  less_protected?: boolean;
   size: number; // a folder's: its files' newest Versions, the Trash left out
   versions_size?: number; // a folder's: every Version its files keep
   modified?: string;
@@ -735,6 +736,22 @@ export const spaceUse = (scheme: Scheme) =>
 
 /** What one account holds of a file or folder (#470). */
 export type Holding = { bytes: number; pieces?: number; copies?: number };
+
+/** Where an Entry is, by account ID, and for a Stored file how it is kept and the protection chosen for it (#662). */
+export type StoredAs = { held: Record<string, Holding>; kept?: Scheme[]; chosen?: Scheme };
+
+/** What a file's label says (#662). */
+export type FileState = "staged" | "less" | "stored";
+export const fileState = (entry: Pick<Entry, "state" | "less_protected">): FileState => (entry.state === "stored" && entry.less_protected ? "less" : entry.state);
+
+/** How a Stored file is kept, one line each, and when that is less than chosen, what is missing (#662). */
+export function keptLines({ kept = [], chosen }: StoredAs, less: boolean): string[] {
+  const name = (scheme: Scheme) => (scheme.copies && scheme.copies > 1 ? `${scheme.copies} copies` : schemeName(scheme));
+  const safe = (scheme: Scheme) => survives(scheme.copies && scheme.copies > 1 ? { data: 1, parity: scheme.copies - 1 } : scheme).toLowerCase();
+  if (!less) return kept.map((scheme) => `${name(scheme)}: ${safe(scheme)}`);
+  const asChosen = chosen && kept.every((scheme) => sameScheme(scheme, chosen));
+  return [`Now: ${kept.map(name).join(", ")}`, ...(chosen && !asChosen ? [`Chosen: ${name(chosen)}`] : ["Part of it shares an account, or is on one being drained or removed"])];
+}
 
 /**
  * Stored on, a line per account: how much it holds, most first;

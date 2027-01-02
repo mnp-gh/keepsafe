@@ -328,7 +328,7 @@ Files-app rows. 64px, 16px gap between icon, text and seal; name in Body Text wi
 **Compartment row.** A Compartment (ADR-0010) lists like a folder, with the strongbox mark (a box, its lid rule and a keyhole, same 1.5 stroke) in the icon column, "Compartment" as its meta line and, where a file's seal sits, its sharing word in Meta Muted: "Only you", "Shared with N" (N in tabular figures), or "Kept by <email>" ("Kept by you" for the Keeper), truncating at 40 percent of the row. Never a pill or a count badge.
 
 ### Seal (signature)
-The guilloche rosette and its word. One drawing, a rim plus six loops at a 0.7 stroke with an open centre. Stored draws it solid in Intaglio Ink; Staged draws it dashed (1.4 1.1) in Staged. The word always follows in Meta Muted.
+The guilloche rosette and its word. One drawing, a rim plus six loops at a 0.7 stroke with an open centre. Stored draws it solid in Intaglio Ink; Staged draws it dashed (1.4 1.1) in Staged. Less protected, a Stored file without its chosen protection yet, draws every other loop, solid, in Staged. The word always follows in Meta Muted. For the Owner, outside Select mode and the Trash, the seal is its own 44px button between the file and the ⋯, opening a sheet of how the file is kept.
 
 ### Buttons
 Quiet ink-on-paper controls. 48px tall, 8px radius, 20px side padding, Label weight. Default: transparent with a Hairline border and Intaglio Ink text. Primary: Intaglio Ink fill, On Ink text. Danger: Danger border and text, no fill. Small: 44px, 12px padding, 14px. Wide: full width less the 16px gutters. Pressed nudges down 1px; disabled drops to 0.45 opacity. Focus is the global 2px Intaglio Ink outline at 2px offset.

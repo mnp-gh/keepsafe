@@ -1,5 +1,6 @@
 // Small pieces every screen uses: icons, the seal, sheets and notices.
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import type { FileState } from "./gateway";
 
 const paths = {
   folder: <path d="M3 6.5h6l2 2h10v10H3zM3 10.5h18" />,
@@ -44,17 +45,28 @@ export function Icon({ name, size = 24 }: { name: IconName; size?: number }) {
 
 const loops = [0, 30, 60, 90, 120, 150];
 
-/** The guilloche rosette with its word: drawn whole once Stored, dashed while Staged. */
-export function Seal({ state }: { state: "stored" | "staged" }) {
+export const sealWords: Record<FileState, string> = { staged: "Staged", less: "Less protected", stored: "Stored" };
+
+/** The guilloche rosette: whole once Stored, every other loop while less protected than chosen (#662), dashed while Staged. */
+export function SealMark({ state }: { state: FileState }) {
   return (
-    <span className={`seal seal-${state}`}>
-      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true">
-        <circle cx="10" cy="10" r="9.4" />
-        {loops.map((turn) => (
+    <svg className={`seal-mark seal-${state}`} width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true">
+      <circle cx="10" cy="10" r="9.4" />
+      {loops
+        .filter((_, i) => state !== "less" || i % 2 === 0)
+        .map((turn) => (
           <ellipse key={turn} cx="10" cy="10" rx="8" ry="3.2" transform={`rotate(${turn} 10 10)`} />
         ))}
-      </svg>
-      {state === "stored" ? "Stored" : "Staged"}
+    </svg>
+  );
+}
+
+/** The rosette with its word. */
+export function Seal({ state }: { state: FileState }) {
+  return (
+    <span className="seal">
+      <SealMark state={state} />
+      {sealWords[state]}
     </span>
   );
 }

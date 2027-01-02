@@ -62,9 +62,7 @@ func (files *Files) listed(ctx context.Context, list bool) (seen, error) {
 			return seen{}, err
 		}
 	}
-	found := seen{stored: map[content.Place]bool{}, answered: map[string]bool{}, delisted: func(account string) bool {
-		return account != placement.Overflow && !files.Placement.Listed(account)
-	}, draining: files.draining}
+	found := files.unlisted()
 	for _, each := range listed {
 		if each.Err != nil {
 			log.Printf("Repair: %v; its pieces count as there until it can be listed", each.Err)
@@ -76,6 +74,12 @@ func (files *Files) listed(ctx context.Context, list bool) (seen, error) {
 		}
 	}
 	return found, nil
+}
+
+func (files *Files) unlisted() seen {
+	return seen{stored: map[content.Place]bool{}, answered: map[string]bool{}, delisted: func(account string) bool {
+		return account != placement.Overflow && !files.Placement.Listed(account)
+	}, draining: files.draining}
 }
 
 func (files *Files) count(seen seen) Report {

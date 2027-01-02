@@ -1,9 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { plaintextSize } from "./crypto/obsignet";
-import type { Entry, FileEntry, Session } from "./gateway";
+import { fileState, type Entry, type FileEntry, type Session } from "./gateway";
+import { KeptSheet } from "./KeptSheet";
 import { thumbnailsOf } from "./thumbnailQueue";
-import { Icon, Seal, formatDate, formatSize } from "./ui";
+import { Icon, Seal, formatDate, formatSize, sealWords } from "./ui";
 import { fillable, useThumbnail } from "./useThumbnail";
 
 export function facts(entry: Entry): string {
@@ -22,6 +23,8 @@ export function facts(entry: Entry): string {
 
 export function Row({ entry, session, selected, onOpen, actions }: { entry: Entry; session: Session; selected?: boolean; onOpen: () => void; actions?: ReactNode }) {
   const client = useQueryClient();
+  const [asking, setAsking] = useState(false);
+  const tappable = !entry.folder && session.role === "owner" && selected === undefined && !entry.trashed;
   return (
     <li className="row" aria-selected={selected}>
       <button className="row-main" onClick={onOpen} aria-pressed={selected}>
@@ -39,8 +42,14 @@ export function Row({ entry, session, selected, onOpen, actions }: { entry: Entr
             <Icon name="mirror" size={16} />
           </span>
         )}
-        {!entry.folder && <Seal state={entry.state} />}
+        {!entry.folder && !tappable && <Seal state={fileState(entry)} />}
       </button>
+      {tappable && (
+        <button className="row-seal" aria-label={`${sealWords[fileState(entry)]}: how ${entry.name} is kept`} onClick={() => setAsking(true)}>
+          <Seal state={fileState(entry)} />
+        </button>
+      )}
+      {asking && tappable && <KeptSheet session={session} entry={entry} onClose={() => setAsking(false)} />}
       {actions}
     </li>
   );
